@@ -17,6 +17,7 @@ local Toast = Object:extend()
 Toast.BLEND_SHOWN = 12
 Toast.BLEND_HIDDEN = 100
 Toast.RING_COLS = 2
+Toast.RING_FRAMES = 12
 
 local RING_THICKNESS = 3
 
@@ -112,10 +113,12 @@ function Toast.show(message, opts)
   if pixels then
     animation = Animation({
       cols = Toast.RING_COLS,
+      frames = Toast.RING_FRAMES,
       duration_ms = in_ms + hold_ms + out_ms,
       started = started,
       linger_ms = 0,
-      draw = function(bitmap, now)
+      draw = function(bitmap, index)
+        local now = animation:at(index)
         local opacity = 1 - (blend_at(now) - Toast.BLEND_SHOWN) / (Toast.BLEND_HIDDEN - Toast.BLEND_SHOWN)
 
         ring(bitmap, remaining_at(now), opacity)
@@ -123,18 +126,37 @@ function Toast.show(message, opts)
     })
   end
 
-  window:set_option('winblend', in_ms == 0 and Toast.BLEND_SHOWN or Toast.BLEND_HIDDEN)
+  local shown_blend = in_ms == 0 and Toast.BLEND_SHOWN or Toast.BLEND_HIDDEN
+
+  window:set_option('winblend', shown_blend)
   current = { window = window, buffer = buffer, animation = animation }
 
-  local texts = animation and animation:chunks()
+  local placed
 
-  if texts then buffer:place_extmark_text({ texts = texts, row = 0, col = #label - Toast.RING_COLS - 1 }) end
+  local function place()
+    local texts = animation and animation:chunks()
+
+    if not texts or (placed and placed[1][2] == texts[1][2]) then return end
+
+    buffer:clear_extmark_texts()
+    buffer:place_extmark_text({ texts = texts, row = 0, col = #label - Toast.RING_COLS - 1 })
+    placed = texts
+  end
+
+  place()
 
   animator = animator or Animator()
   animator:add('toast', function(now)
     if not window:is_valid() then return false end
 
-    window:set_option('winblend', blend_at(now))
+    local blend = blend_at(now)
+
+    if blend ~= shown_blend then
+      window:set_option('winblend', blend)
+      shown_blend = blend
+    end
+
+    place()
 
     if fade_out and fade_out:done(now) then
       Toast.dismiss()

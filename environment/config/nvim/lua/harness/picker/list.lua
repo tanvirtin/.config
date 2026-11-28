@@ -1,52 +1,18 @@
 local lazy = require('core.lazy')
 
+local hl = lazy('ui.hl')
 local text = lazy('core.text')
-local glitch = lazy('ui.glitch')
+local clock = lazy('ui.clock')
 local Timer = lazy('core.Timer')
-local design = lazy('ui.design')
+local motion = lazy('ui.motion')
 local theme = lazy('harness.transcript.theme')
 local indicators = lazy('ui.pixel.indicators')
 local format = require('harness.picker.format')
 
-local TUNE_STATIC = 'medium'
 local SECTION = format.SECTION
 local shorten = format.shorten
 
 local list = {}
-
-function list:_tuning()
-  local tune = self._tune
-
-  if not tune or theme.reduced() then return nil end
-
-  local progress = (Timer.now() - tune.started) / design.motion.DURATION.moderate
-
-  if progress >= 1 then return nil end
-
-  return tune, progress
-end
-
-function list:_stop_tuner()
-  if self._tuner then self._tuner:close() end
-
-  self._tuner = nil
-end
-
-function list:_start_tune()
-  if theme.reduced() then return end
-
-  self._tune = { started = Timer.now() }
-  self:_stop_tuner()
-  self._tuner = Timer()
-  self._tuner:every(design.static.FRAME_MS, function()
-    if not self:is_open() or not self:_tuning() then
-      self:_stop_tuner()
-      self._tune = nil
-    end
-
-    if self:is_open() then self:_draw_list() end
-  end)
-end
 
 local function match_ranges(positions, limit)
   local ranges, from, last = {}, nil, nil
@@ -68,21 +34,10 @@ local function match_ranges(positions, limit)
   return ranges
 end
 
-function list:_snow(width)
-  local seed = math.floor(Timer.now() / 120)
-  local rows = {}
-
-  for i = 1, 3 do
-    rows[i] = glitch.snow(math.max(8, width - 6), seed, i)
-  end
-
-  return rows
-end
-
 function list:_draw_list()
   local body = self._body
 
-  if not body or not body.elements.list or self._loading then return end
+  if not body or not body.elements.list then return end
 
   local list = body.elements.list
 
@@ -92,9 +47,8 @@ function list:_draw_list()
   local width = window and window:get_width() or 70
   local inner = math.max(24, width - 2)
   local rows = self._filtered
-  local lines, highlights, overlays = {}, {}, {}
+  local lines, highlights, marks = {}, {}, {}
   local line_of, row_of = {}, {}
-  local tune, progress = self:_tuning()
   local sectioned = self._query == '' and self._mode == 'sessions'
   local section
 
@@ -124,7 +78,6 @@ function list:_draw_list()
     local label = shorten(row.label or '', math.max(8, inner - text.width(meta) - 4))
     local icon = row.icon or ' '
 
-    if loading then label = glitch.scramble(label, design.static.density('light'), design.static.seed(Timer.now())) end
     local head = ' ' .. icon .. ' ' .. label
     local tail = meta ~= '' and (' ' .. meta .. ' ') or ''
     local gap = tail ~= '' and string.rep(' ', math.max(1, width - text.width(head) - text.width(tail))) or ''
@@ -149,34 +102,16 @@ function list:_draw_list()
       highlights[#highlights + 1] = { hl = 'UiMuted', row = at, col_range = { from = #head + #gap, to = #line } }
     end
 
-    local indicator = row.indicator and indicators.chunk(row.indicator[1], row.indicator[2])
+    local indicator = row.indicator
 
-    if loading then indicator = indicators.chunk('loading', 'accent') end
-
-    if indicator then overlays[#overlays + 1] = { texts = { indicator }, row = at, col = 1, pos = 'overlay' } end
-
-    if tune and i == self._selected then
-      local seed = design.static.seed(Timer.now())
-
-      for _, cell in ipairs(glitch.cols(label, design.static.density(TUNE_STATIC, 1 - progress), seed)) do
-        overlays[#overlays + 1] =
-          { texts = { { cell[2], 'UiMuted' } }, row = at, col = origin + cell[1], pos = 'overlay' }
-      end
-    end
+    if loading then indicator = { 'loading', 'accent' } end
+    if indicator then marks[#marks + 1] = { row = at, kind = indicator[1], role = indicator[2] } end
   end
 
   if #rows == 0 then
     local at = push('  no matches')
 
     highlights[#highlights + 1] = { hl = 'UiMuted', row = at, col_range = { from = 2, to = #lines[#lines] } }
-
-    if not theme.reduced() then
-      for _, snow in ipairs(self:_snow(width)) do
-        local row = push('  ' .. snow)
-
-        highlights[#highlights + 1] = { hl = 'UiMuted', row = row, col_range = { from = 2, to = #lines[#lines] } }
-      end
-    end
   end
 
   local signature = {}
@@ -185,8 +120,8 @@ function list:_draw_list()
     signature[#signature + 1] = mark.hl .. mark.row .. ':' .. mark.col_range.from .. '-' .. mark.col_range.to
   end
 
-  for _, mark in ipairs(overlays) do
-    signature[#signature + 1] = 'o' .. mark.row .. ':' .. mark.col .. vim.inspect(mark.texts)
+  for _, mark in ipairs(marks) do
+    signature[#signature + 1] = 'o' .. mark.row .. ':' .. mark.kind .. ':' .. tostring(mark.role)
   end
 
   local key = table.concat(lines, '\n') .. '\0' .. table.concat(signature, ';')
@@ -194,24 +129,90 @@ function list:_draw_list()
   self._rows_at, self._line_of = row_of, line_of
 
   if key ~= self._drawn then
-    self._drawn = key
+    self._drawn, self._marks, self._marks_drawn = key, marks, nil
 
     list:set_lines(lines)
     list:clear_extmark_highlights()
-    list:clear_extmark_texts()
 
     for _, mark in ipairs(highlights) do
       list:place_extmark_highlight(mark)
     end
-
-    for _, mark in ipairs(overlays) do
-      list:place_extmark_text(mark)
-    end
   end
 
+  self:_draw_indicators()
+
+  local row = math.min(line_of[self._selected] or 1, #lines)
+
   body._drawing = true
-  list:set_cursor({ math.min(line_of[self._selected] or 1, #lines), 0 })
+  list:set_cursor({ row, 0 })
   body._drawing = false
+
+  self:_ease_selection(window, row)
+end
+
+local function selected_as(window, group)
+  local winhl = window:get_option('winhl') or ''
+  local next_winhl = winhl:gsub('CursorLine:[%w_]+', 'CursorLine:' .. group)
+
+  if next_winhl ~= winhl then window:set_option('winhl', next_winhl) end
+end
+
+function list:_ease_selection(window, row)
+  if not window or self._eased_row == row then return end
+
+  local first = self._eased_row == nil
+
+  self._eased_row = row
+
+  if first or theme.reduced() then return end
+
+  local started = Timer.now()
+  local ms = motion.DURATION.fast
+
+  local function paint(now)
+    if not window:is_valid() then return false end
+
+    local progress = (now - started) / ms
+
+    if progress >= 1 then
+      selected_as(window, 'UiSelected')
+
+      return false
+    end
+
+    selected_as(window, 'UiSelectedEase' .. motion.steps(hl.EASE_STEPS, progress))
+
+    return true
+  end
+
+  if paint(started) then clock.add('harness.picker.ease:' .. tostring(self), paint) end
+end
+
+function list:_draw_indicators()
+  local body = self._body
+  local list = body and body.elements.list
+
+  if not list or not list:is_valid() then return end
+
+  local chunks, groups = {}, {}
+
+  for index, mark in ipairs(self._marks or {}) do
+    chunks[index] = indicators.chunk(mark.kind, mark.role)
+    groups[index] = chunks[index] and chunks[index][2] or ''
+  end
+
+  local drawn = table.concat(groups, ';')
+
+  if drawn == self._marks_drawn then return end
+
+  self._marks_drawn = drawn
+  list:clear_extmark_texts()
+
+  for index, mark in ipairs(self._marks or {}) do
+    if chunks[index] then
+      list:place_extmark_text({ texts = { chunks[index] }, row = mark.row, col = 1, pos = 'overlay' })
+    end
+  end
 end
 
 return list

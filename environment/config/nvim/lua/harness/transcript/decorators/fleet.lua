@@ -1,5 +1,4 @@
 local text = require('core.text')
-local glitch = require('ui.glitch')
 local MarkSpec = require('ui.MarkSpec')
 local glyph = require('ui.design.glyph')
 local theme = require('harness.transcript.theme')
@@ -12,7 +11,6 @@ local fleet = {}
 fleet.KEY_WIDTH = 4
 fleet.AGENT_WIDTH = 9
 fleet.MODEL_WIDTH = 12
-fleet.TUNE_MS = 400
 fleet.SPARK = { '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█' }
 
 fleet.WORDS = {
@@ -95,22 +93,6 @@ local function detail_of(member, info)
   return (member and fleet.WORDS[state]) or info.prompt or 'ended', 'UiMuted'
 end
 
-local function tuned(chunks, member, ctx)
-  if theme.reduced() or not (member and member.started and ctx.now) then return chunks end
-
-  local elapsed = ctx.now - member.started
-
-  if elapsed < 0 or elapsed >= fleet.TUNE_MS then return chunks end
-
-  local density = 1 - elapsed / fleet.TUNE_MS
-
-  for i, chunk in ipairs(chunks) do
-    chunks[i] = { glitch.scramble(chunk[1], density, ctx.now + i), chunk[2] }
-  end
-
-  return chunks
-end
-
 local width_of = text.width_of
 
 local function place(out, row, line, head, tail, ctx)
@@ -176,8 +158,13 @@ local function header(block, ctx, out)
     icon = theme.TOOL_ICONS[counts.failed > 0 and 'failed' or 'completed']
   end
 
-  local head =
-    { icon, { 'fleet', 'UiToolName' }, { '  ' .. fleet.summary(counts), counts.waiting > 0 and 'UiWarn' or 'UiMuted' } }
+  local waiting = counts.waiting > 0
+  local name = live and not waiting and theme.shimmer('fleet', 'Accent', ctx.now, 'UiToolName')
+    or { { 'fleet', 'UiToolName' } }
+  local head = { icon }
+
+  vim.list_extend(head, name)
+  head[#head + 1] = { '  ' .. fleet.summary(counts), waiting and theme.breath('Warn', ctx.now, 'UiWarn') or 'UiMuted' }
   local tail = {}
   local cost = cost_text(counts.cost)
   local finish = live and ctx.now or counts.finished
@@ -197,12 +184,12 @@ local function member_row(block, index, ctx, out)
   local name_group = (settled or not member) and 'UiMuted' or 'UiTitle'
 
   local head = { { '  ' }, icon_of(member, info.key, ctx), { ' ' } }
-  local body = tuned({
+  local body = {
     { pad(info.key, fleet.KEY_WIDTH), name_group },
     { pad((member and member.agent) or info.agent or '', fleet.AGENT_WIDTH), 'UiMuted' },
     { pad(member and member.model or '', fleet.MODEL_WIDTH), 'UiMuted' },
     { detail, group },
-  }, member, ctx)
+  }
 
   vim.list_extend(head, body)
 

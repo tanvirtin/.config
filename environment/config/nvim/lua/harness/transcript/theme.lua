@@ -1,18 +1,21 @@
 local text = require('core.text')
+local breath = require('ui.breath')
 local design = require('ui.design')
+local shimmer = require('ui.shimmer')
+local glyph = require('ui.design.glyph')
 local layer = require('ui.design.layer')
 local meter = require('harness.transcript.meter')
 local indicators = require('ui.pixel.indicators')
 local settings = require('harness.settings.theme')
-local mascot = require('harness.transcript.mascot')
 
 local theme = {}
 
 theme.GUTTER_PRIORITY = layer.of('gutter')
 theme.SYNTAX_PRIORITY = layer.of('syntax')
 theme.RULE_WIDTH = 400
+theme.RUNNING = glyph.STATUS.current
 theme.LOADER_GROUPS =
-  { busy = 'UiAccent', thinking = 'UiThought', waiting = 'UiWarn', loading = 'UiAccent', idle = 'UiMuted' }
+  { busy = 'UiToolDone', thinking = 'UiThought', waiting = 'UiWarn', loading = 'UiAccent', idle = 'UiMuted' }
 
 local FROM_SETTINGS = {
   TOOL_ICONS = 'tool_icons',
@@ -52,46 +55,71 @@ function theme.beat()
   return design.motion.DURATION.deliberate
 end
 
-function theme.working(now, _, mood, owner)
-  local pixels = not theme.reduced() and mascot.chunks(mood, owner)
-
-  if pixels then return pixels end
-
+function theme.working(now, _, mood)
   local kind = mood == 'wait' and 'waiting' or 'busy'
+  local clock = not theme.reduced() and now or nil
 
-  return { { indicators.glyph(kind, not theme.reduced() and now or nil), theme.LOADER_GROUPS[kind] } }
+  if not theme.reduced() then
+    local pixel = indicators.chunk(kind, mood == 'fail' and 'error' or nil)
+
+    if pixel then return { pixel } end
+  end
+
+  if kind == 'busy' then
+    local failed = mood == 'fail'
+    local tint = failed and 'Error' or 'Running'
+    local rest = failed and 'UiError' or theme.LOADER_GROUPS.busy
+
+    return { { theme.RUNNING, theme.breath(tint, clock, rest) } }
+  end
+
+  return { { indicators.glyph(kind, clock), theme.LOADER_GROUPS[kind] } }
 end
 
-function theme.waning(owner)
-  if theme.reduced() then return false end
-
-  return mascot.waning(owner)
+function theme.working_text()
+  return theme.RUNNING
 end
 
-function theme.waning_chunks(owner, mood)
-  if theme.reduced() then return nil end
-
-  return mascot.idle_chunks(owner, mood)
-end
-
-function theme.working_text(now)
-  return indicators.glyph('busy', not theme.reduced() and now or nil)
+function theme.working_group(now)
+  return theme.breath('Running', now, theme.LOADER_GROUPS.busy)
 end
 
 function theme.loader(kind, now, role)
+  local clock = not theme.reduced() and now or nil
+
   if not theme.reduced() then
     local pixel = indicators.chunk(kind, role)
 
     if pixel then return pixel end
   end
 
-  return { indicators.glyph(kind, not theme.reduced() and now or nil) .. ' ', theme.LOADER_GROUPS[kind] }
+  local group = theme.LOADER_GROUPS[kind]
+
+  if kind == 'busy' or kind == 'thinking' then
+    local tint = kind == 'busy' and 'Running' or 'Thought'
+
+    return { theme.RUNNING .. ' ', theme.breath(tint, clock, group) }
+  end
+
+  return { indicators.glyph(kind, clock) .. ' ', group }
 end
 
 function theme.burst(key, finished, now, failed)
   if theme.reduced() then return nil end
 
   return indicators.finish(key, finished, now, failed)
+end
+
+function theme.shimmer(value, tint, now, base)
+  if theme.reduced() or not now then return { { value, base } } end
+
+  return shimmer.chunks(value, tint, now, base)
+end
+
+function theme.breath(tint, now, rest)
+  if theme.reduced() or not now then return rest end
+
+  return breath.group(tint, now)
 end
 
 function theme.rule_width(ctx)

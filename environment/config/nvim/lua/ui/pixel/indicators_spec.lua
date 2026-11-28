@@ -1,7 +1,7 @@
 local Tile = require('ui.pixel.Tile')
 local graphics = require('core.editor.graphics')
 local Bitmap = require('ui.pixel.Bitmap')
-local ticker = require('ui.pixel.ticker')
+local clock = require('ui.clock')
 local indicators = require('ui.pixel.indicators')
 
 local eq = assert.are.same
@@ -45,6 +45,21 @@ local function snapshot(bitmap)
   return table.concat(out, ';')
 end
 
+local function bounds(bitmap)
+  local minx, miny, maxx, maxy = bitmap.width, bitmap.height, -1, -1
+
+  for y = 0, bitmap.height - 1 do
+    for x = 0, bitmap.width - 1 do
+      if alpha(bitmap, x, y) > 0 then
+        minx, miny = math.min(minx, x), math.min(miny, y)
+        maxx, maxy = math.max(maxx, x), math.max(maxy, y)
+      end
+    end
+  end
+
+  return minx, miny, maxx, maxy
+end
+
 describe('ui.pixel.indicators:', function()
   local original, uploads
 
@@ -62,7 +77,7 @@ describe('ui.pixel.indicators:', function()
 
   after_each(function()
     indicators.stop()
-    ticker.stop()
+    clock.stop()
     Tile.drain()
     Tile.available, graphics.upload, graphics.delete = original.available, original.upload, original.delete
   end)
@@ -100,7 +115,7 @@ describe('ui.pixel.indicators:', function()
     local second = indicators.chunk('thinking', ROLE)
 
     eq(first, second)
-    eq(1, uploads)
+    assert.is_true(uploads > 1 and uploads <= indicators.FRAMES.thinking)
     eq(1, indicators.count())
   end)
 
@@ -138,42 +153,67 @@ describe('ui.pixel.indicators:', function()
     assert.is_true(lit(rail) > 0)
   end)
 
-  it('spins busy as a ring of pixels, brightest at the head', function()
+  it('breathes busy as a full disc, all of it at once', function()
     assert.is_truthy(indicators.chunk('busy', ROLE))
     eq(1, indicators.count())
 
-    local start, later = fresh(2, 1), fresh(2, 1)
+    local start, later, whole = fresh(2, 1), fresh(2, 1), fresh(2, 1)
 
-    indicators.busy(start, 0, RGB)
-    indicators.busy(later, 3, RGB)
+    indicators.busy(start, 1, RGB)
+    indicators.busy(later, 1 + indicators.FRAMES.busy / 2, RGB)
+    indicators.dissolve(whole, 0, RGB)
 
     assert.is_true(lit(start) > 0)
+    assert.is_true(alpha(start, start.width / 2, start.height / 2) > 0)
+    eq(snapshot(whole), snapshot(start))
     assert.is_true(snapshot(start) ~= snapshot(later))
+
+    local minx, miny, maxx, maxy = bounds(start)
+
+    eq(start.width - 1 - maxx, minx)
+    eq(start.height - 1 - maxy, miny)
   end)
 
-  it('moves the bright row of waiting with the step', function()
+  it('bakes the running disc in the themed success and muted colors and refreshes when they change', function()
+    local hl = require('ui.hl')
+    local frames = {}
+
+    graphics.upload = function(_, bytes)
+      frames[#frames + 1] = { bytes:byte((16 * 32 + 16) * 4 + 1, (16 * 32 + 16) * 4 + 4) }
+    end
+    hl.override({ UiToolDone = { fg = 0x00ff00 }, UiMuted = { fg = 0x808080 } })
+    indicators.chunk('busy')
+
+    eq({ 0, 255, 0, 255 }, frames[1])
+    eq({ 128, 128, 128, 255 }, frames[5])
+
+    frames = {}
+    hl.override({ UiToolDone = { fg = 0x123456 } })
+    indicators.chunk('busy')
+    eq({ 0x12, 0x34, 0x56, 255 }, frames[1])
+    hl.clear_overrides()
+  end)
+
+  it('draws waiting as the same attention mark at any time', function()
     local start, later = fresh(2, 1), fresh(2, 1)
 
     indicators.waiting(start, 0, RGB)
-    indicators.waiting(later, 3, RGB)
+    indicators.waiting(later, 99, RGB)
 
-    eq(255, cell(start, 0, 1))
-    eq(255, cell(later, 0, 4))
-    assert.is_true(cell(later, 0, 1) < 255)
+    assert.is_true(lit(start) > 0)
+    eq(snapshot(start), snapshot(later))
   end)
 
-  it('moves the bright column of loading with the step', function()
-    local start, later = fresh(2, 1), fresh(2, 1)
+  it('spins loading as a clean ring, with no random noise between frames of one instant', function()
+    local start, same, later = fresh(2, 1), fresh(2, 1), fresh(2, 1)
 
-    indicators.loading(start, 2, RGB)
-    indicators.loading(later, 5, RGB)
+    indicators.loading(start, 0, RGB)
+    indicators.loading(same, 0, RGB)
+    indicators.loading(later, 100, RGB)
 
-    for y = 1, 6 do
-      eq(255, cell(start, 2, y))
-      eq(255, cell(later, 5, y))
-    end
-
-    assert.is_true(cell(later, 2, 1) < 255)
+    assert.is_true(lit(start) > 0)
+    eq(snapshot(start), snapshot(same))
+    assert.is_true(snapshot(start) ~= snapshot(later))
   end)
 
   it('draws idle the same at any step', function()
@@ -185,37 +225,27 @@ describe('ui.pixel.indicators:', function()
     eq(snapshot(early), snapshot(late))
   end)
 
-  it('draws static in whole 4x4 blocks, leaving a gap before the text', function()
-    local bitmap = fresh(2, 1)
+  it('pulses thinking as a clean disc, with no random noise between frames of one instant', function()
+    local start, same, later = fresh(2, 1), fresh(2, 1), fresh(2, 1)
 
-    indicators.thinking(bitmap, 5, RGB)
+    indicators.thinking(start, 0, RGB)
+    indicators.thinking(same, 0, RGB)
+    indicators.thinking(later, 300, RGB)
 
-    for by = 0, 7 do
-      for bx = 0, 7 do
-        local x, y = bx * 4, by * 4
-        local corner = alpha(bitmap, x, y)
-
-        eq(corner, alpha(bitmap, x + 3, y))
-        eq(corner, alpha(bitmap, x, y + 3))
-        eq(corner, alpha(bitmap, x + 3, y + 3))
-      end
-    end
-
-    for y = 0, bitmap.height - 1 do
-      for x = 24, 31 do
-        eq(0, alpha(bitmap, x, y))
-      end
-    end
+    assert.is_true(lit(start) > 0)
+    assert.is_true(alpha(start, start.width / 2, start.height / 2) > 0)
+    eq(snapshot(start), snapshot(same))
+    assert.is_true(snapshot(start) ~= snapshot(later))
   end)
 
-  it('is the whole ring at the start of a dissolve, and empty at the end', function()
+  it('is the whole disc at the start of a dissolve, and empty at the end', function()
     local start, done = fresh(2, 1), fresh(2, 1)
 
     indicators.dissolve(start, 0, RGB)
     indicators.dissolve(done, 1, RGB)
 
-    assert.is_true(alpha(start, 1, 15) > 0)
-    eq(0, alpha(start, 12, 16))
+    assert.is_true(alpha(start, 16, 16) > 0)
+    eq(0, alpha(start, 0, 0))
     eq(0, lit(done))
   end)
 
@@ -229,11 +259,13 @@ describe('ui.pixel.indicators:', function()
     eq(nil, indicators.finish('turn', 1000, 1000 + indicators.FINISH_MS, false))
   end)
 
-  it('gives each finish key its own image and counts it', function()
+  it('keeps each finish key as its own burst, sharing an image only when the picture is the same', function()
     local first = indicators.finish('turn', 1000, 1100, false)
-    local second = indicators.finish('tool', 1000, 1100, true)
+    local again = indicators.finish('turn', 1000, 1100, false)
 
-    assert.is_true(first[2] ~= second[2])
+    indicators.finish('tool', 1000, 1100, true)
+
+    eq(first, again)
     eq(2, indicators.count())
   end)
 
@@ -255,5 +287,61 @@ describe('ui.pixel.indicators:', function()
     indicators.stop()
 
     eq(0, indicators.count())
+  end)
+
+  it('draws each animated kind from its frame index alone, the same every time, looping after its last', function()
+    for _, kind in ipairs({ 'busy', 'loading', 'thinking', 'rail' }) do
+      local frames = indicators.FRAMES[kind]
+      local cols = kind == 'rail' and 1 or 2
+
+      for index = 1, frames do
+        local once, again = fresh(cols, 1), fresh(cols, 1)
+
+        indicators[kind](once, index, RGB)
+        indicators[kind](again, index, RGB)
+
+        eq(snapshot(once), snapshot(again), kind .. ' ' .. index)
+      end
+
+      local first, wrapped = fresh(cols, 1), fresh(cols, 1)
+
+      indicators[kind](first, 1, RGB)
+      indicators[kind](wrapped, frames + 1, RGB)
+
+      eq(snapshot(first), snapshot(wrapped), kind)
+    end
+  end)
+
+  it('steps the rail by its frame index, not by the time', function()
+    local rest, dim = fresh(1, 1), fresh(1, 1)
+
+    indicators.rail(rest, 1, RGB)
+    indicators.rail(dim, 1 + indicators.FRAMES.rail / 2, RGB)
+
+    assert.is_true(snapshot(rest) ~= snapshot(dim))
+  end)
+
+  it('picks the frame of a kind from the clock, a fixed share of its period each', function()
+    local each = indicators.PERIOD.busy / indicators.FRAMES.busy
+
+    eq(1, indicators.frame('busy', 0))
+    eq(2, indicators.frame('busy', each))
+    eq(1, indicators.frame('busy', indicators.PERIOD.busy))
+    eq(1, indicators.frame('waiting', 12345))
+  end)
+
+  it('uploads an animated indicator once, however long it is shown', function()
+    for _ = 1, 50 do
+      indicators.chunk('busy', ROLE)
+      clock.step(require('core.Timer').now())
+    end
+
+    assert.is_true(uploads <= indicators.FRAMES.busy)
+  end)
+
+  it('steps every animated period on the step clock, so a frame never falls between two steps', function()
+    for kind, frames in pairs(indicators.FRAMES) do
+      eq(0, (indicators.PERIOD[kind] / frames) % require('ui.design.motion').STEP_MS, kind)
+    end
   end)
 end)

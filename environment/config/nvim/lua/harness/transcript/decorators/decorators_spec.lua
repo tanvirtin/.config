@@ -160,7 +160,7 @@ describe('harness.transcript.decorators:', function()
     local marks = decorators.decorate(block, ctx)
 
     assert.truthy(find(marks, function(opts)
-      return first_chunk(opts) == theme.loader('busy', 3000)[1]
+      return first_chunk(opts) == theme.loader('loading', 3000)[1]
     end))
     assert.truthy(find(marks, function(opts)
       return opts.virt_text_pos == 'eol' and virt(opts) == '  3s'
@@ -411,32 +411,16 @@ describe('harness.transcript.decorators:', function()
     )
   end)
 
-  it('breaks the top row of a live thought into static as it scrolls away, and nothing else', function()
+  it('keeps a live thought free of overlay static as it scrolls away', function()
     local lines = { '> [!thought]', '> one', '> two', '> three idea', '> four', '> five' }
-    local function static(marks)
+    local function overlays(marks)
       return vim.tbl_filter(function(mark)
         return mark.opts.virt_text_pos == 'overlay'
       end, marks)
     end
 
-    local live =
-      static(decorators.decorate(make(Block.KIND.thought, lines, { live = true }), { running = true, now = 0 }))
-
-    assert.is_true(#live > 0)
-
-    for _, mark in ipairs(live) do
-      eq(3, mark.row)
-      assert.is_true(mark.col >= 2)
-    end
-
-    eq({}, static(decorators.decorate(make(Block.KIND.thought, lines, {}), {})))
-    eq(
-      {},
-      static(decorators.decorate(make(Block.KIND.thought, { '> [!thought]', '> one', '> two' }, { live = true }), {
-        running = true,
-        now = 0,
-      }))
-    )
+    eq({}, overlays(decorators.decorate(make(Block.KIND.thought, lines, { live = true }), { running = true, now = 0 })))
+    eq({}, overlays(decorators.decorate(make(Block.KIND.thought, lines, {}), {})))
   end)
 
   it('dims the whole body of a thought with one mark beneath the markdown styling, leaving the header alone', function()
@@ -469,7 +453,7 @@ describe('harness.transcript.decorators:', function()
     end))
   end)
 
-  it('animates a live thought\'s icon and times a finished one', function()
+  it('shows no icon on a live thought and times a finished one', function()
     local live = decorators.decorate(make(Block.KIND.thought, { 'x' }, { live = true }), { running = true, now = 0 })
     local done = decorators.decorate(make(Block.KIND.thought, { 'x' }, { started = 0, finished = 2000 }), {})
     local function head(marks)
@@ -478,7 +462,7 @@ describe('harness.transcript.decorators:', function()
       end).opts.virt_text
     end
 
-    eq({ theme.loader('thinking', 0), { 'Thinking', 'UiMuted' } }, head(live))
+    eq(theme.shimmer('Thinking', 'Thought', 0, 'UiThought'), head(live))
     eq({ { 'Thought', 'UiMuted' } }, head(done))
     eq(
       '  for 2s',
@@ -613,7 +597,7 @@ describe('harness.transcript.decorators:', function()
     local marks = decorators.decorate(block, { running = false, frame = 2, active = { A = true } })
 
     assert.truthy(find(marks, function(opts)
-      return first_chunk(opts) == theme.loader('busy', nil)[1]
+      return first_chunk(opts) == theme.loader('loading', nil)[1]
     end))
     assert.truthy(find(marks, function(opts)
       return opts.virt_text_pos == 'eol' and virt(opts) == '  2 tools'
@@ -835,16 +819,14 @@ describe('harness.transcript.decorators:', function()
       )
     end
 
-    it('bursts the icon right after the tool finishes, then settles to its completed icon', function()
-      local placeholder = vim.fn.nr2char(0x10EEEE)
+    it('replaces the spinner with the completed icon as soon as the tool finishes', function()
       local glyph = theme.TOOL_ICONS[Block.STATUS.completed][1]
 
-      assert.truthy(find(decorators.decorate(finished_tool(), { running = false, now = 1100 }), function(opts)
-        return opts.virt_text and opts.virt_text[1][1]:find(placeholder, 1, true)
-      end))
-      assert.truthy(find(decorators.decorate(finished_tool(), { running = false, now = 5000 }), function(opts)
-        return opts.virt_text and opts.virt_text[1][1] == glyph
-      end))
+      for _, now in ipairs({ 1100, 5000 }) do
+        assert.truthy(find(decorators.decorate(finished_tool(), { running = false, now = now }), function(opts)
+          return opts.virt_text and opts.virt_text[1][1] == glyph
+        end))
+      end
     end)
   end)
 

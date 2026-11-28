@@ -116,7 +116,7 @@ describe('ui.pixel.components.card:', function()
     eq({ { '╰──╯', markup.group('#ff0000') } }, rows[3])
   end)
 
-  it('frees every image of the card on release, once', function()
+  it('lets go of every tile of the card on release, leaving its pictures on screen', function()
     local tiles = Tiles()
 
     card.render(props({ 'ab', 'c' }), tiles)
@@ -124,9 +124,9 @@ describe('ui.pixel.components.card:', function()
 
     eq(0, tiles:count())
     assert.is_true(uploaded > 0)
-    eq(uploaded, deleted)
+    eq(0, deleted)
 
     tiles:release()
-    eq(uploaded, deleted)
+    eq(0, deleted)
   end)
 end)

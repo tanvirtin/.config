@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local Lens = lazy('ui.Lens')
+local clock = lazy('ui.clock')
 local compact = lazy('compact')
 local Timer = lazy('core.Timer')
 local guides = lazy('ui.guides')
@@ -119,7 +120,7 @@ function Presence:constructor(session, request)
     lens = nil,
     held = nil,
     unsubscribe = nil,
-    ticker = Timer(),
+    beat = 'harness.presence.' .. session.key,
   }
 end
 
@@ -140,9 +141,18 @@ function Presence:start()
 
   if not self:safely(Timer.now()) then return nil end
 
-  self.ticker:every(tokens.STEP_MS, function()
+  clock.add(self.beat, function()
     self:tick()
-  end)
+
+    return true
+  end, {
+    rate = clock.RATE.step,
+    visible = function()
+      local window = Window.find(self.request.win)
+
+      return window ~= nil and window:is_shown()
+    end,
+  })
 
   return self
 end
@@ -308,7 +318,7 @@ end
 function Presence:dispose()
   if active[self.session.key] == self then active[self.session.key] = nil end
 
-  self.ticker:stop()
+  clock.remove(self.beat)
 
   if self.unsubscribe then self.unsubscribe() end
   if self.held then self.held.dispose() end

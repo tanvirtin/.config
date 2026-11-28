@@ -1,15 +1,19 @@
-local Timer = require('core.Timer')
+local clock = require('ui.clock')
 local Object = require('core.Object')
-local settings = require('harness.settings')
 
 local Animator = Object:extend()
 
-function Animator:constructor(on_error)
+local serial = 0
+
+function Animator:constructor(on_error, visible)
+  serial = serial + 1
+
   return {
-    timer = Timer(),
+    key = 'harness.transcript.effects.Animator:' .. serial,
     animations = {},
     order = {},
     on_error = on_error,
+    visible = visible,
   }
 end
 
@@ -18,7 +22,21 @@ function Animator:count()
 end
 
 function Animator:is_running()
-  return self.timer:is_active()
+  return clock.has(self.key)
+end
+
+function Animator:shown()
+  if not self.visible then return true end
+
+  local ok, visible = pcall(self.visible)
+
+  return ok and visible == true
+end
+
+function Animator:fail(err)
+  self.animations, self.order = {}, {}
+
+  if self.on_error then self.on_error(err) end
 end
 
 function Animator:add(key, step)
@@ -26,10 +44,33 @@ function Animator:add(key, step)
 
   self.animations[key] = step
 
-  if not self.timer:is_active() then
-    self.timer:every(settings.transcript:get('animate_ms'), function()
-      self:tick()
-    end)
+  if not clock.has(self.key) then
+    clock.add(self.key, function(now)
+      self:step(self:shown() and now or math.huge)
+
+      return #self.order > 0
+    end, {
+      on_error = function(err)
+        self:fail(err)
+      end,
+    })
+  end
+
+  return self
+end
+
+function Animator:start(key, step, now)
+  self:add(key, step)
+
+  local ok, keep = pcall(step, now)
+
+  if self.animations[key] ~= step then return self end
+
+  if not ok then
+    clock.remove(self.key)
+    self:fail(keep)
+  elseif not keep then
+    self:cancel(key)
   end
 
   return self
@@ -47,7 +88,7 @@ function Animator:cancel(key)
     end
   end
 
-  if #self.order == 0 then self.timer:stop() end
+  if #self.order == 0 then clock.remove(self.key) end
 end
 
 function Animator:step(now)
@@ -58,20 +99,9 @@ function Animator:step(now)
   end
 end
 
-function Animator:tick()
-  local ok, err = pcall(self.step, self, Timer.now())
-
-  if ok then return end
-
-  self.animations, self.order = {}, {}
-  self.timer:stop()
-
-  if self.on_error then self.on_error(err) end
-end
-
 function Animator:close()
   self.animations, self.order = {}, {}
-  self.timer:close()
+  clock.remove(self.key)
 end
 
 return Animator

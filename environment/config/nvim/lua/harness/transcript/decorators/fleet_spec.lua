@@ -139,7 +139,7 @@ describe('harness.transcript.decorators.fleet', function()
 
     local chunk = chunk_on(marks, 0, '  ' .. summary)
 
-    eq({ '  ' .. summary, 'UiWarn' }, { chunk[1], chunk[2] })
+    eq({ '  ' .. summary, theme.breath('Warn', NOW, 'UiWarn') }, { chunk[1], chunk[2] })
   end)
 
   it('summarises a settled fleet by its done and failed counts', function()
@@ -256,17 +256,8 @@ describe('harness.transcript.decorators.fleet', function()
     eq('$0.010  2s', virt(tail_on(marks, 1).opts))
   end)
 
-  it('scrambles a member row during the tune window after it starts', function()
-    local plain = virt(mark_on(run(fleet_block(), live_snapshot(1000)), 1, 'inline').opts)
-    local fresh = virt(mark_on(run(fleet_block(), live_snapshot(NOW)), 1, 'inline').opts)
-
-    assert.truthy(plain:match(BODY))
-    eq(false, fresh == plain)
-  end)
-
-  it('shows a member row plainly once the tune window has passed', function()
-    local started = NOW - fleet.TUNE_MS
-    local marks = run(fleet_block(), live_snapshot(started))
+  it('shows a member row plainly from the moment it starts', function()
+    local marks = run(fleet_block(), live_snapshot(NOW))
 
     assert.truthy(virt(mark_on(marks, 1, 'inline').opts):match(BODY))
   end)

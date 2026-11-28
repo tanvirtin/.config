@@ -28,12 +28,9 @@ describe('harness.transcript.effects:', function()
     end, transcript_motion.effects())
   end
 
-  it(
-    'ships the collapse of an answered card, the fade of new rows, the flash and burst of a finished tool and the tune-in of a loaded session',
-    function()
-      eq({ 'collapse', 'fade', 'flash', 'burst', 'tune' }, ids())
-    end
-  )
+  it('ships collapse, fade, flash and burst', function()
+    eq({ 'collapse', 'fade', 'flash', 'burst' }, ids())
+  end)
 
   it('gives each view its own instance of every effect', function()
     local other = { animator = Animator(), buffer = view.buffer }
@@ -45,7 +42,7 @@ describe('harness.transcript.effects:', function()
     local keys = vim.tbl_keys(view.effects)
 
     table.sort(keys)
-    eq({ 'burst', 'collapse', 'fade', 'flash', 'tune' }, keys)
+    eq({ 'burst', 'collapse', 'fade', 'flash' }, keys)
     other.animator:close()
   end)
 
@@ -102,7 +99,7 @@ describe('harness.transcript.effects:', function()
             return true
           end,
           step = function()
-            return false
+            return true
           end,
         }
       end,
@@ -112,7 +109,6 @@ describe('harness.transcript.effects:', function()
     view.effects.fade = {}
     view.effects.flash = {}
     view.effects.burst = {}
-    view.effects.tune = {}
 
     transcript_motion.before(view, { asks = {} })
 
@@ -124,6 +120,6 @@ describe('harness.transcript.effects:', function()
     transcript_motion.register({ id = 'test', create = function() end })
     transcript_motion.register({ id = 'test', create = function() end })
 
-    eq(6, #ids())
+    eq(5, #ids())
   end)
 end)

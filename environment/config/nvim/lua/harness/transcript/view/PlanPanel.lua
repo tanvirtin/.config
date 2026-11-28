@@ -1,11 +1,14 @@
 local lazy = require('core.lazy')
 
-local glitch = lazy('ui.glitch')
+local hl = lazy('ui.hl')
+local tone = lazy('ui.tone')
 local Timer = lazy('core.Timer')
-local design = lazy('ui.design')
+local motion = lazy('ui.motion')
 local Object = lazy('core.Object')
+local layer = lazy('ui.design.layer')
 local settings = lazy('harness.settings')
 local Element = lazy('ui.elements.Element')
+local Buffer = require('core.editor.Buffer')
 local theme = lazy('harness.transcript.theme')
 local EVENT = require('harness.types.events').KIND
 local Block = lazy('harness.transcript.model.Block')
@@ -14,7 +17,7 @@ local plan_summary = lazy('harness.transcript.model.plan_summary')
 local PlanPanel = Object:extend()
 
 PlanPanel.ZINDEX = 40
-PlanPanel.STATIC = 'light'
+PlanPanel.PULSE = Buffer.namespace('harness.plan.pulse')
 
 function PlanPanel:constructor(animator)
   return {
@@ -81,9 +84,10 @@ function PlanPanel:_plot(window, summary)
 end
 
 function PlanPanel:_mount(window, summary)
+  self.plotted = self:_plot(window, summary)
   self.element = Element({
     window_mode = 'floating',
-    win_plot = self:_plot(window, summary),
+    win_plot = self.plotted,
     buf_options = { modifiable = false, buflisted = false, bufhidden = 'wipe' },
     win_options = { winhl = 'Normal:UiNormal,FloatBorder:UiMuted', wrap = false },
     surface = { elevation = 'raised' },
@@ -148,8 +152,9 @@ function PlanPanel:_step(now)
 
   local ms = settings.transcript:get('flash_ms')
   local alive = {}
+  local buffer = self.element:get_buffer()
 
-  self:_paint(self.summary)
+  buffer:clear_namespace(PlanPanel.PULSE)
 
   for index, started in pairs(self.flashes) do
     local progress = (now - started) / ms
@@ -157,16 +162,10 @@ function PlanPanel:_step(now)
     if progress < 1 then
       local line = self.summary.lines[index + 1] or ''
 
-      self.element:place_extmark_text({
-        text = glitch.scramble(
-          line,
-          design.static.density(PlanPanel.STATIC, (1 - progress) ^ 2),
-          design.static.seed(now) + index
-        ),
-        hl = 'UiAccent',
-        row = index,
-        col = 0,
-        pos = 'overlay',
+      buffer:set_extmark(PlanPanel.PULSE, index, 0, {
+        end_col = #line,
+        hl_group = tone.flash(tone.ACCENT, motion.steps(hl.FLASH_STEPS, motion.ease.out_cubic(progress))),
+        priority = layer.of('effect'),
       })
       alive[index] = started
     end
@@ -189,7 +188,12 @@ function PlanPanel:update(history, window)
   if self:is_shown() and self.anchor ~= window.win_id then self:hide() end
 
   if self:is_shown() then
-    self.element:set_config(self:_plot(window, summary))
+    local plotted = self:_plot(window, summary)
+
+    if not vim.deep_equal(plotted, self.plotted) then
+      self.plotted = plotted
+      self.element:set_config(plotted)
+    end
   else
     self:_mount(window, summary)
   end
@@ -203,7 +207,7 @@ end
 function PlanPanel:hide()
   if self.element then self.element:unmount() end
 
-  self.element, self.anchor, self.lines, self.painted, self.summary = nil, nil, nil, false, nil
+  self.element, self.anchor, self.lines, self.painted, self.summary, self.plotted = nil, nil, nil, false, nil, nil
   self.statuses, self.flashes = nil, {}
 end
 

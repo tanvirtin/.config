@@ -1,4 +1,3 @@
-local motion = require('ui.motion')
 local markup = require('ui.markup')
 local roles = require('ui.pixel.roles')
 local indicators = require('ui.pixel.indicators')
@@ -38,6 +37,9 @@ return {
   animated = function(props)
     return props.kind ~= 'idle'
   end,
+  frames = function(props)
+    return indicators.FRAMES[props.kind] or 1, indicators.PERIOD[props.kind]
+  end,
   commands = function(props, width, height, now)
     local rgb = roles.rgb(colour(props))
 
@@ -49,7 +51,7 @@ return {
         w = width,
         h = height,
         draw = function(bitmap)
-          indicators[props.kind](bitmap, motion.loop(now), rgb)
+          indicators[props.kind](bitmap, indicators.frame(props.kind, now), rgb)
         end,
       },
     }

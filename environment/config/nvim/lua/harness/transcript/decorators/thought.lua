@@ -1,6 +1,4 @@
 local compact = require('compact')
-local glitch = require('ui.glitch')
-local design = require('ui.design')
 local MarkSpec = require('ui.MarkSpec')
 local layer = require('ui.design.layer')
 local glyph = require('ui.design.glyph')
@@ -13,7 +11,6 @@ local GIST = 72
 local BODY_PRIORITY = layer.of('body')
 local THOUGHT_TAIL = 3
 local FADES = { 'UiThoughtFade2', 'UiThoughtFade1', 'UiThought' }
-local STATIC = 'whisper'
 
 local function gist(block, ctx)
   for index = 2, #block.lines do
@@ -25,20 +22,6 @@ local function gist(block, ctx)
 
       return compact.line(text, math.min(GIST, math.max((ctx.width or GIST + 24) - 24, 12)))
     end
-  end
-end
-
-local function interference(out, block, index, ctx)
-  if theme.reduced() or not ctx.now then return end
-
-  local line = block.lines[index]
-  local from = #(line:match('^[%s>]*') or '')
-
-  for _, cell in ipairs(glitch.cols(line, design.static.density(STATIC), design.static.seed(ctx.now, true), from)) do
-    MarkSpec.add(out, block.start + index - 1, cell[1], {
-      virt_text = { { cell[2], FADES[1] } },
-      virt_text_pos = 'overlay',
-    }, layer.of('effect'))
   end
 end
 
@@ -72,11 +55,10 @@ return function(block, ctx)
   local out = {}
   local first = block.lines[1] or ''
   local pulsing = block.live and ctx.running
-  local icon = pulsing and theme.loader('thinking', ctx.now) or { CALLOUT.icon, CALLOUT.hl }
-  local label = pulsing and 'Thinking' or CALLOUT.label
-  local header = { { label, CALLOUT.hl } }
+  local header = pulsing and theme.shimmer('Thinking', 'Thought', ctx.now, 'UiThought')
+    or { { CALLOUT.label, CALLOUT.hl } }
 
-  if icon[1] ~= '' then table.insert(header, 1, icon) end
+  if not pulsing and CALLOUT.icon ~= '' then table.insert(header, 1, { CALLOUT.icon, CALLOUT.hl }) end
 
   MarkSpec.add(out, block.start, #(first:match('^[%s>]*') or ''), {
     virt_text = header,
@@ -101,8 +83,6 @@ return function(block, ctx)
         hl_group = group,
       }, BODY_PRIORITY)
     end
-
-    if last - 1 > visible then interference(out, block, last - visible + 1, ctx) end
   elseif last > 1 then
     MarkSpec.add(out, block.start + 1, 0, {
       end_row = block.start + last - 1,

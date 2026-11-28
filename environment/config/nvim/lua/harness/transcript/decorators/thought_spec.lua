@@ -107,7 +107,12 @@ describe('harness.transcript.decorators.thought:', function()
     local live = decorators.decorate(make(SIX, { live = true, started = 0 }), { running = true, now = 0 })
     local done = decorators.decorate(make(SIX, { started = 0, finished = 2000 }), {})
 
-    eq('Thinking', inline(live)[2][1])
+    eq(
+      'Thinking',
+      table.concat(vim.tbl_map(function(chunk)
+        return chunk[1]
+      end, inline(live)))
+    )
     eq('Thought', inline(done)[1][1])
   end)
 

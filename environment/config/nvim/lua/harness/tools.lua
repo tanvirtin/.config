@@ -6,7 +6,6 @@ local schema = lazy('nvim_mcp.schema')
 local hub = lazy('harness.session.hub')
 local store = lazy('harness.session.store')
 local tool_util = lazy('nvim_mcp.tools.util')
-local mascot = lazy('harness.transcript.mascot')
 local FleetMember = lazy('harness.transcript.model.FleetMember')
 local text_renderer = lazy('harness.transcript.model.text_renderer')
 
@@ -284,7 +283,6 @@ session_tools.TOOLS = {
 function session_tools.register(anchor)
   tools.register('session', session_tools.TOOLS)
   tool_util.set_anchor(anchor)
-  guides.set_icon(mascot.still)
   if session_tools._unsubscribe then session_tools._unsubscribe() end
 
   session_tools._unsubscribe = store.on({ 'event', 'close' }, function(session, update)

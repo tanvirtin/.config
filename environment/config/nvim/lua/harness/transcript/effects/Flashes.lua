@@ -1,7 +1,7 @@
+local hl = require('ui.hl')
 local tone = require('ui.tone')
-local glitch = require('ui.glitch')
 local Timer = require('core.Timer')
-local design = require('ui.design')
+local motion = require('ui.motion')
 local Object = require('core.Object')
 local layer = require('ui.design.layer')
 local settings = require('harness.settings')
@@ -13,9 +13,7 @@ local Flashes = Object:extend()
 
 Flashes.PRIORITY = layer.of('effect')
 Flashes.LOOKBACK = 48
-Flashes.GLITCH = Buffer.namespace('harness.flash.glitch')
-Flashes.FAILED = 'light'
-Flashes.DONE = 'whisper'
+Flashes.PULSE = Buffer.namespace('harness.flash')
 
 function Flashes:constructor(buffer, view)
   return { buffer = buffer, view = view, active = {} }
@@ -56,26 +54,21 @@ function Flashes:scan(blocks, now)
   return next(self.active) ~= nil
 end
 
-function Flashes:glitch(flash, progress, now)
+function Flashes:pulse(flash, progress)
   local line = self.buffer:get_lines(flash.row, flash.row + 1)[1] or ''
-  local failed = flash.tone == tone.ERROR
-  local seed = design.static.seed(now)
-  local density = design.static.density(failed and Flashes.FAILED or Flashes.DONE, (1 - progress) ^ 2)
-  local from = #(line:match('^[^%w]*') or '')
+  local step = motion.steps(hl.FLASH_STEPS, motion.ease.out_cubic(progress))
 
-  for _, cell in ipairs(glitch.cols(line, density, seed + flash.row, from)) do
-    self.buffer:set_extmark(Flashes.GLITCH, flash.row, cell[1], {
-      virt_text = { { cell[2], failed and 'UiError' or 'UiAccent' } },
-      virt_text_pos = 'overlay',
-      priority = Flashes.PRIORITY,
-    })
-  end
+  self.buffer:set_extmark(Flashes.PULSE, flash.row, 0, {
+    end_col = #line,
+    hl_group = tone.flash(flash.tone, step),
+    priority = Flashes.PRIORITY,
+  })
 end
 
 function Flashes:step(now)
   local ms = settings.transcript:get('flash_ms')
 
-  self.buffer:clear_namespace(Flashes.GLITCH)
+  self.buffer:clear_namespace(Flashes.PULSE)
 
   for id, flash in pairs(self.active) do
     local progress = ms > 0 and (now - flash.started) / ms or 1
@@ -83,7 +76,7 @@ function Flashes:step(now)
     if progress >= 1 then
       self.active[id] = nil
     else
-      self:glitch(flash, progress, now)
+      self:pulse(flash, progress)
     end
   end
 

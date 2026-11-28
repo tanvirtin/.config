@@ -45,10 +45,10 @@ local function listen()
 
   local group = event.augroup('ui.pixel.Backdrop')
 
+  group.on({ 'WinScrolled', 'WinResized', 'VimResized' }, function()
+    Backdrop.refresh_all()
+  end)
   group.on({
-    'WinScrolled',
-    'WinResized',
-    'VimResized',
     'WinNew',
     'WinClosed',
     'TabEnter',

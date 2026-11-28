@@ -1,7 +1,6 @@
 local lazy = require('core.lazy')
 
 local compact = require('compact')
-local Timer = require('core.Timer')
 local client = lazy('harness.client')
 local glyph = require('ui.design.glyph')
 local theme = lazy('harness.transcript.theme')
@@ -53,9 +52,7 @@ function status.text(list)
   local counts = status.summary(sessions)
   local parts = {}
 
-  if counts.running > 0 then
-    parts[#parts + 1] = theme.working_text(Timer.now()) .. ' ' .. counts.running .. ' running'
-  end
+  if counts.running > 0 then parts[#parts + 1] = theme.working_text() .. ' ' .. counts.running .. ' running' end
   if counts.agents > 0 then parts[#parts + 1] = theme.plural(counts.agents, 'agent') end
 
   local waiting = status.waiting(sessions)

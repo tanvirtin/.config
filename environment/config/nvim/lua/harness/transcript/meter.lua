@@ -1,7 +1,6 @@
 local Tile = require('ui.pixel.Tile')
 local Tiles = require('ui.pixel.Tiles')
 local Bitmap = require('ui.pixel.Bitmap')
-local static = require('ui.pixel.static')
 local catalog = require('ui.pixel.catalog')
 local indicators = require('ui.pixel.indicators')
 local highlight = require('core.editor.highlight')
@@ -62,24 +61,14 @@ end
 local function draw_ring(bitmap, command)
   local n = indicators.SPIN_GRID
   local c = (n - 1) / 2
-  local seed = floor(command.value * 100 + 0.5)
-  local full = command.value >= 0.9
 
   for y = 0, n - 1 do
     for x = 0, n - 1 do
       if indicators.on_ring(x, y) then
         local angle = math.atan2(x - c, c - y) % (2 * math.pi)
-        local filled = angle / (2 * math.pi) < command.value
-        local h = static.hash(x, y, seed)
-        local alpha
+        local alpha = angle / (2 * math.pi) < command.value and 1 or 0.2
 
-        if filled then
-          alpha = h < (full and 24 or 8) and 0.35 or 1
-        elseif h < 40 then
-          alpha = 0.2
-        end
-
-        if alpha then bitmap:rect(RING_INSET + x * 2, RING_INSET + y * 2, 2, 2, command.color, alpha) end
+        bitmap:rect(RING_INSET + x * 2, RING_INSET + y * 2, 2, 2, command.color, alpha)
       end
     end
   end

@@ -21,12 +21,12 @@ describe('harness.settings:', function()
 
   it('merges per-feature tables and hands back the rest', function()
     local rest = settings.assign({
-      transcript = { tick_ms = 50 },
+      transcript = { fade_ms = 50 },
       keymaps = { transcript = { yank = 'Y' } },
       max_running = 2,
     })
 
-    eq(50, settings.transcript:get('tick_ms'))
+    eq(50, settings.transcript:get('fade_ms'))
     eq('Y', settings.keymaps:get('transcript').yank)
     eq('gf', settings.keymaps:get('transcript').open)
     eq({ max_running = 2 }, rest)

@@ -1,8 +1,6 @@
 local hl = require('ui.hl')
 local tone = require('ui.tone')
-local glitch = require('ui.glitch')
 local motion = require('ui.motion')
-local design = require('ui.design')
 local glyph = require('ui.design.glyph')
 local settings = require('harness.settings.transcript')
 local card = require('harness.transcript.status_line.card')
@@ -12,7 +10,6 @@ local closing = { id = 'closing', order = 10, exclusive = false }
 closing.FLASH = 0.4
 closing.SQUASH = 0.75
 closing.DOT = 0.92
-closing.STATIC = 'heavy'
 
 function closing.ms()
   return settings:get('flash_ms')
@@ -50,21 +47,17 @@ local function flash(shown, progress)
   return rows
 end
 
-local function squash(shown, progress, now)
+local function squash(shown, progress)
   local t = (progress - closing.FLASH) / (closing.SQUASH - closing.FLASH)
   local count = math.max(1, math.ceil(#shown.lines * (1 - motion.ease.in_out(t))))
   local group = tone.flash(shown.tone, hl.FLASH_STEPS)
-  local seed = design.static.seed(now)
   local rows = {}
 
   for index = 1, count do
     local row = {}
 
     for _, chunk in ipairs(shown.lines[index]) do
-      row[#row + 1] = {
-        glitch.scramble(chunk[1], design.static.density(closing.STATIC, t), seed + index),
-        card.retint(chunk[2], group),
-      }
+      row[#row + 1] = { chunk[1], card.retint(chunk[2], group) }
     end
 
     rows[#rows + 1] = row
@@ -91,7 +84,7 @@ function closing.rows(shown, now)
 
   if progress >= 1 then return {} end
   if progress < closing.FLASH then return flash(shown, progress) end
-  if progress < closing.SQUASH then return squash(shown, progress, now) end
+  if progress < closing.SQUASH then return squash(shown, progress) end
 
   return line(shown, progress)
 end

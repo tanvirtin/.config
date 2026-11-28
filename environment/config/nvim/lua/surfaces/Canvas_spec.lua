@@ -1,7 +1,7 @@
 local graphics = require('core.editor.graphics')
 local surfaces = require('surfaces')
 local catalog = require('ui.pixel.catalog')
-local ticker = require('ui.pixel.ticker')
+local clock = require('ui.clock')
 local Tile = require('ui.pixel.Tile')
 
 local eq = assert.are.same
@@ -40,7 +40,7 @@ describe('surfaces.Canvas components:', function()
 
   after_each(function()
     surfaces.close_all()
-    ticker.stop()
+    clock.stop()
     Tile.drain()
     Tile.available, graphics.upload, graphics.delete, catalog.render =
       original.available, original.upload, original.delete, original.render
@@ -205,9 +205,9 @@ describe('surfaces.Canvas components:', function()
         lines = { '{@r}' },
       })
 
-      eq(1, ticker.count())
+      eq(1, clock.count())
       canvas:command('close')
-      eq(0, ticker.count())
+      eq(0, clock.count())
     end)
 
     it('renders a static bar without a ticker or a repaint timer', function()
@@ -217,7 +217,7 @@ describe('surfaces.Canvas components:', function()
         lines = { '{@b}' },
       })
 
-      eq(0, ticker.count())
+      eq(0, clock.count())
       eq(false, canvas._components.b.animated)
       eq(false, canvas._timer:is_active())
       canvas:close()
@@ -230,9 +230,9 @@ describe('surfaces.Canvas components:', function()
         lines = { '{@r}' },
       })
 
-      eq(1, ticker.count())
+      eq(1, clock.count())
       canvas:command('set', { id = 'r', props = { indeterminate = false, value = 0.5 } })
-      eq(0, ticker.count())
+      eq(0, clock.count())
       canvas:close()
     end)
   end)

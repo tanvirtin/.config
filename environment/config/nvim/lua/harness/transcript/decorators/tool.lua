@@ -29,12 +29,8 @@ local SUMMARY = {
 
 local function icon_of(block, live, waiting, ctx)
   if waiting then return { theme.loader('waiting', ctx.now) } end
-  if live then return { theme.loader('busy', ctx.now) } end
+  if live then return { theme.loader('loading', ctx.now) } end
   if block.interrupted then return { { theme.TOOL_ICONS.failed[1], 'UiMuted' } } end
-
-  local burst = theme.burst(block.id, block.finished, ctx.now, block.status == Block.STATUS.failed)
-
-  if burst then return { burst } end
 
   return { theme.TOOL_ICONS[block.status] or theme.TOOL_ICONS[Block.STATUS.pending] }
 end
@@ -100,7 +96,7 @@ local function tail_of(block, ctx, live, waiting)
   end
 
   if waiting then
-    add({ 'waiting for you', 'UiWarn' })
+    add({ 'waiting for you', theme.breath('Warn', ctx.now, 'UiWarn') })
   elseif live and not block.nested and block.started and ctx.now then
     local elapsed = theme.duration(ctx.now - block.started)
     if elapsed then add({ elapsed, 'UiMuted' }) end
@@ -135,7 +131,9 @@ return function(block, ctx)
   local surface = block.category == Block.CATEGORY.execute and 'UiTerminal' or 'UiSurface'
 
   MarkSpec.add(out, row, 0, { end_col = math.min(hidden, #block.lines[1]), conceal = '', line_hl_group = surface })
-  local head_chunks = vim.list_extend(vim.list_slice(icon), { { verb, 'UiToolName' } })
+  local named = live and not waiting and theme.shimmer(verb, 'Accent', ctx.now, 'UiToolName')
+    or { { verb, 'UiToolName' } }
+  local head_chunks = vim.list_extend(vim.list_slice(icon), named)
 
   MarkSpec.add(out, row, 0, { virt_text = head_chunks, virt_text_pos = 'inline' })
 

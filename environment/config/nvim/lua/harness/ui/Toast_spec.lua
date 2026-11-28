@@ -1,7 +1,7 @@
 local Tile = require('ui.pixel.Tile')
 local Toast = require('harness.ui.Toast')
 local graphics = require('core.editor.graphics')
-local ticker = require('ui.pixel.ticker')
+local clock = require('ui.clock')
 local theme_settings = require('harness.settings.theme')
 
 local eq = assert.are.same
@@ -99,7 +99,7 @@ describe('harness.ui.Toast:', function()
     after_each(function()
       Toast.dismiss()
       reduce(false)
-      ticker.stop()
+      clock.stop()
       Tile.drain()
       Tile.available, graphics.upload, graphics.delete = original.available, original.upload, original.delete
     end)
@@ -125,12 +125,24 @@ describe('harness.ui.Toast:', function()
       eq(#line - Toast.RING_COLS - 1, found[1][3])
     end)
 
-    it('frees its image as soon as it is dismissed', function()
+    it('stops its ring as soon as it is dismissed', function()
       Toast.show('bye')
-      eq(0, deleted)
+      assert.is_true(clock.count() > 0)
 
       Toast.dismiss()
-      eq(1, deleted)
+      eq(0, clock.count())
+      eq(0, deleted)
+    end)
+
+    it('turns its ring by moving the mark to the next baked frame', function()
+      local window = Toast.show('turn')
+      local first = rings(window)[1][4].virt_text[1][2]
+
+      vim.wait(1000, function()
+        return rings(window)[1] and rings(window)[1][4].virt_text[1][2] ~= first
+      end, 20)
+
+      assert.is_true(rings(window)[1][4].virt_text[1][2] ~= first)
     end)
 
     it('is exactly as before under reduced motion', function()

@@ -26,7 +26,7 @@ describe('harness.transcript.effects.Flashes:', function()
   end
 
   local function cells()
-    return buffer:get_extmarks(Flashes.GLITCH, 0, -1, { details = true })
+    return buffer:get_extmarks(Flashes.PULSE, 0, -1, { details = true })
   end
 
   local function rows()
@@ -48,24 +48,21 @@ describe('harness.transcript.effects.Flashes:', function()
     eq(false, Flashes(buffer):scan({ tool({}) }, 5000))
   end)
 
-  it(
-    'breaks the summary of a turn that just ended into static, in the error tone when it did not end cleanly',
-    function()
-      buffer:set_lines({ 'a', 'b', 'done in 12s' })
-      flashes:scan({ { kind = Block.KIND.stop, start = 2, reason = 'end_turn', finished = 1000 } }, 1000)
-      flashes:step(1000)
+  it('pulses a turn summary in the accent, and records the error tone when it did not end cleanly', function()
+    buffer:set_lines({ 'a', 'b', 'done in 12s' })
+    flashes:scan({ { kind = Block.KIND.stop, start = 2, reason = 'end_turn', finished = 1000 } }, 1000)
+    flashes:step(1000)
 
-      eq({ 2 }, rows())
-      eq('UiAccent', cells()[1][4].virt_text[1][2])
+    eq({ 2 }, rows())
+    assert.is_truthy(cells()[1][4].hl_group:match('^UiFlashAccent'))
 
-      local failed = Flashes(buffer)
+    local failed = Flashes(buffer)
 
-      failed:scan({ { kind = Block.KIND.stop, start = 0, reason = 'max_tokens', finished = 1000 } }, 1000)
-      eq('Error', failed.active['stop:0'].tone)
-    end
-  )
+    failed:scan({ { kind = Block.KIND.stop, start = 0, reason = 'max_tokens', finished = 1000 } }, 1000)
+    eq('Error', failed.active['stop:0'].tone)
+  end)
 
-  it('covers a finished row in static that clears, heavier and red when it failed, and then leaves it clean', function()
+  it('pulses a finished row and then leaves it clean, in the error tone when it failed', function()
     buffer:set_lines({ 'a', '-> Bash make test passed with flying colours', 'c' })
 
     local ms = require('harness.settings').transcript:get('flash_ms')
@@ -73,14 +70,12 @@ describe('harness.transcript.effects.Flashes:', function()
     flashes:scan({ tool({ start = 1, finished = 1000 }) }, 1000)
     eq(true, flashes:step(1000))
 
-    local early = #cells()
+    local early = cells()[1][4].hl_group
 
-    assert.is_true(early > 0)
-    eq('overlay', cells()[1][4].virt_text_pos)
-    assert.is_true(cells()[1][3] >= 3)
+    assert.is_truthy(early:match('^UiFlashAccent'))
 
     flashes:step(1000 + ms * 0.7)
-    assert.is_true(#cells() < early)
+    assert.is_true(cells()[1][4].hl_group ~= early)
 
     eq(false, flashes:step(1000 + ms))
     eq({}, cells())
@@ -90,7 +85,7 @@ describe('harness.transcript.effects.Flashes:', function()
     failed:scan({ tool({ id = 'f', start = 1, finished = 1000, status = Block.STATUS.failed }) }, 1000)
     failed:step(1000)
 
-    eq('UiError', cells()[1][4].virt_text[1][2])
+    assert.is_truthy(cells()[1][4].hl_group:match('^UiFlashError'))
   end)
 
   it('follows the block when the document moves it', function()

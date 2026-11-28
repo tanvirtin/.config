@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local vgit = lazy('harness.vgit')
+local clock = require('ui.clock')
 local Timer = require('core.Timer')
 local event = require('core.event')
 local asks = require('harness.asks')
@@ -86,11 +87,14 @@ function TranscriptView:constructor(session, opts)
   pcall(buffer.set_name, buffer, TranscriptView.buffer_name(session))
 
   local document = Document(buffer.bufnr):attach()
+  local view
   local animator = Animator(function(err)
     console.notify_now('Harness: the transcript stopped animating: ' .. tostring(err), 'warn')
+  end, function()
+    return view:is_shown()
   end)
 
-  local view = {
+  view = {
     session = session,
     buffer = buffer,
     bufnr = buffer.bufnr,
@@ -99,7 +103,8 @@ function TranscriptView:constructor(session, opts)
     display = opts.display,
     source_win = opts.source_win,
     source_buf = opts.source_buf,
-    timer = Timer(),
+    beat_key = 'harness.transcript.' .. buffer.bufnr,
+    live = false,
     pacer = Timer(),
     animator = animator,
     plan = PlanPanel(animator),
@@ -134,6 +139,14 @@ end
 
 function TranscriptView:is_visible()
   return #self:windows() > 0
+end
+
+function TranscriptView:is_shown()
+  for _, window in ipairs(self:windows()) do
+    if window:is_shown() then return true end
+  end
+
+  return false
 end
 
 function TranscriptView:sticky(window)
@@ -336,11 +349,9 @@ function TranscriptView:render()
 
   self:update_plan()
 
-  if (state.running or state.loading or next(state.active)) and not self.timer:is_active() then
-    self.timer:every(settings.transcript:get('tick_ms'), function()
-      self:tick()
-    end)
-  end
+  if state.running or state.loading or next(state.active) then self.live = true end
+
+  self:resume()
 
   self.cost = Timer.now() - self.rendered
 end
@@ -451,18 +462,52 @@ function TranscriptView:hold_end()
   self:sync()
 end
 
+function TranscriptView:resume()
+  if self.disposed or clock.has(self.beat_key) or not self:is_shown() then return end
+
+  clock.add(self.beat_key, function()
+    if self.disposed or not self:is_shown() then
+      self:pause()
+
+      return false
+    end
+
+    self:beat()
+
+    return true
+  end, {
+    rate = clock.RATE.step,
+    on_error = function(err)
+      self.live = false
+      console.notify_now('Harness: the transcript stopped animating: ' .. tostring(err), 'warn')
+    end,
+  })
+end
+
+function TranscriptView:pause()
+  clock.remove(self.beat_key)
+end
+
+function TranscriptView:ticking()
+  return self.live and clock.has(self.beat_key)
+end
+
+function TranscriptView:beat()
+  if self.live then return self:_step() end
+
+  self:watch()
+end
+
 function TranscriptView:_step()
-  if not self.buffer:is_valid() then return self.timer:stop() end
+  if not self.buffer:is_valid() then
+    self.live = false
+    return
+  end
 
   local active = self:active_now()
 
-  if
-    not self.session:running()
-    and not self.session:loading()
-    and not next(active)
-    and not theme.waning(self.document)
-  then
-    self.timer:stop()
+  if not self.session:running() and not self.session:loading() and not next(active) then
+    self.live = false
     return self:render()
   end
 
@@ -480,7 +525,7 @@ function TranscriptView:tick()
   local ok, err = pcall(self._step, self)
 
   if not ok then
-    self.timer:stop()
+    self.live = false
     console.notify_now('Harness: the transcript stopped animating: ' .. tostring(err), 'warn')
   end
 end
@@ -544,6 +589,7 @@ end
 
 function TranscriptView:on_show()
   self.buffer:set_option('buflisted', true)
+  self:resume()
   self:style(Window.get_current())
 
   if self.document:stale() then
@@ -777,6 +823,7 @@ function TranscriptView:mount(callbacks)
     if win_id then self.following:forget(win_id) end
   end)
   self.group.on({ 'WinResized', 'TabEnter' }, function()
+    self:resume()
     self.document:resize()
     self:sync()
     self:update_plan()
@@ -796,7 +843,11 @@ function TranscriptView:mount(callbacks)
     self.following:observe_all(self:windows())
 
     Timer.schedule(function()
-      if not self.disposed then self:update_plan() end
+      if self.disposed then return end
+
+      self:update_plan()
+
+      if not self:is_shown() then self:pause() end
     end)
   end, { buffer = self.buffer })
   self.group.on('BufEnter', function()
@@ -812,10 +863,6 @@ function TranscriptView:mount(callbacks)
       return self.buffer:is_valid() and self:is_visible()
     end,
   })
-
-  self.watcher = Timer():every(settings.transcript:get('watch_ms'), function()
-    if not self.disposed and self:is_visible() then self:watch() end
-  end)
 
   self:render()
 
@@ -833,10 +880,9 @@ function TranscriptView:dispose()
 
   client.unfollow(self.session)
   self.plan:hide()
-  self.timer:close()
+  self:pause()
   self.pacer:close()
   self.animator:close()
-  if self.watcher then self.watcher:close() end
 
   if self.group then self.group.dispose() end
 

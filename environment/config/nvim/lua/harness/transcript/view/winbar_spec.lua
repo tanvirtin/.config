@@ -104,11 +104,10 @@ describe('harness.transcript.view.winbar:', function()
 
   it('shows running and closed states', function()
     local running = winbar.transcript(session({ state = 'running' }))
+    local group, frame = running:match('%%#([^#]+)#([^%%]-) %%#UiAccent#running')
 
-    local frames = require('ui.pixel.indicators').GLYPHS.busy
-    local frame = running:match('%%#UiAccent#([^%%]-) %%#UiAccent#running')
-
-    assert.truthy(vim.tbl_contains(frames, frame))
+    eq(require('ui.design.glyph').STATUS.current, frame)
+    assert.truthy(group:match('^UiBreathRunning%d$'))
     assert.truthy(winbar.transcript(session({ state = 'closed' })):find('○ closed', 1, true))
   end)
 

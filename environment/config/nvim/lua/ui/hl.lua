@@ -4,7 +4,11 @@ local palette = require('ui.design.color')
 
 local hl = {}
 
-hl.FLASH_STEPS = 8
+hl.FLASH_STEPS = palette.RAMP.pulse.steps
+hl.SHIMMER_STEPS = palette.RAMP.shimmer.steps
+hl.BREATH_STEPS = palette.RAMP.breath.steps
+hl.BREATH_FLOOR = palette.RAMP.breath.floor
+hl.EASE_STEPS = palette.RAMP.tint.steps
 hl.FADE_STEPS = 6
 hl.FADE_FLOOR = palette.MIX.fade
 hl.THOUGHT = palette.MIX.thought
@@ -71,6 +75,12 @@ function hl.blend(fg, bg, alpha)
   end
 
   return out
+end
+
+local function thought_tint()
+  local foreground, background = color('Normal', 'fg'), color('Normal', 'bg')
+
+  return foreground and background and hl.blend(foreground, background, hl.THOUGHT) or nil
 end
 
 local function luminance(rgb)
@@ -203,11 +213,11 @@ hl.COMPUTED = {
   end,
   UiRailMuted = rail('UiMuted', 'Comment'),
   UiThought = function()
-    local foreground, background = color('Normal', 'fg'), color('Normal', 'bg')
+    local tint = thought_tint()
 
-    if not foreground or not background then return { link = 'Comment' } end
+    if not tint then return { link = 'Comment' } end
 
-    return { fg = hl.blend(foreground, background, hl.THOUGHT) }
+    return { fg = tint }
   end,
   UiMarkdownCode = shade(SURFACE, 'ColorColumn'),
   UiToolOutput = function()
@@ -338,6 +348,85 @@ for _, name in ipairs(tone.ALL) do
   end
 end
 
+hl.SHIMMER_TINTS = {}
+
+for _, name in ipairs(tone.ALL) do
+  hl.SHIMMER_TINTS[name] = foreground_of(tone.SOURCE[name], role(palette.RAMP.shimmer.to))
+end
+
+hl.SHIMMER_TINTS.Thought = function()
+  return color('Normal', 'fg')
+end
+
+local function shimmer_rest(tint)
+  if tint ~= 'Thought' then return color(role(palette.RAMP.shimmer.from), 'fg') end
+
+  return thought_tint()
+end
+
+for tint, peak_of in pairs(hl.SHIMMER_TINTS) do
+  local middle = (hl.SHIMMER_STEPS + 1) / 2
+
+  for i = 1, hl.SHIMMER_STEPS do
+    hl.COMPUTED['UiShimmer' .. tint .. i] = function()
+      local peak, rest = peak_of(), shimmer_rest(tint)
+
+      if not peak or not rest then return { link = tint == 'Thought' and 'UiThought' or 'UiMuted' } end
+
+      return { fg = hl.blend(peak, rest, 1 - math.abs(i - middle) / (middle - 1)) }
+    end
+  end
+end
+
+hl.BREATH_TINTS = {}
+
+for _, name in ipairs(tone.ALL) do
+  hl.BREATH_TINTS[name] = foreground_of(tone.SOURCE[name])
+end
+
+hl.BREATH_TINTS.Thought = thought_tint
+
+local function breath_link(tint)
+  return tone.SOURCE[tint] or (tint == 'Thought' and 'UiThought') or 'UiMuted'
+end
+
+for tint, peak_of in pairs(hl.BREATH_TINTS) do
+  for i = 1, hl.BREATH_STEPS do
+    hl.COMPUTED['UiBreath' .. tint .. i] = function()
+      local peak, background = peak_of(), color('Normal', 'bg')
+
+      if not peak or not background then return { link = breath_link(tint) } end
+
+      local wave = 0.5 + 0.5 * math.cos(2 * math.pi * (i - 1) / hl.BREATH_STEPS)
+
+      return { fg = hl.blend(peak, background, hl.BREATH_FLOOR + (1 - hl.BREATH_FLOOR) * wave) }
+    end
+  end
+end
+
+for i = 1, hl.BREATH_STEPS do
+  hl.COMPUTED['UiBreathRunning' .. i] = function()
+    local peak, rest = color('UiToolDone', 'fg'), color('UiMuted', 'fg')
+
+    if not peak or not rest then return { link = 'UiToolDone' } end
+
+    local wave = 0.5 + 0.5 * math.cos(2 * math.pi * (i - 1) / hl.BREATH_STEPS)
+
+    return { fg = hl.blend(peak, rest, wave) }
+  end
+end
+
+for i = 1, hl.EASE_STEPS do
+  hl.COMPUTED['UiSelectedEase' .. i] = function()
+    local selected = color(role('element.selected'), 'bg')
+    local background = color(role('surface.background'), 'bg') or color('Normal', 'bg')
+
+    if not selected or not background then return { link = 'UiSelected' } end
+
+    return { bg = hl.blend(selected, background, i / (hl.EASE_STEPS + 1)) }
+  end
+end
+
 for n = 0, 15 do
   hl.COMPUTED['UiAnsi' .. n] = ansi(n)
 end
@@ -414,6 +503,10 @@ function hl.define()
   end
 
   lift()
+
+  for group, spec in pairs(overrides) do
+    if hl.GROUPS[group] then apply(group, spec) end
+  end
 
   for group, compute in pairs(hl.COMPUTED) do
     highlight.set(group, compute())

@@ -84,7 +84,7 @@ describe('ui.pixel.Tiles:', function()
     eq(2, tiles:count())
   end)
 
-  it('releases every tile, frees their images and empties the set', function()
+  it('releases every tile and empties the set, leaving their pictures on screen', function()
     local tiles = Tiles()
 
     tiles:add(1, 1, { { kind = 'rectangle', x = 0, y = 0, w = 4, h = 4, color = RED } })
@@ -92,7 +92,7 @@ describe('ui.pixel.Tiles:', function()
     tiles:release()
 
     eq(0, tiles:count())
-    eq(2, #deleted)
+    eq(0, #deleted)
   end)
 
   it('releases safely when called twice', function()
@@ -103,6 +103,6 @@ describe('ui.pixel.Tiles:', function()
     tiles:release()
 
     eq(0, tiles:count())
-    eq(1, #deleted)
+    eq(0, #deleted)
   end)
 end)

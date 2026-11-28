@@ -4,6 +4,7 @@ local Tile = require('ui.pixel.Tile')
 local paint = require('ui.pixel.paint')
 local Tiles = require('ui.pixel.Tiles')
 local Animation = require('ui.pixel.Animation')
+local tokens = require('ui.design.motion')
 
 local max = math.max
 
@@ -73,6 +74,13 @@ function catalog.resolve(name, props)
   return resolved
 end
 
+function catalog.frames(component, props)
+  if component.frames then return component.frames(props) end
+  if props.period_ms then return math.max(1, math.ceil(props.period_ms / tokens.STEP_MS)), props.period_ms end
+
+  return 1, nil
+end
+
 function catalog.animation(name, props)
   local component = catalog.get(name)
 
@@ -82,13 +90,16 @@ function catalog.animation(name, props)
 
   local resolved = catalog.resolve(name, props)
   local cols, rows = component.size(resolved)
+  local frames, period = catalog.frames(component, resolved)
   local animation
 
   animation = Animation({
     cols = cols,
     rows = rows,
-    draw = function(bitmap, now)
-      paint.run(bitmap, component.commands(animation.props, bitmap.width, bitmap.height, now))
+    frames = frames,
+    period_ms = period,
+    draw = function(bitmap, index)
+      paint.run(bitmap, component.commands(animation.props, bitmap.width, bitmap.height, animation:at(index)))
     end,
   })
   animation.props = resolved
@@ -102,7 +113,10 @@ function catalog.animation(name, props)
       self.cols, self.rows = next_cols, next_rows
     end
 
+    if not vim.deep_equal(next_props, self.props) then self:invalidate() end
+
     self.props = next_props
+    self.frames, self.period_ms = catalog.frames(component, next_props)
 
     return self
   end

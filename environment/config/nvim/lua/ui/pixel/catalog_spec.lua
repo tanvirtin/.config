@@ -1,7 +1,7 @@
 local Timer = require('core.Timer')
 local Tile = require('ui.pixel.Tile')
 local graphics = require('core.editor.graphics')
-local ticker = require('ui.pixel.ticker')
+local clock = require('ui.clock')
 local catalog = require('ui.pixel.catalog')
 
 local eq = assert.are.same
@@ -64,7 +64,7 @@ describe('ui.pixel.catalog:', function()
   end)
 
   after_each(function()
-    ticker.stop()
+    clock.stop()
     Tile.drain()
     package.loaded[FAKE] = nil
     catalog.NAMES = original.names
@@ -126,7 +126,7 @@ describe('ui.pixel.catalog:', function()
     local animation = catalog.animation('bar', {})
 
     eq(nil, animation:chunks())
-    eq(0, ticker.count())
+    eq(0, clock.count())
   end)
 
   it('shows an animation as one chunk as wide as its cols', function()
@@ -165,7 +165,7 @@ describe('ui.pixel.catalog:', function()
     rendered.release()
   end)
 
-  it('frees the images of a render when it is released', function()
+  it('keeps the picture of a released render on screen until the cache needs the room', function()
     local deleted = {}
 
     graphics.delete = function(id)
@@ -175,19 +175,18 @@ describe('ui.pixel.catalog:', function()
     local rendered = catalog.render('bar', {})
 
     rendered.release()
-    eq(1, #deleted)
     rendered.release()
-    eq(1, #deleted)
+    eq(0, #deleted)
   end)
 
-  it('gives the component the resolved props, the pixel size and the frame time when it paints', function()
+  it('gives the component the resolved props, the pixel size and the time of the frame it bakes', function()
     local animation = catalog.animation('fake', { level = 2, label = 'hi' })
 
     animation:chunks()
 
     eq(1, #calls)
     eq({ level = 2, label = 'hi' }, calls[1].props)
-    eq({ 32, 32, 42 }, { calls[1].width, calls[1].height, calls[1].now })
+    eq({ 32, 32, 0 }, { calls[1].width, calls[1].height, calls[1].now })
     eq(animation.props, calls[1].props)
   end)
 

@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local View = lazy('ui.View')
+local clock = lazy('ui.clock')
 local Timer = lazy('core.Timer')
 local event = lazy('core.event')
 local async = lazy('harness.async')
@@ -180,6 +181,8 @@ end
 
 local SessionPicker = Surface:extend()
 
+SessionPicker.REFRESH_MS = 400
+
 for _, part in ipairs({
   require('harness.picker.rows'),
   require('harness.picker.detail'),
@@ -216,12 +219,8 @@ function SessionPicker:constructor(opts)
   instance._rows_at = {}
   instance._drawn = nil
   instance._detail_drawn = nil
-  instance._tune = nil
-  instance._tuner = nil
   instance._loading = nil
-  instance._loader = nil
   instance._listing = nil
-  instance._lister = nil
 
   return instance
 end
@@ -240,16 +239,11 @@ function SessionPicker:open()
   self._view:_render({ component = self._body, mode = 'popup' })
   self:set_state('ready')
 
-  self._timer = Timer()
-  self._timer:every(400, function()
-    if not self:is_open() then
-      self._timer:close()
-      if self.state ~= 'closed' then self:set_state('closed') end
-      return
-    end
-
-    self:refresh()
-  end)
+  self._beat = 'harness.picker.SessionPicker:' .. tostring(self)
+  self._next_refresh = Timer.now() + SessionPicker.REFRESH_MS
+  clock.add(self._beat, function(now)
+    return self:_tick(now)
+  end, { rate = clock.RATE.step })
 
   self:_begin_listing()
   self:refresh()
@@ -315,11 +309,29 @@ function SessionPicker:_resume(entry)
   return self
 end
 
+function SessionPicker:_tick(now)
+  if not self:is_open() then
+    if self.state ~= 'closed' then self:set_state('closed') end
+
+    return false
+  end
+
+  self:_check_listing(now)
+
+  if now >= self._next_refresh then
+    self._next_refresh = now + SessionPicker.REFRESH_MS
+    self:refresh()
+  else
+    self:_draw_indicators()
+  end
+
+  return true
+end
+
 function SessionPicker:close()
-  if self._timer then self._timer:close() end
-  self:_stop_tuner()
-  self:_stop_loader()
-  self:_stop_lister()
+  if self._beat then clock.remove(self._beat) end
+  self:_stop_shimmer()
+  self._listing = nil
   self:_release_badge()
   if self.state == 'closed' then return self end
 
@@ -394,7 +406,6 @@ function SessionPicker:move(direction)
   end
 
   self._selected = index
-  self:_start_tune()
   self:_draw_list()
   self:_draw_detail()
 
@@ -635,14 +646,13 @@ function SessionPicker:refresh()
   end
 
   if self._loading then
-    self:_draw_static_state()
+    self:_draw_loading_title()
   else
     self:_draw_tabs()
-    self:_draw_list()
-    self:_draw_detail()
-
-    if self._listing then self:_draw_static_state() end
   end
+
+  self:_draw_list()
+  self:_draw_detail()
 
   self:_draw_footer()
   self:_draw_count()
@@ -873,7 +883,6 @@ function SessionPicker:_bind(body)
 
     if row and row ~= self._selected and self._filtered[row] then
       self._selected = row
-      self:_start_tune()
       self:_draw_list()
       self:_draw_detail()
     end

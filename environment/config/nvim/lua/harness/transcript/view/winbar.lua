@@ -83,8 +83,9 @@ local function status(session, prompt, target)
   if session.external and client.following(session) then parts[#parts + 1] = '%#UiWarn#⇄ external  ' end
 
   if session:running() then
-    parts[#parts + 1] = render({ { theme.working_text(Timer.now()) .. ' ', theme.LOADER_GROUPS.busy } })
-      .. '%#UiAccent#running'
+    local now = Timer.now()
+
+    parts[#parts + 1] = render({ { theme.working_text() .. ' ', theme.working_group(now) } }) .. '%#UiAccent#running'
   elseif session.state == 'closed' then
     parts[#parts + 1] = '%#' .. theme.IDLE_ICON[2] .. '#' .. theme.IDLE_ICON[1] .. 'closed'
   else

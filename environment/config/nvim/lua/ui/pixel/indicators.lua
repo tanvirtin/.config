@@ -10,18 +10,17 @@ local indicators = {}
 
 indicators.KINDS = { 'busy', 'thinking', 'waiting', 'loading', 'idle', 'rail' }
 indicators.ROLES =
-  { busy = 'accent', thinking = 'UiThought', waiting = 'warn', loading = 'accent', idle = 'muted', rail = 'warn' }
+  { busy = 'UiToolDone', thinking = 'UiThought', waiting = 'warn', loading = 'accent', idle = 'muted', rail = 'warn' }
 indicators.FINISH = { done = 'added', failed = 'error' }
-indicators.LINGER_MS = tokens.DURATION.slow
+indicators.LINGER_MS = tokens.DURATION.deliberate
 indicators.FINISH_MS = tokens.DURATION.slow
 indicators.GRID = 6
 indicators.INSET = 1
-indicators.SPIN = { 0x0B, 0x19, 0x38, 0x34, 0x26, 0x07 }
 
 indicators.GLYPHS = {
   busy = { '⠋', '⠙', '⠸', '⠴', '⠦', '⠇' },
   thinking = { '⠢', '⠔', '⠑', '⠊' },
-  waiting = { '⠉', '⠒', '⠤', '⣀' },
+  waiting = { glyph.STATUS.attention },
   loading = { '⡇', '⢸' },
   idle = { glyph.DOT },
   rail = { glyph.LINE.rail },
@@ -32,100 +31,96 @@ local GRID = indicators.GRID
 local animations, statics, bursts = {}, {}, {}
 
 local function put(bitmap, x, y, rgb, alpha)
-  static.block(bitmap, x, y + indicators.INSET, rgb, alpha)
+  static.block(bitmap, x + indicators.INSET, y + indicators.INSET, rgb, alpha)
 end
 
 indicators.SPIN_GRID = 12
-indicators.SPIN_TURN = 12
 indicators.SPIN_TAIL = 0.45
+indicators.FINISH_FRAMES = math.ceil(indicators.FINISH_MS / tokens.STEP_MS)
+
+local function radius(x, y)
+  local c = (indicators.SPIN_GRID - 1) / 2
+
+  return math.sqrt((x - c) ^ 2 + (y - c) ^ 2)
+end
 
 local function ring(x, y)
+  local d = radius(x, y)
   local c = (indicators.SPIN_GRID - 1) / 2
-  local d = math.sqrt((x - c) ^ 2 + (y - c) ^ 2)
 
   return d >= c - 2 and d <= c + 0.3
 end
 
+local function disc(x, y)
+  return radius(x, y) <= (indicators.SPIN_GRID - 1) / 2 + 0.3
+end
+
 indicators.on_ring = ring
 
-local function tear(step)
-  if static.hash(step, 0, 29) >= 8 then return nil end
-
-  return static.hash(step, 1, 31) % (indicators.SPIN_GRID - 3), 1 + static.hash(step, 2, 37) % 2
+local function cycle(index, frames)
+  return ((index - 1) % frames) / frames
 end
 
-function indicators.busy(bitmap, step, rgb)
+local function spin(bitmap, turn, rgb)
   local n = indicators.SPIN_GRID
   local c = (n - 1) / 2
-  local head = (step % indicators.SPIN_TURN) / indicators.SPIN_TURN * 2 * math.pi
+  local head = turn * 2 * math.pi
   local tail = indicators.SPIN_TAIL * 2 * math.pi
-  local band, shift = tear(step)
 
   for y = 0, n - 1 do
-    local dx = band and y >= band and y < band + 3 and shift or 0
-
     for x = 0, n - 1 do
-      local h = static.hash(x, y, step)
-      local alpha
-
       if ring(x, y) then
         local behind = (head - math.atan2(y - c, x - c)) % (2 * math.pi)
+        local alpha = behind < tail and (1 - 0.85 * behind / tail) or 0.12
 
-        if behind < tail then
-          alpha = 1 - 0.85 * behind / tail
-          if h < 22 then alpha = alpha * 0.35 end
-        elseif h < (band and 45 or 14) then
-          alpha = 0.18
-        end
-      elseif h < (band and 20 or 4) then
-        alpha = 0.22
-      end
-
-      if alpha and x + dx < n then
-        static.block(bitmap, x + dx, y + 2 * indicators.INSET, rgb, alpha, static.BLOCK / 2)
+        static.block(bitmap, x + 2 * indicators.INSET, y + 2 * indicators.INSET, rgb, alpha, static.BLOCK / 2)
       end
     end
   end
 end
 
-function indicators.thinking(bitmap, step, rgb)
-  for y = 0, GRID - 1 do
-    for x = 0, GRID - 1 do
-      local h = static.hash(x, y, step)
-
-      if h < 50 then put(bitmap, x, y, rgb, 0.25 + h / 100) end
-    end
-  end
-end
-
-function indicators.waiting(bitmap, step, rgb)
-  local line = step % GRID
-
-  for y = 0, GRID - 1 do
-    for x = 0, GRID - 1 do
-      if y == line then
-        put(bitmap, x, y, rgb, 1)
-      elseif static.hash(x, y, 3) < 35 then
-        put(bitmap, x, y, rgb, 0.2)
+local function whole_disc(bitmap, rgb, alpha)
+  for y = 0, indicators.SPIN_GRID - 1 do
+    for x = 0, indicators.SPIN_GRID - 1 do
+      if disc(x, y) then
+        static.block(bitmap, x + 2 * indicators.INSET, y + 2 * indicators.INSET, rgb, alpha, static.BLOCK / 2)
       end
     end
   end
 end
 
-function indicators.loading(bitmap, step, rgb)
-  local col = step % GRID
+local function breath(index, frames)
+  return 0.35 + 0.65 * motion.breath(frames, (index - 1) % frames + 1)
+end
 
-  for y = 0, GRID - 1 do
-    for x = 0, GRID - 1 do
-      if x == col then
-        put(bitmap, x, y, rgb, 1)
-      elseif x < col and static.hash(x, y, 5) < 60 then
-        put(bitmap, x, y, rgb, 0.5)
-      elseif static.hash(x, y, step) < 20 then
-        put(bitmap, x, y, rgb, 0.2)
-      end
-    end
+indicators.FRAMES = { busy = 8, loading = 12, thinking = 8, rail = 8 }
+indicators.PERIOD = {
+  busy = tokens.PERIOD.breath,
+  loading = tokens.PERIOD.load,
+  thinking = tokens.PERIOD.breath,
+  rail = tokens.PERIOD.breath,
+}
+
+function indicators.busy(bitmap, index, rgb, fixed_color)
+  whole_disc(bitmap, rgb, fixed_color and 1 or breath(index, indicators.FRAMES.busy))
+end
+
+function indicators.thinking(bitmap, index, rgb)
+  whole_disc(bitmap, rgb, breath(index, indicators.FRAMES.thinking))
+end
+
+function indicators.waiting(bitmap, _, rgb)
+  local col = math.floor(GRID / 2)
+
+  for y = 1, GRID - 3 do
+    put(bitmap, col, y, rgb, 1)
   end
+
+  put(bitmap, col, GRID - 1, rgb, 1)
+end
+
+function indicators.loading(bitmap, index, rgb)
+  spin(bitmap, cycle(index, indicators.FRAMES.loading), rgb)
 end
 
 function indicators.idle(bitmap, _, rgb)
@@ -136,48 +131,25 @@ function indicators.idle(bitmap, _, rgb)
   end
 end
 
-function indicators.rail(bitmap, step, rgb)
+function indicators.rail(bitmap, index, rgb)
   local tall = math.floor(bitmap.height / static.BLOCK)
-  local line = step % tall
+  local alpha = breath(index, indicators.FRAMES.rail)
 
   for y = 0, tall - 1 do
     for x = 1, 2 do
-      if y == line then
-        static.block(bitmap, x, y, rgb, 1)
-      elseif static.hash(x, y, 3) < 60 then
-        static.block(bitmap, x, y, rgb, 0.25)
-      else
-        static.block(bitmap, x, y, rgb, 0.12)
-      end
+      static.block(bitmap, x, y, rgb, alpha)
     end
   end
 end
 
 function indicators.dissolve(bitmap, progress, rgb)
-  local n = indicators.SPIN_GRID
-  local fade = 1 - progress
-  local snow = math.sin(math.pi * progress) * 30
-  local at = math.floor(progress * 10)
-
-  for y = 0, n - 1 do
-    for x = 0, n - 1 do
-      local alpha
-
-      if ring(x, y) and static.hash(x, y, 11) >= progress * 100 then
-        alpha = fade
-      elseif static.hash(x, y, at) < snow then
-        alpha = 0.35 * fade
-      end
-
-      if alpha then static.block(bitmap, x, y + 2 * indicators.INSET, rgb, alpha, static.BLOCK / 2) end
-    end
-  end
+  whole_disc(bitmap, rgb, 1 - progress)
 end
 
 local SPEC = {
   busy = { cols = 2, draw = indicators.busy },
   thinking = { cols = 2, draw = indicators.thinking },
-  waiting = { cols = 2, draw = indicators.waiting },
+  waiting = { cols = 2, draw = indicators.waiting, still = true },
   loading = { cols = 2, draw = indicators.loading },
   idle = { cols = 2, draw = indicators.idle, still = true },
   rail = { cols = 1, draw = indicators.rail },
@@ -187,22 +159,27 @@ local function refuse(kind)
   error(string.format('unknown indicator %s (%s)', tostring(kind), table.concat(indicators.KINDS, ', ')), 0)
 end
 
-local function frame(spec, role)
-  if spec.still then
-    return function(bitmap)
-      spec.draw(bitmap, 0, roles.rgb(role))
-    end
-  end
+local function frame(spec, role, running)
+  return function(bitmap, index)
+    index = index or 1
+    local color = running and 'UiBreathRunning' .. index or role
 
-  return function(bitmap, now)
-    spec.draw(bitmap, motion.loop(now), roles.rgb(role))
+    spec.draw(bitmap, index, roles.rgb(color), running)
   end
 end
 
-local function draw_finish(bitmap, now, burst)
-  local progress = motion.clamp(burst:elapsed(now) / indicators.FINISH_MS)
+local function draw_finish(bitmap, index, burst)
+  local progress = (index - 1) / math.max(1, burst.frames - 1)
 
   indicators.dissolve(bitmap, progress, roles.rgb(indicators.FINISH[burst.tone]))
+end
+
+function indicators.frame(kind, now)
+  local frames = indicators.FRAMES[kind]
+
+  if not frames then return 1 end
+
+  return math.floor((now or 0) / (indicators.PERIOD[kind] / frames)) % frames + 1
 end
 
 local function prune()
@@ -222,6 +199,7 @@ function indicators.chunk(kind, role, row, rows)
   local height = kind == 'rail' and math.max(1, rows or 1) or 1
   local key = kind .. '|' .. tostring(role) .. '|' .. height
   local index = row or 1
+  local running = kind == 'busy' and role == indicators.ROLES.busy
 
   if spec.still then
     local tile = statics[key]
@@ -241,10 +219,20 @@ function indicators.chunk(kind, role, row, rows)
     animation = Animation({
       cols = spec.cols,
       rows = height,
+      frames = indicators.FRAMES[kind],
+      period_ms = indicators.PERIOD[kind],
       linger_ms = indicators.LINGER_MS,
-      draw = frame(spec, role),
+      draw = frame(spec, role, running),
     })
     animations[key] = animation
+  end
+
+  local colors = running and (roles.resolve('UiBreathRunning1') .. '|' .. roles.resolve('UiBreathRunning5'))
+    or tostring(roles.resolve(role))
+
+  if animation.colors ~= colors then
+    animation:invalidate()
+    animation.colors = colors
   end
 
   return animation:chunks(index)[1]
@@ -262,6 +250,7 @@ function indicators.finish(key, finished, now, failed)
     burst = Animation({
       cols = 2,
       started = finished,
+      frames = indicators.FINISH_FRAMES,
       duration_ms = indicators.FINISH_MS,
       linger_ms = indicators.LINGER_MS,
       draw = draw_finish,
@@ -269,9 +258,13 @@ function indicators.finish(key, finished, now, failed)
     bursts[key] = burst
   end
 
-  burst.started, burst.tone = finished, failed and 'failed' or 'done'
+  local tone = failed and 'failed' or 'done'
 
-  local chunks = burst:chunks()
+  if burst.tone ~= tone then burst:invalidate() end
+
+  burst.started, burst.tone = finished, tone
+
+  local chunks = burst:chunks(nil, now)
 
   return chunks and chunks[1]
 end

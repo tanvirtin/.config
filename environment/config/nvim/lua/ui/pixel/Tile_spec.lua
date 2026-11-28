@@ -23,12 +23,15 @@ describe('ui.pixel.Tile:', function()
   end)
 
   it('is a run of placeholder cells coloured with the id of its image', function()
-    local tile = Tile.new(3, 2)
+    local tile = Tile.new(3, 2):paint(function(bitmap)
+      bitmap:rect(0, 0, 4, 4, { 255, 0, 0 }, 1)
+    end)
     local chunks = tile:chunks(2)
 
     eq(3, vim.fn.strdisplaywidth(chunks[1][1]))
     eq(graphics.cells(3, 2)[2], chunks[1][1])
-    eq(tile.id, vim.api.nvim_get_hl(0, { name = chunks[1][2] }).fg)
+    eq(Tile.group(uploads[1].id), chunks[1][2])
+    eq(uploads[1].id, vim.api.nvim_get_hl(0, { name = chunks[1][2] }).fg)
     eq(0, vim.api.nvim_get_hl(0, { name = chunks[1][2] }).blend)
     eq({ 3 * Tile.CELL[1], 2 * Tile.CELL[2] }, { tile.bitmap.width, tile.bitmap.height })
   end)
@@ -98,19 +101,83 @@ describe('ui.pixel.Tile:', function()
     eq(2, #uploads)
   end)
 
-  it('frees the picture of a still tile once no tile shows it', function()
+  it('keeps showing the last picture of a destroyed tile, so its cells never blank', function()
     local function red(bitmap)
       bitmap:rect(0, 0, 4, 4, { 255, 0, 0 }, 1)
     end
-    local first, second = Tile.new(1, 1):paint(red), Tile.new(1, 1):paint(red)
+    local tile = Tile.new(1, 1):paint(red)
+    local group = tile:chunks(1)[1][2]
 
-    first:destroy()
+    tile:destroy()
+    tile:destroy()
+
     eq({}, deleted)
+    eq(uploads[1].id, vim.api.nvim_get_hl(0, { name = group }).fg)
+  end)
 
-    second:destroy()
-    second:destroy()
-    eq({ uploads[1].id }, deleted)
-    eq(second.id, vim.api.nvim_get_hl(0, { name = second:chunks(1)[1][2] }).fg)
+  it('defines a group once per picture, never per paint', function()
+    local highlight = require('core.editor.highlight')
+    local set = highlight.set
+    local sets = 0
+    local tile = Tile.new(1, 1)
+    local function fill(shade)
+      return function(bitmap)
+        bitmap:rect(0, 0, 4, 4, { shade, 0, 0 }, 1)
+      end
+    end
+
+    highlight.set = function(...)
+      sets = sets + 1
+      return set(...)
+    end
+
+    for _ = 1, 5 do
+      tile:paint(fill(10)):paint(fill(20))
+    end
+
+    highlight.set = set
+
+    eq(2, sets)
+  end)
+
+  it('bakes a run of frames, one image each, and shows any of them by id', function()
+    local tile = Tile.new(1, 1)
+    local ids = tile:bake(3, function(bitmap, index)
+      bitmap:rect(0, 0, 4, 4, { index, 0, 0 }, 1)
+    end)
+
+    eq(3, #uploads)
+    eq({ uploads[1].id, uploads[2].id, uploads[3].id }, ids)
+    eq(Tile.group(ids[2]), tile:chunks(1, nil, ids[2])[1][2])
+  end)
+
+  it('never evicts a frame a tile has baked', function()
+    local frames = Tile.FRAMES
+    local tile = Tile.new(1, 1)
+    local ids = tile:bake(2, function(bitmap, index)
+      bitmap:rect(0, 0, 4, 4, { index, 0, 0 }, 1)
+    end)
+
+    Tile.FRAMES = 2
+    Tile.new(1, 1):paint(function(bitmap)
+      bitmap:rect(0, 0, 4, 4, { 99, 0, 0 }, 1)
+    end)
+    Tile.FRAMES = frames
+
+    eq({}, deleted)
+    eq(2, #ids)
+  end)
+
+  it('redefines every picture group when the colour scheme changes', function()
+    local tile = Tile.new(1, 1):paint(function(bitmap)
+      bitmap:rect(0, 0, 4, 4, { 255, 0, 0 }, 1)
+    end)
+    local group = tile:chunks(1)[1][2]
+
+    vim.cmd('highlight clear')
+    vim.api.nvim_exec_autocmds('ColorScheme', {})
+
+    eq(uploads[1].id, vim.api.nvim_get_hl(0, { name = group }).fg)
   end)
 
   it('keeps the frames of an animated tile for the next run that draws them', function()

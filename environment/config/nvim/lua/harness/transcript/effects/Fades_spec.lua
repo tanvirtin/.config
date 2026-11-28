@@ -94,27 +94,7 @@ describe('harness.transcript.effects.Fades:', function()
     eq({ { 1, 3, 'UiThoughtStream1' } }, marks())
   end)
 
-  it('tunes a streamed thought in out of static, then leaves the text clear', function()
-    buffer:set_lines({ '> [!thought]', '> planning the next careful step', 'c', 'd' })
-    fades = Fades(buffer, view_of('thought'))
-
-    fades:touch(1, 1, 1000)
-    fades:step(1000)
-
-    local early = details(true)
-
-    assert.is_true(#early > 0)
-
-    for _, mark in ipairs(early) do
-      eq(1, mark[2])
-      assert.is_true(mark[3] >= 2)
-    end
-
-    fades:step(1100)
-    eq({}, details(true))
-  end)
-
-  it('keeps plain message text free of static while it fades in', function()
+  it('keeps plain message text free of overlays while it fades in', function()
     buffer:set_lines({ 'a', 'planning the next careful step', 'c', 'd' })
 
     fades:touch(1, 1, 1000)

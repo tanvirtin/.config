@@ -416,7 +416,7 @@ describe('harness.transcript.view:', function()
       session:_emit(events.prompt('go'))
       session:_emit({ kind = 'tool_call', id = 't1', name = 'Bash', status = 'pending', diffs = {} })
 
-      local ok, err = pcall(vim.wait, require('harness.settings.transcript'):get('tick_ms') * 4, function()
+      local ok, err = pcall(vim.wait, require('ui.clock').STEP_MS * 4, function()
         return false
       end)
 
@@ -425,7 +425,7 @@ describe('harness.transcript.view:', function()
 
       session.state = 'idle'
       session:_emit(events.stop('end_turn'))
-      vim.wait(require('harness.settings.transcript'):get('tick_ms') * 3, function()
+      vim.wait(require('ui.clock').STEP_MS * 3, function()
         return status() == 0
       end)
 

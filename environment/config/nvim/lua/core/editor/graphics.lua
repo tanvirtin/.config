@@ -85,11 +85,11 @@ function graphics.sequence(id, bytes, width, height, place, replaced)
   )
 
   return table.concat({
-    '\27[?2026h\0277',
+    '\0277',
     string.format('\27[%d;%dH', place.row, place.col),
     apc(control, file(bytes)),
     replaced and apc(string.format('a=d,d=I,i=%d,q=2', replaced)) or '',
-    '\0278\27[?2026l',
+    '\0278',
   })
 end
 

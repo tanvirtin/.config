@@ -12,6 +12,12 @@ motion.DURATION = {
   deliberate = 800,
 }
 
+motion.PERIOD = {
+  load = 1200,
+  breath = 2400,
+  shimmer = 1600,
+}
+
 motion.EASING = {
   standard = 'out_cubic',
   emphasized = 'in_out',

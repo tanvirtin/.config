@@ -4,7 +4,7 @@ local Tile = require('ui.pixel.Tile')
 local agent = require('harness.agent')
 local async = require('harness.async')
 local graphics = require('core.editor.graphics')
-local ticker = require('ui.pixel.ticker')
+local clock = require('ui.clock')
 local indicators = require('ui.pixel.indicators')
 local jsonrpc = require('harness.servers.acp.jsonrpc')
 local SessionPicker = require('harness.picker.SessionPicker')
@@ -79,6 +79,9 @@ end
 
 local function glitches(element)
   local namespace = vim.api.nvim_get_namespaces()['harness.session_picker.glitch']
+
+  if not namespace then return {} end
+
   local buffer = element:get_buffer()
   local marks = vim.api.nvim_buf_get_extmarks(buffer.bufnr, namespace, 0, -1, { details = true })
 
@@ -114,7 +117,7 @@ describe('harness.picker.SessionPicker:', function()
 
   after_each(function()
     indicators.stop()
-    ticker.stop()
+    clock.stop()
     Tile.drain()
     Tile.available, graphics.upload, graphics.delete = original.available, original.upload, original.delete
     agent.names = agent_names
@@ -339,7 +342,7 @@ describe('harness.picker.SessionPicker:', function()
     eq(0, writes)
   end)
 
-  it('tunes the selected label in out of static as the selection moves, then settles', function()
+  it('moves the selection immediately, without static overlays', function()
     hub.start({ dir = '/w' }):wait()
 
     local picker = open()
@@ -351,13 +354,7 @@ describe('harness.picker.SessionPicker:', function()
       return mark.pos == 'overlay' and mark.texts[1][1]:find('[░▒▓▚▞]') ~= nil
     end, placed)
 
-    assert.is_true(#flickers > 0)
-
-    vim.wait(400, function()
-      return picker._tune == nil
-    end, 20)
-
-    eq(nil, picker._tune)
+    eq(0, #flickers)
   end)
 
   it('keeps autocompletion out of its search line', function()
@@ -366,7 +363,7 @@ describe('harness.picker.SessionPicker:', function()
     eq(false, vim.b[picker._body.elements.input:get_buffer().bufnr].completion)
   end)
 
-  it('gives up on the listing static when an agent never answers', function()
+  it('gives up on listing when an agent never answers', function()
     local picker = SessionPicker.launch({ dir = '/w' })
 
     picker._listing.pending = 99
@@ -377,22 +374,16 @@ describe('harness.picker.SessionPicker:', function()
     end)
 
     eq(nil, picker._listing)
-    eq(nil, picker._lister)
   end)
 
-  it('glitches the rows while it lists the stored sessions', function()
+  it('lists stored sessions without static overlays', function()
     local picker = SessionPicker.launch({ dir = '/w' })
     local body = picker._body.elements
 
     assert.is_not_nil(picker._listing)
     assert.is_truthy(body.title:get_lines()[1]:find('Harness', 1, true))
     assert.is_truthy(table.concat(list_lines(picker), '\n'):find('New session', 1, true))
-
-    local flickered = vim.wait(200, function()
-      return #glitches(body.list) > 0
-    end, 10)
-
-    assert.is_true(flickered)
+    eq(0, #glitches(body.list))
 
     settle(function()
       return picker._listing == nil
@@ -403,14 +394,13 @@ describe('harness.picker.SessionPicker:', function()
     assert.is_truthy(table.concat(list_lines(picker), '\n'):find('Recent', 1, true))
   end)
 
-  it('keeps the rows glitched while a stored session loads, then opens it', function()
+  it('shows a clean loading title and row while a stored session loads, then opens it', function()
     local picker = open()
 
     picker:query('Yesterday')
     picker:select()
 
     assert.is_not_nil(picker._loading)
-    eq(true, picker._loader:is_active())
 
     local body = picker._body.elements
     local title = body.title:get_lines()[1]
@@ -418,8 +408,8 @@ describe('harness.picker.SessionPicker:', function()
     assert.is_truthy(title:find('loading', 1, true))
     assert.is_truthy(title:find('Yesterday', 1, true))
     assert.is_truthy(table.concat(list_lines(picker), '\n'):find('Yesterday', 1, true))
-    assert.is_true(#glitches(body.list) > 0)
-    assert.is_true(#glitches(body.detail) > 0)
+    eq(0, #glitches(body.list))
+    eq(0, #glitches(body.detail))
 
     picker:select()
     eq('old', picker._loading.id)
@@ -430,7 +420,6 @@ describe('harness.picker.SessionPicker:', function()
 
     eq('closed', picker.state)
     eq(nil, picker._loading)
-    eq(false, picker._loader and picker._loader:is_active() or false)
   end)
 
   it('leaves insert mode when it closes, so the transcript it opens is normal', function()
@@ -456,7 +445,7 @@ describe('harness.picker.SessionPicker:', function()
     local picker = open()
 
     assert.is_not_nil(picker._badge)
-    eq(true, picker._timer:is_active())
+    eq(true, clock.has(picker._beat))
 
     local released = false
     local release = picker._badge.release
@@ -470,6 +459,6 @@ describe('harness.picker.SessionPicker:', function()
 
     eq(true, released)
     eq(nil, picker._badge)
-    eq(false, picker._timer:is_active())
+    eq(false, clock.has(picker._beat))
   end)
 end)

@@ -73,7 +73,7 @@ function rows:_live_row(session)
     section = 'live',
     icon = icon,
     icon_hl = icon_hl,
-    indicator = { STATE_INDICATOR[status], STATE_ROLE[status] },
+    indicator = { STATE_INDICATOR[status], status == 'running' and 'UiToolDone' or STATE_ROLE[status] },
     label = session_types.label(session),
     description = table.concat({ agent_name, status, dir }, ' '),
     meta = self:_live_facts(session, status, agent_name),

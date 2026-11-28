@@ -1195,6 +1195,25 @@ describe('harness.transcript.view.TranscriptView:', function()
     view:dispose()
   end)
 
+  it('lets go of the clock while its tab is in the background, and takes it again when the tab returns', function()
+    local clock = require('ui.clock')
+    local view = TranscriptView(session):mount()
+
+    view:show_in(require('core.editor.Window').get_current())
+    eq(true, clock.has(view.beat_key))
+
+    vim.cmd('tabnew')
+    clock.step(require('core.Timer').now() + clock.STEP_MS)
+    eq(false, clock.has(view.beat_key))
+
+    vim.cmd('tabprevious')
+    eq(true, clock.has(view.beat_key))
+
+    vim.cmd('tabnext')
+    vim.cmd('tabclose')
+    view:dispose()
+  end)
+
   it('lets go of the session, its timer and its autocmds when disposed', function()
     local view = TranscriptView(session):mount()
     local group = view.group.id
@@ -1203,8 +1222,7 @@ describe('harness.transcript.view.TranscriptView:', function()
     view:dispose()
 
     eq({}, session._listeners)
-    eq(false, view.timer:is_active())
-    eq(false, view.watcher:is_active())
+    eq(false, require('ui.clock').has(view.beat_key))
     eq(false, pcall(vim.api.nvim_get_autocmds, { group = group }))
   end)
 

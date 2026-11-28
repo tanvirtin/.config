@@ -464,6 +464,10 @@ function Window:is_valid()
   return vim.api.nvim_win_is_valid(self.win_id)
 end
 
+function Window:is_shown()
+  return self:is_valid() and vim.api.nvim_win_get_tabpage(self.win_id) == vim.api.nvim_get_current_tabpage()
+end
+
 function Window:close()
   if not self:is_valid() then return self end
 

@@ -1,6 +1,7 @@
 local Tile = require('ui.pixel.Tile')
+local glyph = require('ui.design.glyph')
 local graphics = require('core.editor.graphics')
-local ticker = require('ui.pixel.ticker')
+local clock = require('ui.clock')
 local indicators = require('ui.pixel.indicators')
 local theme = require('harness.transcript.theme')
 local status_line = require('harness.transcript.status_line')
@@ -39,26 +40,23 @@ describe('harness.transcript.status_line:', function()
   it('shows the working animation, then the elapsed time while working', function()
     local lines = status_line.lines({ running = true, started = 0, label = 'Thinking' }, 5000)
 
-    eq(' ' .. working(5000, 0) .. ' · 5s · <C-c> interrupt', text(lines[2]))
+    eq(' ' .. working(5000, 0) .. ' working · 5s · <C-c> interrupt', text(lines[2]))
   end)
 
-  it('turns the running icon a glyph per step, in the accent', function()
+  it('breathes the running mark in place, through the accent ramp', function()
     local first = status_line.lines({ running = true, started = 0 }, 0)
-    local second = status_line.lines({ running = true, started = 0 }, 100)
+    local second = status_line.lines({ running = true, started = 0 }, 300)
 
-    eq({ '⠋', 'UiAccent' }, first[2][2])
-    eq({ '⠙', 'UiAccent' }, second[2][2])
+    eq({ glyph.STATUS.current, 'UiBreathRunning1' }, first[2][2])
+    eq({ glyph.STATUS.current, 'UiBreathRunning2' }, second[2][2])
   end)
 
   it('says a session is loading while the agent replays it, above prompts waiting for it', function()
     local lines = status_line.lines({ running = false, loading = true, queue = { 'next' } })
 
-    local snow = require('harness.transcript.status_line.replay').SNOW_ROWS
-
-    eq(3 + snow, #lines)
+    eq(3, #lines)
     eq('⡇ loading · the agent is replaying this session', text(lines[2]))
-    assert.is_truthy(text(lines[3]):find('[░▒▓]'))
-    eq('  ' .. theme.QUEUE_ICON[1] .. 'queued next', text(lines[#lines]))
+    eq('  ' .. theme.QUEUE_ICON[1] .. 'queued next', text(lines[3]))
   end)
 
   it('shows no static under the loading line while motion is reduced', function()
@@ -114,7 +112,7 @@ describe('harness.transcript.status_line:', function()
 
     after_each(function()
       indicators.stop()
-      ticker.stop()
+      clock.stop()
       Tile.drain()
       Tile.available, graphics.upload, graphics.delete = original.available, original.upload, original.delete
     end)
@@ -141,53 +139,6 @@ describe('harness.transcript.status_line:', function()
         eq(vim.fn.strdisplaywidth(text(plain[index])), vim.fn.strdisplaywidth(text(row)))
         eq(30, vim.fn.strdisplaywidth(text(row)))
       end
-    end)
-  end)
-
-  describe('with pixels for the mascot', function()
-    local original
-    local mascot = require('harness.transcript.mascot')
-
-    before_each(function()
-      original = { available = Tile.available, upload = graphics.upload, delete = graphics.delete }
-      graphics.upload = function() end
-      graphics.delete = function() end
-
-      Tile.available = function()
-        return true
-      end
-    end)
-
-    after_each(function()
-      mascot.stop()
-      ticker.stop()
-      Tile.drain()
-      Tile.available, graphics.upload, graphics.delete = original.available, original.upload, original.delete
-    end)
-
-    it('keeps dissolving through the wane once the turn ends, then goes out', function()
-      local doc = {}
-      local running = status_line.lines({ running = true, started = 0, owner = doc }, 5000)
-
-      eq(' ' .. working(5000, 0, 'work', doc) .. ' · 5s · <C-c> interrupt', text(running[2]))
-
-      local waning = status_line.lines({ running = false, owner = doc }, 5000)
-
-      eq(' ', waning[2][1][1])
-      eq(nil, text(waning[2]):find('interrupt', 1, true))
-      assert.is_true(#waning[2] >= 2)
-
-      mascot.stop()
-
-      eq(nil, status_line.lines({ running = false, owner = doc }))
-    end)
-
-    it('never lights the line of a session that was not the one working', function()
-      local doc = {}
-
-      status_line.lines({ running = true, started = 0, owner = doc }, 0)
-
-      eq(nil, status_line.lines({ running = false, owner = {} }))
     end)
   end)
 
@@ -222,7 +173,7 @@ describe('harness.transcript.status_line:', function()
       local lines = status_line.lines({ running = true, background = true, started = 0 }, 3000)
 
       eq(
-        { '', ' ' .. working(3000, 0) .. ' · 3s · <C-c> interrupt', 'background task' },
+        { '', ' ' .. working(3000, 0) .. ' working · 3s · <C-c> interrupt', 'background task' },
         { text(lines[1]), text(lines[2]), text(lines[3]) }
       )
       eq(nil, status_line.lines({ running = false, background = false }))
@@ -278,7 +229,7 @@ describe('harness.transcript.status_line:', function()
       local flashing = status_line.closing_rows(closing('Error'), 1000)
 
       eq(4, #flashing)
-      eq({ 'UiRailWarn', 'UiFlashError1' }, flashing[1][1][2])
+      eq({ theme.breath('Warn', 0, 'UiRailWarn'), 'UiFlashError1' }, flashing[1][1][2])
 
       local early = #status_line.closing_rows(closing(), 1300)
       local late = #status_line.closing_rows(closing(), 1450)
@@ -288,12 +239,11 @@ describe('harness.transcript.status_line:', function()
       eq(0, #status_line.closing_rows(closing(), 1500))
     end)
 
-    it('switches off like a tube: rows break into static, squash to a bright line, then a dot', function()
+    it('squashes to a bright line, then a dot, without scrambling the text', function()
       local ms = status_line.closing_ms()
       local squashing = status_line.closing_rows(closing(), 1000 + ms * 0.6)
-      local scrambled = text(squashing[1])
 
-      assert.is_truthy(scrambled:find('[░▒▓▚▞]'))
+      eq(text(card()[1]), text(squashing[1]))
 
       local bar = status_line.closing_rows(closing(), 1000 + ms * 0.8)
 
@@ -440,5 +390,28 @@ describe('harness.transcript.status_line:', function()
     eq(3, #lines)
     assert.truthy(text(lines[2]):find('2 subagents still working', 1, true))
     eq('  ' .. theme.QUEUE_ICON[1] .. 'queued next', text(lines[3]))
+  end)
+
+  it('crossfades the label through the fade ramp when work turns to waiting, then settles', function()
+    local owner = {}
+    local waiting = { { title = 'Bash ls' } }
+    local function label(now)
+      local lines = status_line.lines({ running = true, started = 0, owner = owner, waiting = waiting }, now)
+
+      for _, chunk in ipairs(lines[2]) do
+        if chunk[1] == 'waiting for you: ' then return chunk[2] end
+      end
+    end
+
+    status_line.lines({ running = true, started = 0, owner = owner }, 0)
+
+    assert.is_truthy(label(1000):match('^UiFade%d$'))
+    eq(theme.breath('Warn', 1000 + 200, 'UiWarn'), label(1000 + 200))
+  end)
+
+  it('shimmers the working label without changing its text', function()
+    for now = 0, 1600, 100 do
+      eq(' ' .. working(now, 0) .. ' working · <C-c> interrupt', text(status_line.lines({ running = true }, now)[2]))
+    end
   end)
 end)

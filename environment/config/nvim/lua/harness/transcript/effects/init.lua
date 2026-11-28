@@ -1,5 +1,5 @@
+local Timer = require('core.Timer')
 local Fades = require('harness.transcript.effects.Fades')
-local TuneIn = require('harness.transcript.effects.TuneIn')
 local Bursts = require('harness.transcript.effects.Bursts')
 local Flashes = require('harness.transcript.effects.Flashes')
 local Collapse = require('harness.transcript.effects.Collapse')
@@ -31,9 +31,9 @@ function transcript_motion.effects()
 end
 
 local function run(view, id)
-  view.animator:add(id, function(now)
+  view.animator:start(id, function(now)
     return view.buffer:is_valid() and view.effects[id]:step(now)
-  end)
+  end, Timer.now())
 end
 
 function transcript_motion.attach(view)
@@ -89,12 +89,6 @@ for _, effect in ipairs({
     id = 'burst',
     create = function(view)
       return Bursts(view)
-    end,
-  },
-  {
-    id = 'tune',
-    create = function(view)
-      return TuneIn(view)
     end,
   },
 }) do

@@ -353,7 +353,7 @@ describe('harness.transcript.view.Document:', function()
       vim.api.nvim_buf_delete(whole, { force = true })
     end)
 
-    it('pulses a live thought\'s diamond, and holds it still once the thought is done', function()
+    it('shows a live thought without an icon, then its finished label', function()
       local running = { running = true }
 
       events.append(history, events.prompt('hi'))
@@ -370,9 +370,19 @@ describe('harness.transcript.view.Document:', function()
 
       local live = header()
 
-      eq('Thinking', live[2][1])
-      eq('UiMuted', live[2][2])
-      eq('UiThought', live[1][2])
+      local label = live
+
+      eq(
+        'Thinking',
+        table.concat(vim.tbl_map(function(chunk)
+          return chunk[1]
+        end, label))
+      )
+
+      for _, chunk in ipairs(label) do
+        assert.is_truthy(chunk[2] == 'UiThought' or chunk[2]:match('^UiShimmerThought%d$'), chunk[2])
+      end
+
       eq(
         {},
         vim.tbl_filter(function(mark)

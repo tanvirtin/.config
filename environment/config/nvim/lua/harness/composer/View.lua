@@ -263,9 +263,8 @@ function ComposerView:refresh()
 
   if signature ~= self.signature then
     self.signature = signature
-    Window.redraw_bars()
-
     self:_header()
+    Window.redraw_bars()
   end
 
   return self
@@ -353,6 +352,7 @@ function ComposerView:attach(buf, range)
   if name == '' or name:match('^%w+://') then return false, 'select lines in a file to reference them' end
 
   self:_insert(context.token(name, range))
+  self:_header()
   Window.redraw_bars()
 
   return true

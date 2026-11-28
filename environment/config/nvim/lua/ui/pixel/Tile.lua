@@ -12,11 +12,20 @@ Tile.MAX_CELLS = graphics.MAX_CELLS
 Tile.FRAMES = 1024
 
 local free = {}
-local epoch = 0
 local frames, count, clock, showing = {}, 0, 0, {}
 
+function Tile.group(id)
+  return Tile.GROUP .. id
+end
+
+local function define(id)
+  highlight.set(Tile.group(id), { fg = id, blend = 0 })
+end
+
 highlight.on_colorscheme('ui.pixel.Tile', function()
-  epoch = epoch + 1
+  for _, frame in pairs(frames) do
+    define(frame.id)
+  end
 end)
 
 local function forget(key)
@@ -57,6 +66,7 @@ local function image(key, bytes, width, height, cols, rows)
     frames[key] = frame
     count = count + 1
     graphics.upload(frame.id, bytes, width, height, cols, rows)
+    define(frame.id)
   end
 
   frame.hits = frame.hits + 1
@@ -64,6 +74,16 @@ local function image(key, bytes, width, height, cols, rows)
   frame.used = clock
 
   return frame.id
+end
+
+local function hold(id)
+  showing[id] = (showing[id] or 0) + 1
+end
+
+local function drop(id)
+  local held = showing[id]
+
+  if held then showing[id] = held > 1 and held - 1 or nil end
 end
 
 function Tile.available()
@@ -75,65 +95,87 @@ function Tile.frames()
 end
 
 function Tile.new(cols, rows)
-  local id = graphics.id()
-
   return setmetatable({
-    id = id,
     cols = cols,
     rows = rows,
-    group = Tile.GROUP .. id,
     bitmap = Bitmap.new(cols * Tile.CELL[1], rows * Tile.CELL[2]),
     lines = graphics.cells(cols, rows),
     sent = nil,
+    sent_id = nil,
+    baked = nil,
   }, Tile)
 end
 
 function Tile:show(id)
-  if self.shown ~= id then
-    local held = self.shown and showing[self.shown]
+  if self.shown == id then return self end
+  if self.shown then drop(self.shown) end
+  if id then hold(id) end
 
-    if held then showing[self.shown] = held > 1 and held - 1 or nil end
-    if id then showing[id] = (showing[id] or 0) + 1 end
-  end
+  self.shown = id
 
-  highlight.set(self.group, { fg = id or self.id, blend = 0 })
-  self.shown, self.defined = id, epoch
+  return self
 end
 
-function Tile:chunks(row, cols)
-  if self.defined ~= epoch then self:show(self.shown) end
-
+function Tile:chunks(row, cols, id)
   local line = self.lines[row or 1]
 
   if cols and cols < self.cols then line = line:sub(1, #line / self.cols * cols) end
 
-  return { { line, self.group } }
+  id = id or self.shown
+
+  return { { line, id and Tile.group(id) or Tile.GROUP } }
 end
 
-function Tile:paint(draw)
-  local bitmap = self.bitmap
+local function render(tile, draw)
+  local bitmap = tile.bitmap
 
   bitmap:clear()
   draw(bitmap)
 
   local bytes = bitmap:crop(0, 0, bitmap.width - 1, bitmap.height - 1)
 
-  if bytes == self.sent then return self end
+  if bytes ~= tile.sent then
+    tile.sent = bytes
+    tile.sent_id =
+      image(tile.cols .. 'x' .. tile.rows .. ':' .. bytes, bytes, bitmap.width, bitmap.height, tile.cols, tile.rows)
+  end
 
-  self.sent, self.key = bytes, self.cols .. 'x' .. self.rows .. ':' .. bytes
-  self.painted = (self.painted or 0) + 1
-  self:show(image(self.key, bytes, bitmap.width, bitmap.height, self.cols, self.rows))
+  return tile.sent_id
+end
 
-  return self
+function Tile:paint(draw)
+  return self:show(render(self, draw))
+end
+
+function Tile:bake(n, draw)
+  self:unbake()
+
+  local ids = {}
+
+  for index = 1, n do
+    ids[index] = render(self, function(bitmap)
+      draw(bitmap, index)
+    end)
+    hold(ids[index])
+  end
+
+  self.baked = ids
+
+  return ids
+end
+
+function Tile:unbake()
+  for _, id in ipairs(self.baked or {}) do
+    drop(id)
+  end
+
+  self.baked = nil
 end
 
 function Tile:destroy()
-  local id = self.shown
-
-  if id then self:show(nil) end
-  if id and self.painted == 1 and not showing[id] and frames[self.key] then forget(self.key) end
-
-  self.sent, self.key, self.painted, self.defined = nil, nil, nil, nil
+  self:show(nil)
+  self:unbake()
+  self.sent, self.sent_id = nil, nil
 end
 
 function Tile.acquire(cols, rows)

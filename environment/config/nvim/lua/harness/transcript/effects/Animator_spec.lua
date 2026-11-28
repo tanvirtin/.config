@@ -138,4 +138,64 @@ describe('harness.transcript.effects.Animator:', function()
     assert.is_false(animator:is_running())
     eq(0, animator:count())
   end)
+
+  it('paints the first frame of an animation it starts in the same tick', function()
+    animator = Animator()
+
+    local seen = {}
+
+    animator:start('a', function(now)
+      seen[#seen + 1] = now
+
+      return true
+    end, 42)
+
+    eq({ 42 }, seen)
+    assert.is_true(animator:is_running())
+  end)
+
+  it('drops an animation it starts that is done after its first frame', function()
+    animator = Animator()
+
+    animator:start('a', function()
+      return false
+    end, 0)
+
+    eq(0, animator:count())
+    assert.is_false(animator:is_running())
+  end)
+
+  it('reports an animation it starts that errors on its first frame', function()
+    local failure
+
+    animator = Animator(function(err)
+      failure = err
+    end)
+    animator:start('bad', function()
+      error('boom', 0)
+    end, 0)
+
+    eq('boom', failure)
+    eq(0, animator:count())
+    assert.is_false(animator:is_running())
+  end)
+
+  it('finishes its animations at their end while hidden, and lets the clock go', function()
+    local seen = {}
+
+    animator = Animator(nil, function()
+      return false
+    end)
+    animator:add('fade', function(now)
+      seen[#seen + 1] = now
+
+      return now < 1000
+    end)
+
+    require('ui.clock').step(0)
+
+    eq({ math.huge }, seen)
+    eq(0, animator:count())
+    assert.is_false(animator:is_running())
+  end)
 end)

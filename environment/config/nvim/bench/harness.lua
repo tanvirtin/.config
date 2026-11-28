@@ -369,6 +369,75 @@ end
 
 animate()
 
+local FRAMES_MS = tonumber(os.getenv('FRAMES_MS') or 3000)
+
+local function frames()
+  local Tile = require('ui.pixel.Tile')
+  local clock = require('ui.clock')
+  local graphics = require('core.editor.graphics')
+  local tokens = require('ui.design.motion')
+  local saved = { available = Tile.available, upload = graphics.upload, set_hl = vim.api.nvim_set_hl }
+  local uploads, sets, chunk = 0, 0, 0
+
+  Tile.available = function()
+    return true
+  end
+  graphics.upload = function()
+    uploads = uploads + 1
+  end
+  vim.api.nvim_set_hl = function(...)
+    sets = sets + 1
+
+    return saved.set_hl(...)
+  end
+
+  local function pump(ms)
+    local stop = now() + ms
+
+    while now() < stop do
+      chunk = chunk + 1
+      update({ sessionUpdate = 'agent_message_chunk', content = text('word' .. chunk .. ' ') })
+      view:render()
+      vim.wait(tokens.FRAME_MS)
+    end
+  end
+
+  local longest = math.max(unpack(vim.tbl_values(tokens.PERIOD)))
+
+  pump(longest)
+
+  local first = { uploads = uploads, sets = sets }
+
+  uploads, sets = 0, 0
+
+  local beats = clock.beats()
+
+  pump(FRAMES_MS)
+
+  local seconds = FRAMES_MS / 1000
+
+  Tile.available, graphics.upload, vim.api.nvim_set_hl = saved.available, saved.upload, saved.set_hl
+
+  log('frames (pixel loaders on, the real clock, a reply streaming for %.1f s after one %d ms loop)', seconds, longest)
+  log('  first loop: %d kitty uploads, %d nvim_set_hl calls', first.uploads, first.sets)
+  log(
+    '  after: %.1f kitty uploads/s, %.1f nvim_set_hl/s, %.1f clock beats/s, %d subscribers',
+    uploads / seconds,
+    sets / seconds,
+    (clock.beats() - beats) / seconds,
+    clock.count()
+  )
+
+  if BUDGET_MS and (uploads > 0 or sets > 0) then
+    failed = true
+    log('  a frame after the first loop uploaded an image or defined a highlight')
+  end
+
+  report()
+end
+
+frames()
+
 session.state = 'idle'
 view:dispose()
 
