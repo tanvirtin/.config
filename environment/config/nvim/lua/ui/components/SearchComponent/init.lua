@@ -212,10 +212,13 @@ function SearchComponent:set_query(query)
   query = query:gsub('[\r\n]+', ' ')
 
   self.state.query = query
+  -- startinsert is deferred in a window call, and a later insert replay can wipe this line.
+  self._forced_query = query
 
   if self.elements.input and self.elements.input:is_valid() then
     self.elements.input:set_lines({ prompt .. query })
     self.elements.input:set_cursor({ 1, #prompt + #query })
+    self.elements.input:start_insert()
   end
 
   self:_apply_filter()
@@ -390,6 +393,27 @@ function SearchComponent:_setup_input_tracking()
       end
 
       local query = line:sub(#prompt + 1)
+      local forced = self._forced_query
+
+      -- A deferred startinsert can replay the prompt and cancel a command's search. Put that query back
+      -- until insert is actually up with it; a later edit is the user.
+      if forced and query ~= forced then
+        if query == '' then
+          self.elements.input:set_lines({ prompt .. forced })
+          self.elements.input:set_cursor({ 1, #prompt + #forced })
+
+          if self.state.query ~= forced then
+            self.state.query = forced
+            self:_apply_filter()
+          end
+
+          return
+        end
+
+        self._forced_query = nil
+      elseif forced and vim.api.nvim_get_mode().mode:sub(1, 1) == 'i' then
+        self._forced_query = nil
+      end
 
       if query ~= self.state.query then
         self.state.query = query

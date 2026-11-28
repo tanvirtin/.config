@@ -160,6 +160,20 @@ describe('surfaces:', function()
       eq(2, #picker._items)
       assert.is_truthy(picker:snapshot():find('2 of 2 items', 1, true))
     end)
+
+    it('keeps a live query when a deferred insert replays the prompt', function()
+      local root = fixture()
+      local picker = surfaces.pick({ title = 'Grep', source = 'grep', source_opts = { cwd = root } })
+
+      picker:command('query', { text = 'greet' })
+      picker._search.elements.input:set_lines({ 'Grep > ' })
+
+      settle(function()
+        return #picker._items == 2 and picker.state == 'ready'
+      end)
+
+      eq(2, #picker._items)
+    end)
   end)
 
   describe('footer', function()
