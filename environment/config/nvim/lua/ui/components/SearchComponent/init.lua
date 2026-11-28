@@ -1,5 +1,6 @@
 local lazy = require('core.lazy')
 
+local Timer = lazy('core.Timer')
 local event = lazy('core.event')
 local glyph = lazy('ui.design.glyph')
 local Element = lazy('ui.elements.Element')
@@ -206,22 +207,61 @@ function SearchComponent:set_items(items)
   self:_fire_on_move()
 end
 
-function SearchComponent:set_query(query)
+-- startinsert lands on a later tick and can replay the prompt after insert mode is already up.
+-- Hold a command's query across that replay, then release it so a real delete sticks.
+local QUERY_HOLD_MS = 300
+
+function SearchComponent:_write_query(query)
   local prompt = self.props.prompt or '> '
 
+  self.elements.input:set_lines({ prompt .. query })
+  self.elements.input:set_cursor({ 1, #prompt + #query })
+end
+
+function SearchComponent:_restore_forced_query()
+  local forced = self._forced_query
+
+  if not forced or forced == '' then return end
+  if not self.elements.input or not self.elements.input:is_valid() then return end
+
+  local prompt = self.props.prompt or '> '
+  local line = (self.elements.input:get_lines() or {})[1] or ''
+  local query = vim.startswith(line, prompt) and line:sub(#prompt + 1) or nil
+
+  if query == forced then return end
+
+  self:_write_query(forced)
+
+  if self.state.query ~= forced then
+    self.state.query = forced
+    self:_apply_filter()
+  end
+end
+
+function SearchComponent:set_query(query)
   query = query:gsub('[\r\n]+', ' ')
 
   self.state.query = query
-  -- startinsert is deferred in a window call, and a later insert replay can wipe this line.
-  self._forced_query = query
+  self._forced_gen = (self._forced_gen or 0) + 1
+  self._forced_query = query ~= '' and query or nil
+
+  local gen = self._forced_gen
 
   if self.elements.input and self.elements.input:is_valid() then
-    self.elements.input:set_lines({ prompt .. query })
-    self.elements.input:set_cursor({ 1, #prompt + #query })
+    self:_write_query(query)
     self.elements.input:start_insert()
   end
 
   self:_apply_filter()
+
+  if not self._forced_query then return end
+
+  Timer.defer(QUERY_HOLD_MS, function()
+    if self._forced_gen ~= gen or not self._mounted then return end
+
+    self:_restore_forced_query()
+    if self._forced_gen == gen then self._forced_query = nil end
+  end)
 end
 
 function SearchComponent:update_items(items)
@@ -386,32 +426,27 @@ function SearchComponent:_setup_input_tracking()
       local line = lines[1] or ''
 
       if not vim.startswith(line, prompt) then
-        line = prompt
-        self.elements.input:set_lines({ line })
-        self.elements.input:set_cursor({ 1, #prompt })
+        if self._forced_query then
+          self:_restore_forced_query()
+        else
+          self.elements.input:set_lines({ prompt })
+          self.elements.input:set_cursor({ 1, #prompt })
+        end
+
         return
       end
 
       local query = line:sub(#prompt + 1)
       local forced = self._forced_query
 
-      -- A deferred startinsert can replay the prompt and cancel a command's search. Put that query back
-      -- until insert is actually up with it; a later edit is the user.
+      -- A deferred startinsert can replay the prompt after insert mode is up and cancel a command's
+      -- search. Put that query back until the hold expires; a different edit is the user.
       if forced and query ~= forced then
         if query == '' then
-          self.elements.input:set_lines({ prompt .. forced })
-          self.elements.input:set_cursor({ 1, #prompt + #forced })
-
-          if self.state.query ~= forced then
-            self.state.query = forced
-            self:_apply_filter()
-          end
-
+          self:_restore_forced_query()
           return
         end
 
-        self._forced_query = nil
-      elseif forced and vim.api.nvim_get_mode().mode:sub(1, 1) == 'i' then
         self._forced_query = nil
       end
 
