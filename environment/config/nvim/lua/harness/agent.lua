@@ -48,6 +48,14 @@ agent.BUILTIN = {
     system = SYSTEM,
     policy = { auto_allow = true },
   },
+  copilot = {
+    description = 'GitHub Copilot over ACP, on the Copilot subscription',
+    command = 'copilot',
+    args = { '--acp', '--stdio' },
+    login = 'run `copilot login` in a terminal',
+    system = SYSTEM,
+    policy = { auto_allow = true },
+  },
 }
 
 local Agent = Object:extend()
