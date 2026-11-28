@@ -167,16 +167,13 @@ function SessionHub:_open(key, opts)
 
   local session, start_err = self:workspace(dir):new_session(
     a,
-    self:_session_opts(
-      a,
-      {
-        key = key,
-        parent = parent and parent.key,
-        depth = depth,
-        grants = self:_fleet_grants(parent),
-        model = opts.model,
-      }
-    )
+    self:_session_opts(a, {
+      key = key,
+      parent = parent and parent.key,
+      depth = depth,
+      grants = self:_fleet_grants(parent),
+      model = opts.model,
+    })
   )
 
   if start_err then return nil, start_err end
