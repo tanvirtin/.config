@@ -1,13 +1,7 @@
-local jit_uuid = require('vendor.jit-uuid')
-
 local M = {}
 
 function M.round(x)
   return x >= 0 and math.floor(x + 0.5) or math.ceil(x - 0.5)
-end
-
-function M.uuid()
-  return jit_uuid.generate_v4()
 end
 
 function M.scale_unit_up(unit, percent)

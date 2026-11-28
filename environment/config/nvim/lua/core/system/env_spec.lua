@@ -65,42 +65,6 @@ describe('env:', function()
     end)
   end)
 
-  describe('unset', function()
-    it('should throw an error if type is not a string', function()
-      assert.has_error(function()
-        env.unset(3)
-      end)
-    end)
-
-    it('should throw an error if value is not set', function()
-      assert.has_error(function()
-        env.unset('hello')
-      end)
-    end)
-
-    it('should unset a key that has been set', function()
-      eq(env.set('foo', 'bar').get('foo'), 'bar')
-      env.unset('foo')
-      eq(env.get('foo'), nil)
-    end)
-  end)
-
-  describe('get_all', function()
-    it('should return all environment variables as table', function()
-      env.register_module()
-      env.set('TEST_VAR', 'test_value')
-      local all = env.get_all()
-      assert.is_table(all)
-      local found = false
-      for _, v in ipairs(all) do
-        if v == 'TEST_VAR=test_value' then
-          found = true
-          break
-        end
-      end
-      assert.is_true(found)
-    end)
-  end)
   describe('editor', function()
     it('names this editor\'s server and binary', function()
       assert.is_truthy(env.server_address() ~= '')

@@ -521,14 +521,4 @@ function Element:apply_layout_win_plot(win_plot)
   return self
 end
 
-function Element:update_window_options(new_options)
-  if not new_options then return self end
-
-  self._config.win_options = vim.tbl_deep_extend('force', self._config.win_options, new_options)
-
-  if self._mounted then self:_apply_win_options() end
-
-  return self
-end
-
 return Element

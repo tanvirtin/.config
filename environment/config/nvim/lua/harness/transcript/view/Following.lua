@@ -282,14 +282,6 @@ function Following:follow(window)
   self:sync(window)
 end
 
-function Following:hold(window)
-  local state = self:of(window)
-
-  state.mode = 'hold'
-  self:_anchor(state, window:get_view())
-  self:sync(window)
-end
-
 function Following:land(window, decorate)
   local state = self:of(window)
   local reserve = self.reserve(window)

@@ -139,48 +139,6 @@ describe('Component:', function()
       assert.is_true(element_valid)
     end)
 
-    it('should call on_props when set_props is called while mounted', function()
-      local prev = nil
-      local MyComponent = Component({
-        on_props = function(self, prev_props)
-          prev = prev_props
-        end,
-      })
-      local instance = mount_component(MyComponent({ x = 1 }))
-      instance:set_props({ x = 2 })
-
-      assert.is_not_nil(prev)
-      eq(1, prev.x)
-      eq(2, instance.props.x)
-    end)
-
-    it('should not call on_props when not mounted', function()
-      local called = false
-      local MyComponent = Component({
-        on_props = function()
-          called = true
-        end,
-      })
-      local instance = MyComponent({ x = 1 })
-      instance:set_props({ x = 2 })
-
-      assert.is_false(called)
-      eq(2, instance.props.x)
-    end)
-
-    it('should not call on_props when updates is nil', function()
-      local called = false
-      local MyComponent = Component({
-        on_props = function()
-          called = true
-        end,
-      })
-      local instance = mount_component(MyComponent({}))
-      instance:set_props(nil)
-
-      assert.is_false(called)
-    end)
-
     it('should call on_unmount before element cleanup', function()
       local element_was_valid = false
       local MyComponent = Component({
@@ -215,27 +173,6 @@ describe('Component:', function()
       instance:unmount()
 
       eq(1, count)
-    end)
-
-    it('should call set_props callback', function()
-      local called = false
-      local MyComponent = Component({})
-      local instance = mount_component(MyComponent({}))
-      instance:set_props({ x = 1 }, function()
-        called = true
-      end)
-
-      assert.is_true(called)
-    end)
-
-    it('should merge props correctly', function()
-      local MyComponent = Component({})
-      local instance = mount_component(MyComponent({ a = 1, b = 2 }))
-      instance:set_props({ b = 3, c = 4 })
-
-      eq(1, instance.props.a)
-      eq(3, instance.props.b)
-      eq(4, instance.props.c)
     end)
   end)
 
@@ -377,62 +314,6 @@ describe('Component:', function()
 
       assert.is_true(render_count > initial_count)
       eq(1, instance.state.x)
-    end)
-  end)
-
-  describe('viewport', function()
-    local ViewportComponent
-
-    before_each(function()
-      ViewportComponent = require('ui.ViewportComponent')
-    end)
-
-    it('should have viewport tracking methods on a viewport component', function()
-      local instance = ViewportComponent({})
-
-      assert.is_function(instance.mark_viewport_dirty)
-      assert.is_function(instance.is_viewport_unchanged)
-      assert.is_function(instance.commit_viewport)
-      assert.is_function(instance.ensure_renderer_attached)
-    end)
-
-    it('should initialize viewport state', function()
-      local instance = ViewportComponent({})
-
-      assert.is_true(instance._viewport_dirty)
-      assert.is_nil(instance._last_top)
-      assert.is_nil(instance._last_bot)
-      assert.is_false(instance._renderer_attached)
-    end)
-
-    it('should support viewport dirty tracking', function()
-      local instance = ViewportComponent({})
-
-      assert.is_true(instance._viewport_dirty)
-      instance:commit_viewport(1, 10)
-      assert.is_false(instance._viewport_dirty)
-      assert.is_true(instance:is_viewport_unchanged(1, 10))
-      instance:mark_viewport_dirty()
-      assert.is_false(instance:is_viewport_unchanged(1, 10))
-    end)
-
-    it('should forget what it drew when it unmounts', function()
-      local instance = mount_component(ViewportComponent({}))
-
-      instance:commit_viewport(1, 10)
-      instance:unmount()
-
-      assert.is_true(instance._viewport_dirty)
-      assert.is_nil(instance._last_top)
-      assert.is_false(instance._renderer_attached)
-    end)
-
-    it('should not have viewport methods on a declared component', function()
-      local MyComponent = Component({})
-      local instance = MyComponent({})
-
-      assert.is_nil(instance._viewport_dirty)
-      assert.is_nil(rawget(getmetatable(instance), 'mark_viewport_dirty'))
     end)
   end)
 

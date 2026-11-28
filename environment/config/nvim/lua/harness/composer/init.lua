@@ -94,27 +94,6 @@ function composer.attach(buf, range, session)
   return true
 end
 
-function composer.attach_visual(buf, range, session)
-  local view = session and composer.view(session) or active()
-
-  if not view then return false end
-
-  local window = Window.get_current()
-
-  buf = buf or window:get_buffer().bufnr
-  range = range or window:visual_lines()
-
-  if not range then return false end
-
-  local ok, why = view:attach(buf, range)
-
-  if not ok then return false, why end
-
-  view:focus(true)
-
-  return true
-end
-
 function composer.close(discard, session)
   local closing = {}
 

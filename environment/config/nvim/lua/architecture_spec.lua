@@ -41,7 +41,6 @@ local RAW_BY_DESIGN = {
   ['lua/nvim_mcp/server.lua'] = 'runs in the headless child Neovim as the RPC bridge',
   ['lua/nvim_mcp/run.lua'] = 'starts the bridge in the child Neovim',
   ['lua/ui/Extmark.lua'] = 'is the extmark wrapper, as it is in vgit',
-  ['lua/ui/assertions.lua'] = 'reads real editor state so specs can assert on it',
   ['lua/ui/mount.lua'] = 'mounts and tears down real windows for specs',
 }
 

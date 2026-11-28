@@ -29,25 +29,9 @@ function env.set(key, value)
   return env
 end
 
-function env.unset(key)
-  assertion.assert_string(key)
-  assertion.assert(state[key], 'error :: no value set for given key')
-  state[key] = nil
-  return env
-end
-
 function env.get(key)
   assertion.assert_string(key)
   return state[key]
-end
-
-function env.get_all()
-  local result = {}
-  for k, v in pairs(state) do
-    result[#result + 1] = string.format('%s=%s', k, v)
-  end
-
-  return result
 end
 
 function env.server_address()

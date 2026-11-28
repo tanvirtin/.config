@@ -9,17 +9,6 @@ local ENTRIES = {
 }
 
 describe('harness.transcript.model.plan_summary:', function()
-  it('finds the latest plan in the history', function()
-    local history = {
-      { kind = 'plan', entries = { { content = 'old' } } },
-      { kind = 'message', text = 'x' },
-      { kind = 'plan', entries = ENTRIES },
-    }
-
-    eq(ENTRIES, plan_summary.latest(history))
-    assert.is_nil(plan_summary.latest({ { kind = 'message', text = 'x' } }))
-  end)
-
   it('counts finished entries and knows when a plan is still open', function()
     eq(1, plan_summary.done(ENTRIES))
     assert.is_true(plan_summary.unfinished(ENTRIES))

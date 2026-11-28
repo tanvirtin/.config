@@ -45,10 +45,6 @@ function settings.register(name, config)
   return settings
 end
 
-function settings.is_registered(name)
-  return registered[name] ~= nil
-end
-
 function settings.get(name)
   if registered[name] ~= nil then return registered[name] end
 

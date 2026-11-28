@@ -165,14 +165,4 @@ function LayoutBounds:clone()
   })
 end
 
-function LayoutBounds:shrink(margin)
-  margin = margin or 0
-  return LayoutBounds({
-    row = self.row + margin,
-    col = self.col + margin,
-    width = math.max(0, self.width - (margin * 2)),
-    height = math.max(0, self.height - (margin * 2)),
-  })
-end
-
 return LayoutBounds

@@ -138,30 +138,4 @@ describe('list:', function()
       eq(result, { 'a', 'x', 'y', 'z', 'e' })
     end)
   end)
-
-  describe('list.extract', function()
-    it('should extract items from a list within a specified range', function()
-      local l = { 'a', 'b', 'c', 'd', 'e' }
-      local result = list.extract(l, 2, 4)
-      eq(result, { 'b', 'c', 'd' })
-    end)
-  end)
-
-  describe('list.some', function()
-    it('should return true if at least one item in the list satisfies the callback function', function()
-      local l = { 'apple', 'banana', 'cherry' }
-      local result = list.some(l, function(item)
-        return item == 'banana'
-      end)
-      eq(result, true)
-    end)
-
-    it('should return false if no item in the list satisfies the callback function', function()
-      local l = { 'apple', 'banana', 'cherry' }
-      local result = list.some(l, function(item)
-        return item == 'pear'
-      end)
-      eq(result, false)
-    end)
-  end)
 end)

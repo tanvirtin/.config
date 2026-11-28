@@ -84,26 +84,6 @@ describe('ElementComponent:', function()
     eq(false, instance:is_mounted())
   end)
 
-  it('reports the props it had before an update to on_props, once it is mounted', function()
-    local Subclass = ElementComponent:extend()
-    local before
-
-    function Subclass:on_props(prev)
-      before = prev
-    end
-
-    local instance = Subclass({ a = 1 })
-
-    instance:set_props({ a = 2 })
-    assert.is_nil(before)
-
-    mounted(instance)
-    instance:set_props({ a = 3 })
-
-    eq({ a = 2 }, { a = before.a })
-    eq(3, instance.props.a)
-  end)
-
   it('lays itself out with the options its subclass asks for', function()
     local Subclass = ElementComponent:extend()
 

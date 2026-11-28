@@ -51,18 +51,6 @@ function fs.relative_filename(filepath)
   return fs.make_relative(vim.uv.cwd(), filepath)
 end
 
-function fs.short_filename(filepath)
-  local filename = ''
-
-  for i = #filepath, 1, -1 do
-    local letter = filepath:sub(i, i)
-    if letter == fs.sep then break end
-    filename = letter .. filename
-  end
-
-  return filename
-end
-
 function fs.expand(path)
   return vim.fn.expand(path)
 end
@@ -128,18 +116,6 @@ end
 
 function fs.write_file(filepath, lines)
   local fd = io.open(filepath, 'wb')
-  if not fd then return nil, { 'no file descriptor found' } end
-
-  for i = 1, #lines do
-    fd:write(lines[i])
-    fd:write('\n')
-  end
-
-  fd:close()
-end
-
-function fs.append_file(filepath, lines)
-  local fd = io.open(filepath, 'ab')
   if not fd then return nil, { 'no file descriptor found' } end
 
   for i = 1, #lines do

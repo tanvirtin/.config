@@ -149,7 +149,7 @@ styling.
 | Shimmer                | `ui/shimmer.lua`, `theme.shimmer`         | a band about six cells wide sweeping a label; chunks, or range marks over buffer text |
 | Breath                 | `ui/breath.lua`, `theme.breath`           | the `breath` group for the current step                                               |
 | Clock                  | `ui/clock.lua`                            | one timer, `frame` and `step` subscribers, hidden ones skipped                        |
-| Static                 | `ui/glitch.lua`, `ui/pixel/static.lua`    | standalone text-noise helpers; blocks and noise for pixels                            |
+| Static                 | `ui/pixel/static.lua`                     | blocks and noise for pixels                                                           |
 | Surface                | `ui/pixel/surface.lua`                    | elevations `surface`, `raised`, `modal`                                               |
 | Ring, Badge, Card, Bar | `ui/pixel/components/`                    | catalog components for `ui_draw`                                                      |
 

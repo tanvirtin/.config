@@ -93,31 +93,10 @@ describe('Buffer:', function()
     end)
   end)
 
-  describe('is_in_disk', function()
-    it('should return if buffer is in disk', function()
-      local exists = spy.on(fs, 'exists')
-      buffer:is_in_disk()
-      assert.spy(exists).was.called(1)
-    end)
-  end)
-
   describe('get_name', function()
     it('should return buffer name', function()
       vim.api.nvim_buf_set_name(bufnr, 'test')
       assert.equals(buffer:get_name(), string.format('%s/test', vim.uv.cwd()))
-    end)
-  end)
-
-  describe('get_relative_name', function()
-    it('should return empty string for unnamed buffer', function()
-      local unnamed_buf = Buffer(vim.api.nvim_create_buf(false, true))
-      assert.are.equal('', unnamed_buf:get_relative_name())
-    end)
-
-    it('should return relative name for named buffer', function()
-      local named_buf = Buffer(vim.api.nvim_create_buf(false, true))
-      vim.api.nvim_buf_set_name(named_buf.bufnr, vim.uv.cwd() .. '/lua/git/init.lua')
-      assert.are.equal('lua/git/init.lua', named_buf:get_relative_name())
     end)
   end)
 
@@ -130,22 +109,6 @@ describe('Buffer:', function()
       assert.are_not.same(buffer.bufnr, bufnr, 'new buffer should have different ID')
 
       assert.is_true(vim.api.nvim_buf_is_valid(buffer.bufnr), 'buffer should exist in Neovim')
-    end)
-  end)
-
-  describe('is_current', function()
-    it('should return if buffer is current', function()
-      local other_buffer = Buffer():create(false, true)
-      local window = Window(0):open(buffer, {
-        relative = 'editor',
-        width = 20,
-        height = 10,
-        row = 5,
-        col = 5,
-      })
-      window:focus()
-      assert.is_true(buffer:is_current())
-      assert.is_false(other_buffer:is_current())
     end)
   end)
 

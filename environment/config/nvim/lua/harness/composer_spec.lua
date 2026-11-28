@@ -797,25 +797,6 @@ describe('harness.composer:', function()
       assert.is_nil(table.concat(text, '\n'):find('local a = 1', 1, true))
     end)
 
-    it('is taken from a visual selection in another window', function()
-      open_composer(session)
-      vim.cmd('wincmd k')
-      vim.api.nvim_win_set_buf(0, file)
-      press('Vj')
-
-      eq(true, composer.attach_visual())
-      assert.is_truthy(table.concat(input(session), '\n'):find('@/w/a.lua:1-2', 1, true))
-    end)
-
-    it('leaves a visual selection alone when no composer is open', function()
-      vim.api.nvim_win_set_buf(0, file)
-      press('Vj')
-
-      eq(false, composer.attach_visual())
-      eq('V', vim.api.nvim_get_mode().mode)
-      press('<Esc>')
-    end)
-
     it('opens the composer for the last transcript and attaches there', function()
       vim.api.nvim_win_set_buf(0, file)
       press('Vj')

@@ -23,17 +23,6 @@ function object.size(o)
   return count
 end
 
-function object.defaults(o, ...)
-  o = o or {}
-  local objects = { ... }
-
-  for i = 1, #objects do
-    o = vim.tbl_deep_extend('keep', o, objects[i])
-  end
-
-  return o
-end
-
 function object.assign(o, ...)
   o = o or {}
   local objects = { ... }
@@ -79,16 +68,6 @@ function object.merge(...)
   end
 
   return o
-end
-
-function object.pairs(o)
-  local p = {}
-
-  for key, component in pairs(o) do
-    p[#p + 1] = { key, component }
-  end
-
-  return p
 end
 
 function object.keys(o)

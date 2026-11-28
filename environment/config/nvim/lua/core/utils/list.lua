@@ -108,23 +108,4 @@ function list.replace(l, startIndex, endIndex, replacementItems)
   return l
 end
 
-function list.extract(l, startIndex, endIndex)
-  local extractedItems = {}
-  for i = startIndex, endIndex do
-    table.insert(extractedItems, l[i])
-  end
-  return extractedItems
-end
-
-function list.some(l, callback)
-  for i = 1, #l do
-    local item = l[i]
-    local has_some = callback(item, i)
-
-    if has_some == true then return true end
-  end
-
-  return false
-end
-
 return list

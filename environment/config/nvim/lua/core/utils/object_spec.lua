@@ -72,15 +72,6 @@ describe('utils.object:', function()
     end)
   end)
 
-  describe('object.defaults', function()
-    it('should assign default values', function()
-      local a = { a = 1 }
-      local b = { a = 2, b = 3 }
-      local c = object.defaults(a, b)
-      eq(c, { a = 1, b = 3 })
-    end)
-  end)
-
   describe('object.extend', function()
     it('should extend an object with properties from another object', function()
       local a = { a = 1 }
@@ -97,26 +88,6 @@ describe('utils.object:', function()
       local c = { c = 3 }
       local d = object.merge(a, b, c)
       eq(d, { a = 1, b = 2, c = 3 })
-    end)
-  end)
-
-  describe('object.pairs', function()
-    it('should return pairs of keys and values', function()
-      local a = { a = 1, b = 2 }
-      local result = object.pairs(a)
-      eq(#result, 2)
-      eq(
-        utils.list.some(result, function(item)
-          return item[1] == 'a' and item[2] == 1
-        end),
-        true
-      )
-      eq(
-        utils.list.some(result, function(item)
-          return item[1] == 'b' and item[2] == 2
-        end),
-        true
-      )
     end)
   end)
 

@@ -35,19 +35,6 @@ function Component:render() end
 function Component:on_props(prev_props) end
 function Component:on_unmount() end
 
-function Component:set_props(updates, callback)
-  if not updates then return end
-
-  local prev_props = utils.object.clone(self.props)
-  self.props = utils.object.extend(self.props, updates)
-
-  clean_nil_values(self.props)
-
-  if self._mounted then self:on_props(prev_props) end
-
-  if callback then callback() end
-end
-
 function Component:set_state(updates)
   if not updates then return end
   self.state = utils.object.extend(self.state, updates)

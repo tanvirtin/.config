@@ -1,7 +1,6 @@
 local text = require('core.text')
 local compact = require('compact')
 local theme = require('harness.transcript.theme')
-local EVENT = require('harness.types.events').KIND
 local Block = require('harness.transcript.model.Block')
 
 local plan_summary = {}
@@ -12,14 +11,6 @@ function plan_summary.mark(status)
   local icons = theme.PLAN_ICONS
 
   return icons[status] or icons.pending
-end
-
-function plan_summary.latest(history)
-  for i = #history, 1, -1 do
-    local event = history[i]
-
-    if event.kind == EVENT.plan then return event.entries or {} end
-  end
 end
 
 function plan_summary.done(entries)

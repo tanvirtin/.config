@@ -66,10 +66,6 @@ function Buffer:render(top, bot)
   return self
 end
 
-function Buffer:is_in_disk()
-  return self:is_valid() and fs.exists(self:get_name())
-end
-
 function Buffer:get_name()
   return vim.api.nvim_buf_get_name(self.bufnr)
 end
@@ -77,12 +73,6 @@ end
 function Buffer:set_name(name)
   vim.api.nvim_buf_set_name(self.bufnr, name)
   return self
-end
-
-function Buffer:get_relative_name()
-  local name = self:get_name()
-  if not name or name == '' then return name end
-  return fs.relative_filename(name)
 end
 
 function Buffer:place_extmark_text(opts)
@@ -150,10 +140,6 @@ function Buffer:create(listed, scratch)
   self._highlight_extmark = Extmark(bufnr, 'highlight')
 
   return self
-end
-
-function Buffer:is_current()
-  return self.bufnr == vim.api.nvim_get_current_buf()
 end
 
 function Buffer.namespace(name)
@@ -387,19 +373,6 @@ end
 function Buffer:set_keymap(opts, callback)
   keymap.buffer_set(self, opts, callback)
   return self
-end
-
-function Buffer:del_keymap(opts)
-  keymap.buffer_del(self, opts)
-  return self
-end
-
-function Buffer:get_extmark_range(namespace, id)
-  local ok, mark = pcall(vim.api.nvim_buf_get_extmark_by_id, self.bufnr, namespace, id, { details = true })
-
-  if not ok or #mark == 0 then return nil end
-
-  return mark[1], mark[3] and mark[3].end_row or mark[1]
 end
 
 function Buffer:set_var(name, value)

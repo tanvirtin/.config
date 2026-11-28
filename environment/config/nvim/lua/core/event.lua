@@ -2,11 +2,11 @@ local lazy = require('core.lazy')
 
 local async = lazy('core.async')
 local shutdown = lazy('core.system.shutdown')
-local utils_math = lazy('core.utils.math')
 
 local event = {}
 
 local _augroup_created = false
+local disposables = 0
 
 local function ensure_augroup()
   if _augroup_created then return end
@@ -98,10 +98,10 @@ end
 
 function event.disposable_on(event_names, callback)
   ensure_augroup()
-  local uuid = utils_math.uuid()
+  disposables = disposables + 1
   local event_key = event_names
   if type(event_names) == 'table' then event_key = table.concat(event_names, '::') end
-  local group_name = event.group .. '::disposable::' .. event_key .. '::' .. uuid
+  local group_name = event.group .. '::disposable::' .. event_key .. '::' .. disposables
 
   vim.api.nvim_create_augroup(group_name, { clear = true })
   vim.api.nvim_create_autocmd(event_names, {
@@ -170,20 +170,6 @@ function event.answer_file_changed(choice)
   vim.v.fcs_choice = choice
 end
 
-function event.custom_on(event_name, callback)
-  local uuid = utils_math.uuid()
-  local group_name = event.group .. '::custom::' .. event_name .. '::' .. uuid
-
-  vim.api.nvim_create_augroup(group_name, { clear = true })
-  vim.api.nvim_create_autocmd('User', {
-    group = group_name,
-    pattern = event_name,
-    callback = event.async(callback),
-  })
-
-  return augroup_disposer(group_name)
-end
-
 function event.emit(event_name, data)
   vim.api.nvim_exec_autocmds({ 'User' }, {
     pattern = event_name,
@@ -237,10 +223,6 @@ function event.debounce(fn, ms)
   return debounced, cleanup
 end
 
-function event.debounce_async(fn, ms)
-  return event.debounce(event.async(fn), ms)
-end
-
 function event.debounce_trailing(fn, ms)
   local args, argc
   local timer = nil
@@ -269,10 +251,6 @@ function event.debounce_trailing(fn, ms)
   end
 
   return debounced, cleanup
-end
-
-function event.debounce_trailing_async(fn, ms)
-  return event.debounce_trailing(event.async(fn), ms)
 end
 
 return event

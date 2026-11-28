@@ -48,29 +48,20 @@ describe('event:', function()
     end)
   end)
 
-  describe('custom_on', function()
-    it('should create a custom autocmd for the specified event', function()
-      local callback_called = false
-
-      event.custom_on('CustomEvent', function()
-        callback_called = true
-      end)
-      vim.api.nvim_exec_autocmds('User', { pattern = 'CustomEvent', modeline = false })
-
-      assert.is_true(callback_called)
-    end)
-  end)
-
   describe('emit', function()
-    it('should emit a custom event and call the associated callbacks', function()
-      local callback_called = false
+    it('fires a User autocmd with the data', function()
+      local received
+      local id = vim.api.nvim_create_autocmd('User', {
+        pattern = 'CustomEvent',
+        callback = function(args)
+          received = args.data
+        end,
+      })
 
-      event.custom_on('CustomEvent', function()
-        callback_called = true
-      end)
-      event.emit('CustomEvent', {})
+      event.emit('CustomEvent', { a = 1 })
+      vim.api.nvim_del_autocmd(id)
 
-      assert.is_true(callback_called)
+      eq({ a = 1 }, received)
     end)
   end)
 
@@ -135,16 +126,6 @@ describe('event:', function()
         return false
       end, 10)
       assert.are.equal(1, call_count)
-    end)
-  end)
-
-  describe('debounce_async', function()
-    it('should return debounced function and cleanup function', function()
-      local debounced, cleanup = event.debounce_async(function() end, 100)
-
-      assert.is_function(debounced)
-      assert.is_function(cleanup)
-      cleanup()
     end)
   end)
 
@@ -219,55 +200,6 @@ describe('event:', function()
     end)
   end)
 
-  describe('debounce_trailing_async', function()
-    it('should return debounced function and cleanup function', function()
-      local debounced, cleanup = event.debounce_trailing_async(function() end, 100)
-
-      assert.is_function(debounced)
-      assert.is_function(cleanup)
-      cleanup()
-    end)
-  end)
-
-  describe('custom_on cleanup', function()
-    it('should remove autocmd when cleanup is called', function()
-      local call_count = 0
-      local cleanup = event.custom_on('TestCleanupEvent', function()
-        call_count = call_count + 1
-      end)
-
-      event.emit('TestCleanupEvent', {})
-      assert.are.equal(1, call_count)
-
-      cleanup()
-
-      pcall(event.emit, 'TestCleanupEvent', {})
-      assert.are.equal(1, call_count)
-    end)
-
-    it('should be safe to call cleanup twice', function()
-      local cleanup = event.custom_on('TestDoubleCleanup', function() end)
-
-      cleanup()
-
-      assert.has_no.errors(function()
-        cleanup()
-      end)
-    end)
-
-    it('should delete the augroup only once', function()
-      local calls = count_augroup_deletions(function()
-        local cleanup = event.custom_on('TestOnceCleanup', function() end)
-
-        cleanup()
-        cleanup()
-        cleanup()
-      end)
-
-      eq(1, calls)
-    end)
-  end)
-
   describe('disposable_on', function()
     it('should remove augroup when cleanup is called', function()
       local call_count = 0
@@ -304,56 +236,6 @@ describe('event:', function()
       end)
 
       eq(1, calls)
-    end)
-  end)
-
-  describe('gitDirChanged', function()
-    it('should be emittable and receivable via custom_on', function()
-      local received = false
-      event.custom_on('gitDirChanged', function()
-        received = true
-      end)
-      event.emit('gitDirChanged', {})
-      assert.is_true(received)
-    end)
-
-    it('should emit gitDirChanged for global DirChanged scope', function()
-      local count = 0
-      event.custom_on('gitDirChanged', function()
-        count = count + 1
-      end)
-      event.on({ 'DirChanged' }, function(args)
-        if args.match ~= 'global' then return end
-        event.emit('gitDirChanged', {})
-      end)
-      vim.api.nvim_exec_autocmds('DirChanged', { pattern = 'global', modeline = false })
-      eq(count, 1)
-    end)
-
-    it('should not emit gitDirChanged for local DirChanged scope', function()
-      local count = 0
-      event.custom_on('gitDirChanged', function()
-        count = count + 1
-      end)
-      event.on({ 'DirChanged' }, function(args)
-        if args.match ~= 'global' then return end
-        event.emit('gitDirChanged', {})
-      end)
-      vim.api.nvim_exec_autocmds('DirChanged', { pattern = 'local', modeline = false })
-      eq(count, 0)
-    end)
-
-    it('should not emit gitDirChanged for tab DirChanged scope', function()
-      local count = 0
-      event.custom_on('gitDirChanged', function()
-        count = count + 1
-      end)
-      event.on({ 'DirChanged' }, function(args)
-        if args.match ~= 'global' then return end
-        event.emit('gitDirChanged', {})
-      end)
-      vim.api.nvim_exec_autocmds('DirChanged', { pattern = 'tab', modeline = false })
-      eq(count, 0)
     end)
   end)
 

@@ -488,10 +488,6 @@ function TranscriptView:pause()
   clock.remove(self.beat_key)
 end
 
-function TranscriptView:ticking()
-  return self.live and clock.has(self.beat_key)
-end
-
 function TranscriptView:beat()
   if self.live then return self:_step() end
 

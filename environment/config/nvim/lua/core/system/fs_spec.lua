@@ -149,26 +149,6 @@ describe('fs:', function()
     end)
   end)
 
-  describe('short_filename', function()
-    it('should take a long path and give you the filename', function()
-      eq(fs.short_filename('lua/core/lazy.lua'), 'lazy.lua')
-      eq(fs.short_filename('/init.lua'), 'init.lua')
-      eq(fs.short_filename('a/b/c/d/init.lua'), 'init.lua')
-      eq(fs.short_filename('init.lua'), 'init.lua')
-      eq(fs.short_filename(''), '')
-      eq(fs.short_filename('init/.lua'), '.lua')
-    end)
-
-    it('should return the full string when no separator is present', function()
-      eq(fs.short_filename('filename'), 'filename')
-      eq(fs.short_filename('noext'), 'noext')
-    end)
-
-    it('should return empty string for a path that is only a separator', function()
-      eq(fs.short_filename('/'), '')
-    end)
-  end)
-
   describe('filetype', function()
     it('should retrieve the correct filetype for a given buffer', function()
       local bufnr = vim.api.nvim_create_buf(true, true)
@@ -338,37 +318,6 @@ describe('fs:', function()
 
     it('should return error when path is not writable', function()
       local result, err = fs.write_file('/nonexistent/path/file.txt', { 'line' })
-
-      eq(result, nil)
-      assert.is_not_nil(err)
-    end)
-  end)
-
-  describe('append_file', function()
-    it('should append lines to a new file', function()
-      local lines = { 'line1', 'line2' }
-      fs.append_file(filename, lines)
-
-      local data, err = fs.read_file(filename)
-
-      eq(err, nil)
-      eq(data, { 'line1', 'line2' })
-    end)
-
-    it('should append lines to an existing file without overwriting', function()
-      fs.write_file(filename, { 'existing content' })
-
-      fs.append_file(filename, { 'appended line' })
-
-      local data, err = fs.read_file(filename)
-
-      eq(err, nil)
-      eq(data, { 'existing content', 'appended line' })
-    end)
-
-    it('should return error for nonexistent file when using append mode', function()
-      local lines = { 'line1', 'line2' }
-      local result, err = fs.append_file('/nonexistent/path/file.txt', lines)
 
       eq(result, nil)
       assert.is_not_nil(err)
