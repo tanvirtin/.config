@@ -104,6 +104,7 @@ function sources.lines(cmd, opts, parse, emit, done)
 
   local ok, proc = pcall(process.system, cmd, {
     cwd = opts.cwd,
+    stdin = false,
     text = true,
     stdout = function(_, chunk)
       if chunk then flush(chunk, false) end

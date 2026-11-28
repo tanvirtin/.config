@@ -13,9 +13,16 @@ return {
     end
 
     local root = fs.normalize(opts.cwd or fs.local_cwd())
-    local cmd = { 'rg', '--vimgrep', '--smart-case', '--max-columns=300', '--max-columns-preview', '--', query }
-
-    if opts.path then cmd[#cmd + 1] = opts.path end
+    local cmd = {
+      'rg',
+      '--vimgrep',
+      '--smart-case',
+      '--max-columns=300',
+      '--max-columns-preview',
+      '--',
+      query,
+      opts.path or root,
+    }
 
     local last
 
