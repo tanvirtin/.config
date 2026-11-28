@@ -151,11 +151,35 @@ describe('surfaces:', function()
     it('searches a live source as the query changes', function()
       local root = fixture()
       local picker = surfaces.pick({ title = 'Grep', source = 'grep', source_opts = { cwd = root } })
+      local searches = {}
+      local source = require('sources').get('grep')
+      local collect = source.collect
+
+      source.collect = function(query, ...)
+        searches[#searches + 1] = query
+        return collect(query, ...)
+      end
 
       picker:command('query', { text = 'greet' })
       settle(function()
         return #picker._items == 2 and picker.state == 'ready'
       end)
+
+      source.collect = collect
+
+      if #picker._items ~= 2 then
+        error(
+          string.format(
+            'state=%s query=%q forced=%q line=%q searches=%s items=%d',
+            tostring(picker.state),
+            tostring(picker._search.state.query),
+            tostring(picker._search._forced_query),
+            tostring(picker._search.elements.input:get_lines()[1]),
+            vim.inspect(searches),
+            #picker._items
+          )
+        )
+      end
 
       eq(2, #picker._items)
       assert.is_truthy(picker:snapshot():find('2 of 2 items', 1, true))

@@ -256,11 +256,17 @@ function SearchComponent:set_query(query)
 
   if not self._forced_query then return end
 
+  -- Re-issue once the replay has had time to land. Do not drop the guard here: a later
+  -- prompt replay must not replace this search with an empty one. A different typed query does.
   Timer.defer(QUERY_HOLD_MS, function()
-    if self._forced_gen ~= gen or not self._mounted then return end
+    if self._forced_gen ~= gen or not self._mounted or not self._forced_query then return end
 
     self:_restore_forced_query()
-    if self._forced_gen == gen then self._forced_query = nil end
+
+    if self.state.query ~= self._forced_query then
+      self.state.query = self._forced_query
+      self:_apply_filter()
+    end
   end)
 end
 
@@ -286,6 +292,11 @@ end
 function SearchComponent:_apply_filter()
   local items = self.props.items or {}
   local query = self.state.query
+
+  if self._forced_query and query == '' then
+    query = self._forced_query
+    self.state.query = query
+  end
 
   if self.props.on_search_async then
     self._exhausted = false
