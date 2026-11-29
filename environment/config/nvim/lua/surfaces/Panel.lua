@@ -62,6 +62,17 @@ function Panel:_render()
   Renderer(self._body:get_bufnr()):render(0)
 end
 
+function Panel:set_markdown(lines)
+  self._lines = lines
+
+  if not (self._body and self._body:is_valid()) then return self end
+
+  self._body:set_content(self:_content())
+  self:_render()
+
+  return self
+end
+
 Panel.COMMANDS = {
   write = {
     summary = 'Replace the text with markdown, or add it at the end with append.',
@@ -72,9 +83,7 @@ Panel.COMMANDS = {
     run = function(self, args)
       local lines = vim.split(args.markdown, '\n', { plain = true })
 
-      self._lines = args.append and vim.list_extend(self._lines, lines) or lines
-      self._body:set_content(self:_content())
-      self:_render()
+      self:set_markdown(args.append and vim.list_extend(self._lines, lines) or lines)
     end,
   },
 }

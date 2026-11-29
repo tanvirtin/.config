@@ -368,6 +368,28 @@ function SessionPicker:_message_key()
   return keymaps:get('sessions').message
 end
 
+function SessionPicker:_mail_key()
+  return keymaps:get('sessions').mail
+end
+
+function SessionPicker:mail()
+  if self._mode ~= 'sessions' or self._loading or self._compose then return self end
+
+  local row = self._filtered[self._selected]
+
+  if not row or not row.session then return self end
+
+  local session = row.session
+
+  self:close()
+
+  Timer.schedule(function()
+    require('harness.picker.ThreadPanel').launch({ session = session })
+  end)
+
+  return self
+end
+
 SessionPicker.SENT = { started = 'sent to', steered = 'steered', queued = 'queued for' }
 
 function SessionPicker:_prompt()
@@ -894,6 +916,7 @@ function SessionPicker:_draw_footer()
       { self:_fork_key(), 'fork' },
       { self:_delete_key(), 'delete (press twice)' },
       { self:_message_key(), 'message' },
+      { self:_mail_key(), 'mail' },
       { self:_fold_key(), 'fold' },
       { '<Tab>', 'new' },
       { '<C-n>/<C-p>', 'move' },
@@ -950,6 +973,10 @@ function SessionPicker:_bind(body)
     self:compose()
   end
 
+  local function mail_row()
+    self:mail()
+  end
+
   local function fork_row()
     self:fork()
   end
@@ -968,6 +995,7 @@ function SessionPicker:_bind(body)
   input:set_keymap('i', self:_delete_key(), delete_row, 'Delete the session (press twice)')
   input:set_keymap('i', self:_fold_key(), fold_row(nil), 'Fold or unfold the swarm under this session')
   input:set_keymap('i', self:_message_key(), message_row, 'Message the selected session')
+  input:set_keymap('i', self:_mail_key(), mail_row, 'Read the mail of the selected session')
   input:set_keymap('i', '<C-n>', function()
     self:move('down')
   end, 'Move down')
@@ -997,6 +1025,7 @@ function SessionPicker:_bind(body)
     element:set_keymap('n', self:_delete_key(), delete_row, 'Delete the session (press twice)')
     element:set_keymap('n', self:_fold_key(), fold_row(nil), 'Fold or unfold the swarm under this session')
     element:set_keymap('n', self:_message_key(), message_row, 'Message the selected session')
+    element:set_keymap('n', self:_mail_key(), mail_row, 'Read the mail of the selected session')
     element:set_keymap('n', 'za', fold_row(nil), 'Fold or unfold the swarm under this session')
     element:set_keymap('n', 'zo', fold_row(true), 'Unfold the swarm under this session')
     element:set_keymap('n', 'l', fold_row(true), 'Unfold the swarm under this session')
@@ -1096,6 +1125,13 @@ SessionPicker.COMMANDS = {
     params = {},
     run = function(self)
       self:select()
+    end,
+  },
+  mail = {
+    summary = 'Open the mail of the selected live session: every conversation it has with other sessions, as markdown.',
+    params = {},
+    run = function(self)
+      self:mail()
     end,
   },
   message = {

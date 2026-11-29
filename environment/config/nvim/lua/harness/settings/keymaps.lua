@@ -52,6 +52,7 @@ return Config({
     delete = '<C-x>',
     fold = '<C-t>',
     message = '<C-s>',
+    mail = '<C-g>',
   },
   permissions = {
     act = 'd',
