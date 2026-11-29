@@ -13,6 +13,17 @@ local CORPUS_KINDS, STATE_INDICATOR, STATE_ROLE = format.CORPUS_KINDS, format.ST
 
 local rows = {}
 
+rows.SETTLED_SUBAGENTS = 3
+
+local ACTIVE_SUBAGENT = { running = true, active = true, working = true, in_progress = true }
+
+local function by_urgency(a, b)
+  if a.waiting ~= b.waiting then return a.waiting end
+  if a.running ~= b.running then return a.running end
+
+  return a.seen > b.seen
+end
+
 function rows:_live_sessions()
   local out = {}
 
@@ -21,15 +32,196 @@ function rows:_live_sessions()
   end
 
   table.sort(out, function(a, b)
-    local aw, bw = #a:waiting() > 0, #b:waiting() > 0
-
-    if aw ~= bw then return aw end
-    if a:running() ~= b:running() then return a:running() end
-
-    return (a.times[#a.times] or 0) > (b.times[#b.times] or 0)
+    return by_urgency(
+      { waiting = #a:waiting() > 0, running = a:running(), seen = a.times[#a.times] or 0 },
+      { waiting = #b:waiting() > 0, running = b:running(), seen = b.times[#b.times] or 0 }
+    )
   end)
 
   return out
+end
+
+function rows:_forest(sessions)
+  local by_key, children, roots = {}, {}, {}
+
+  for _, session in ipairs(sessions) do
+    by_key[session.key] = session
+  end
+
+  for _, session in ipairs(sessions) do
+    local parent = session.parent and by_key[session.parent]
+
+    if parent and parent ~= session then
+      children[parent.key] = children[parent.key] or {}
+      table.insert(children[parent.key], session)
+    else
+      roots[#roots + 1] = session
+    end
+  end
+
+  local urgency = {}
+
+  local function measure(session)
+    local own = {
+      waiting = #session:waiting() > 0,
+      running = session:running(),
+      seen = session.times[#session.times] or 0,
+      inside = 0,
+      busy = 0,
+      asking = 0,
+    }
+
+    for _, child in ipairs(children[session.key] or {}) do
+      local below = measure(child)
+
+      own.waiting = own.waiting or below.waiting
+      own.running = own.running or below.running
+      own.seen = math.max(own.seen, below.seen)
+      own.inside = own.inside + 1 + below.inside
+      own.busy = own.busy + below.busy + ((#child:waiting() == 0 and child:running()) and 1 or 0)
+      own.asking = own.asking + below.asking + (#child:waiting() > 0 and 1 or 0)
+    end
+
+    urgency[session.key] = own
+
+    return own
+  end
+
+  for _, root in ipairs(roots) do
+    measure(root)
+  end
+
+  local function sort(list)
+    table.sort(list, function(a, b)
+      return by_urgency(urgency[a.key], urgency[b.key])
+    end)
+  end
+
+  sort(roots)
+
+  for _, list in pairs(children) do
+    sort(list)
+  end
+
+  return roots, children, urgency
+end
+
+function rows:_subagents_of(session)
+  local subagents = session.subagents
+
+  if not subagents then return {} end
+
+  local active, settled = {}, {}
+
+  for id, child in pairs(subagents.children or {}) do
+    local entry = { id = id, child = child, seen = (subagents.seen or {})[id] or 0 }
+
+    if ACTIVE_SUBAGENT[child.state] and not child.done then
+      active[#active + 1] = entry
+    else
+      settled[#settled + 1] = entry
+    end
+  end
+
+  local function newest(a, b)
+    if a.seen ~= b.seen then return a.seen > b.seen end
+
+    return a.id < b.id
+  end
+
+  table.sort(active, newest)
+  table.sort(settled, newest)
+
+  for i = 1, math.min(#settled, rows.SETTLED_SUBAGENTS) do
+    active[#active + 1] = settled[i]
+  end
+
+  return active
+end
+
+function rows:_subagent_row(session, entry, branch)
+  local child = entry.child
+  local active = ACTIVE_SUBAGENT[child.state] and not child.done
+
+  return {
+    session = session,
+    subagent = entry,
+    section = 'live',
+    nested = true,
+    branch = branch,
+    children = 0,
+    icon = active and glyph.STATUS.running or glyph.STATUS.done,
+    icon_hl = active and 'UiAccent' or 'UiMuted',
+    indicator = active and { STATE_INDICATOR.running, 'UiToolDone' } or nil,
+    label = child.title or child.description or 'subagent',
+    label_hl = not active and 'UiMuted' or nil,
+    description = table.concat({ 'subagent', child.title or '', child.description or '' }, ' '),
+    meta = glyph.join({ 'subagent', active and 'working' or (child.stop or 'done') }),
+  }
+end
+
+local function rollup(summary)
+  local parts = { summary.inside .. ' inside' }
+
+  if summary.asking > 0 then parts[#parts + 1] = summary.asking .. ' asks you' end
+  if summary.busy > 0 then parts[#parts + 1] = summary.busy .. ' working' end
+
+  return glyph.join(parts)
+end
+
+function rows:_tree_rows(out)
+  local roots, children, urgency = self:_forest(self._live)
+  local folded = self._folded or {}
+
+  local function walk(session, branch, rails, nested)
+    local row = self:_live_row(session)
+    local kids = {}
+
+    for _, child in ipairs(children[session.key] or {}) do
+      kids[#kids + 1] = { session = child }
+    end
+
+    for _, entry in ipairs(self:_subagents_of(session)) do
+      kids[#kids + 1] = { subagent = entry }
+    end
+
+    row.branch, row.nested, row.children = branch, nested or nil, #kids
+    row.folded = #kids > 0 and folded[session.key] == true or nil
+
+    if row.folded and urgency[session.key].inside > 0 then
+      row.meta = glyph.join({ rollup(urgency[session.key]), row.meta })
+    end
+
+    out[#out + 1] = row
+
+    if row.folded then return end
+
+    for i, kid in ipairs(kids) do
+      local last = i == #kids
+      local fork = rails .. (last and glyph.TREE.branch_end or glyph.TREE.branch) .. ' '
+      local below = rails .. (last and ' ' or glyph.TREE.gutter) .. ' '
+
+      if kid.session then
+        walk(kid.session, fork, below, true)
+      else
+        out[#out + 1] = self:_subagent_row(session, kid.subagent, fork)
+      end
+    end
+  end
+
+  local first = #out + 1
+
+  for _, root in ipairs(roots) do
+    walk(root, '', '', false)
+  end
+
+  for i = first, #out do
+    if out[i].children > 0 then return end
+  end
+
+  for i = first, #out do
+    out[i].children = nil
+  end
 end
 
 function rows:_live_facts(session, status, agent_name)
@@ -95,8 +287,12 @@ function rows:_session_rows()
     }
   end
 
-  for _, session in ipairs(self._live) do
-    rows[#rows + 1] = self:_live_row(session)
+  if self._query == '' then
+    self:_tree_rows(rows)
+  else
+    for _, session in ipairs(self._live) do
+      rows[#rows + 1] = self:_live_row(session)
+    end
   end
 
   local open = {}

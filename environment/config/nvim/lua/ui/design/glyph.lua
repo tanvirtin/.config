@@ -34,6 +34,11 @@ glyph.TREE = {
   branch_end = '└',
 }
 
+glyph.FOLD = {
+  open = '▾',
+  closed = '▸',
+}
+
 glyph.LINE = {
   rule = '─',
   heavy = '━',

@@ -5,6 +5,7 @@ local text = lazy('core.text')
 local clock = lazy('ui.clock')
 local Timer = lazy('core.Timer')
 local motion = lazy('ui.motion')
+local glyph = lazy('ui.design.glyph')
 local theme = lazy('harness.transcript.theme')
 local indicators = lazy('ui.pixel.indicators')
 local format = require('harness.picker.format')
@@ -63,7 +64,7 @@ function list:_draw_list()
       local count = 0
 
       for _, other in ipairs(rows) do
-        if other.section == row.section then count = count + 1 end
+        if other.section == row.section and not other.nested then count = count + 1 end
       end
 
       local at = push(' ' .. SECTION[row.section] .. ' ' .. count)
@@ -77,17 +78,29 @@ function list:_draw_list()
     local meta = shorten(loading and 'loading' or row.meta or '', math.max(8, math.floor(inner / 2)))
     local label = shorten(row.label or '', math.max(8, inner - text.width(meta) - 4))
     local icon = row.icon or ' '
+    local fold = ''
 
-    local head = ' ' .. icon .. ' ' .. label
+    if row.children then
+      fold = (row.children > 0 and (row.folded and glyph.FOLD.closed or glyph.FOLD.open) or ' ') .. ' '
+    end
+
+    local tree = (row.branch or '') .. fold
+    local head = ' ' .. tree .. icon .. ' ' .. label
     local tail = meta ~= '' and (' ' .. meta .. ' ') or ''
     local gap = tail ~= '' and string.rep(' ', math.max(1, width - text.width(head) - text.width(tail))) or ''
     local at = push(head .. gap .. tail)
     local line = lines[#lines]
-    local origin = 2 + #icon
+    local lead = 1 + #tree
+    local origin = lead + 1 + #icon
 
     line_of[i], row_of[at + 1] = at + 1, i
 
-    highlights[#highlights + 1] = { hl = row.icon_hl or 'UiMuted', row = at, col_range = { from = 1, to = 1 + #icon } }
+    if tree ~= '' then
+      highlights[#highlights + 1] = { hl = 'UiMuted', row = at, col_range = { from = 1, to = lead } }
+    end
+
+    highlights[#highlights + 1] =
+      { hl = row.icon_hl or 'UiMuted', row = at, col_range = { from = lead, to = lead + #icon } }
 
     if row.label_hl then
       highlights[#highlights + 1] = { hl = row.label_hl, row = at, col_range = { from = origin, to = #head } }
@@ -105,7 +118,7 @@ function list:_draw_list()
     local indicator = row.indicator
 
     if loading then indicator = { 'loading', 'accent' } end
-    if indicator then marks[#marks + 1] = { row = at, kind = indicator[1], role = indicator[2] } end
+    if indicator then marks[#marks + 1] = { row = at, col = lead, kind = indicator[1], role = indicator[2] } end
   end
 
   if #rows == 0 then
@@ -121,7 +134,7 @@ function list:_draw_list()
   end
 
   for _, mark in ipairs(marks) do
-    signature[#signature + 1] = 'o' .. mark.row .. ':' .. mark.kind .. ':' .. tostring(mark.role)
+    signature[#signature + 1] = 'o' .. mark.row .. ':' .. mark.col .. ':' .. mark.kind .. ':' .. tostring(mark.role)
   end
 
   local key = table.concat(lines, '\n') .. '\0' .. table.concat(signature, ';')
@@ -210,7 +223,7 @@ function list:_draw_indicators()
 
   for index, mark in ipairs(self._marks or {}) do
     if chunks[index] then
-      list:place_extmark_text({ texts = { chunks[index] }, row = mark.row, col = 1, pos = 'overlay' })
+      list:place_extmark_text({ texts = { chunks[index] }, row = mark.row, col = mark.col or 1, pos = 'overlay' })
     end
   end
 end

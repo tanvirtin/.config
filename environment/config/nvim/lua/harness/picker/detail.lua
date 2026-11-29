@@ -41,7 +41,24 @@ function detail:_detail_of(row)
     end
   end
 
-  if row and row.session then
+  if row and row.subagent then
+    local child = row.subagent.child
+
+    put(' ' .. (child.title or 'subagent'), 'UiTitle')
+
+    if child.description and child.description ~= child.title then put(' ' .. child.description, 'UiMuted') end
+
+    field('in', session_types.label(row.session))
+    field('state', child.done and (child.stop or 'done') or child.state or 'working')
+
+    if child.summary and child.summary ~= '' then
+      put('')
+      put(' ' .. format.one_line(child.summary), 'UiMuted')
+    end
+
+    put('')
+    put(' <CR> opens the transcript it runs in', 'UiMuted')
+  elseif row and row.session then
     local session = row.session
     local buffer = display.buffer_of(session)
     local status = state_of(session)

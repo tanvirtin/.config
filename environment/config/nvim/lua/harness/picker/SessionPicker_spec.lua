@@ -127,6 +127,84 @@ describe('harness.picker.SessionPicker:', function()
     hub.config = vim.deepcopy(defaults)
   end)
 
+  describe('as a swarm tree', function()
+    local function swarm()
+      local lead = hub.start({ dir = '/w' }):wait()
+      local scout = hub.start({ dir = '/w', parent = lead.key }):wait()
+      local loner = hub.start({ dir = '/w' }):wait()
+
+      lead.subagents.children.t1 = { id = 't1', title = 'grep the rows', state = 'running', tool = 't1' }
+      lead.subagents.seen.t1 = 1
+      scout:_to('running')
+
+      return lead, scout, loner
+    end
+
+    local function list_lines(picker)
+      return picker._body.elements.list:get_lines()
+    end
+
+    local function line_with(picker, needle)
+      for _, line in ipairs(list_lines(picker)) do
+        if line:find(needle, 1, true) then return line end
+      end
+    end
+
+    it('nests a session\'s children and subagents under it, the busy swarm first', function()
+      local lead, scout, loner = swarm()
+      local picker = open()
+      local labels = vim.tbl_map(function(row)
+        return row.subagent and row.subagent.id or (row.session and row.session.key) or row.action
+      end, picker._filtered)
+
+      eq({ 'new', lead.key, scout.key, 't1', loner.key }, vim.list_slice(labels, 1, 5))
+      assert.is_truthy(line_with(picker, '├ '):find(require('harness.types.session').label(scout), 1, true))
+      assert.is_truthy(line_with(picker, '└ '):find('grep the rows', 1, true))
+      assert.is_truthy(line_with(picker, 'Live 2'))
+      assert.is_truthy(line_with(picker, '▾ '))
+    end)
+
+    it('folds a swarm into its lead, saying what runs inside, and unfolds it again', function()
+      local lead, scout = swarm()
+      local picker = open()
+
+      picker._selected = 3
+      picker:fold()
+
+      eq(lead, picker._filtered[picker._selected].session)
+      assert.is_nil(line_with(picker, 'grep the rows'))
+      assert.is_truthy(line_with(picker, '▸ '):find('1 inside', 1, true))
+      assert.is_truthy(picker._filtered[picker._selected].meta:find('^1 inside · 1 working · claude'))
+
+      picker:fold(true)
+
+      assert.is_truthy(line_with(picker, 'grep the rows'))
+      eq(scout, picker._filtered[3].session)
+    end)
+
+    it('keeps the selected row selected when the tree changes under it', function()
+      local lead = swarm()
+      local picker = open()
+
+      picker._selected = 4
+      lead.subagents.children.t0 = { id = 't0', title = 'newer one', state = 'running', tool = 't0' }
+      lead.subagents.seen.t0 = 2
+      picker:refresh()
+
+      eq('t1', picker._filtered[picker._selected].subagent.id)
+    end)
+
+    it('lists sessions flat while searching', function()
+      swarm()
+
+      local picker = open()
+
+      picker:query('grep')
+
+      assert.is_nil(line_with(picker, '├ '))
+    end)
+  end)
+
   it('tells the user its fork and delete keys in the footer', function()
     local picker = open()
     local footer = picker._body.elements.footer:get_lines()[1]

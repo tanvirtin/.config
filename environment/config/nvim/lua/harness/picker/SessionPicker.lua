@@ -23,6 +23,15 @@ local transcript = lazy('harness.transcript.view')
 local PROMPT, MODES = format.PROMPT, format.MODES
 local one_line = format.one_line
 
+local function row_id(row)
+  if not row then return nil end
+  if row.subagent then return 'a:' .. row.session.key .. ':' .. row.subagent.id end
+  if row.session then return 's:' .. row.session.key end
+  if row.stored then return 'r:' .. row.stored.agent .. ':' .. row.stored.id end
+
+  return 'x:' .. tostring(row.action) .. ':' .. tostring(row.agent)
+end
+
 local function active_agent(dir)
   local view = display.last()
 
@@ -215,6 +224,7 @@ function SessionPicker:constructor(opts)
   instance._select_pending = true
   instance._dir = opts.dir or client.dir()
   instance._corpus = {}
+  instance._folded = {}
   instance._lines = {}
   instance._rows_at = {}
   instance._drawn = nil
@@ -346,6 +356,45 @@ end
 
 function SessionPicker:_delete_key()
   return keymaps:get('sessions').delete
+end
+
+function SessionPicker:_fold_key()
+  return keymaps:get('sessions').fold
+end
+
+function SessionPicker:_fold_target(row)
+  if row.subagent then return row.session.key, true end
+  if row.children and row.children > 0 then return row.session.key, false end
+  if row.nested and row.session.parent then return row.session.parent, true end
+end
+
+function SessionPicker:fold(open)
+  if self._mode ~= 'sessions' or self._query ~= '' or self._loading then return self end
+
+  local row = self._filtered[self._selected]
+
+  if not row or not row.session then return self end
+
+  local key, from_inside = self:_fold_target(row)
+
+  if not key then return self end
+  if from_inside and open == true then return self end
+
+  local folded
+
+  if from_inside then
+    folded = true
+  elseif open == nil then
+    folded = not self._folded[key]
+  else
+    folded = not open
+  end
+
+  self._folded[key] = folded or nil
+  self._keep = 's:' .. key
+  self:refresh()
+
+  return self
 end
 
 function SessionPicker:_release_badge()
@@ -633,9 +682,21 @@ function SessionPicker:refresh()
 
   if not self:is_open() or not body or not body._mounted then return self end
 
+  local keep = self._keep or (not self._select_pending and row_id(self._filtered[self._selected])) or nil
+
+  self._keep = nil
   self._live = self:_live_sessions()
   self._rows = self._mode == 'agents' and self:_agent_rows() or self:_session_rows()
   self._filtered = self:_filter_rows()
+
+  if keep and self._query == '' then
+    for i, row in ipairs(self._filtered) do
+      if row_id(row) == keep then
+        self._selected = i
+        break
+      end
+    end
+  end
 
   if self._selected > #self._filtered then self._selected = math.max(1, #self._filtered) end
   if self._selected < 1 then self._selected = 1 end
@@ -750,6 +811,7 @@ function SessionPicker:_draw_footer()
         { '<CR>', 'open' },
         { self:_fork_key(), 'fork' },
         { self:_delete_key(), 'delete (press twice)' },
+        { self:_fold_key(), 'fold' },
         { '<Tab>', 'new' },
         { '<C-n>/<C-p>', 'move' },
         { '<Esc>', 'close' },
@@ -807,8 +869,15 @@ function SessionPicker:_bind(body)
     self:delete()
   end
 
+  local function fold_row(open)
+    return function()
+      self:fold(open)
+    end
+  end
+
   input:set_keymap('i', self:_fork_key(), fork_row, 'Fork the session')
   input:set_keymap('i', self:_delete_key(), delete_row, 'Delete the session (press twice)')
+  input:set_keymap('i', self:_fold_key(), fold_row(nil), 'Fold or unfold the swarm under this session')
   input:set_keymap('i', '<C-n>', function()
     self:move('down')
   end, 'Move down')
@@ -836,6 +905,12 @@ function SessionPicker:_bind(body)
     element:set_keymap('n', 'q', close, 'Close')
     element:set_keymap('n', self:_fork_key(), fork_row, 'Fork the session')
     element:set_keymap('n', self:_delete_key(), delete_row, 'Delete the session (press twice)')
+    element:set_keymap('n', self:_fold_key(), fold_row(nil), 'Fold or unfold the swarm under this session')
+    element:set_keymap('n', 'za', fold_row(nil), 'Fold or unfold the swarm under this session')
+    element:set_keymap('n', 'zo', fold_row(true), 'Unfold the swarm under this session')
+    element:set_keymap('n', 'l', fold_row(true), 'Unfold the swarm under this session')
+    element:set_keymap('n', 'zc', fold_row(false), 'Fold the swarm this row is in')
+    element:set_keymap('n', 'h', fold_row(false), 'Fold the swarm this row is in')
     element:set_keymap('n', 'j', function()
       self:move('down')
     end, 'Move down')

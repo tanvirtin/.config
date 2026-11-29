@@ -50,6 +50,7 @@ return Config({
   sessions = {
     fork = '<C-f>',
     delete = '<C-x>',
+    fold = '<C-t>',
   },
   permissions = {
     act = 'd',
