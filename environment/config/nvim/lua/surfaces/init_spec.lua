@@ -224,9 +224,12 @@ describe('surfaces:', function()
       end
 
       local ticker = vim.uv.new_timer()
+      local ticks = 0
       ticker:start(0, 100, function()
+        ticks = ticks + 1
         local mode = vim.api.nvim_get_mode()
         note(string.format('tick mode=%s blocking=%s', mode.mode, tostring(mode.blocking)))
+        if ticks == 5 then note(debug.traceback('stack at tick 5', 1)) end
         vim.schedule(function()
           note('sched tick')
         end)
