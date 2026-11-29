@@ -17,7 +17,6 @@ local STATE_ROLE = format.STATE_ROLE
 local detail = {}
 
 detail.THREADS = 3
-detail.MESSAGES = 3
 
 function detail:_detail_of(row)
   local lines, highlights = {}, {}
@@ -112,31 +111,21 @@ function detail:_detail_of(row)
 
     if #session.queue > 0 then field('queue', #session.queue .. ' queued', 'UiWarn') end
 
-    local found = threads.of(session)
+    for t, thread in ipairs(threads.of(session)) do
+      if t > detail.THREADS then break end
 
-    if #found > 0 then
-      put('')
-      put(' Mail', 'UiTitle')
-    end
+      local last = thread.messages[#thread.messages]
+      local arrow = last.from == session.key and ' → ' or ' ← '
+      local key = ' mail '
+      local head = key .. ' ' .. thread.peer .. arrow
 
-    for t = 1, math.min(#found, detail.THREADS) do
-      local thread = found[t]
-      local count = #thread.messages
-
-      put(' ' .. thread.peer .. glyph.SEPARATOR .. count .. (count == 1 and ' message' or ' messages'), 'UiMuted')
-
-      for m = math.max(1, count - detail.MESSAGES + 1), count do
-        local message = thread.messages[m]
-        local head = '   ' .. message.from .. ' → ' .. message.to .. '  '
-        local line = head .. format.one_line(message.text)
-
-        lines[#lines + 1] = line
-        highlights[#highlights + 1] = {
-          hl = message.from == session.key and 'UiAccent' or 'UiPath',
-          row = #lines - 1,
-          col_range = { from = 3, to = #head },
-        }
-      end
+      lines[#lines + 1] = head .. format.one_line(last.text)
+      highlights[#highlights + 1] = { hl = 'UiMuted', row = #lines - 1, col_range = { from = 1, to = #key } }
+      highlights[#highlights + 1] = {
+        hl = last.from == session.key and 'UiAccent' or 'UiPath',
+        row = #lines - 1,
+        col_range = { from = #key + 1, to = #head },
+      }
     end
 
     extras.badge = status
@@ -176,6 +165,8 @@ function detail:_detail_of(row)
 end
 
 function detail:_draw_detail()
+  self:_draw_preview()
+
   local body = self._body
 
   if not body or not body.elements.detail or self._loading then return end

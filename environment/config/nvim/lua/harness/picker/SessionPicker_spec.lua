@@ -251,7 +251,7 @@ describe('harness.picker.SessionPicker:', function()
       assert.is_truthy(busy:steering():take()[1]:find('stop and run the specs', 1, true))
     end)
 
-    it('shows the conversation a session has with another in its details', function()
+    it('shows the latest word of each conversation a session has in its details', function()
       local mail = require('harness.types.mail')
       local lead = hub.start({ dir = '/w' }):wait()
       local scout = hub.start({ dir = '/w' }):wait()
@@ -273,13 +273,15 @@ describe('harness.picker.SessionPicker:', function()
 
       local text = table.concat(picker._body.elements.detail:get_lines(), '\n')
 
-      assert.is_truthy(text:find(' Mail', 1, true))
-      assert.is_truthy(text:find(scout.key .. ' · 2 messages', 1, true))
+      assert.is_truthy(text:find(' mail  ' .. scout.key .. ' ← Following_spec, timing', 1, true))
+      assert.is_nil(text:find('which spec is flaky?', 1, true))
 
-      local asked = text:find(lead.key .. ' → ' .. scout.key .. '  which spec is flaky?', 1, true)
-      local answered = text:find(scout.key .. ' → ' .. lead.key .. '  Following_spec, timing', 1, true)
+      pick(picker, scout)
+      picker:_draw_detail()
 
-      assert.is_truthy(asked and answered and asked < answered)
+      text = table.concat(picker._body.elements.detail:get_lines(), '\n')
+
+      assert.is_truthy(text:find(' mail  ' .. lead.key .. ' → Following_spec, timing', 1, true))
     end)
 
     it('leaves message mode on <Esc> without closing', function()
@@ -319,12 +321,90 @@ describe('harness.picker.SessionPicker:', function()
     end)
   end)
 
+  describe('previewing a transcript', function()
+    local function preview_text(picker)
+      return table.concat(picker._body.elements.preview:get_lines(), '\n')
+    end
+
+    local function pick(picker, session)
+      for i, row in ipairs(picker._filtered) do
+        if row.session == session and not row.subagent then picker._selected = i end
+      end
+
+      picker:_draw_detail()
+    end
+
+    it(
+      'renders the selected session\'s latest turns with the transcript\'s own renderer, and follows the selection',
+      function()
+        local first = hub.start({ dir = '/w' }):wait()
+        local second = hub.start({ dir = '/w' }):wait()
+
+        for _, text in ipairs({ 'an old turn', 'the middle turn', 'the newest turn' }) do
+          hub.send(first, text)
+          settle(function()
+            return not first:running()
+          end)
+        end
+
+        hub.send(second, 'something else')
+        settle(function()
+          return not second:running()
+        end)
+
+        local picker = open()
+
+        pick(picker, first)
+
+        local text = preview_text(picker)
+
+        assert.is_truthy(text:find('the newest turn', 1, true))
+        assert.is_truthy(text:find('the middle turn', 1, true))
+        assert.is_nil(text:find('an old turn', 1, true))
+        assert.is_nil(text:find('something else', 1, true))
+
+        pick(picker, second)
+
+        assert.is_truthy(preview_text(picker):find('something else', 1, true))
+        assert.is_nil(preview_text(picker):find('the newest turn', 1, true))
+      end
+    )
+
+    it('keeps up with a turn that lands while the picker is open, scrolled to its end', function()
+      local session = hub.start({ dir = '/w' }):wait()
+      local picker = open()
+
+      pick(picker, session)
+      hub.send(session, 'arrived late')
+      settle(function()
+        return not session:running()
+      end)
+      picker:refresh()
+
+      local element = picker._body.elements.preview
+
+      assert.is_truthy(preview_text(picker):find('arrived late', 1, true))
+      eq(#element:get_lines(), element:get_cursor()[1])
+    end)
+
+    it('empties when nothing live is selected', function()
+      hub.start({ dir = '/w' }):wait()
+
+      local picker = open()
+
+      picker._selected = 1
+      picker:_draw_detail()
+
+      eq('', vim.trim(preview_text(picker)))
+    end)
+  end)
+
   it('tells the user its fork and delete keys in the footer', function()
     local picker = open()
     local footer = picker._body.elements.footer:get_lines()[1]
 
     assert.is_truthy(footer:find('<C-f> fork', 1, true))
-    assert.is_truthy(footer:find('<C-x> delete (press twice)', 1, true))
+    assert.is_truthy(footer:find('<C-x> delete', 1, true))
   end)
 
   it('forks the selected stored session through its agent', function()

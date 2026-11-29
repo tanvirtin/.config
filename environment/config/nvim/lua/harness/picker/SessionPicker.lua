@@ -133,6 +133,25 @@ function SessionPickerBody:mount()
     surface = { elevation = 'raised' },
   })
 
+  self.elements.preview = Element({
+    buf_options = { modifiable = false, buflisted = false, bufhidden = 'wipe', filetype = 'harness' },
+    win_options = {
+      cursorline = false,
+      number = false,
+      relativenumber = false,
+      wrap = true,
+      linebreak = true,
+      breakindent = true,
+      list = false,
+      conceallevel = 2,
+      concealcursor = 'nvic',
+      fillchars = 'eob: ',
+      winhl = 'Normal:UiNormal,FloatBorder:UiBorder',
+    },
+    win_plot = { focusable = false, border = 'rounded', title = ' Transcript ', title_pos = 'left' },
+    surface = { elevation = 'raised' },
+  })
+
   self.elements.footer = Element({
     buf_options = { modifiable = false, buflisted = false, bufhidden = 'wipe' },
     win_options = {
@@ -154,8 +173,11 @@ function SessionPickerBody:get_layout_spec()
       LayoutSpec.view(self.elements.title, { height = 1 }),
       LayoutSpec.view(self.elements.input, { height = 1 }),
       LayoutSpec.horizontal({
-        LayoutSpec.view(self.elements.list, { flex = 3 }),
-        LayoutSpec.view(self.elements.detail, { flex = 2 }),
+        LayoutSpec.view(self.elements.list, { flex = 4 }),
+        LayoutSpec.vertical({
+          LayoutSpec.view(self.elements.detail, { flex = 2 }),
+          LayoutSpec.view(self.elements.preview, { flex = 3 }),
+        }, { flex = 3 }),
       }, { flex = 1 }),
       LayoutSpec.view(self.elements.footer, { height = 1 }),
     }),
@@ -198,6 +220,7 @@ for _, part in ipairs({
   require('harness.picker.detail'),
   require('harness.picker.list'),
   require('harness.picker.loading'),
+  require('harness.picker.preview'),
 }) do
   for name, method in pairs(part) do
     SessionPicker[name] = method
@@ -914,12 +937,11 @@ function SessionPicker:_draw_footer()
     or self._mode == 'sessions' and {
       { '<CR>', 'open' },
       { self:_fork_key(), 'fork' },
-      { self:_delete_key(), 'delete (press twice)' },
+      { self:_delete_key(), 'delete' },
       { self:_message_key(), 'message' },
       { self:_mail_key(), 'mail' },
       { self:_fold_key(), 'fold' },
       { '<Tab>', 'new' },
-      { '<C-n>/<C-p>', 'move' },
       { '<Esc>', 'close' },
     }
     or {
