@@ -72,8 +72,12 @@ function SessionHub:dir()
 end
 
 function SessionHub:editor_server(key)
+  local name = permissions.MCP_NAME
+
+  if key and key ~= '' then name = name .. '_' .. key end
+
   return {
-    name = permissions.MCP_NAME,
+    name = name,
     command = env.progpath(),
     args = { '--headless', '-u', 'NONE', '-l', editor_script(), env.server_address() },
     env = { { name = 'HARNESS_SESSION', value = key or '' } },

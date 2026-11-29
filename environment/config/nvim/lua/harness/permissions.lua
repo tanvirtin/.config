@@ -13,11 +13,21 @@ local permissions = {}
 permissions.MCP_NAME = 'nvim'
 
 local PREFIX = 'mcp__' .. permissions.MCP_NAME .. '__'
+local SCOPED = '^mcp__' .. permissions.MCP_NAME .. '_h%d+__(.+)$'
+
+function permissions.tool_name(tool_name)
+  if type(tool_name) ~= 'string' then return nil end
+
+  local name = tool_name:match(SCOPED)
+
+  if name then return name end
+  if tool_name:sub(1, #PREFIX) == PREFIX then return tool_name:sub(#PREFIX + 1) end
+end
 
 function permissions.tier(tool_name)
-  if type(tool_name) ~= 'string' or tool_name:sub(1, #PREFIX) ~= PREFIX then return nil end
+  local name = permissions.tool_name(tool_name)
 
-  local name = tool_name:sub(#PREFIX + 1)
+  if not name then return nil end
 
   return tools.risk(name) or 'exec'
 end
@@ -123,7 +133,8 @@ function permissions.new(opts)
   return function(request)
     local grants = request.grants or own
     local tier = permissions.tier(request.tool)
-    local destructive = tier ~= nil and tools.always_ask(request.tool:sub(#PREFIX + 1))
+    local name = permissions.tool_name(request.tool)
+    local destructive = tier ~= nil and name ~= nil and tools.always_ask(name)
 
     if not destructive then
       if tier == 'read' or tier == 'write' or (tier and opts.auto_allow) then return allow_once end

@@ -19,6 +19,10 @@ describe('harness.transcript.model.tool_label:', function()
       { 'nvim:buffer_read', 'a.lua' },
       label({ name = 'mcp__nvim__buffer_read', input = { path = '/repo/a.lua' } }, '/repo')
     )
+    eq(
+      { 'nvim:buffer_read', 'a.lua' },
+      label({ name = 'mcp__nvim_h8__buffer_read', input = { path = '/repo/a.lua' } }, '/repo')
+    )
     eq({ 'Reading', 'x.lua' }, label({ title = 'Reading', locations = { { path = '/repo/x.lua' } } }, '/repo'))
     eq({ 'Searching', 'for foo' }, label({ title = 'Searching for foo' }))
   end)

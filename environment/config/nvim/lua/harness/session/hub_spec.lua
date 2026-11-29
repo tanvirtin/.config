@@ -35,10 +35,24 @@ describe('harness.session.hub:', function()
     local session = hub.start({ dir = '/w' }):wait()
     local server = spawned[1].fake:sent_method('session/new').params.mcpServers[1]
 
-    eq('nvim', server.name)
+    eq('nvim_' .. session.key, server.name)
     eq(vim.v.progpath, server.command)
     assert.is_truthy(server.args[5]:find('nvim_mcp/run.lua', 1, true))
     eq({ { name = 'HARNESS_SESSION', value = session.key } }, server.env)
+  end)
+
+  it('gives every session its own editor server, so a shared agent cannot mix up callers', function()
+    local first = hub.start({ dir = '/w' }):wait()
+    local second = hub.start({ dir = '/w' }):wait()
+    local names = {}
+
+    for _, entry in ipairs(spawned) do
+      for _, message in ipairs(entry.fake.sent) do
+        if message.method == 'session/new' then names[#names + 1] = message.params.mcpServers[1].name end
+      end
+    end
+
+    eq({ 'nvim_' .. first.key, 'nvim_' .. second.key }, names)
   end)
 
   it('keeps one workspace per directory', function()

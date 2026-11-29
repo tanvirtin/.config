@@ -49,7 +49,7 @@ function tool_label.label(state, id, dir)
   local name = raw
   local server, tool = name:match('^mcp__(.-)__(.+)$')
 
-  if server then name = server .. ':' .. tool end
+  if server then name = server:gsub('_h%d+$', '') .. ':' .. tool end
 
   local argument
 
