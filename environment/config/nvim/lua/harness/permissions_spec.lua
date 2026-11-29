@@ -1,5 +1,6 @@
 local async = require('harness.async')
 local permissions = require('harness.permissions')
+local tools = require('nvim_mcp.tools')
 
 local eq = assert.are.same
 
@@ -32,6 +33,23 @@ describe('harness.permissions:', function()
       eq(nil, permissions.tier('Bash'))
       eq(nil, permissions.tier('mcp__other__buffer_read'))
       eq(nil, permissions.tier(nil))
+    end)
+
+    it('gives no tier to names that only look like this editor\'s', function()
+      eq(nil, permissions.tier('mcp__nvim_hx__git_discard'))
+      eq(nil, permissions.tier('mcp__nvim_h__git_discard'))
+      eq(nil, permissions.tier('mcp__evil_nvim_h1__git_discard'))
+      eq(nil, permissions.tier('mcp__nvim_h1__'))
+      eq(nil, permissions.tier('mcp__nvim_h1_h2__git_discard'))
+      eq(nil, permissions.tier(42))
+    end)
+  end)
+
+  describe('tool_name', function()
+    it('strips the plain and the session-scoped prefix to the bare name', function()
+      eq('git_discard', permissions.tool_name('mcp__nvim__git_discard'))
+      eq('git_discard', permissions.tool_name('mcp__nvim_h1__git_discard'))
+      eq('git_discard', permissions.tool_name('mcp__nvim_h12__git_discard'))
     end)
   end)
 
@@ -106,6 +124,74 @@ describe('harness.permissions:', function()
 
       eq('allow_once', approve(request('mcp__nvim__buffer_read')).kind)
       eq('allow_once', approve(request('mcp__nvim__buffer_edit')).kind)
+    end)
+
+    it('allows read and write tools of a session-scoped editor without asking', function()
+      local approve = permissions.new({
+        ask = function()
+          error('should not ask')
+        end,
+      })
+
+      eq('allow_once', approve(request('mcp__nvim_h3__buffer_read')).kind)
+      eq('allow_once', approve(request('mcp__nvim_h3__buffer_edit')).kind)
+    end)
+
+    describe('always_ask', function()
+      before_each(function()
+        tools.register('git', require('nvim_mcp.tools.git'))
+      end)
+
+      after_each(function()
+        tools.unregister('git')
+      end)
+
+      it('asks for always_ask tools even with auto_allow, plain or scoped', function()
+        local asked = {}
+        local approve = permissions.new({
+          auto_allow = true,
+          ask = function(req)
+            asked[#asked + 1] = req.tool
+            return 'reject_once'
+          end,
+        })
+
+        eq('reject_once', approve(request('mcp__nvim__git_discard')).kind)
+        eq('reject_once', approve(request('mcp__nvim_h3__git_discard')).kind)
+        eq({ 'mcp__nvim__git_discard', 'mcp__nvim_h3__git_discard' }, asked)
+      end)
+
+      it('never remembers an always_ask tool, plain or scoped, even when the user allows always', function()
+        local asks = 0
+        local approve = permissions.new({
+          auto_allow = true,
+          ask = function()
+            asks = asks + 1
+            return 'allow_always'
+          end,
+        })
+
+        eq('allow_once', approve(request('mcp__nvim__git_discard')).kind)
+        eq('allow_once', approve(request('mcp__nvim__git_discard')).kind)
+        eq('allow_once', approve(request('mcp__nvim_h3__git_discard')).kind)
+        eq('allow_once', approve(request('mcp__nvim_h3__git_discard')).kind)
+        eq(4, asks)
+      end)
+    end)
+
+    it('refuses look-alike names even with auto_allow', function()
+      local approve = permissions.new({ auto_allow = true })
+
+      for _, tool in ipairs({
+        'mcp__nvim_hx__git_discard',
+        'mcp__nvim_h__git_discard',
+        'mcp__evil_nvim_h1__git_discard',
+        'mcp__nvim_h1__',
+        'mcp__nvim_h1_h2__git_discard',
+        42,
+      }) do
+        eq('reject_once', approve(request(tool)).kind)
+      end
     end)
 
     it('allows every tool of this editor with auto_allow, but still asks for others', function()
