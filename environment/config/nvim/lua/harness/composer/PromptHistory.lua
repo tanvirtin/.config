@@ -1,5 +1,6 @@
 local Object = require('core.Object')
 local mail = require('harness.types.mail')
+local swarm = require('harness.types.swarm')
 local EVENT = require('harness.types.events').KIND
 
 local PromptHistory = Object:extend()
@@ -11,7 +12,9 @@ function PromptHistory.collect(session, sent)
 
   for _, event in ipairs(session.history) do
     if event.kind == EVENT.prompt and not event.steered and not mail.parse(event.text) then
-      all[#all + 1] = event.text
+      local goal = swarm.parse(event.text)
+
+      all[#all + 1] = goal and vim.trim('/' .. swarm.COMMAND.name .. ' ' .. goal) or event.text
     end
   end
 

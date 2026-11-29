@@ -7,6 +7,7 @@ local client = lazy('harness.client')
 local notice = lazy('harness.ui.notice')
 local presence = lazy('harness.presence')
 local Window = lazy('core.editor.Window')
+local swarm = lazy('harness.types.swarm')
 local geometry = lazy('harness.composer.geometry')
 local ComposerView = lazy('harness.composer.View')
 local ComposerStore = lazy('harness.composer.Store')
@@ -128,7 +129,7 @@ end
 function composer.slash()
   local view = active()
   local session = view and view.session
-  local complete = session ~= nil and #session.commands > 0 and Window.get_current():get_cursor()[2] == 0
+  local complete = session ~= nil and Window.get_current():get_cursor()[2] == 0
 
   return complete and '/<C-x><C-o>' or '/'
 end
@@ -307,7 +308,13 @@ function composer.complete(findstart, base)
   local items = {}
   local prefix = base:gsub('^/', '')
 
+  local commands = { swarm.COMMAND }
+
   for _, command in ipairs(session.commands) do
+    if command.name ~= swarm.COMMAND.name then commands[#commands + 1] = command end
+  end
+
+  for _, command in ipairs(commands) do
     if vim.startswith(command.name, prefix) then
       items[#items + 1] = {
         word = '/' .. command.name .. (command.hint and ' ' or ''),

@@ -1991,6 +1991,18 @@ describe('harness.composer:', function()
     eq(-3, composer.complete(1, ''))
   end)
 
+  it('offers /swarm before the agent\'s own commands, even when the agent has none', function()
+    session.commands = {}
+    open_composer(session)
+
+    eq(
+      { { word = '/swarm ', abbr = '/swarm [goal]', menu = require('harness.types.swarm').COMMAND.description } },
+      composer.complete(0, '/sw')
+    )
+    assert.is_truthy(composer.view():hints_text():find('commands', 1, true))
+    eq('/<C-x><C-o>', composer.slash())
+  end)
+
   it('keeps / and @ in the order they were typed, however fast', function()
     open_composer(session)
     vim.cmd('stopinsert')

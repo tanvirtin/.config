@@ -8,6 +8,7 @@ local context = lazy('harness.context')
 local notice = lazy('harness.ui.notice')
 local settings = lazy('harness.settings')
 local Buffer = lazy('core.editor.Buffer')
+local swarm = lazy('harness.types.swarm')
 
 local PromptDestination = Object:extend()
 
@@ -69,7 +70,7 @@ function PromptDestination:submit(text, message, opts)
 
   if #problems > 0 then PromptDestination.warn(table.concat(problems, '; ')) end
 
-  local sent, err = client.send(session, text, where, opts)
+  local sent, err = client.send(session, swarm.expand(text) or text, where, opts)
 
   if err then return false, tostring(err) end
 

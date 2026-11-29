@@ -669,6 +669,16 @@ describe('harness.transcript.model.BlockBuilder:', function()
     eq('h5', list[2].from)
   end)
 
+  it('shows a swarm brief as the /swarm line that sent it, marked as leading', function()
+    local swarm = require('harness.types.swarm')
+    local list =
+      blocks.build({ events.prompt(swarm.brief('split the picker work')), events.prompt(swarm.expand('/swarm')) })
+
+    eq({ '> /swarm split the picker work' }, list[2].lines)
+    eq(true, list[2].lead)
+    eq({ '> /swarm' }, list[3].lines)
+  end)
+
   describe('steering and late tool updates', function()
     it('keeps a steered prompt in the turn it steered, timing the turn from its first prompt', function()
       local history = {

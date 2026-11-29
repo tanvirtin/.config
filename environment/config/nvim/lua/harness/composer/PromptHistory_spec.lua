@@ -24,6 +24,20 @@ describe('harness.composer.PromptHistory:', function()
     eq({ 'other', 'mine' }, PromptHistory.collect(session, { 'other', 'mine' }))
   end)
 
+  it('recalls a swarm brief as the /swarm line, and leaves mail out', function()
+    local swarm = require('harness.types.swarm')
+    local mail = require('harness.types.mail')
+    local session = {
+      history = {
+        events.prompt(swarm.brief('split it')),
+        events.prompt(swarm.expand('/swarm')),
+        events.prompt(mail.wrap('h2', 'hi')),
+      },
+    }
+
+    eq({ '/swarm split it', '/swarm' }, PromptHistory.collect(session))
+  end)
+
   it('walks back and forth, giving the draft back at the end', function()
     local history = PromptHistory({ 'a', 'b', 'c' })
 

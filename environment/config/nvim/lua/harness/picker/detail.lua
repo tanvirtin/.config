@@ -149,11 +149,6 @@ function detail:_detail_of(row)
     field('model', row.spec.model or 'whatever it is set to')
     field('login', row.spec.login, 'UiMuted')
     field('fork', row.spec.fork_at_message and 'from any message' or 'not supported', 'UiMuted')
-  elseif row and row.action == 'swarm' then
-    put(' New swarm', 'UiTitle')
-    put(' Give a goal to a lead agent. It splits the work into sessions of its own,', 'UiMuted')
-    put(' mails them as they go, and reports back when the goal is met.', 'UiMuted')
-    put(' Press <CR> to pick the lead\'s agent, then write the goal.', 'UiMuted')
   elseif row and row.action == 'new' then
     put(' New session', 'UiTitle')
     put(' Start a conversation on any of the agents you have.', 'UiMuted')

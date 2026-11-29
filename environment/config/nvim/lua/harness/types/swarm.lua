@@ -1,5 +1,13 @@
 local swarm = {}
 
+swarm.COMMAND = {
+  name = 'swarm',
+  hint = '[goal]',
+  description = 'lead a swarm of sessions on a goal, or on this conversation',
+}
+
+swarm.CONVERSATION = 'The task we have been working on in this conversation.'
+
 swarm.BRIEF = table.concat({
   'You lead a swarm of agent sessions on this goal:',
   '',
@@ -17,7 +25,31 @@ swarm.BRIEF = table.concat({
 }, '\n')
 
 function swarm.brief(goal)
-  return string.format(swarm.BRIEF, vim.trim(goal))
+  goal = vim.trim(goal or '')
+
+  return string.format(swarm.BRIEF, goal ~= '' and goal or swarm.CONVERSATION)
+end
+
+function swarm.parse(text)
+  if type(text) ~= 'string' then return nil end
+
+  local head, tail = swarm.BRIEF:match('^(.-)%%s(.*)$')
+
+  text = vim.trim(text)
+
+  if #text < #head + #tail or text:sub(1, #head) ~= head or text:sub(-#tail) ~= tail then return nil end
+
+  local goal = vim.trim(text:sub(#head + 1, #text - #tail))
+
+  return goal == swarm.CONVERSATION and '' or goal
+end
+
+function swarm.expand(text)
+  local goal = vim.trim(text or ''):match('^/' .. swarm.COMMAND.name .. '(%s.*)$')
+
+  if not goal and vim.trim(text or '') ~= '/' .. swarm.COMMAND.name then return nil end
+
+  return swarm.brief(goal)
 end
 
 return swarm

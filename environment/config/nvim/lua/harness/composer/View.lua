@@ -242,7 +242,7 @@ function ComposerView:hints()
 
   self.destination:hints(key, { keys = keys, send = send, inserting = inserting })
 
-  if #session.commands > 0 then key(keys.slash, 'commands') end
+  key(keys.slash, 'commands')
   if self.destination:history_hint() then key(keys.history, 'history') end
   if session:mode() then key(keys.cycle_mode, 'mode') end
   if not inserting and session:choice('model') then key(keys.model, 'model') end

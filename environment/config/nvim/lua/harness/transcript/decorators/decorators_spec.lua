@@ -82,6 +82,14 @@ describe('harness.transcript.decorators:', function()
     end))
   end)
 
+  it('badges the prompt that made a session lead a swarm', function()
+    local marks = decorators.decorate(make(Block.KIND.prompt, { '> /swarm x' }, { lead = true }), {})
+
+    assert.truthy(find(marks, function(opts)
+      return virt(opts) == '   swarm lead '
+    end))
+  end)
+
   it('shows a tool as its status icon and lowercase verb, its result aligned right when it fits', function()
     local block = make(Block.KIND.tool, { '-> Read a.lua' }, {
       name = 'Read',

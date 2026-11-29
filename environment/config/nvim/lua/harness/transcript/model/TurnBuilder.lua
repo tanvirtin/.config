@@ -4,6 +4,7 @@ local fences = require('core.fences')
 local client = require('harness.client')
 local context = require('harness.context')
 local mail = require('harness.types.mail')
+local swarm = require('harness.types.swarm')
 local EVENT = require('harness.types.events').KIND
 local Block = require('harness.transcript.model.Block')
 local settings = require('harness.settings.transcript')
@@ -228,6 +229,10 @@ function TurnBuilder:on_prompt(event, i)
 
   local stripped = context.strip(event.text)
   local from, body = mail.parse(stripped)
+  local goal = swarm.parse(body or stripped)
+
+  if goal then body = '/' .. swarm.COMMAND.name .. (goal ~= '' and (' ' .. goal) or '') end
+
   local text, found = context.selections_in(body or stripped)
   local selections = vim.list_extend(vim.deepcopy(event.selections or {}), found)
   local lines = block_text.quoted(vim.trim(text))
@@ -239,6 +244,7 @@ function TurnBuilder:on_prompt(event, i)
   self:_add(Block.KIND.prompt, lines, {
     steered = event.steered,
     from = from,
+    lead = goal and true or nil,
     selections = #selections > 0 and #selections or nil,
     event = i,
   })

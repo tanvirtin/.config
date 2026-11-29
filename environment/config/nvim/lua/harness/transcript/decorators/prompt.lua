@@ -27,6 +27,11 @@ return function(block)
 
   if block.from then badges[#badges + 1] = { ' from ' .. block.from .. ' ', 'UiSurfaceRaised' } end
 
+  if block.lead then
+    if #badges > 1 then badges[#badges + 1] = { ' ' } end
+    badges[#badges + 1] = { ' swarm lead ', 'UiSurfaceRaised' }
+  end
+
   if block.steered then
     if #badges > 1 then badges[#badges + 1] = { ' ' } end
     badges[#badges + 1] = { ' steered ', 'UiSurfaceRaised' }

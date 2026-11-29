@@ -61,4 +61,36 @@ describe('harness.composer.PromptDestination:', function()
     eq(false, sent)
     assert.truthy(why:find('has ended', 1, true))
   end)
+
+  it('sends /swarm as the brief that makes the session lead a swarm, and remembers what was typed', function()
+    local client = require('harness.client')
+    local swarm = require('harness.types.swarm')
+    local send = client.send
+    local sent = {}
+    local remembered = {}
+    local store = {
+      clear = function() end,
+      remember = function(_, text)
+        remembered[#remembered + 1] = text
+      end,
+    }
+
+    client.send = function(_, text)
+      sent[#sent + 1] = text
+
+      return { how = 'started' }
+    end
+
+    local destination = PromptDestination(session(), store, nil)
+    local ok = pcall(function()
+      destination:submit('/swarm split the picker work', { source = {} })
+      destination:submit('just a question', { source = {} })
+    end)
+
+    client.send = send
+
+    eq(true, ok)
+    eq({ swarm.brief('split the picker work'), 'just a question' }, sent)
+    eq({ '/swarm split the picker work', 'just a question' }, remembered)
+  end)
 end)

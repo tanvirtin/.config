@@ -7,7 +7,6 @@ local format = {}
 
 format.PROMPT = '> '
 format.COMPOSE = 'to %s > '
-format.GOAL = 'goal > '
 format.MODES = { 'sessions', 'agents' }
 format.EVENT = EVENT
 format.STATE_ROLE = { waiting = 'warn', running = 'accent', idle = 'muted' }
