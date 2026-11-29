@@ -235,6 +235,23 @@ describe('surfaces:', function()
         end)
       end)
 
+      for _, b in ipairs(vim.api.nvim_list_bufs()) do
+        local name = vim.api.nvim_buf_get_name(b)
+        if vim.api.nvim_buf_is_loaded(b) and vim.bo[b].buftype == '' and name ~= '' then
+          note(
+            string.format(
+              'file buf %d %s exists=%s modified=%s autoread=%s',
+              b,
+              name,
+              tostring(vim.uv.fs_stat(name) ~= nil),
+              tostring(vim.bo[b].modified),
+              tostring(vim.bo[b].autoread)
+            )
+          )
+        end
+      end
+      note('global autoread=' .. tostring(vim.go.autoread))
+
       picker:command('query', { text = 'greet' })
       settle(function()
         return #picker._items == 2 and picker.state == 'ready'
@@ -256,6 +273,7 @@ describe('surfaces:', function()
         note(
           string.format('after 3s: scheduled=%s state=%s items=%d', tostring(scheduled), picker.state, #picker._items)
         )
+        note('messages: ' .. vim.fn.execute('messages'))
         ticker:stop()
         ticker:close()
         Timer.start, Timer.defer = timer_start, timer_defer
