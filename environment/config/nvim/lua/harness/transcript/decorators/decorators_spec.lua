@@ -68,6 +68,27 @@ describe('harness.transcript.decorators:', function()
     end))
   end)
 
+  it('says a steer is waiting until the agent takes it', function()
+    local marks = decorators.decorate(make(Block.KIND.prompt, { '> a' }, { steered = true, steer_waiting = true }), {})
+
+    assert.truthy(find(marks, function(opts)
+      return virt(opts) == '   steer waiting '
+    end))
+    local steered = find(marks, function(opts)
+      return virt(opts) == '   steered '
+    end)
+
+    eq(nil, steered)
+  end)
+
+  it('says a steer was taken once the agent has it', function()
+    local marks = decorators.decorate(make(Block.KIND.prompt, { '> a' }, { steered = true }), {})
+
+    assert.truthy(find(marks, function(opts)
+      return virt(opts) == '   steered '
+    end))
+  end)
+
   it('marks mail from another session with the mail icon and who sent it', function()
     local marks = decorators.decorate(make(Block.KIND.prompt, { '> a' }, { from = 'h5', steered = true }), {})
 

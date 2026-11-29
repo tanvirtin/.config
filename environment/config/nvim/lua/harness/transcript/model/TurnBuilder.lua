@@ -243,6 +243,7 @@ function TurnBuilder:on_prompt(event, i)
 
   self:_add(Block.KIND.prompt, lines, {
     steered = event.steered,
+    steer_waiting = event.steer_waiting,
     from = from,
     lead = goal and true or nil,
     selections = #selections > 0 and #selections or nil,

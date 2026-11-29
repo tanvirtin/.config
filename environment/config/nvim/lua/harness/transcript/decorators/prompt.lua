@@ -34,7 +34,7 @@ return function(block)
 
   if block.steered then
     if #badges > 1 then badges[#badges + 1] = { ' ' } end
-    badges[#badges + 1] = { ' steered ', 'UiSurfaceRaised' }
+    badges[#badges + 1] = { block.steer_waiting and ' steer waiting ' or ' steered ', 'UiSurfaceRaised' }
   end
 
   if #badges > 1 then MarkSpec.add(out, block.start, 0, { virt_text = badges, virt_text_pos = 'eol' }) end

@@ -704,6 +704,16 @@ describe('harness.transcript.model.BlockBuilder:', function()
       eq(9000, list[6].duration)
     end)
 
+    it('shows a steer as waiting only while the agent has not taken it', function()
+      local waiting = events.prompt('skip it', { steered = true })
+      local taken = events.prompt('skip it', { steered = true })
+
+      waiting.steer_waiting = true
+
+      eq(true, blocks.build({ events.prompt('go'), waiting })[3].steer_waiting)
+      eq(nil, blocks.build({ events.prompt('go'), taken })[3].steer_waiting)
+    end)
+
     it('rebuilds a finished turn whose tool completes during a later turn', function()
       local cache = {}
       local history = {
