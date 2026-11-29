@@ -695,7 +695,7 @@ describe('harness.session.Session:', function()
       eq({}, session:queued())
     end)
 
-    it('queues instead of steering when the agent cannot steer', function()
+    it('steers at the next editor tool call when the agent cannot steer', function()
       local ids, script = held()
       local session, agent = session_with(script)
 
@@ -704,9 +704,56 @@ describe('harness.session.Session:', function()
         return #ids == 1
       end)
 
-      assert.is_nil(session:steer('later please'))
-      eq({ 'later please' }, session:queued())
+      local task = session:steer('look at b instead')
+      local notes = session:steering():take()
+
+      eq(true, task:wait())
+      eq(1, #notes)
+      assert.truthy(notes[1]:find('<steer>', 1, true))
+      assert.truthy(notes[1]:find('look at b instead', 1, true))
+      eq({ kind = 'prompt', text = 'look at b instead', steered = true }, session.history[#session.history])
+      eq({}, session:steering():take())
+      eq({}, session:queued())
       assert.is_nil(agent:sent_method(Connection.STEER_METHOD))
+    end)
+
+    it('sends an emulated steer as the next prompt when the turn ends before a tool call', function()
+      local ids, script = held()
+      local session, agent = session_with(script)
+
+      session:prompt('first')
+      vim.wait(500, function()
+        return #ids == 1
+      end)
+
+      local task = session:steer('follow up')
+
+      finish(agent, ids[1])
+
+      eq(false, task:wait())
+      vim.wait(500, function()
+        return #prompt_texts(agent) == 2
+      end)
+
+      eq({ 'first', 'follow up' }, prompt_texts(agent))
+      eq(2, #vim.tbl_filter(function(event)
+        return event.kind == 'prompt'
+      end, session.history))
+      eq(nil, session.history[#session.history].steered)
+    end)
+
+    it('hands an emulated steer back with the queue when the turn is interrupted', function()
+      local ids, script = held()
+      local session = session_with(script)
+
+      session:prompt('first')
+      vim.wait(500, function()
+        return #ids == 1
+      end)
+      session:steer('never mind')
+
+      eq({ 'never mind' }, session:cancel())
+      eq({}, session:steering():take())
     end)
 
     it('sends a steer as a normal prompt when the turn ended first, recording it once', function()

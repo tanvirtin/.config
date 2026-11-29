@@ -14,9 +14,40 @@ local RISKS = { read = true, write = true, exec = true }
 local sets, order, by_name
 
 local observers = {}
+local notes = {}
+
+tools.RETRY = '_retry_ms'
 
 function tools.observe_edits(name, fn)
   observers[name] = fn
+end
+
+function tools.attach_notes(name, fn)
+  notes[name] = fn
+end
+
+local function with_notes(value, caller)
+  if type(value) == 'table' and value[tools.RETRY] then return value end
+
+  local attached = {}
+
+  for name, fn in pairs(notes) do
+    local ok, found = pcall(fn, caller)
+
+    if not ok then
+      console.warn(string.format('a note source (%s) failed: %s', name, tostring(found)))
+    else
+      vim.list_extend(attached, found or {})
+    end
+  end
+
+  if #attached == 0 then return value end
+
+  if value == nil then value = vim.NIL end
+
+  local text = type(value) == 'string' and value or vim.json.encode(value)
+
+  return text .. '\n\n' .. table.concat(attached, '\n\n')
 end
 
 local function edited(caller)
@@ -148,7 +179,7 @@ function tools.run(name, args, caller, waited)
 
   caller = caller ~= '' and caller or nil
 
-  return entry.fn(coerced, { caller = caller, edited = edited(caller), waited = waited or 0 })
+  return with_notes(entry.fn(coerced, { caller = caller, edited = edited(caller), waited = waited or 0 }), caller)
 end
 
 return tools

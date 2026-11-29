@@ -43,7 +43,7 @@ describe('harness.composer.PromptDestination:', function()
 
   it('hints at sending when idle, and at queueing, steering and interrupting while a turn runs', function()
     local idle = PromptDestination(session(), {}, nil)
-    local running = PromptDestination(session({ running = true, can = { steer = true } }), {}, nil)
+    local running = PromptDestination(session({ running = true }), {}, nil)
 
     eq({ '<CR> send' }, collected(idle, { keys = KEYS, send = '<CR>', inserting = false }))
     eq(

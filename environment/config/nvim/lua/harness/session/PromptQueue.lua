@@ -1,7 +1,6 @@
 local lazy = require('core.lazy')
 
 local Object = lazy('core.Object')
-local async = lazy('harness.async')
 local console = lazy('core.console')
 local events = lazy('harness.types.events')
 local content = lazy('harness.types.content')
@@ -84,35 +83,29 @@ end
 function PromptQueue:steer(text, context)
   local session = self.session
 
-  if not session:running() or not session:can('steer') then
+  if not session:running() then
     self:enqueue(text, context)
     return nil
   end
 
   session:_emit(events.prompt(text, { steered = true, selections = content.labels(context) }))
 
-  local steered = session.history[#session.history]
+  return session:steering():steer(text, context, session.history[#session.history])
+end
 
-  return async.run(function()
-    local taken, err = session.connection:steer(session.id, content.prompt(text, context))
+function PromptQueue:unsteer(event, text, context)
+  local session = self.session
 
-    if err then return nil, err end
+  if event then event.steered = nil end
+  if session.log then session.log:reindex() end
+  session:_notify({ kind = events.NOTICE.reset })
 
-    if taken == false then
-      steered.steered = nil
-      if session.log then session.log:reindex() end
-      session:_notify({ kind = events.NOTICE.reset })
-
-      if session:running() then
-        self.items[#self.items + 1] = self:_item(text, context, true)
-        self:_changed()
-      else
-        session:prompt(text, context, { shown = true })
-      end
-    end
-
-    return taken
-  end)
+  if session:running() then
+    self.items[#self.items + 1] = self:_item(text, context, { shown = true })
+    self:_changed()
+  else
+    session:prompt(text, context, { shown = true })
+  end
 end
 
 return PromptQueue

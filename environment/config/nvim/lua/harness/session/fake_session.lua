@@ -40,6 +40,10 @@ function fake.session(opts)
       or (opts.can or {})[name] == true
   end
 
+  function session:steering()
+    return require('harness.session.steering').of(self)
+  end
+
   function session:loading()
     return self.state == 'loading' or self.state == 'reloading'
   end

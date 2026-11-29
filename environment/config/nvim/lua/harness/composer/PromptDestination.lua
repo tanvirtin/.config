@@ -45,7 +45,7 @@ function PromptDestination:hints(add, shown)
   if session:running() then
     add(shown.send, 'queue')
 
-    if session:can('steer') then add(keys.steer, 'steer') end
+    add(keys.steer, 'steer')
     if not shown.inserting then add(keys.interrupt, 'interrupt') end
   else
     add(shown.send, 'send')

@@ -293,6 +293,11 @@ function session_tools.register(anchor)
 
     if session then session:record_edit(diff) end
   end)
+  tools.attach_notes('steer', function(caller)
+    local session = caller and hub.session(caller)
+
+    return session and session:running() and session:steering():take() or nil
+  end)
 end
 
 return session_tools

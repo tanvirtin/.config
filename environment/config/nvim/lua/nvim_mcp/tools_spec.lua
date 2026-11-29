@@ -213,6 +213,49 @@ describe('nvim_mcp.tools:', function()
     end)
   end)
 
+  describe('notes', function()
+    after_each(function()
+      tools.attach_notes('spec', nil)
+    end)
+
+    it('appends what a note source has for the caller to the tool result', function()
+      local callers = {}
+
+      tools.attach_notes('spec', function(caller)
+        callers[#callers + 1] = caller or 'none'
+
+        return caller == 'h1' and { '<user-steer>go left</user-steer>' } or nil
+      end)
+
+      local noted = tools.run('buffer_read', { bufnr = buf }, 'h1')
+      local plain = tools.run('buffer_read', { bufnr = buf }, '')
+
+      eq(plain .. '\n\n<user-steer>go left</user-steer>', noted)
+      assert.falsy(plain:find('user-steer', 1, true))
+      eq({ 'h1', 'none' }, callers)
+    end)
+
+    it('leaves a retry alone, so the note waits for the real result', function()
+      tools.attach_notes('spec', function()
+        return { 'never' }
+      end)
+
+      local entry = { name = 'spec_retry', risk = 'read', summary = 's', params = {} }
+
+      entry.fn = function()
+        return { [tools.RETRY] = 10 }
+      end
+      tools.register('spec_retry', { entry })
+
+      local ok, value = pcall(tools.run, 'spec_retry', {}, 'h1')
+
+      tools.unregister('spec_retry')
+
+      eq(true, ok)
+      eq({ [tools.RETRY] = 10 }, value)
+    end)
+  end)
+
   describe('an observer that fails', function()
     after_each(function()
       tools.observe_edits('broken', nil)

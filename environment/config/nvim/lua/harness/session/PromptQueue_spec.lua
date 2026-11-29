@@ -51,14 +51,37 @@ describe('harness.session.PromptQueue:', function()
     eq({ 'wait' }, queue:queued())
   end)
 
-  it('queues a steer the agent cannot take', function()
-    local session = fake.session({ can = { steer = false } })
+  it('queues a steer when no turn is running', function()
+    local session = fake.session()
     local queue = PromptQueue(session)
 
-    session.state = 'running'
+    session.state = 'loading'
     queue:steer('turn left')
 
     eq({ 'turn left' }, queue:queued())
     eq({}, session.emitted)
+  end)
+
+  it('holds a steer the agent cannot take for its next tool call, and queues it if the turn ends first', function()
+    local session = fake.session()
+    local queue = PromptQueue(session)
+
+    session.prompts = queue
+    session.state = 'running'
+    queue:steer('turn left')
+
+    eq(
+      { { kind = 'prompt', text = 'turn left', steered = true } },
+      vim.tbl_map(function(event)
+        return { kind = event.kind, text = event.text, steered = event.steered }
+      end, session.emitted)
+    )
+    eq({}, queue:queued())
+
+    session:steering():settle()
+
+    eq({ 'turn left' }, queue:queued())
+    eq(nil, session.emitted[1].steered)
+    eq({}, session:steering():take())
   end)
 end)

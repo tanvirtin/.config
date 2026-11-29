@@ -13,6 +13,7 @@ local content = require('harness.types.content')
 local editor_context = require('harness.context')
 local History = require('harness.session.History')
 local permissions = require('harness.permissions')
+local steering = require('harness.session.steering')
 local session_types = require('harness.types.session')
 local Subagents = require('harness.session.Subagents')
 local TurnAudit = require('harness.session.TurnAudit')
@@ -218,6 +219,7 @@ function Session:prompt(text, context, opts)
     local turn = self._turn
 
     self._turn = nil
+    self:steering():settle()
 
     if self:running() then self:_to(Session.STATE.idle) end
 
@@ -381,6 +383,10 @@ function Session:steer(text, context)
   return self.prompts:steer(text, context)
 end
 
+function Session:steering()
+  return steering.of(self)
+end
+
 function Session:queued()
   return self.prompts:queued()
 end
@@ -471,6 +477,8 @@ function Session:_return_queued(reason)
 end
 
 function Session:cancel()
+  self:steering():settle()
+
   local returned = self:_return_queued(Session.RETURNED.interrupted)
 
   self.elicitations:cancel_all()

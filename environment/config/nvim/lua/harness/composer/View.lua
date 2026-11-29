@@ -662,7 +662,7 @@ function ComposerView:_bind(keys)
     element:set_keymap(mode, keys.steer, function()
       Window.stop_insert()
       self:send({ steer = true })
-    end, 'Steer the running turn (queues if the agent cannot steer)')
+    end, 'Steer the running turn')
   end
 
   element:set_keymap('n', keys.interrupt, function()

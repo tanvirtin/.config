@@ -1953,16 +1953,23 @@ describe('harness.composer:', function()
       }, said)
     end)
 
-    it('steers with <C-s>, falling back to the queue when the agent cannot steer', function()
+    it('steers with <C-s>, holding it for the next tool call when the agent cannot steer', function()
       open_composer(session)
 
       local view = composer.view()
 
+      assert.truthy(view:hints_text():find('steer', 1, true))
+
       vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'change course' })
       press('<C-s>')
 
-      eq({ 'change course' }, session:queued())
-      eq(nil, view:hints_text():find('steer', 1, true))
+      eq({}, session:queued())
+      eq({ 'prompt', 'change course', true }, {
+        session.history[#session.history].kind,
+        session.history[#session.history].text,
+        session.history[#session.history].steered,
+      })
+      assert.truthy(session:steering():take()[1]:find('change course', 1, true))
     end)
   end)
 
