@@ -154,9 +154,47 @@ describe('surfaces:', function()
       local searches = {}
       local source = require('sources').get('grep')
       local collect = source.collect
+      local process = require('core.system.process')
+      local system = process.system
+      local started = vim.uv.hrtime()
+      local trace, procs = {}, {}
+
+      local function note(what)
+        trace[#trace + 1] = string.format('%dms %s', (vim.uv.hrtime() - started) / 1e6, what)
+      end
+
+      process.system = function(cmd, opts, on_exit)
+        note(
+          'spawn '
+            .. table.concat(cmd, ' ')
+            .. ' cwd='
+            .. tostring(opts.cwd)
+            .. ' fast='
+            .. tostring(vim.in_fast_event())
+        )
+        local stdout = opts.stdout
+        local chunks = 0
+        opts.stdout = function(err, chunk)
+          chunks = chunks + 1
+          note(string.format('stdout #%d err=%s bytes=%s', chunks, tostring(err), chunk and #chunk or 'eof'))
+          return stdout(err, chunk)
+        end
+        local ok, proc = pcall(system, cmd, opts, function(out)
+          note(string.format('exit code=%s signal=%s stderr=%q', out.code, out.signal, out.stderr or ''))
+          return on_exit(out)
+        end)
+        if not ok then
+          note('spawn failed ' .. tostring(proc))
+          error(proc)
+        end
+        note('pid ' .. tostring(proc.pid))
+        procs[#procs + 1] = proc
+        return proc
+      end
 
       source.collect = function(query, ...)
         searches[#searches + 1] = query
+        note('collect ' .. query)
         return collect(query, ...)
       end
 
@@ -165,21 +203,38 @@ describe('surfaces:', function()
         return #picker._items == 2 and picker.state == 'ready'
       end)
 
-      source.collect = collect
-
       if #picker._items ~= 2 then
+        local first =
+          string.format('state=%s items=%d mode=%s', picker.state, #picker._items, vim.api.nvim_get_mode().mode)
+        local scheduled = false
+        vim.schedule(function()
+          scheduled = true
+        end)
+        vim.wait(3000, function()
+          return scheduled and #picker._items == 2 and picker.state == 'ready'
+        end, 10)
+        for _, proc in ipairs(procs) do
+          note(string.format('pid %s alive=%s', tostring(proc.pid), tostring(vim.uv.kill(proc.pid, 0) == 0)))
+        end
+        note(
+          string.format('after 3s: scheduled=%s state=%s items=%d', tostring(scheduled), picker.state, #picker._items)
+        )
+        process.system = system
+        source.collect = collect
         error(
           string.format(
-            'state=%s query=%q forced=%q line=%q searches=%s items=%d',
-            tostring(picker.state),
+            '%s query=%q line=%q searches=%s\n%s',
+            first,
             tostring(picker._search.state.query),
-            tostring(picker._search._forced_query),
             tostring(picker._search.elements.input:get_lines()[1]),
             vim.inspect(searches),
-            #picker._items
+            table.concat(trace, '\n')
           )
         )
       end
+
+      process.system = system
+      source.collect = collect
 
       eq(2, #picker._items)
       assert.is_truthy(picker:snapshot():find('2 of 2 items', 1, true))
