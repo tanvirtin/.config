@@ -25,28 +25,4 @@ describe('utils.math:', function()
       eq(utils.math.round(-2.4), -2)
     end)
   end)
-
-  describe('scale_unit_up', function()
-    it('should scale unit up by 50%', function()
-      eq(utils.math.scale_unit_up(100, 50), 150)
-    end)
-
-    it('should scale unit up by 20%', function()
-      eq(utils.math.scale_unit_up(200, 20), 240)
-    end)
-  end)
-
-  describe('scale_unit_down', function()
-    it('should scale unit down by 50%', function()
-      eq(utils.math.scale_unit_down(100, 50), 50)
-    end)
-
-    it('should scale unit down by 20%', function()
-      eq(utils.math.scale_unit_down(200, 20), 160)
-    end)
-
-    it('should not scale unit below 1', function()
-      eq(utils.math.scale_unit_down(1, 50), 1)
-    end)
-  end)
 end)

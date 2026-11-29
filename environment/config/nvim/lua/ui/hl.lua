@@ -105,16 +105,6 @@ function hl.contrast(a, b)
   return (x + 0.05) / (y + 0.05)
 end
 
-function hl.legible(fg, bg, text)
-  local mix = 0
-
-  while mix < 1 and hl.contrast(hl.blend(text, fg, mix), bg) < hl.LEGIBLE do
-    mix = math.min(1, mix + hl.LIFT_STEP)
-  end
-
-  return hl.blend(text, fg, mix)
-end
-
 local function shade(strength, fallback)
   return function()
     local background = color('Normal', 'bg')
