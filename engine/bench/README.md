@@ -4,7 +4,7 @@ This directory contains performance benchmarks for the project's YAML parser.
 
 ## Usage
 
-Benchmark data lives in `bench/data/` (committed to the repo).
+Benchmark data lives in `bench/data/`. `chaos.yml` is committed; the large datasets are generated there on the first run.
 
 ```bash
 zig build bench -Doptimize=ReleaseFast

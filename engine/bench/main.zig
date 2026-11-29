@@ -9,7 +9,57 @@ const ParserCmd = struct {
 const Dataset = struct {
     name: []const u8,
     path: []const u8,
+    generate: ?*const fn (std.mem.Allocator) anyerror![]u8 = null,
 };
+
+fn generateLargeList(allocator: std.mem.Allocator) ![]u8 {
+    var out: std.ArrayListUnmanaged(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, "items:\n");
+    for (0..50_000) |i| try out.print(allocator, "  - item_{d}\n", .{i});
+    return out.toOwnedSlice(allocator);
+}
+
+fn generateLargeMap(allocator: std.mem.Allocator) ![]u8 {
+    var out: std.ArrayListUnmanaged(u8) = .empty;
+    errdefer out.deinit(allocator);
+    for (0..50_000) |i| try out.print(allocator, "key_{d}: value_{d}\n", .{ i, i });
+    return out.toOwnedSlice(allocator);
+}
+
+fn generateDeeplyNested(allocator: std.mem.Allocator) ![]u8 {
+    var out: std.ArrayListUnmanaged(u8) = .empty;
+    errdefer out.deinit(allocator);
+    for (0..1000) |i| {
+        try out.appendNTimes(allocator, ' ', 2 * i);
+        try out.print(allocator, "level_{d}:\n", .{i});
+    }
+    try out.appendNTimes(allocator, ' ', 2000);
+    try out.appendSlice(allocator, "leaf: value\n");
+    return out.toOwnedSlice(allocator);
+}
+
+fn generateLargeRecipe(allocator: std.mem.Allocator) ![]u8 {
+    var out: std.ArrayListUnmanaged(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, "name: large-recipe\ndescription: A very large recipe for benchmarking\n\nsteps:\n");
+    for (0..5000) |i| {
+        try out.print(allocator, "  - name: Step {d}\n    run: echo \"running step {d}\"\n    if: os == 'linux'\n", .{ i, i });
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+fn ensureDataset(allocator: std.mem.Allocator, io: std.Io, ds: Dataset) !void {
+    const generate = ds.generate orelse return;
+    const cwd = std.Io.Dir.cwd();
+    if (cwd.access(io, ds.path, .{})) |_| return else |err| if (err != error.FileNotFound) return err;
+
+    const content = try generate(allocator);
+    defer allocator.free(content);
+
+    if (std.fs.path.dirname(ds.path)) |dir| try cwd.createDirPath(io, dir);
+    try cwd.writeFile(io, .{ .sub_path = ds.path, .data = content });
+}
 
 const Options = struct {
     is_parser_mode: bool,
@@ -18,7 +68,7 @@ const Options = struct {
     parsers: []const ParserCmd,
 };
 
-fn parseArgs(args: [][:0]u8) Options {
+fn parseArgs(args: []const []const u8) Options {
     var is_parser_mode = false;
     var file_path: ?[]const u8 = null;
     var iterations: usize = 100;
@@ -63,14 +113,8 @@ fn parseArgs(args: [][:0]u8) Options {
     };
 }
 
-fn runParserMode(allocator: std.mem.Allocator, path: []const u8, iterations: usize) !void {
-    const file = std.fs.cwd().openFile(path, .{}) catch |err| {
-        std.debug.print("Failed to open file: {}\n", .{err});
-        std.process.exit(1);
-    };
-    defer file.close();
-
-    const content = file.readToEndAlloc(allocator, 50 * 1024 * 1024) catch |err| {
+fn runParserMode(allocator: std.mem.Allocator, io: std.Io, path: []const u8, iterations: usize) !void {
+    const content = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(50 * 1024 * 1024)) catch |err| {
         std.debug.print("Failed to read file: {}\n", .{err});
         std.process.exit(1);
     };
@@ -85,26 +129,26 @@ fn runParserMode(allocator: std.mem.Allocator, path: []const u8, iterations: usi
     defer warmup_arena.deinit();
     _ = yaml.parse(warmup_arena.allocator(), content) catch {};
 
-    var timer = try std.time.Timer.start();
+    const start = std.Io.Timestamp.now(io, .awake);
     var it: usize = 0;
     while (it < iterations) : (it += 1) {
         var arena = std.heap.ArenaAllocator.init(allocator);
         defer arena.deinit();
         _ = yaml.parse(arena.allocator(), content) catch {};
     }
-    const total_time = timer.read();
+    const total_time: u64 = @intCast(start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
     const avg_ns = total_time / iterations;
     std.debug.print("{d}\n", .{avg_ns});
 }
 
-fn buildSelfParserCmd(allocator: std.mem.Allocator) !ParserCmd {
-    const self_exe = try std.fs.selfExePathAlloc(allocator);
+fn buildSelfParserCmd(allocator: std.mem.Allocator, io: std.Io) !ParserCmd {
+    const self_exe = try std.process.executablePathAlloc(io, allocator);
     defer allocator.free(self_exe);
     const cmd = try std.fmt.allocPrint(allocator, "{s} --parser-mode", .{self_exe});
     return .{ .name = "tin", .cmd = cmd };
 }
 
-fn runChildParser(allocator: std.mem.Allocator, cmd_str: []const u8, path: []const u8) !u64 {
+fn runChildParser(allocator: std.mem.Allocator, io: std.Io, cmd_str: []const u8, path: []const u8) !u64 {
     var cmd_list: [32][]const u8 = undefined;
     var cmd_list_len: usize = 0;
 
@@ -123,20 +167,15 @@ fn runChildParser(allocator: std.mem.Allocator, cmd_str: []const u8, path: []con
         cmd_list_len += 4;
     }
 
-    var child = std.process.Child.init(cmd_list[0..cmd_list_len], allocator);
-    child.stdout_behavior = .Ignore;
-    child.stderr_behavior = .Pipe;
-    try child.spawn();
+    const result = try std.process.run(allocator, io, .{
+        .argv = cmd_list[0..cmd_list_len],
+        .stdout_limit = .limited(4096),
+        .stderr_limit = .limited(4096),
+    });
+    defer allocator.free(result.stdout);
+    defer allocator.free(result.stderr);
 
-    const output = child.stderr.?.readToEndAlloc(allocator, 4096) catch |err| {
-        _ = child.kill() catch {};
-        return err;
-    };
-    defer allocator.free(output);
-
-    _ = try child.wait();
-
-    const trimmed = std.mem.trim(u8, output, " \r\n\t");
+    const trimmed = std.mem.trim(u8, result.stderr, " \r\n\t");
     if (trimmed.len == 0) return error.EmptyOutput;
     return std.fmt.parseInt(u64, trimmed, 10);
 }
@@ -169,15 +208,15 @@ fn printTableFooter(parsers: []const ParserCmd, total_ns: []const u64) void {
     std.debug.print("To compare with other parsers, use: bench --parsers tin=\"bench --parser-mode\",other=\"./other_bench\"\n", .{});
 }
 
-fn runOrchestrator(allocator: std.mem.Allocator, user_parsers: []const ParserCmd) !void {
+fn runOrchestrator(allocator: std.mem.Allocator, io: std.Io, user_parsers: []const ParserCmd) !void {
     var owned_self_cmd: ?[]const u8 = null;
     defer if (owned_self_cmd) |c| allocator.free(c);
 
-    var parsers_list = std.ArrayListUnmanaged(ParserCmd){};
+    var parsers_list: std.ArrayListUnmanaged(ParserCmd) = .empty;
     defer parsers_list.deinit(allocator);
 
     if (user_parsers.len == 0) {
-        const self_cmd = try buildSelfParserCmd(allocator);
+        const self_cmd = try buildSelfParserCmd(allocator, io);
         owned_self_cmd = self_cmd.cmd;
         try parsers_list.append(allocator, self_cmd);
     } else {
@@ -186,12 +225,14 @@ fn runOrchestrator(allocator: std.mem.Allocator, user_parsers: []const ParserCmd
     const parsers = parsers_list.items;
 
     const datasets = [_]Dataset{
-        .{ .name = "large_list.yml", .path = "bench/data/large_list.yml" },
-        .{ .name = "large_map.yml", .path = "bench/data/large_map.yml" },
-        .{ .name = "deeply_nested.yml", .path = "bench/data/deeply_nested.yml" },
-        .{ .name = "large_recipe.yml", .path = "bench/data/large_recipe.yml" },
+        .{ .name = "large_list.yml", .path = "bench/data/large_list.yml", .generate = generateLargeList },
+        .{ .name = "large_map.yml", .path = "bench/data/large_map.yml", .generate = generateLargeMap },
+        .{ .name = "deeply_nested.yml", .path = "bench/data/deeply_nested.yml", .generate = generateDeeplyNested },
+        .{ .name = "large_recipe.yml", .path = "bench/data/large_recipe.yml", .generate = generateLargeRecipe },
         .{ .name = "chaos.yml", .path = "bench/data/chaos.yml" },
     };
+
+    for (datasets) |ds| try ensureDataset(allocator, io, ds);
 
     std.debug.print("Running Benchmarks...\n\n", .{});
 
@@ -202,23 +243,23 @@ fn runOrchestrator(allocator: std.mem.Allocator, user_parsers: []const ParserCmd
     @memset(total_ns_per_parser, 0);
 
     for (datasets) |ds| {
-        const file = std.fs.cwd().openFile(ds.path, .{}) catch {
-            std.debug.print("{s:<20} | [Missing]\n", .{ds.name});
-            continue;
+        const stat = std.Io.Dir.cwd().statFile(io, ds.path, .{}) catch |err| switch (err) {
+            error.FileNotFound => {
+                std.debug.print("{s:<20} | [Missing]\n", .{ds.name});
+                continue;
+            },
+            else => {
+                std.debug.print("{s:<20} | stat error: {}\n", .{ ds.name, err });
+                continue;
+            },
         };
-        const stat = file.stat() catch |err| {
-            file.close();
-            std.debug.print("{s:<20} | stat error: {}\n", .{ ds.name, err });
-            continue;
-        };
-        file.close();
 
         const size_mb = @as(f64, @floatFromInt(stat.size)) / (1024.0 * 1024.0);
 
         std.debug.print("{s:<20}", .{ds.name});
 
         for (parsers, 0..) |p, p_idx| {
-            if (runChildParser(allocator, p.cmd, ds.path)) |avg_ns| {
+            if (runChildParser(allocator, io, p.cmd, ds.path)) |avg_ns| {
                 total_ns_per_parser[p_idx] += avg_ns;
                 const avg_ms = @as(f64, @floatFromInt(avg_ns)) / 1_000_000.0;
                 const ns_f = @as(f64, @floatFromInt(avg_ns));
@@ -234,19 +275,20 @@ fn runOrchestrator(allocator: std.mem.Allocator, user_parsers: []const ParserCmd
     printTableFooter(parsers, total_ns_per_parser);
 }
 
-pub fn main() !void {
-    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-    const allocator = gpa.allocator();
-    defer _ = gpa.deinit();
+pub fn main(init: std.process.Init) !void {
+    const allocator = init.gpa;
+    const io = init.io;
 
-    const args = try std.process.argsAlloc(allocator);
-    defer std.process.argsFree(allocator, args);
+    var args: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer args.deinit(allocator);
+    var it = std.process.Args.Iterator.init(init.minimal.args);
+    while (it.next()) |arg| try args.append(allocator, arg);
 
-    const opts = parseArgs(args);
+    const opts = parseArgs(args.items);
 
     if (opts.is_parser_mode) {
         if (opts.file_path) |path| {
-            try runParserMode(allocator, path, opts.iterations);
+            try runParserMode(allocator, io, path, opts.iterations);
         } else {
             std.debug.print("Error: -f <file_path> required in --parser-mode\n", .{});
             std.process.exit(1);
@@ -254,5 +296,5 @@ pub fn main() !void {
         return;
     }
 
-    try runOrchestrator(allocator, opts.parsers);
+    try runOrchestrator(allocator, io, opts.parsers);
 }
