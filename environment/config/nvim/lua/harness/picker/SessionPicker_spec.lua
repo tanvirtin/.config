@@ -251,6 +251,37 @@ describe('harness.picker.SessionPicker:', function()
       assert.is_truthy(busy:steering():take()[1]:find('stop and run the specs', 1, true))
     end)
 
+    it('shows the conversation a session has with another in its details', function()
+      local mail = require('harness.types.mail')
+      local lead = hub.start({ dir = '/w' }):wait()
+      local scout = hub.start({ dir = '/w' }):wait()
+
+      hub.send(scout, mail.wrap(lead.key, 'which spec is flaky?'))
+      settle(function()
+        return not scout:running() and #scout.history > 0
+      end)
+      vim.wait(20)
+      hub.send(lead, mail.wrap(scout.key, 'Following_spec, timing'))
+      settle(function()
+        return not lead:running() and #lead.history > 0
+      end)
+
+      local picker = open()
+
+      pick(picker, lead)
+      picker:_draw_detail()
+
+      local text = table.concat(picker._body.elements.detail:get_lines(), '\n')
+
+      assert.is_truthy(text:find(' Mail', 1, true))
+      assert.is_truthy(text:find(scout.key .. ' · 2 messages', 1, true))
+
+      local asked = text:find(lead.key .. ' → ' .. scout.key .. '  which spec is flaky?', 1, true)
+      local answered = text:find(scout.key .. ' → ' .. lead.key .. '  Following_spec, timing', 1, true)
+
+      assert.is_truthy(asked and answered and asked < answered)
+    end)
+
     it('leaves message mode on <Esc> without closing', function()
       hub.start({ dir = '/w' }):wait()
 

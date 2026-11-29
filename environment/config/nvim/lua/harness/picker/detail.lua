@@ -6,6 +6,7 @@ local catalog = lazy('ui.pixel.catalog')
 local Buffer = lazy('core.editor.Buffer')
 local display = lazy('harness.ui.display')
 local theme = lazy('harness.transcript.theme')
+local threads = lazy('harness.picker.threads')
 local format = require('harness.picker.format')
 local session_types = lazy('harness.types.session')
 local winbar = lazy('harness.transcript.view.winbar')
@@ -14,6 +15,9 @@ local home, state_of, turns_of, usage_of = format.home, format.state_of, format.
 local STATE_ROLE = format.STATE_ROLE
 
 local detail = {}
+
+detail.THREADS = 3
+detail.MESSAGES = 3
 
 function detail:_detail_of(row)
   local lines, highlights = {}, {}
@@ -107,6 +111,33 @@ function detail:_detail_of(row)
     end
 
     if #session.queue > 0 then field('queue', #session.queue .. ' queued', 'UiWarn') end
+
+    local found = threads.of(session)
+
+    if #found > 0 then
+      put('')
+      put(' Mail', 'UiTitle')
+    end
+
+    for t = 1, math.min(#found, detail.THREADS) do
+      local thread = found[t]
+      local count = #thread.messages
+
+      put(' ' .. thread.peer .. glyph.SEPARATOR .. count .. (count == 1 and ' message' or ' messages'), 'UiMuted')
+
+      for m = math.max(1, count - detail.MESSAGES + 1), count do
+        local message = thread.messages[m]
+        local head = '   ' .. message.from .. ' → ' .. message.to .. '  '
+        local line = head .. format.one_line(message.text)
+
+        lines[#lines + 1] = line
+        highlights[#highlights + 1] = {
+          hl = message.from == session.key and 'UiAccent' or 'UiPath',
+          row = #lines - 1,
+          col_range = { from = 3, to = #head },
+        }
+      end
+    end
 
     extras.badge = status
   elseif row and row.stored then
