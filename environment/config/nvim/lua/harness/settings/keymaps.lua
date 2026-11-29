@@ -51,6 +51,7 @@ return Config({
     fork = '<C-f>',
     delete = '<C-x>',
     fold = '<C-t>',
+    message = '<C-s>',
   },
   permissions = {
     act = 'd',

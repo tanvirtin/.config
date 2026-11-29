@@ -349,6 +349,8 @@ end
 
 composer.set_chooser(actions.retarget)
 
+require('harness.picker.inbox').watch()
+
 client.on('start', function(session)
   if session.parent then
     require('core.Timer').defer(0, function()

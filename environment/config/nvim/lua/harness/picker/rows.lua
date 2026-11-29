@@ -3,6 +3,7 @@ local lazy = require('core.lazy')
 local Timer = lazy('core.Timer')
 local client = lazy('harness.client')
 local glyph = lazy('ui.design.glyph')
+local inbox = lazy('harness.picker.inbox')
 local theme = lazy('harness.transcript.theme')
 local format = require('harness.picker.format')
 local session_types = lazy('harness.types.session')
@@ -19,6 +20,7 @@ local ACTIVE_SUBAGENT = { running = true, active = true, working = true, in_prog
 
 local function by_urgency(a, b)
   if a.waiting ~= b.waiting then return a.waiting end
+  if a.unread ~= b.unread then return a.unread end
   if a.running ~= b.running then return a.running end
 
   return a.seen > b.seen
@@ -33,8 +35,8 @@ function rows:_live_sessions()
 
   table.sort(out, function(a, b)
     return by_urgency(
-      { waiting = #a:waiting() > 0, running = a:running(), seen = a.times[#a.times] or 0 },
-      { waiting = #b:waiting() > 0, running = b:running(), seen = b.times[#b.times] or 0 }
+      { waiting = #a:waiting() > 0, unread = inbox.unread(a), running = a:running(), seen = a.times[#a.times] or 0 },
+      { waiting = #b:waiting() > 0, unread = inbox.unread(b), running = b:running(), seen = b.times[#b.times] or 0 }
     )
   end)
 
@@ -64,17 +66,21 @@ function rows:_forest(sessions)
   local function measure(session)
     local own = {
       waiting = #session:waiting() > 0,
+      unread = inbox.unread(session),
       running = session:running(),
       seen = session.times[#session.times] or 0,
       inside = 0,
       busy = 0,
       asking = 0,
+      fresh = 0,
     }
 
     for _, child in ipairs(children[session.key] or {}) do
       local below = measure(child)
 
       own.waiting = own.waiting or below.waiting
+      own.fresh = own.fresh + below.fresh + (inbox.unread(child) and 1 or 0)
+      own.unread = own.unread or below.unread
       own.running = own.running or below.running
       own.seen = math.max(own.seen, below.seen)
       own.inside = own.inside + 1 + below.inside
@@ -164,6 +170,7 @@ local function rollup(summary)
   local parts = { summary.inside .. ' inside' }
 
   if summary.asking > 0 then parts[#parts + 1] = summary.asking .. ' asks you' end
+  if summary.fresh > 0 then parts[#parts + 1] = summary.fresh .. ' new' end
   if summary.busy > 0 then parts[#parts + 1] = summary.busy .. ' working' end
 
   return glyph.join(parts)
@@ -250,9 +257,12 @@ function rows:_live_row(session)
   local status, status_hl = state_of(session)
   local agent_name = session.agent and session.agent.name or '?'
   local dir = home(session.dir)
+  local unread = status == 'idle' and inbox.unread(session)
   local icon, icon_hl
 
-  if status == 'waiting' then
+  if unread then
+    icon, icon_hl = glyph.STATUS.current, 'UiAccent'
+  elseif status == 'waiting' then
     icon, icon_hl = glyph.STATUS.attention, status_hl
   elseif status == 'running' then
     icon, icon_hl = glyph.STATUS.running, status_hl
@@ -265,10 +275,15 @@ function rows:_live_row(session)
     section = 'live',
     icon = icon,
     icon_hl = icon_hl,
-    indicator = { STATE_INDICATOR[status], status == 'running' and 'UiToolDone' or STATE_ROLE[status] },
+    unread = unread or nil,
+    indicator = {
+      STATE_INDICATOR[status],
+      status == 'running' and 'UiToolDone' or unread and 'accent' or STATE_ROLE[status],
+    },
     label = session_types.label(session),
     description = table.concat({ agent_name, status, dir }, ' '),
-    meta = self:_live_facts(session, status, agent_name),
+    meta = unread and glyph.join({ 'new reply', self:_live_facts(session, status, agent_name) })
+      or self:_live_facts(session, status, agent_name),
   }
 end
 

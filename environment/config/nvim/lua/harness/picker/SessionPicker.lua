@@ -13,6 +13,7 @@ local Surface = lazy('surfaces.Surface')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
 local display = lazy('harness.ui.display')
+local inbox = lazy('harness.picker.inbox')
 local Element = lazy('ui.elements.Element')
 local format = require('harness.picker.format')
 local LayoutSpec = lazy('ui.layout.LayoutSpec')
@@ -225,6 +226,7 @@ function SessionPicker:constructor(opts)
   instance._dir = opts.dir or client.dir()
   instance._corpus = {}
   instance._folded = {}
+  instance._compose = nil
   instance._lines = {}
   instance._rows_at = {}
   instance._drawn = nil
@@ -362,6 +364,75 @@ function SessionPicker:_fold_key()
   return keymaps:get('sessions').fold
 end
 
+function SessionPicker:_message_key()
+  return keymaps:get('sessions').message
+end
+
+SessionPicker.SENT = { started = 'sent to', steered = 'steered', queued = 'queued for' }
+
+function SessionPicker:_prompt()
+  if self._compose then return string.format(format.COMPOSE, self._compose.session.key) end
+
+  return PROMPT
+end
+
+function SessionPicker:compose()
+  if self._mode ~= 'sessions' or self._loading then return self end
+
+  local row = self._filtered[self._selected]
+
+  if not row or not row.session then
+    if row and row.stored then notice.info('resume this session to message it') end
+
+    return self
+  end
+
+  self._compose = { session = row.session, draft = '' }
+  self:_draw_input()
+  self:_draw_footer()
+  self:_focus_input()
+
+  return self
+end
+
+function SessionPicker:_end_compose()
+  self._compose = nil
+  self:_draw_input()
+  self:_draw_footer()
+  self:_focus_input()
+
+  return self
+end
+
+function SessionPicker:send(text)
+  local compose = self._compose
+
+  if not compose then return self end
+
+  text = vim.trim(text or compose.draft)
+
+  if text == '' then return self end
+
+  local session = compose.session
+  local sent, err = client.send(session, text, nil, { steer = true })
+
+  if err then
+    notice.warn('could not message ' .. session.key .. ': ' .. tostring(err))
+
+    return self
+  end
+
+  if sent.task then sent.task:on_complete(function() end) end
+
+  notice.info(SessionPicker.SENT[sent.how] .. ' ' .. session.key)
+  inbox.read(session)
+  self:_end_compose()
+  self:refresh()
+  async.drain()
+
+  return self
+end
+
 function SessionPicker:_fold_target(row)
   if row.subagent then return row.session.key, true end
   if row.children and row.children > 0 then return row.session.key, false end
@@ -409,6 +480,7 @@ function SessionPicker:set_mode(name)
   if self._listing then self:_cancel_listing() end
 
   self._mode = name
+  self._compose = nil
   self._query = ''
   self._selected = 1
   self._select_pending = true
@@ -463,6 +535,7 @@ end
 
 function SessionPicker:select()
   if self._loading then return self end
+  if self._compose then return self:send() end
 
   if self._listing then self:_end_listing() end
 
@@ -730,10 +803,13 @@ function SessionPicker:_draw_input()
 
   if not input:is_valid() then return end
 
-  input:set_lines({ PROMPT .. self._query })
-  input:set_cursor({ 1, #PROMPT + #self._query })
+  local prompt = self:_prompt()
+  local value = self._compose and self._compose.draft or self._query
+
+  input:set_lines({ prompt .. value })
+  input:set_cursor({ 1, #prompt + #value })
   input:clear_extmark_highlights()
-  input:place_extmark_highlight({ hl = 'UiAccent', row = 0, col_range = { from = 0, to = #PROMPT } })
+  input:place_extmark_highlight({ hl = 'UiAccent', row = 0, col_range = { from = 0, to = #prompt } })
   self:_draw_count()
 end
 
@@ -745,7 +821,9 @@ function SessionPicker:_draw_count()
   local input = body.elements.input
   local text
 
-  if self._loading then
+  if self._compose then
+    text = self._compose.session:running() and 'steers its turn' or 'starts a turn'
+  elseif self._loading then
     text = 'loading'
   elseif self._listing then
     text = 'scanning'
@@ -806,16 +884,21 @@ function SessionPicker:_draw_footer()
 
   if not footer:is_valid() then return end
 
-  local hints = self._mode == 'sessions'
+  local hints = self._compose
       and {
-        { '<CR>', 'open' },
-        { self:_fork_key(), 'fork' },
-        { self:_delete_key(), 'delete (press twice)' },
-        { self:_fold_key(), 'fold' },
-        { '<Tab>', 'new' },
-        { '<C-n>/<C-p>', 'move' },
-        { '<Esc>', 'close' },
+        { '<CR>', 'send to ' .. self._compose.session.key },
+        { '<Esc>', 'back to search' },
       }
+    or self._mode == 'sessions' and {
+      { '<CR>', 'open' },
+      { self:_fork_key(), 'fork' },
+      { self:_delete_key(), 'delete (press twice)' },
+      { self:_message_key(), 'message' },
+      { self:_fold_key(), 'fold' },
+      { '<Tab>', 'new' },
+      { '<C-n>/<C-p>', 'move' },
+      { '<Esc>', 'close' },
+    }
     or {
       { '<CR>', 'start' },
       { '<Tab>', 'back' },
@@ -858,7 +941,13 @@ function SessionPicker:_bind(body)
   end
 
   local function close()
+    if self._compose then return self:_end_compose() end
+
     self:close()
+  end
+
+  local function message_row()
+    self:compose()
   end
 
   local function fork_row()
@@ -878,6 +967,7 @@ function SessionPicker:_bind(body)
   input:set_keymap('i', self:_fork_key(), fork_row, 'Fork the session')
   input:set_keymap('i', self:_delete_key(), delete_row, 'Delete the session (press twice)')
   input:set_keymap('i', self:_fold_key(), fold_row(nil), 'Fold or unfold the swarm under this session')
+  input:set_keymap('i', self:_message_key(), message_row, 'Message the selected session')
   input:set_keymap('i', '<C-n>', function()
     self:move('down')
   end, 'Move down')
@@ -906,6 +996,7 @@ function SessionPicker:_bind(body)
     element:set_keymap('n', self:_fork_key(), fork_row, 'Fork the session')
     element:set_keymap('n', self:_delete_key(), delete_row, 'Delete the session (press twice)')
     element:set_keymap('n', self:_fold_key(), fold_row(nil), 'Fold or unfold the swarm under this session')
+    element:set_keymap('n', self:_message_key(), message_row, 'Message the selected session')
     element:set_keymap('n', 'za', fold_row(nil), 'Fold or unfold the swarm under this session')
     element:set_keymap('n', 'zo', fold_row(true), 'Unfold the swarm under this session')
     element:set_keymap('n', 'l', fold_row(true), 'Unfold the swarm under this session')
@@ -933,17 +1024,22 @@ function SessionPicker:_bind(body)
       if not input:is_valid() then return end
 
       local line = (input:get_lines()[1] or '')
+      local prompt = self:_prompt()
 
-      if not vim.startswith(line, PROMPT) then
-        input:set_lines({ PROMPT })
-        input:set_cursor({ 1, #PROMPT })
+      if not vim.startswith(line, prompt) then
+        input:set_lines({ prompt })
+        input:set_cursor({ 1, #prompt })
 
         return
       end
 
-      local query = line:sub(#PROMPT + 1)
+      local value = line:sub(#prompt + 1)
 
-      if query ~= self._query then self:set_query(query) end
+      if self._compose then
+        self._compose.draft = value
+      elseif value ~= self._query then
+        self:set_query(value)
+      end
     end),
   })
 
@@ -1000,6 +1096,14 @@ SessionPicker.COMMANDS = {
     params = {},
     run = function(self)
       self:select()
+    end,
+  },
+  message = {
+    summary = 'Message the selected live session as the user: a prompt when it is idle, a steer while it works.',
+    params = { { name = 'text', type = schema.str() } },
+    run = function(self, args)
+      self:compose()
+      self:send(args.text)
     end,
   },
 }

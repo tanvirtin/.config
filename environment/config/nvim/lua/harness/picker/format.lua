@@ -6,6 +6,7 @@ local EVENT = require('harness.types.events').KIND
 local format = {}
 
 format.PROMPT = '> '
+format.COMPOSE = 'to %s > '
 format.MODES = { 'sessions', 'agents' }
 format.EVENT = EVENT
 format.STATE_ROLE = { waiting = 'warn', running = 'accent', idle = 'muted' }

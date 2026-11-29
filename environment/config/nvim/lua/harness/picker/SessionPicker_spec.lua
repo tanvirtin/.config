@@ -205,6 +205,89 @@ describe('harness.picker.SessionPicker:', function()
     end)
   end)
 
+  describe('messaging a session', function()
+    local inbox = require('harness.picker.inbox')
+
+    local function pick(picker, session)
+      for i, row in ipairs(picker._filtered) do
+        if row.session == session and not row.subagent then picker._selected = i end
+      end
+    end
+
+    local function input_line(picker)
+      return picker._body.elements.input:get_lines()[1]
+    end
+
+    it('sends an idle session a plain prompt and steers a busy one, then goes back to search', function()
+      local idle = hub.start({ dir = '/w' }):wait()
+      local busy = hub.start({ dir = '/w' }):wait()
+
+      busy:_to('running')
+
+      local picker = open()
+
+      pick(picker, idle)
+      picker:compose()
+
+      eq('to ' .. idle.key .. ' > ', input_line(picker))
+      assert.is_truthy(picker._body.elements.footer:get_lines()[1]:find('send to ' .. idle.key, 1, true))
+
+      picker:send('look at the picker')
+
+      assert.is_nil(picker._compose)
+      eq('> ', input_line(picker))
+      settle(function()
+        return #idle.history > 0
+      end)
+      eq('look at the picker', idle.history[1].text)
+
+      pick(picker, busy)
+      picker:compose()
+      picker:send('stop and run the specs')
+
+      local last = busy.history[#busy.history]
+
+      eq({ 'stop and run the specs', true }, { last.text, last.steered })
+      assert.is_truthy(busy:steering():take()[1]:find('stop and run the specs', 1, true))
+    end)
+
+    it('leaves message mode on <Esc> without closing', function()
+      hub.start({ dir = '/w' }):wait()
+
+      local picker = open()
+
+      pick(picker, picker._live[1])
+      picker:compose()
+      press('<Esc>')
+
+      eq(true, picker:is_open())
+      assert.is_nil(picker._compose)
+      eq('> ', input_line(picker))
+    end)
+
+    it('lifts a session that answered while you were away above idle ones, saying so', function()
+      local answered = hub.start({ dir = '/w' }):wait()
+      local quiet = hub.start({ dir = '/w' }):wait()
+
+      inbox.seen = {}
+      answered.turn_ended = require('core.Timer').now()
+
+      local picker = open()
+      local first, second = picker._filtered[2], picker._filtered[3]
+
+      eq({ answered, quiet }, { first.session, second.session })
+      eq(true, first.unread)
+      assert.is_truthy(first.meta:find('^new reply'))
+
+      inbox.read(answered)
+      picker:refresh()
+
+      for _, row in ipairs(picker._filtered) do
+        if row.session == answered then assert.is_nil(row.unread) end
+      end
+    end)
+  end)
+
   it('tells the user its fork and delete keys in the footer', function()
     local picker = open()
     local footer = picker._body.elements.footer:get_lines()[1]
