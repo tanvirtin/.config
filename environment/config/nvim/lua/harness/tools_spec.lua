@@ -232,6 +232,19 @@ describe('harness.tools:', function()
     eq({ _retry_ms = 500 }, run('session_wait', { sessions = { busy.key } }, me.key, 0))
   end)
 
+  it('keeps waiting on a session whose prompt is queued for a free turn, and reads it as queued', function()
+    local me = hub.start({ dir = '/w' }):wait()
+    local busy = hub.start({ dir = '/w' }):wait()
+    local queued = hub.start({ dir = '/w' }):wait()
+
+    hub.config.max_running = 1
+    busy:_to('running')
+    hub.send(queued, 'go')
+
+    eq({ _retry_ms = 500 }, run('session_wait', { sessions = { queued.key } }, me.key, 0))
+    eq('queued', run('session_read', { session = queued.key }, me.key).state)
+  end)
+
   it('returns once every listed session has settled, with each state and result', function()
     local me = hub.start({ dir = '/w' }):wait()
     local idle = hub.start({ dir = '/w' }):wait()

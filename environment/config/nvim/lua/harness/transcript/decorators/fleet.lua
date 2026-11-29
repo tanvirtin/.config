@@ -15,6 +15,7 @@ fleet.SPARK = { '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█' }
 
 fleet.WORDS = {
   [STATE.starting] = 'starting',
+  [STATE.queued] = 'queued for a free turn',
   [STATE.idle] = 'idle',
   [STATE.working] = 'working',
   [STATE.waiting] = 'needs you',
@@ -35,7 +36,7 @@ local function icon_of(member, key, ctx)
 
   if state == STATE.working then return theme.loader('busy', ctx.now) end
   if state == STATE.waiting then return theme.loader('waiting', ctx.now) end
-  if state == STATE.starting then return theme.loader('loading', ctx.now) end
+  if state == STATE.starting or state == STATE.queued then return theme.loader('loading', ctx.now) end
 
   if state == STATE.done or state == STATE.failed then
     local failed = state == STATE.failed

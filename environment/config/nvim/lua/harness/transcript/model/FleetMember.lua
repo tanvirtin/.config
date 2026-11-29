@@ -5,7 +5,8 @@ local tool_label = require('harness.transcript.model.tool_label')
 
 local K = events.KIND
 
-local STATE = dataclass.enum({ 'starting', 'idle', 'working', 'waiting', 'done', 'failed', 'cancelled', 'gone' })
+local STATE =
+  dataclass.enum({ 'starting', 'queued', 'idle', 'working', 'waiting', 'done', 'failed', 'cancelled', 'gone' })
 
 local STRING, NUMBER, TABLE = { type = 'string' }, { type = 'number' }, { type = 'table' }
 
@@ -26,7 +27,7 @@ local FleetMember = dataclass.define('FleetMember', {
 
 FleetMember.STATE = STATE
 
-FleetMember.LIVE = { [STATE.starting] = true, [STATE.working] = true, [STATE.waiting] = true }
+FleetMember.LIVE = { [STATE.starting] = true, [STATE.queued] = true, [STATE.working] = true, [STATE.waiting] = true }
 
 FleetMember.SETTLED = { [STATE.done] = true, [STATE.failed] = true, [STATE.cancelled] = true }
 
@@ -91,6 +92,7 @@ local function state_of(session, found)
   if session.state == 'closed' then return STATE.gone end
   if session.waiting and #session:waiting() > 0 then return STATE.waiting end
   if session:running() then return STATE.working end
+  if session.prompts and session.prompts:size() > 0 then return STATE.queued end
   if not found.prompt then return STATE.idle end
 
   local stop = found.stop and session.history[found.stop]

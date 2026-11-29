@@ -85,6 +85,20 @@ describe('harness.transcript.model.FleetMember', function()
     eq('idle', of({}).state)
   end)
 
+  it('is queued while a prompt waits for a free turn, and live until it runs', function()
+    local member = of({
+      history = { PROMPT, STOP },
+      prompts = {
+        size = function()
+          return 1
+        end,
+      },
+    })
+
+    eq('queued', member.state)
+    eq(true, FleetMember.live(member))
+  end)
+
   it('is done after a turn ends normally', function()
     eq('done', of({ history = { PROMPT, STOP } }).state)
   end)

@@ -145,9 +145,11 @@ local function session_read(args, ctx)
   local events = vim.list_slice(session.history, since + 1)
   local lines = text_renderer.render(events, session.title, { edits = session.edits })
 
+  local queued = not session:running() and session.prompts and session.prompts:size() > 0
+
   return {
     session = session.key,
-    state = session.state,
+    state = queued and FleetMember.STATE.queued or session.state,
     title = session.title,
     next = #session.history,
     transcript = table.concat(lines, '\n', 3),
@@ -167,7 +169,7 @@ local function settled(key, ctx, waiting)
     return nil
   end
 
-  if member.state == FleetMember.STATE.working then return nil end
+  if member.state == FleetMember.STATE.working or member.state == FleetMember.STATE.queued then return nil end
 
   return {
     session = key,

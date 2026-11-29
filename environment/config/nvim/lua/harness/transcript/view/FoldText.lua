@@ -68,6 +68,7 @@ end
 FoldText.FLEET_MARKS = {
   working = glyph.STATUS.running,
   starting = glyph.STATUS.running,
+  queued = glyph.STATUS.running,
   waiting = glyph.STATUS.attention,
   done = glyph.STATUS.done,
   failed = glyph.STATUS.failed,
