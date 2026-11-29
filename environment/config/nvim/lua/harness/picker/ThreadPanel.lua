@@ -1,5 +1,6 @@
 local lazy = require('core.lazy')
 
+local text = lazy('core.text')
 local Timer = lazy('core.Timer')
 local client = lazy('harness.client')
 local Panel = require('surfaces.Panel')
@@ -12,6 +13,53 @@ local transcript = lazy('harness.transcript.view')
 local ThreadPanel = Panel:extend()
 
 ThreadPanel.EMPTY = 'No mail yet. Sessions write to each other with session_message.'
+
+ThreadPanel.WIDTH = 0.7
+
+local function wrapped_rows(line, width)
+  if line == '' then return 1 end
+
+  local rows, used = 1, 0
+
+  for word in line:gmatch('%S+') do
+    local length = text.width(word)
+
+    if used > 0 and used + 1 + length > width then
+      rows = rows + 1
+      used = 0
+    end
+
+    if length > width then
+      rows = rows + math.floor((length - 1) / width)
+      length = ((length - 1) % width) + 1
+      used = length
+    elseif used > 0 then
+      used = used + 1 + length
+    else
+      used = length
+    end
+  end
+
+  return rows
+end
+
+local function visual_rows(lines, width)
+  local rows = 0
+
+  for _, line in ipairs(lines) do
+    rows = rows + wrapped_rows(line, width)
+  end
+
+  return rows
+end
+
+local function panel_height(lines)
+  local width = math.max(20, math.floor(Window.screen_width() * ThreadPanel.WIDTH))
+  local wanted = visual_rows(lines, width) + 2
+  local room = math.max(10, Window.screen_height() - 2)
+
+  return math.min(wanted, room)
+end
 
 function ThreadPanel.markdown(session, now)
   local lines, targets = {}, {}
@@ -41,14 +89,15 @@ end
 
 function ThreadPanel:constructor(opts)
   local session = opts.session
+  local lines, targets = ThreadPanel.markdown(session, Timer.now())
   local instance = Panel.constructor(self, {
     title = 'Mail of ' .. session.key,
     owner = opts.owner,
-    height = math.max(10, math.floor(Window.screen_height() * 0.7)),
+    height = panel_height(lines),
   })
 
   instance.session = session
-  instance._lines, instance._targets = ThreadPanel.markdown(session, Timer.now())
+  instance._lines, instance._targets = lines, targets
 
   return instance
 end
@@ -87,6 +136,16 @@ end
 
 function ThreadPanel:open()
   Panel.open(self)
+
+  self._body:with_element(function(element)
+    local win = element:get_window()
+
+    if not (win and win:is_valid()) then return end
+
+    local winhl = win:get_option('winhl') or ''
+
+    if not winhl:find('NonText:', 1, true) then win:set_option('winhl', winhl .. ',NonText:UiMuted') end
+  end)
 
   for _, key in ipairs({ '<CR>', 'gd' }) do
     self._body:set_keymap('n', key, function()

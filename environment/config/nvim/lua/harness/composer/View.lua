@@ -7,6 +7,7 @@ local motion = lazy('ui.motion')
 local asks = lazy('harness.asks')
 local surfaces = lazy('surfaces')
 local Object = lazy('core.Object')
+local core_text = lazy('core.text')
 local layer = lazy('ui.design.layer')
 local context = lazy('harness.context')
 local notice = lazy('harness.ui.notice')
@@ -43,6 +44,10 @@ end
 ComposerView.WINBAR = '%!v:lua.require\'harness.composer\'.winbar()'
 
 ComposerView.OMNIFUNC = 'v:lua.require\'harness.composer\'.complete'
+
+local function visible_width(value)
+  return core_text.width((value:gsub('%%#[^#]*#', ''):gsub('%%%%', '%%'):gsub('%%[<=*]', '')))
+end
 
 function ComposerView.has_text(lines)
   return vim.trim(table.concat(lines, '\n')) ~= ''
@@ -171,19 +176,48 @@ function ComposerView:winbar()
     parts[#parts + 1] = '%#UiWarn#' .. theme.WAITING_ICON[1] .. 'answer in the transcript '
   end
 
-  for _, chunk in ipairs(self:hints()) do
-    parts[#parts + 1] = '%#' .. chunk[2] .. '#' .. chunk[1]:gsub('%%', '%%%%')
-  end
-
-  parts[#parts + 1] = '%=%<'
-
   local written = self:lines()
+  local stats = ''
 
   if ComposerView.has_text(written) then
     local chars = select(2, table.concat(written, '\n'):gsub('[^\128-\191]', ''))
 
-    parts[#parts + 1] = string.format('%%#UiMuted#%dc %dl  ', chars, #written)
+    stats = string.format('%%#UiMuted#%dc %dl  ', chars, #written)
   end
+
+  local drawn = Window.drawn()
+  local width = Window.screen_width()
+
+  if drawn and drawn > 0 then
+    local window = Window(drawn)
+
+    if window:is_valid() then width = window:get_width() end
+  end
+
+  local used = visible_width(table.concat(parts)) + visible_width(stats)
+  local chunks = self:hints()
+
+  for index = 1, #chunks, 2 do
+    local encoded = {}
+    local last = chunks[index + 1] and index + 1 or index
+
+    for at = index, last do
+      local chunk = chunks[at]
+
+      encoded[#encoded + 1] = '%#' .. chunk[2] .. '#' .. chunk[1]:gsub('%%', '%%%%')
+    end
+
+    local text = table.concat(encoded)
+    local room = visible_width(text)
+
+    if used + room > width then break end
+
+    parts[#parts + 1] = text
+    used = used + room
+  end
+
+  parts[#parts + 1] = '%=%<'
+  parts[#parts + 1] = stats
 
   return table.concat(parts)
 end
@@ -774,6 +808,7 @@ function ComposerView:mount(insert)
   local win_options = {
     winbar = ComposerView.WINBAR,
     winfixheight = true,
+    fillchars = 'eob: ',
     wrap = true,
     linebreak = true,
     conceallevel = 2,

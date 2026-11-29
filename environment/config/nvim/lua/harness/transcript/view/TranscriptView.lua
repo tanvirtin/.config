@@ -440,9 +440,12 @@ function TranscriptView:fold_fleets(state)
 end
 
 function TranscriptView:reserve(window)
-  if self.composer and self.composer.is_open(self.session) then return 0 end
+  local status = self.document and self.document.status
+  local needed = status and #status.lines + 1 or 0
 
-  return sticky_bottom.margin(window)
+  if self.composer and self.composer.is_open(self.session) then return needed end
+
+  return math.max(sticky_bottom.margin(window), needed)
 end
 
 function TranscriptView:sync(windows)

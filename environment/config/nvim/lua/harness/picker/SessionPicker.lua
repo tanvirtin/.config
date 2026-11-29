@@ -920,6 +920,68 @@ function SessionPicker:_draw_tabs()
   })
 end
 
+SessionPicker.HINT_GAP = 2
+
+function SessionPicker:_footer_hints()
+  if self._compose then
+    return {
+      { '<CR>', 'send to ' .. self._compose.session.key, essential = true },
+      { '<Esc>', 'back to search', essential = true },
+    }
+  end
+
+  if self._mode == 'sessions' then
+    return {
+      { '<CR>', 'open', essential = true },
+      { self:_fork_key(), 'fork' },
+      { self:_delete_key(), 'delete' },
+      { self:_message_key(), 'message' },
+      { self:_mail_key(), 'mail' },
+      { self:_fold_key(), 'fold' },
+      { '<Tab>', 'new', essential = true },
+      { '<Esc>', 'close', essential = true },
+    }
+  end
+
+  return {
+    { '<CR>', 'start', essential = true },
+    { '<Tab>', 'back' },
+    { '<C-n>/<C-p>', 'move' },
+    { '<Esc>', 'close', essential = true },
+  }
+end
+
+local function hint_width(hint)
+  return #hint[1] + 1 + #hint[2]
+end
+
+-- Whole hints only: a hint that does not fit is dropped, never cut in half. The essentials
+-- survive every width, and the least used hints go first.
+function SessionPicker:_fit_hints(hints, budget)
+  local kept = {}
+
+  for i, hint in ipairs(hints) do
+    kept[i] = hint
+  end
+
+  local function measure()
+    local width = 1
+
+    for i, hint in ipairs(kept) do
+      width = width + (i > 1 and SessionPicker.HINT_GAP or 0) + hint_width(hint)
+    end
+
+    return width
+  end
+
+  for i = #hints, 1, -1 do
+    if measure() <= budget then break end
+    if not kept[i].essential then table.remove(kept, i) end
+  end
+
+  return kept, measure()
+end
+
 function SessionPicker:_draw_footer()
   local body = self._body
 
@@ -929,33 +991,15 @@ function SessionPicker:_draw_footer()
 
   if not footer:is_valid() then return end
 
-  local hints = self._compose
-      and {
-        { '<CR>', 'send to ' .. self._compose.session.key },
-        { '<Esc>', 'back to search' },
-      }
-    or self._mode == 'sessions' and {
-      { '<CR>', 'open' },
-      { self:_fork_key(), 'fork' },
-      { self:_delete_key(), 'delete' },
-      { self:_message_key(), 'message' },
-      { self:_mail_key(), 'mail' },
-      { self:_fold_key(), 'fold' },
-      { '<Tab>', 'new' },
-      { '<Esc>', 'close' },
-    }
-    or {
-      { '<CR>', 'start' },
-      { '<Tab>', 'back' },
-      { '<C-n>/<C-p>', 'move' },
-      { '<Esc>', 'close' },
-    }
+  local window = footer:get_window()
+  local budget = window and window:is_valid() and window:get_width() or self:width()
+  local hints = self:_fit_hints(self:_footer_hints(), budget)
 
   local line = ' '
   local highlights = {}
 
   for i, hint in ipairs(hints) do
-    if i > 1 then line = line .. '   ' end
+    if i > 1 then line = line .. string.rep(' ', SessionPicker.HINT_GAP) end
 
     local from = #line
     line = line .. hint[1]
