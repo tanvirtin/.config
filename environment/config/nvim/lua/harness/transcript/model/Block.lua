@@ -27,6 +27,7 @@ Block = dataclass.define('Block', {
   last_event = NUMBER,
   live = BOOLEAN,
   steered = BOOLEAN,
+  from = STRING,
   selections = NUMBER,
   attached = BOOLEAN,
   first_child = BOOLEAN,

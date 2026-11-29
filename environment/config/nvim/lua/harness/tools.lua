@@ -3,6 +3,7 @@ local lazy = require('core.lazy')
 local guides = lazy('ui.guides')
 local tools = lazy('nvim_mcp.tools')
 local schema = lazy('nvim_mcp.schema')
+local mail = lazy('harness.types.mail')
 local hub = lazy('harness.session.hub')
 local store = lazy('harness.session.store')
 local tool_util = lazy('nvim_mcp.tools.util')
@@ -119,6 +120,19 @@ local function session_prompt(args, ctx)
   prompt(session, args.text)
 
   return { session = session.key, state = 'running' }
+end
+
+local function session_message(args, ctx)
+  if not ctx.caller then fail('only an agent session can send mail') end
+
+  local session = target(args.session, ctx)
+  local sent, err = hub.send(session, mail.wrap(ctx.caller, args.text), nil, { steer = true })
+
+  if err then fail(err) end
+
+  if sent.task then sent.task:on_complete(function() end) end
+
+  return { session = session.key, sent = sent.how }
 end
 
 local function session_read(args, ctx)
@@ -245,6 +259,13 @@ session_tools.TOOLS = {
     summary = 'Send a follow-up prompt to an idle session in this directory. Returns at once; follow it with session_read.',
     params = { KEY, { name = 'text', type = schema.str() } },
     fn = session_prompt,
+  },
+  {
+    name = 'session_message',
+    risk = 'exec',
+    summary = 'Message another session in this directory, busy or idle, to work as a swarm: split a task, hand off work, share what you found, ask or answer. A busy session gets it mid-turn, at its next step; an idle one starts a turn on it. It arrives as <mail from="your key">, and replies come back to you the same way.',
+    params = { KEY, { name = 'text', type = schema.str() } },
+    fn = session_message,
   },
   {
     name = 'session_read',

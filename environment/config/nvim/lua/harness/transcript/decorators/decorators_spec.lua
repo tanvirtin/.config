@@ -68,6 +68,20 @@ describe('harness.transcript.decorators:', function()
     end))
   end)
 
+  it('marks mail from another session with the mail icon and who sent it', function()
+    local marks = decorators.decorate(make(Block.KIND.prompt, { '> a' }, { from = 'h5', steered = true }), {})
+
+    eq(
+      theme.MAIL_ICON,
+      find(marks, function(opts, mark)
+        return mark.row == 0 and opts.virt_text_pos == 'overlay'
+      end).opts.virt_text[1][1]
+    )
+    assert.truthy(find(marks, function(opts)
+      return virt(opts) == '   from h5   steered '
+    end))
+  end)
+
   it('shows a tool as its status icon and lowercase verb, its result aligned right when it fits', function()
     local block = make(Block.KIND.tool, { '-> Read a.lua' }, {
       name = 'Read',

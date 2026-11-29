@@ -2,7 +2,7 @@ local Block = require('harness.transcript.model.Block')
 
 local fleet = {}
 
-fleet.VERBS = { new = true, prompt = true, read = true, list = true, cancel = true, close = true }
+fleet.VERBS = { new = true, prompt = true, message = true, read = true, list = true, cancel = true, close = true }
 
 fleet.SETTLED = { [Block.STATUS.completed] = true, [Block.STATUS.failed] = true }
 

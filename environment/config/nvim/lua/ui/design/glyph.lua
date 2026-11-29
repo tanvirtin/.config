@@ -3,6 +3,7 @@ local glyph = {}
 glyph.SEPARATOR = ' · '
 glyph.DOT = '·'
 glyph.PROMPT = '❯'
+glyph.MAIL = '✉'
 glyph.FILE = '󰈔'
 
 glyph.STATUS = {

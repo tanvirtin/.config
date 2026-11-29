@@ -26,6 +26,7 @@ local FROM_SETTINGS = {
   MODE_FORMAT = 'mode_format',
   PLAN_ICONS = 'plan_icons',
   PROMPT_ICON = 'prompt_icon',
+  MAIL_ICON = 'mail_icon',
   PATH_ICON = 'path_icon',
   VERB_WIDTH = 'verb_width',
   GUTTER = 'gutter',

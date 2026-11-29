@@ -662,6 +662,13 @@ describe('harness.transcript.model.BlockBuilder:', function()
     eq(2, list[2].selections)
   end)
 
+  it('shows mail from another session as its body, with who sent it', function()
+    local list = blocks.build({ events.prompt(require('harness.types.mail').wrap('h5', 'take the picker')) })
+
+    eq({ '> take the picker' }, list[2].lines)
+    eq('h5', list[2].from)
+  end)
+
   describe('steering and late tool updates', function()
     it('keeps a steered prompt in the turn it steered, timing the turn from its first prompt', function()
       local history = {

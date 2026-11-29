@@ -3,6 +3,7 @@ local Object = require('core.Object')
 local fences = require('core.fences')
 local client = require('harness.client')
 local context = require('harness.context')
+local mail = require('harness.types.mail')
 local EVENT = require('harness.types.events').KIND
 local Block = require('harness.transcript.model.Block')
 local settings = require('harness.settings.transcript')
@@ -225,7 +226,9 @@ end
 function TurnBuilder:on_prompt(event, i)
   if not event.steered then self.turn = { tools = 0, started = self.times[i] } end
 
-  local text, found = context.selections_in(context.strip(event.text))
+  local stripped = context.strip(event.text)
+  local from, body = mail.parse(stripped)
+  local text, found = context.selections_in(body or stripped)
   local selections = vim.list_extend(vim.deepcopy(event.selections or {}), found)
   local lines = block_text.quoted(vim.trim(text))
 
@@ -235,6 +238,7 @@ function TurnBuilder:on_prompt(event, i)
 
   self:_add(Block.KIND.prompt, lines, {
     steered = event.steered,
+    from = from,
     selections = #selections > 0 and #selections or nil,
     event = i,
   })

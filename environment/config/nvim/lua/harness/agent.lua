@@ -25,6 +25,8 @@ local SYSTEM = table.concat({
   'Write notes as the code\'s own comments would read. One show per step of your explanation; hide when done.',
   'To show the user something, search with show = true; the other ui_*, git_* and session_* tools drive pickers,',
   'vgit views and other agent sessions.',
+  'A prompt wrapped in <mail from="h3"> comes from another agent session, not the user: you are working with it',
+  'as a swarm on a shared task. Answer it, report back and hand off work with session_message to that key.',
   'For what the tools do not cover, write one script with the lua tool in place of many small calls.',
   'Replies render as markdown in a Neovim buffer. Reference code as [label](nvim://file/<path>#L<line>), with the path',
   'relative to the working directory, or as inline `path:line`: both open the file. Keep replies brief and scannable.',

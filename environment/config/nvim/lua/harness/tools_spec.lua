@@ -174,6 +174,40 @@ describe('harness.tools:', function()
     eq('no session h999', err)
   end)
 
+  it('mails an idle session, which starts a turn on it, and a busy one, which gets it at its next step', function()
+    local mail = require('harness.types.mail')
+    local me = hub.start({ dir = '/w' }):wait()
+    local idle = hub.start({ dir = '/w' }):wait()
+    local busy = hub.start({ dir = '/w' }):wait()
+
+    eq(
+      { session = idle.key, sent = 'started' },
+      run('session_message', { session = idle.key, text = 'take the picker' }, me.key)
+    )
+    settle(function()
+      return not idle:running()
+    end)
+    eq({ me.key, 'take the picker' }, { mail.parse(idle.history[1].text) })
+
+    busy:_to('running')
+
+    eq(
+      { session = busy.key, sent = 'steered' },
+      run('session_message', { session = busy.key, text = 'I have it' }, me.key)
+    )
+
+    local notes = busy:steering():take()
+
+    eq(1, #notes)
+    assert.is_truthy(notes[1]:find(mail.wrap(me.key, 'I have it'), 1, true))
+
+    local ok, err = pcall(run, 'session_message', { session = idle.key, text = 'x' }, nil)
+
+    eq(false, ok)
+    eq('only an agent session can send mail', err)
+    eq('exec', permissions.tier('mcp__nvim__session_message'))
+  end)
+
   it('closes a session', function()
     local me = hub.start({ dir = '/w' }):wait()
     local other = hub.start({ dir = '/w' }):wait()

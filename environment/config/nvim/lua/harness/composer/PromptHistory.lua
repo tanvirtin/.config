@@ -1,4 +1,5 @@
 local Object = require('core.Object')
+local mail = require('harness.types.mail')
 local EVENT = require('harness.types.events').KIND
 
 local PromptHistory = Object:extend()
@@ -9,7 +10,9 @@ function PromptHistory.collect(session, sent)
   local all = vim.list_extend({}, sent or {})
 
   for _, event in ipairs(session.history) do
-    if event.kind == EVENT.prompt and not event.steered then all[#all + 1] = event.text end
+    if event.kind == EVENT.prompt and not event.steered and not mail.parse(event.text) then
+      all[#all + 1] = event.text
+    end
   end
 
   local seen, newest = {}, {}

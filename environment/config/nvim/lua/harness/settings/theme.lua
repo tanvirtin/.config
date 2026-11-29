@@ -22,6 +22,7 @@ return Config({
     pending = { glyph.STATUS.pending .. ' ', 'UiMuted' },
   },
   prompt_icon = glyph.PROMPT,
+  mail_icon = glyph.MAIL,
   path_icon = glyph.FILE .. ' ',
   verb_width = 8,
   gutter = glyph.TREE.gutter .. ' ',
