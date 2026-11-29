@@ -1,4 +1,4 @@
-.PHONY: test test-filter test-file bench bench-check coverage lint format format-check fix-requires check ci install-deps clean
+.PHONY: look sim test test-filter test-file bench bench-check coverage lint format format-check fix-requires check ci install-deps clean
 
 LUA_VERSION ?= 5.1
 
@@ -13,6 +13,12 @@ test:
 
 test-filter:
 	$(GIT_ENV) vusted --filter="$(FILTER)"
+
+look:
+	$(GIT_ENV) vusted lua/harness/sim/look_spec.lua lua/harness/sim/picker_look_spec.lua lua/ui/sim
+
+sim:
+	$(GIT_ENV) SIM_SEEDS=$(or $(SEEDS),200) vusted lua/harness/sim/sim_spec.lua
 
 test-file:
 	$(GIT_ENV) vusted $(FILE)

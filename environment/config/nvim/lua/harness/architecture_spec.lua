@@ -85,6 +85,7 @@ local LAYERS = {
   { 'harness.picker', 7 },
   { 'harness.presence', 7 },
   { 'harness.scene', 7 },
+  { 'harness.sim', 8 },
   { 'harness.cli', 8 },
   { 'harness', 8 },
 }
@@ -125,7 +126,7 @@ local function modules()
   local out = {}
 
   for _, path in ipairs(vim.fn.globpath(ROOT, '**/*.lua', false, true)) do
-    if not path:match('_spec%.lua$') then
+    if not path:match('_spec%.lua$') and not path:match('^lua/harness/sim/') then
       local name = path:gsub('^lua/', ''):gsub('%.lua$', ''):gsub('/init$', ''):gsub('/', '.')
       out[#out + 1] = { name = name, path = path, source = table.concat(vim.fn.readfile(path), '\n') }
     end
