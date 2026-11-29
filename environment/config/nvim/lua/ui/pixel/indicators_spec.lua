@@ -17,10 +17,6 @@ local function alpha(bitmap, x, y)
   return select(4, bitmap:pixel(x, y))
 end
 
-local function cell(bitmap, x, y)
-  return alpha(bitmap, x * 4 + 2, y * 4 + 2)
-end
-
 local function lit(bitmap)
   local count = 0
 
@@ -165,7 +161,9 @@ describe('ui.pixel.indicators:', function()
 
     assert.is_true(lit(start) > 0)
     assert.is_true(alpha(start, start.width / 2, start.height / 2) > 0)
-    eq(snapshot(whole), snapshot(start))
+    assert.is_true(lit(start) < lit(whole))
+    eq(0, alpha(start, 4, 16))
+    assert.is_true(alpha(whole, 4, 16) > 0)
     assert.is_true(snapshot(start) ~= snapshot(later))
 
     local minx, miny, maxx, maxy = bounds(start)

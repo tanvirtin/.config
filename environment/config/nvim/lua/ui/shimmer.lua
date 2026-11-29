@@ -9,8 +9,8 @@ local palette = require('ui.design.color')
 
 local shimmer = {}
 
-shimmer.BAND = 6
 shimmer.STEPS = palette.RAMP.shimmer.steps
+shimmer.BAND = shimmer.STEPS
 shimmer.PERIOD = tokens.PERIOD.shimmer
 shimmer.NAMESPACE = Buffer.namespace('ui.shimmer')
 shimmer.PRIORITY = layer.of('effect')
@@ -19,13 +19,14 @@ function shimmer.group(tint, step)
   return 'UiShimmer' .. tint .. step
 end
 
+-- The band holds one cell per ramp step and moves one cell per clock step, so a
+-- sweep never stalls or double-steps between frames. A seven-cell word crosses
+-- the band in PERIOD.shimmer; longer words take proportionally longer.
 local function head(width, now)
-  local span = width + shimmer.BAND
-  local frame_ms = tokens.STEP_MS
-  local steps = math.max(1, math.floor(shimmer.PERIOD / frame_ms))
-  local at = math.floor((now or 0) / frame_ms) % steps
+  local span = math.max(1, width + shimmer.BAND)
+  local at = math.floor((now or 0) / tokens.STEP_MS) % span
 
-  return math.floor(at / steps * span + 0.5) - shimmer.BAND
+  return at - shimmer.BAND
 end
 
 local function step_at(cell, start)

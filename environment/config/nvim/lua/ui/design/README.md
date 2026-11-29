@@ -89,6 +89,11 @@ Tones are `Accent`, `Warn`, `Error`, `Info`. `shimmer` and `breath` also have
 `UiToolDone` (the theme's `DiagnosticOk`) with `UiMuted` (the theme's `Comment`).
 Both groups can be customized through the harness theme's `highlights` setting.
 
+The shimmer band is one ramp step per cell, and it advances one cell per clock
+step. A sweep therefore glides evenly instead of stalling or double-stepping
+between frames, and it never leaves a hard edge: the first and last steps match
+the base colour.
+
 ### Motion (`motion.lua`)
 
 | Token                 | Value     | Used for                                               |
@@ -98,7 +103,7 @@ Both groups can be customized through the harness theme's `highlights` setting.
 | `LOOP_STEPS`          | 24        | the steps a looping glyph animation repeats over       |
 | `PERIOD.load`         | 1200      | one turn of the loading ring (12 baked frames)         |
 | `PERIOD.breath`       | 2400      | one breath: running circle, rail, ramp                 |
-| `PERIOD.shimmer`      | 1600      | one sweep of the `shimmer` band                        |
+| `PERIOD.shimmer`      | 1600      | one sweep of the `shimmer` band, a seven-cell word     |
 | `DURATION.fast`       | 150       | text fade-in, toast in, label crossfade, selection     |
 | `DURATION.moderate`   | 250       | toast out, listing floor                               |
 | `DURATION.slow`       | 450       | finish pulse, closing card, loader finish              |

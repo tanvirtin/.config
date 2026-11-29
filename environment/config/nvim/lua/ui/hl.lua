@@ -248,6 +248,17 @@ hl.COMPUTED = {
 
     return { fg = foreground, bg = hl.blend(foreground, background, palette.MIX.border), bold = true, italic = true }
   end,
+  -- A border draws its line in the border colour and takes its background from the window it
+  -- frames. Inheriting FloatBorder's background leaves a strip of another theme colour inside
+  -- a float whose fill is the surface.
+  UiBorder = function()
+    local border, separator, text = color('FloatBorder', 'fg'), color('WinSeparator', 'fg'), color('Normal', 'fg')
+    local fg = border or separator or text
+
+    if not fg then return { link = role('border') } end
+
+    return { fg = fg }
+  end,
   UiDiffNumber = number('GitLineNr', 'LineNr'),
   UiDiffAddNumber = number('GitSignsAdd', 'Added'),
   UiDiffDeleteNumber = number('GitSignsDelete', 'Removed'),
@@ -456,6 +467,7 @@ local function apply(group, spec)
 end
 
 hl.LIFTED = {
+  'UiMuted',
   'UiAccent',
   'UiPath',
   'UiAdded',
@@ -475,18 +487,75 @@ hl.LIFTED = {
 
 local lifted = {}
 
+-- Text sits on more than the Normal background: floats use NormalFloat and the pixel surfaces
+-- blend Normal with its foreground. A mid-tone colour can clear the extremes and still disappear
+-- on a shade in between, so lift against all of them.
+local function lift_surfaces(text, background)
+  local surfaces = { background, color('NormalFloat', 'bg') or background }
+
+  for _, strength in ipairs({ hl.SURFACE_BASE, hl.SURFACE_RAISED, hl.SURFACE_TINT, SURFACE }) do
+    surfaces[#surfaces + 1] = hl.blend(text, background, strength)
+  end
+
+  return surfaces
+end
+
+local function worst_contrast(fg, surfaces)
+  local found, ratio = nil, math.huge
+
+  for _, background in ipairs(surfaces) do
+    local value = hl.contrast(fg, background)
+
+    if value < ratio then
+      found, ratio = background, value
+    end
+  end
+
+  return found, ratio
+end
+
+-- Lifting for one background can land on a colour that still fails on another: a mid tone is
+-- legible against the darkest and lightest shade and disappears between them. Step until every
+-- surface clears the minimum, and settle for the best step if no shade can.
+local function legible_on(fg, surfaces, text)
+  local _, initial = worst_contrast(fg, surfaces)
+  local best, best_ratio = fg, initial
+  local mix = 0
+
+  while mix < 1 do
+    mix = math.min(1, mix + hl.LIFT_STEP)
+
+    local candidate = hl.blend(text, fg, mix)
+    local _, ratio = worst_contrast(candidate, surfaces)
+
+    if ratio > best_ratio then
+      best, best_ratio = candidate, ratio
+    end
+
+    if best_ratio >= hl.LEGIBLE then break end
+  end
+
+  return best
+end
+
 local function lift()
   local text, background = color('Normal', 'fg'), color('Normal', 'bg')
 
   if not text or not background then return end
 
+  local surfaces = lift_surfaces(text, background)
+
   for _, group in ipairs(hl.LIFTED) do
     local ok, spec = pcall(highlight.get_hl_by_name, group)
     local fg = ok and spec.fg
 
-    if fg and hl.contrast(fg, background) < hl.LEGIBLE then
-      highlight.set(group, vim.tbl_extend('force', spec, { fg = hl.legible(fg, background, text) }))
-      lifted[group] = true
+    if fg then
+      local _, ratio = worst_contrast(fg, surfaces)
+
+      if ratio < hl.LEGIBLE then
+        highlight.set(group, vim.tbl_extend('force', spec, { fg = legible_on(fg, surfaces, text) }))
+        lifted[group] = true
+      end
     end
   end
 end

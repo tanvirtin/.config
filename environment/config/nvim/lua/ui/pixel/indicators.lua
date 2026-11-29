@@ -35,6 +35,7 @@ local function put(bitmap, x, y, rgb, alpha)
 end
 
 indicators.SPIN_GRID = 12
+indicators.BUSY_REACH = 4.2
 indicators.SPIN_TAIL = 0.45
 indicators.FINISH_FRAMES = math.ceil(indicators.FINISH_MS / tokens.STEP_MS)
 
@@ -51,8 +52,8 @@ local function ring(x, y)
   return d >= c - 2 and d <= c + 0.3
 end
 
-local function disc(x, y)
-  return radius(x, y) <= (indicators.SPIN_GRID - 1) / 2 + 0.3
+local function disc(x, y, reach)
+  return radius(x, y) <= (reach or (indicators.SPIN_GRID - 1) / 2 + 0.3)
 end
 
 indicators.on_ring = ring
@@ -79,10 +80,10 @@ local function spin(bitmap, turn, rgb)
   end
 end
 
-local function whole_disc(bitmap, rgb, alpha)
+local function whole_disc(bitmap, rgb, alpha, reach)
   for y = 0, indicators.SPIN_GRID - 1 do
     for x = 0, indicators.SPIN_GRID - 1 do
-      if disc(x, y) then
+      if disc(x, y, reach) then
         static.block(bitmap, x + 2 * indicators.INSET, y + 2 * indicators.INSET, rgb, alpha, static.BLOCK / 2)
       end
     end
@@ -102,7 +103,7 @@ indicators.PERIOD = {
 }
 
 function indicators.busy(bitmap, index, rgb, fixed_color)
-  whole_disc(bitmap, rgb, fixed_color and 1 or breath(index, indicators.FRAMES.busy))
+  whole_disc(bitmap, rgb, fixed_color and 1 or breath(index, indicators.FRAMES.busy), indicators.BUSY_REACH)
 end
 
 function indicators.thinking(bitmap, index, rgb)

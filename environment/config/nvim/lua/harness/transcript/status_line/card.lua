@@ -14,8 +14,6 @@ local rows = setmetatable({}, { __mode = 'k' })
 local function shaded(group)
   if type(group) == 'table' then return vim.list_extend(vim.list_slice(group), { SURFACE }) end
 
-  if group == 'UiAccent' then return { group, 'UiSurfaceRaised' } end
-
   return { group or 'UiMuted', SURFACE }
 end
 

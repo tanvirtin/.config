@@ -1,6 +1,7 @@
 require('ui.hl')
 
 local clock = require('ui.clock')
+local motion = require('ui.design.motion')
 local shimmer = require('ui.shimmer')
 local Buffer = require('core.editor.Buffer')
 
@@ -48,6 +49,33 @@ describe('ui.shimmer:', function()
       shimmer.chunks('working', 'Accent', 0, 'UiMuted'),
       shimmer.chunks('working', 'Accent', shimmer.PERIOD, 'UiMuted')
     )
+  end)
+
+  it('moves one cell per clock step, never stalling between frames', function()
+    local previous = shimmer.chunks('Thinking', 'Accent', 0, 'UiMuted')
+
+    for now = motion.STEP_MS, motion.STEP_MS * 24, motion.STEP_MS do
+      local chunks = shimmer.chunks('Thinking', 'Accent', now, 'UiMuted')
+
+      assert.are_not.same(previous, chunks)
+      previous = chunks
+    end
+  end)
+
+  it('walks every ramp step, the peak included, as the band passes', function()
+    local seen = {}
+
+    for now = 0, motion.STEP_MS * (8 + shimmer.BAND), motion.STEP_MS do
+      for _, chunk in ipairs(shimmer.chunks('Thinking', 'Accent', now, 'UiMuted')) do
+        local step = chunk[2]:match('^UiShimmerAccent(%d)$')
+
+        if step then seen[tonumber(step)] = true end
+      end
+    end
+
+    for step = 1, shimmer.STEPS do
+      assert.is_true(seen[step], 'step ' .. step .. ' never shows')
+    end
   end)
 
   it('only draws with its own ramp groups', function()

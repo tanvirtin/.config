@@ -94,7 +94,7 @@ describe('harness.transcript.status_line:', function()
     })
 
     eq({ '▎', { 'UiRailWarn', 'UiSurfaceWarn' } }, lines[2][1])
-    eq({ '1', { 'UiAccent', 'UiSurfaceRaised' } }, lines[3][2])
+    eq({ '1', { 'UiAccent', 'UiSurfaceWarn' } }, lines[3][2])
 
     for i = 2, #lines do
       eq(30, vim.fn.strdisplaywidth(text(lines[i])))
