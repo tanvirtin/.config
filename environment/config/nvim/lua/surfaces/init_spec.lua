@@ -198,6 +198,40 @@ describe('surfaces:', function()
         return collect(query, ...)
       end
 
+      local Timer = require('core.Timer')
+      local timer_start, timer_defer = Timer.start, Timer.defer
+
+      Timer.start = function(self, ms, repeat_ms, callback)
+        note('arm ' .. ms)
+        local handle = self:_ensure()
+        handle:stop()
+        handle:start(ms, repeat_ms or 0, function()
+          note('uv fire ' .. ms)
+          vim.schedule(function()
+            note('body ' .. ms)
+            callback()
+          end)
+        end)
+        return self
+      end
+
+      Timer.defer = function(ms, callback)
+        note('defer ' .. ms)
+        return timer_defer(ms, function()
+          note('defer body ' .. ms)
+          callback()
+        end)
+      end
+
+      local ticker = vim.uv.new_timer()
+      ticker:start(0, 100, function()
+        local mode = vim.api.nvim_get_mode()
+        note(string.format('tick mode=%s blocking=%s', mode.mode, tostring(mode.blocking)))
+        vim.schedule(function()
+          note('sched tick')
+        end)
+      end)
+
       picker:command('query', { text = 'greet' })
       settle(function()
         return #picker._items == 2 and picker.state == 'ready'
@@ -219,6 +253,9 @@ describe('surfaces:', function()
         note(
           string.format('after 3s: scheduled=%s state=%s items=%d', tostring(scheduled), picker.state, #picker._items)
         )
+        ticker:stop()
+        ticker:close()
+        Timer.start, Timer.defer = timer_start, timer_defer
         process.system = system
         source.collect = collect
         error(
@@ -233,6 +270,9 @@ describe('surfaces:', function()
         )
       end
 
+      ticker:stop()
+      ticker:close()
+      Timer.start, Timer.defer = timer_start, timer_defer
       process.system = system
       source.collect = collect
 
