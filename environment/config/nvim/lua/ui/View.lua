@@ -174,7 +174,7 @@ function View:_create_screen_splits(layout)
   create_splits(layout)
 end
 
-function View:_mount_view(layout)
+function View:_mount_view(layout, slotted)
   local spec = layout.spec
   local view = spec.view
   local bounds = layout.bounds
@@ -196,6 +196,8 @@ function View:_mount_view(layout)
     zindex = spec.zindex or 2,
   })
 
+  win_plot.slot = slotted or nil
+
   view:apply_layout_win_plot(win_plot)
 
   if view.mount then view:mount() end
@@ -208,14 +210,16 @@ function View:_mount_view(layout)
   if spec.focus and type(view.focus) == 'function' then view:focus() end
 end
 
-function View:_mount_layout(layout)
+function View:_mount_layout(layout, slotted)
   local spec_type = layout.spec.type
 
   if spec_type == LayoutSpec.Type.VIEW then
-    self:_mount_view(layout)
+    self:_mount_view(layout, slotted)
   else
+    local flex = spec_type == LayoutSpec.Type.FLEX
+
     for _, child_layout in ipairs(layout.children) do
-      self:_mount_layout(child_layout)
+      self:_mount_layout(child_layout, flex or slotted)
     end
   end
 end

@@ -37,6 +37,13 @@ describe('LayoutSpec:', function()
       eq(5, spec.gap)
     end)
 
+    it('should keep the flex and size it is given, so it can share a row with views', function()
+      local spec = LayoutSpec.horizontal({}, { flex = 3, height = 4, min_width = 10 })
+      local nested = LayoutSpec.vertical({}, { flex = 2 })
+
+      eq({ 3, 4, 10, 2 }, { spec.flex, spec.height, spec.min_width, nested.flex })
+    end)
+
     it('should handle nil children', function()
       local spec = LayoutSpec.horizontal()
       eq(LayoutSpec.Type.FLEX, spec.type)

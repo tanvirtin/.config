@@ -54,6 +54,38 @@ describe('Element:', function()
     end)
   end)
 
+  describe('apply_layout_win_plot', function()
+    local slot = { relative = 'editor', row = 2, col = 3, width = 20, height = 8 }
+
+    it('fits a bordered view inside its slot of a row or column, border and all', function()
+      local el = create_element({ win_plot = { border = 'rounded' } })
+
+      el:apply_layout_win_plot(vim.tbl_extend('force', slot, { slot = true }))
+      el:mount()
+
+      local rect = el:get_window():get_screen_rect()
+
+      eq({ 18, 6, nil }, { el._plot.win_plot.width, el._plot.win_plot.height, el._plot.win_plot.slot })
+      eq({ 20, 8 }, { rect.width, rect.height })
+    end)
+
+    it('leaves a lone popup its size, with the border drawn outside it', function()
+      local el = create_element({ win_plot = { border = 'rounded' } })
+
+      el:apply_layout_win_plot(slot)
+
+      eq({ 20, 8 }, { el._plot.win_plot.width, el._plot.win_plot.height })
+    end)
+
+    it('leaves a borderless view in a slot its full size', function()
+      local el = create_element()
+
+      el:apply_layout_win_plot(vim.tbl_extend('force', slot, { slot = true }))
+
+      eq({ 20, 8 }, { el._plot.win_plot.width, el._plot.win_plot.height })
+    end)
+  end)
+
   describe('mount', function()
     it('should set mounted to true', function()
       local el = create_element()

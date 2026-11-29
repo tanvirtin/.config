@@ -33,20 +33,18 @@ end
 
 function LayoutSpec.horizontal(children, opts)
   opts = opts or {}
-  return LayoutSpec.flex({
+  return LayoutSpec.flex(vim.tbl_extend('force', opts, {
     direction = LayoutSpec.Direction.HORIZONTAL,
     children = children or {},
-    gap = opts.gap,
-  })
+  }))
 end
 
 function LayoutSpec.vertical(children, opts)
   opts = opts or {}
-  return LayoutSpec.flex({
+  return LayoutSpec.flex(vim.tbl_extend('force', opts, {
     direction = LayoutSpec.Direction.VERTICAL,
     children = children or {},
-    gap = opts.gap,
-  })
+  }))
 end
 
 function LayoutSpec.flex(opts)

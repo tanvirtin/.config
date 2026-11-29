@@ -510,6 +510,19 @@ function Element:set_window_mode(mode)
 end
 
 function Element:apply_layout_win_plot(win_plot)
+  local border = self._plot.win_plot and self._plot.win_plot.border
+  local slot = win_plot.slot
+
+  win_plot = utils.object.assign({}, win_plot)
+  win_plot.slot = nil
+
+  if slot and border and win_plot.width and win_plot.height then
+    local top, right, bottom, left = Window.border_sides(border)
+
+    win_plot.width = math.max(1, win_plot.width - left - right)
+    win_plot.height = math.max(1, win_plot.height - top - bottom)
+  end
+
   if self._plot.win_plot then
     local component_focusable = self._plot.win_plot.focusable
     self._plot.win_plot = utils.object.assign(self._plot.win_plot, win_plot)

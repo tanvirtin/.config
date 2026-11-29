@@ -414,6 +414,8 @@ local function border_sides(border)
   return side(2), side(4), side(6), side(8)
 end
 
+Window.border_sides = border_sides
+
 function Window:get_screen_rect()
   local config = self:get_config()
   local top, right, bottom, left = 0, 0, 0, 0
