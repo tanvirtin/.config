@@ -11,7 +11,7 @@ local Fades = Object:extend()
 
 Fades.NAMESPACE = Buffer.namespace('harness.fade')
 Fades.EFFECT_PRIORITY = layer.of('effect')
-Fades.MAX = 8
+Fades.MAX = 64
 
 function Fades:constructor(buffer, view)
   return { buffer = buffer, view = view, chunks = {}, high = -1, seen = {} }
@@ -79,11 +79,37 @@ function Fades:group(row)
   return block and block.kind == 'thought' and 'UiThoughtStream' or 'UiFade'
 end
 
-function Fades:drop(from, to)
+function Fades:clip(row, cut)
   local kept = {}
 
+  local function keep(chunk)
+    kept[#kept + 1] = chunk
+  end
+
   for _, chunk in ipairs(self.chunks) do
-    if chunk.to < from or chunk.from > to then kept[#kept + 1] = chunk end
+    if chunk.to < row or chunk.from > row then
+      keep(chunk)
+    else
+      if chunk.from < row then
+        keep({ from = chunk.from, to = row - 1, col = chunk.col, group = chunk.group, started = chunk.started })
+      end
+
+      local start_col = chunk.from == row and chunk.col or 0
+      local prefix_end = chunk.to == row and chunk.end_col and math.min(chunk.end_col, cut) or cut
+
+      if start_col < prefix_end then
+        keep({
+          from = row,
+          to = row,
+          col = start_col > 0 and start_col or nil,
+          end_col = prefix_end,
+          group = chunk.group,
+          started = chunk.started,
+        })
+      end
+
+      if chunk.to > row then keep({ from = row + 1, to = chunk.to, group = chunk.group, started = chunk.started }) end
+    end
   end
 
   self.chunks = kept
@@ -95,16 +121,23 @@ function Fades:touch(from, to, now, any_size, col)
   if settings.transcript:get('fade_ms') <= 0 or (not any_size and to - from + 1 > limit) then return false end
 
   if col then
-    self:drop(from, to)
+    self:clip(from, col)
+    table.insert(self.chunks, { from = from, to = from, col = col, group = self:group(from), started = now })
+
+    local rest = math.max(from + 1, self.high + 1)
+
+    if rest <= to then table.insert(self.chunks, { from = rest, to = to, group = self:group(rest), started = now }) end
   elseif not any_size then
     from = math.max(from, self.high + 1)
 
     if from > to then return false end
+
+    table.insert(self.chunks, { from = from, to = to, group = self:group(from), started = now })
+  else
+    table.insert(self.chunks, { from = from, to = to, col = col, group = self:group(from), started = now })
   end
 
   self.high = math.max(self.high, to)
-
-  table.insert(self.chunks, { from = from, to = to, col = col, group = self:group(from), started = now })
 
   while #self.chunks > Fades.MAX do
     table.remove(self.chunks, 1)
@@ -124,16 +157,32 @@ function Fades:step(now)
 
     if progress < 1 then
       local index = motion.steps(hl.FADE_STEPS - 1, motion.ease.out_cubic(progress))
+      local line = line_at(self.buffer, chunk.from)
       local col = chunk.col
+      local group = (chunk.group or 'UiFade') .. index
 
-      if col and col > 0 then col = math.min(col, #line_at(self.buffer, chunk.from)) end
+      if col and col > 0 then col = math.min(col, #line) end
 
-      self.buffer:set_extmark(Fades.NAMESPACE, chunk.from, col or 0, {
-        end_row = chunk.to + 1,
-        end_col = 0,
-        hl_group = (chunk.group or 'UiFade') .. index,
-        priority = Fades.EFFECT_PRIORITY,
-      })
+      if chunk.end_col and chunk.from == chunk.to then
+        local stop = math.min(chunk.end_col, #line)
+
+        if stop > (col or 0) then
+          self.buffer:set_extmark(Fades.NAMESPACE, chunk.from, col or 0, {
+            end_row = chunk.from,
+            end_col = stop,
+            hl_group = group,
+            priority = Fades.EFFECT_PRIORITY,
+          })
+        end
+      else
+        self.buffer:set_extmark(Fades.NAMESPACE, chunk.from, col or 0, {
+          end_row = chunk.to + 1,
+          end_col = 0,
+          hl_group = group,
+          priority = Fades.EFFECT_PRIORITY,
+        })
+      end
+
       alive[#alive + 1] = chunk
     end
   end

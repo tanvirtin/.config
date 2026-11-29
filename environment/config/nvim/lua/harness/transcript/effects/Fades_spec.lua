@@ -1,5 +1,15 @@
+local hl = require('ui.hl')
+local motion = require('ui.motion')
 local Buffer = require('core.editor.Buffer')
+local settings = require('harness.settings')
 local Fades = require('harness.transcript.effects.Fades')
+
+local function fade_group(started, now)
+  local progress = (now - started) / settings.transcript:get('fade_ms')
+  local index = motion.steps(hl.FADE_STEPS - 1, motion.ease.out_cubic(progress))
+
+  return 'UiFade' .. index
+end
 
 local eq = assert.are.same
 
@@ -31,6 +41,12 @@ describe('harness.transcript.effects.Fades:', function()
   local function spans()
     return vim.tbl_map(function(mark)
       return { mark[2], mark[3], mark[4].hl_group }
+    end, details())
+  end
+
+  local function bounds()
+    return vim.tbl_map(function(mark)
+      return { mark[2], mark[3], mark[4].end_row, mark[4].end_col, mark[4].hl_group }
     end, details())
   end
 
@@ -116,16 +132,79 @@ describe('harness.transcript.effects.Fades:', function()
     eq({ { 1, 1, 'UiFade1' } }, spans())
   end)
 
-  it('restarts the dissolve on the appended text instead of dimming the whole line again', function()
-    fades:remember(1, 1)
+  it('keeps a fading line at its current brightness when more text is appended', function()
     fades:touch(1, 1, 1000)
+    fades:step(1060)
+
+    buffer:set_lines({ 'a', 'bcd', 'c', 'd' })
+    fades.seen[1] = 'b'
+
+    eq(true, fades:touch(1, 1, 1060, nil, 1))
+    fades:step(1060)
+
+    eq({
+      { 1, 0, 1, 1, fade_group(1000, 1060) },
+      { 1, 1, 2, 0, 'UiFade1' },
+    }, bounds())
+    assert.is_true(fade_group(1000, 1060) ~= 'UiFade1')
+  end)
+
+  it('keeps an earlier suffix on its own clock when a later suffix starts', function()
+    fades:touch(1, 1, 1000)
+
+    buffer:set_lines({ 'a', 'bc', 'c', 'd' })
+    fades.seen[1] = 'b'
+    fades:touch(1, 1, 1030, nil, 1)
+
+    buffer:set_lines({ 'a', 'bcd', 'c', 'd' })
+    fades.seen[1] = 'bc'
+    fades:touch(1, 1, 1090, nil, 2)
+    fades:step(1090)
+
+    eq({
+      { 1, 0, fade_group(1000, 1090) },
+      { 1, 1, fade_group(1030, 1090) },
+      { 1, 2, 'UiFade1' },
+    }, spans())
+    assert.is_true(fade_group(1030, 1090) ~= 'UiFade1')
+  end)
+
+  it('does not restart a fade below the line that grew', function()
+    fades:touch(1, 2, 1000)
+    fades:step(1060)
 
     buffer:set_lines({ 'a', 'bcd', 'c', 'd' })
 
-    eq(true, fades:touch(1, 1, 1010, nil, fades:grown(1)))
-    fades:step(1010)
+    fades:touch(1, 2, 1060, nil, 1)
+    fades:step(1060)
 
-    eq({ { 1, 1, 'UiFade1' } }, spans())
+    eq(
+      { { 2, 3, fade_group(1000, 1060) } },
+      vim.tbl_filter(function(mark)
+        return mark[1] == 2
+      end, marks())
+    )
+    eq(fade_group(1000, 1060), spans()[1][3])
+    eq('UiFade1', spans()[2][3])
+  end)
+
+  it('keeps the live prefix when many suffixes arrive inside one dissolve', function()
+    fades:touch(1, 1, 1000)
+
+    local line = 'b'
+
+    for _ = 1, 12 do
+      line = line .. 'x'
+      buffer:set_lines({ 'a', line, 'c', 'd' })
+      fades.seen[1] = line:sub(1, -2)
+      fades:touch(1, 1, 1000, nil, #line - 1)
+    end
+
+    fades:step(1000)
+
+    eq(0, spans()[1][2])
+    eq(fade_group(1000, 1000), spans()[1][3])
+    assert.is_true(#spans() > 8)
   end)
 
   it('leaves a row alone when it was rewritten rather than appended to', function()
