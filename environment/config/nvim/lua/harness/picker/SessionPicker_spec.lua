@@ -157,7 +157,7 @@ describe('harness.picker.SessionPicker:', function()
         return row.subagent and row.subagent.id or (row.session and row.session.key) or row.action
       end, picker._filtered)
 
-      eq({ 'new', lead.key, scout.key, 't1', loner.key }, vim.list_slice(labels, 1, 5))
+      eq({ 'new', 'swarm', lead.key, scout.key, 't1', loner.key }, vim.list_slice(labels, 1, 6))
       assert.is_truthy(line_with(picker, '├ '):find(require('harness.types.session').label(scout), 1, true))
       assert.is_truthy(line_with(picker, '└ '):find('grep the rows', 1, true))
       assert.is_truthy(line_with(picker, 'Live 2'))
@@ -168,7 +168,7 @@ describe('harness.picker.SessionPicker:', function()
       local lead, scout = swarm()
       local picker = open()
 
-      picker._selected = 3
+      picker._selected = 4
       picker:fold()
 
       eq(lead, picker._filtered[picker._selected].session)
@@ -179,14 +179,14 @@ describe('harness.picker.SessionPicker:', function()
       picker:fold(true)
 
       assert.is_truthy(line_with(picker, 'grep the rows'))
-      eq(scout, picker._filtered[3].session)
+      eq(scout, picker._filtered[4].session)
     end)
 
     it('keeps the selected row selected when the tree changes under it', function()
       local lead = swarm()
       local picker = open()
 
-      picker._selected = 4
+      picker._selected = 5
       lead.subagents.children.t0 = { id = 't0', title = 'newer one', state = 'running', tool = 't0' }
       lead.subagents.seen.t0 = 2
       picker:refresh()
@@ -306,7 +306,7 @@ describe('harness.picker.SessionPicker:', function()
       answered.turn_ended = require('core.Timer').now()
 
       local picker = open()
-      local first, second = picker._filtered[2], picker._filtered[3]
+      local first, second = picker._filtered[3], picker._filtered[4]
 
       eq({ answered, quiet }, { first.session, second.session })
       eq(true, first.unread)
@@ -399,6 +399,69 @@ describe('harness.picker.SessionPicker:', function()
     end)
   end)
 
+  describe('starting a swarm', function()
+    local swarm = require('harness.types.swarm')
+
+    local function row_with(picker, action)
+      for i, row in ipairs(picker._filtered) do
+        if row.action == action then return i end
+      end
+    end
+
+    local function input_line(picker)
+      return picker._body.elements.input:get_lines()[1]
+    end
+
+    it('asks for the lead\'s agent, then the goal, and briefs the lead it starts', function()
+      local picker = open()
+
+      picker._selected = row_with(picker, 'swarm')
+      picker:select()
+
+      eq('agents', picker._mode)
+      eq(true, picker._swarm)
+
+      picker._selected = row_with(picker, 'agent')
+      picker:select()
+
+      eq('goal > ', input_line(picker))
+      assert.is_truthy(picker._body.elements.footer:get_lines()[1]:find('start the swarm', 1, true))
+
+      local before = #hub.sessions('/w')
+
+      picker:send('make the picker the swarm console')
+      settle(function()
+        return #hub.sessions('/w') > before
+      end)
+
+      local lead = hub.sessions('/w')[#hub.sessions('/w')]
+
+      settle(function()
+        return #lead.history > 0
+      end)
+
+      eq(false, picker:is_open())
+      eq(swarm.brief('make the picker the swarm console'), lead.history[1].text)
+    end)
+
+    it('goes back to the agents on <Esc>, and forgets the swarm on leaving them', function()
+      local picker = open()
+
+      picker._selected = row_with(picker, 'swarm')
+      picker:select()
+      picker._selected = row_with(picker, 'agent')
+      picker:select()
+      press('<Esc>')
+
+      eq({ 'agents', true, '> ' }, { picker._mode, picker._swarm, input_line(picker) })
+
+      picker:set_mode('sessions')
+      picker:set_mode('agents')
+
+      assert.is_nil(picker._swarm)
+    end)
+  end)
+
   it('tells the user its fork and delete keys in the footer', function()
     local picker = open()
     local footer = picker._body.elements.footer:get_lines()[1]
@@ -476,7 +539,7 @@ describe('harness.picker.SessionPicker:', function()
     local found = overlays(placed)
 
     eq(1, #found)
-    eq({ row = 2, col = 1, pos = 'overlay' }, { row = found[1].row, col = found[1].col, pos = found[1].pos })
+    eq({ row = 3, col = 1, pos = 'overlay' }, { row = found[1].row, col = found[1].col, pos = found[1].pos })
     eq({ indicators.chunk('idle', 'muted') }, found[1].texts)
   end)
 
@@ -513,19 +576,20 @@ describe('harness.picker.SessionPicker:', function()
     local picker = open()
     local lines = list_lines(picker)
 
-    eq({ 'New session', 'Live 1', 'Recent 1' }, {
+    eq({ 'New session', 'New swarm', 'Live 1', 'Recent 1' }, {
       vim.trim(lines[1]:gsub('^%s*%+', '')),
-      vim.trim(lines[2]),
-      vim.trim(lines[4]),
+      vim.trim(lines[2]:gsub('^%s*%+', '')),
+      vim.trim(lines[3]),
+      vim.trim(lines[5]),
     })
 
-    eq(2, picker._selected)
-    eq({ 3, 5 }, { picker._line_of[2], picker._line_of[3] })
+    eq(3, picker._selected)
+    eq({ 4, 6 }, { picker._line_of[3], picker._line_of[4] })
 
     picker:move('down')
 
-    eq(3, picker._selected)
-    eq(5, picker._body.elements.list:get_cursor()[1])
+    eq(4, picker._selected)
+    eq(6, picker._body.elements.list:get_cursor()[1])
 
     picker:query('Yesterday')
     eq(
@@ -585,7 +649,7 @@ describe('harness.picker.SessionPicker:', function()
 
     local picker = open()
 
-    picker._selected = 2
+    picker._selected = 3
     picker:refresh()
 
     local detail = table.concat(picker._body.elements.detail:get_lines(), '\n')

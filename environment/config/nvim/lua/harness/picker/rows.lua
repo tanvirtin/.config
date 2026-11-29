@@ -300,6 +300,15 @@ function rows:_session_rows()
       meta = '',
       label_hl = 'UiAccent',
     }
+    rows[#rows + 1] = {
+      action = 'swarm',
+      icon = glyph.ACTION.add,
+      icon_hl = 'UiAccent',
+      label = 'New swarm',
+      description = 'a lead that splits a goal across agents',
+      meta = '',
+      label_hl = 'UiAccent',
+    }
   end
 
   if self._query == '' then

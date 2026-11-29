@@ -12,6 +12,7 @@ local notice = lazy('harness.ui.notice')
 local Surface = lazy('surfaces.Surface')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
+local swarm = lazy('harness.types.swarm')
 local display = lazy('harness.ui.display')
 local inbox = lazy('harness.picker.inbox')
 local Element = lazy('ui.elements.Element')
@@ -416,7 +417,10 @@ end
 SessionPicker.SENT = { started = 'sent to', steered = 'steered', queued = 'queued for' }
 
 function SessionPicker:_prompt()
-  if self._compose then return string.format(format.COMPOSE, self._compose.session.key) end
+  local compose = self._compose
+
+  if compose and compose.session then return string.format(format.COMPOSE, compose.session.key) end
+  if compose then return format.GOAL end
 
   return PROMPT
 end
@@ -440,6 +444,37 @@ function SessionPicker:compose()
   return self
 end
 
+function SessionPicker:_goal(agent)
+  self._compose = { agent = agent, draft = '' }
+  self:_draw_input()
+  self:_draw_footer()
+  self:_focus_input()
+
+  return self
+end
+
+function SessionPicker:_start_swarm(name, goal)
+  self:close()
+
+  Timer.schedule(function()
+    client.start({ agent = name, dir = self._dir }):on_complete(function(err, session)
+      if err then return notice.warn('could not start the swarm on ' .. name .. ': ' .. tostring(err)) end
+
+      Timer.schedule(function()
+        local sent, send_err = client.send(session, swarm.brief(goal))
+
+        if send_err then return notice.warn('could not brief the swarm: ' .. tostring(send_err)) end
+        if sent.task then sent.task:on_complete(function() end) end
+
+        open_here(session)
+      end)
+    end)
+    async.drain()
+  end)
+
+  return self
+end
+
 function SessionPicker:_end_compose()
   self._compose = nil
   self:_draw_input()
@@ -457,6 +492,7 @@ function SessionPicker:send(text)
   text = vim.trim(text or compose.draft)
 
   if text == '' then return self end
+  if compose.agent then return self:_start_swarm(compose.agent, text) end
 
   local session = compose.session
   local sent, err = client.send(session, text, nil, { steer = true })
@@ -525,6 +561,8 @@ function SessionPicker:set_mode(name)
   if self._listing then self:_cancel_listing() end
 
   self._mode = name
+  self._swarm = name == 'agents' and self._next_swarm or nil
+  self._next_swarm = nil
   self._compose = nil
   self._query = ''
   self._selected = 1
@@ -592,6 +630,14 @@ function SessionPicker:choose(row)
   if not row then return self end
 
   if row.action == 'new' then return self:set_mode('agents') end
+
+  if row.action == 'swarm' then
+    self._next_swarm = true
+
+    return self:set_mode('agents')
+  end
+
+  if row.action == 'agent' and self._swarm then return self:_goal(row.agent) end
   if row.action == 'back' then return self:set_mode('sessions') end
   if row.action == 'agent' then return self:_start(row.agent) end
   if row.session then return self:_open(row.session) end
@@ -866,7 +912,9 @@ function SessionPicker:_draw_count()
   local input = body.elements.input
   local text
 
-  if self._compose then
+  if self._compose and self._compose.agent then
+    text = 'led by ' .. self._compose.agent
+  elseif self._compose then
     text = self._compose.session:running() and 'steers its turn' or 'starts a turn'
   elseif self._loading then
     text = 'loading'
@@ -912,7 +960,9 @@ function SessionPicker:_draw_tabs()
     col_range = { from = agents_from, to = agents_from + #agents_label },
   })
   title:place_extmark_text({
-    text = self._mode == 'sessions' and 'transcripts are buffers' or 'on any ACP agent',
+    text = self._mode == 'sessions' and 'transcripts are buffers'
+      or self._swarm and 'pick the agent that leads'
+      or 'on any ACP agent',
     hl = 'UiMuted',
     row = 0,
     col = 0,
@@ -931,8 +981,11 @@ function SessionPicker:_draw_footer()
 
   local hints = self._compose
       and {
-        { '<CR>', 'send to ' .. self._compose.session.key },
-        { '<Esc>', 'back to search' },
+        {
+          '<CR>',
+          self._compose.agent and 'start the swarm' or ('send to ' .. self._compose.session.key),
+        },
+        { '<Esc>', self._compose.agent and 'back to agents' or 'back to search' },
       }
     or self._mode == 'sessions' and {
       { '<CR>', 'open' },
@@ -1147,6 +1200,16 @@ SessionPicker.COMMANDS = {
     params = {},
     run = function(self)
       self:select()
+    end,
+  },
+  swarm = {
+    summary = 'Start a swarm: a lead session on the agent (default: the default agent) briefed to split the goal across sessions of its own.',
+    params = {
+      { name = 'goal', type = schema.str() },
+      { name = 'agent', type = schema.str(), optional = true },
+    },
+    run = function(self, args)
+      self:_start_swarm(args.agent or client.agent().name, args.goal)
     end,
   },
   mail = {
