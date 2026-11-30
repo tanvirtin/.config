@@ -113,17 +113,17 @@ function SessionHub:admit_waiting()
   self.admission:release()
 end
 
-function SessionHub:_approve_for(a)
+function SessionHub:_approve_for(a, member)
   local auto_allow = self.config.auto_allow
 
   if auto_allow == nil then auto_allow = a.policy.auto_allow == true end
 
-  return permissions.new({ ask = self.config.ask, auto_allow = auto_allow })
+  return permissions.new({ ask = self.config.ask, auto_allow = auto_allow, read_only = member })
 end
 
 function SessionHub:_session_opts(a, extra)
   return vim.tbl_extend('force', {
-    approve = self:_approve_for(a),
+    approve = self:_approve_for(a, extra ~= nil and extra.parent ~= nil),
     elicit = self.config.elicit,
     admit = self._admit,
   }, extra)

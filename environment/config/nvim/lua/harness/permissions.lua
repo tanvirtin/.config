@@ -5,6 +5,7 @@ local fs = lazy('core.system.fs')
 local async = lazy('harness.async')
 local tools = lazy('nvim_mcp.tools')
 local permission = require('harness.types.permission')
+local read_only = lazy('harness.permission_rules.read_only')
 
 local DECISION = permission.DECISION
 
@@ -145,6 +146,7 @@ function permissions.new(opts)
     if not destructive then
       if tier == 'read' or tier == 'write' or (tier and opts.auto_allow) then return allow_once end
       if grants:granted(permissions.grant_key(request.tool)) then return allow_once end
+      if tier == nil and opts.read_only and read_only.allows(request) then return allow_once end
     end
 
     if not opts.ask then return permission.decision(DECISION.reject_once) end

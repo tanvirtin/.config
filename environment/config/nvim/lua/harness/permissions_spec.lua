@@ -270,6 +270,34 @@ describe('harness.permissions:', function()
       eq(true, shared:granted('mcp__nvim__lua'))
     end)
 
+    it('lets a swarm member run read-only shell commands without asking, and asks for the rest', function()
+      local asked = {}
+      local approve = permissions.new({
+        read_only = true,
+        ask = function(req)
+          asked[#asked + 1] = req.input.command
+          return 'reject_once'
+        end,
+      })
+
+      eq('allow_once', approve(request('Bash', { command = 'git log --oneline -5' })).kind)
+      eq('reject_once', approve(request('Bash', { command = 'git commit -m x' })).kind)
+      eq({ 'git commit -m x' }, asked)
+    end)
+
+    it('asks before read-only shell commands in a session that is not a swarm member', function()
+      local asks = 0
+      local approve = permissions.new({
+        ask = function()
+          asks = asks + 1
+          return 'allow_once'
+        end,
+      })
+
+      approve(request('Bash', { command = 'git status' }))
+      eq(1, asks)
+    end)
+
     it('keeps sessions apart', function()
       local function always()
         return 'allow_always'
