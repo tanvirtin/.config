@@ -9,18 +9,27 @@ local session_types = lazy('harness.types.session')
 local Workspace = Object:extend()
 
 function Workspace:constructor(dir, opts)
-  return { dir = dir, sessions = {}, _connections = {}, _opts = opts or {} }
+  return { dir = dir, sessions = {}, _connections = {}, _slots = {}, _opts = opts or {} }
 end
 
-function Workspace:connection(agent)
-  local existing = self._connections[agent.name]
+function Workspace.slot(agent, key)
+  if agent.per_session and key then return agent.name .. ':' .. key end
+
+  return agent.name
+end
+
+function Workspace:connection(agent, key)
+  local slot = Workspace.slot(agent, key)
+  local existing = self._connections[slot]
   local usable = existing and not (existing.done and (existing.err or existing.result.closed))
 
   if usable then return async.await(existing) end
 
   local future = async.Future()
 
-  self._connections[agent.name] = future
+  self._connections[slot] = future
+
+  if slot ~= agent.name then self._slots[key] = slot end
 
   local server, err = servers.get(agent.server)
   local connection
@@ -60,7 +69,7 @@ function Workspace:_session_opts(agent, key)
 end
 
 function Workspace:new_session(agent, opts)
-  local connection, err = self:connection(agent)
+  local connection, err = self:connection(agent, opts.key)
 
   if err then return nil, err end
 
@@ -83,7 +92,7 @@ function Workspace:new_session(agent, opts)
 end
 
 function Workspace:load_session(agent, id, opts)
-  local connection, err = self:connection(agent)
+  local connection, err = self:connection(agent, opts.key)
 
   if err then return nil, err end
 
@@ -196,7 +205,17 @@ function Workspace:delete(agent, id)
 end
 
 function Workspace:forget(key)
+  local slot = self._slots[key]
+  local future = slot and self._connections[slot]
+
   self.sessions[key] = nil
+  self._slots[key] = nil
+
+  if future then
+    self._connections[slot] = nil
+
+    if future.done and not future.err then future.result:close() end
+  end
 end
 
 function Workspace:close()
@@ -208,7 +227,7 @@ function Workspace:close()
     if future.done and not future.err then future.result:close() end
   end
 
-  self.sessions, self._connections = {}, {}
+  self.sessions, self._connections, self._slots = {}, {}, {}
 end
 
 return Workspace

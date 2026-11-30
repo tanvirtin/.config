@@ -51,6 +51,34 @@ describe('harness.session.Workspace:', function()
     eq(ws.sessions.h2, two)
   end)
 
+  it('runs each session of a per-session agent on its own process, so it sees only its own editor server', function()
+    local opencode = agent.Agent('opencode', { command = 'opencode', args = { 'acp' }, per_session = true })
+    local ws, spawned = workspace()
+
+    local both = run(function()
+      return { ws:new_session(opencode, { key = 'h2' }), ws:new_session(opencode, { key = 'h3' }) }
+    end)
+
+    eq(2, #spawned)
+    eq(1, spawned[1].fake:count('session/new'))
+    eq(1, spawned[2].fake:count('session/new'))
+    assert.are_not.equal(both[1].connection, both[2].connection)
+
+    local closed = false
+    local close = both[1].connection.close
+
+    both[1].connection.close = function(self)
+      closed = true
+      return close(self)
+    end
+
+    ws:forget('h2')
+
+    eq(true, closed)
+    eq(nil, ws._connections['opencode:h2'])
+    assert.is_truthy(ws._connections['opencode:h3'])
+  end)
+
   it('gives each session its directory, servers and the agent\'s system prompt', function()
     local ws, spawned = workspace()
 

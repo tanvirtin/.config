@@ -282,16 +282,23 @@ describe('harness.session.hub:', function()
     eq('old', fake:sent_method('session/prompt').params.sessionId)
   end)
 
-  it('lists, loads and deletes through the configured default agent', function()
+  it('lists, loads and deletes through the configured default agent, one process per session', function()
+    local stored = { { sessionId = 'old', cwd = '/w', title = 'yesterday' } }
+    local histories = { old = { { sessionUpdate = 'agent_message_chunk', content = { type = 'text', text = 'hi' } } } }
+    local spawn = hub.config.spawn
+
     hub.config.agent = 'opencode'
+    hub.config.spawn = function(a, dir)
+      local fake = spawn(a, dir)
+
+      fake.stored, fake.histories = stored, histories
+
+      return fake
+    end
 
     local live = hub.start({ dir = '/w' }):wait()
-    local fake = spawned[1].fake
 
     eq('opencode', spawned[1].agent)
-
-    fake.stored = { { sessionId = 'old', cwd = '/w', title = 'yesterday' } }
-    fake.histories.old = { { sessionUpdate = 'agent_message_chunk', content = { type = 'text', text = 'hi' } } }
 
     local items = hub.list('/w'):wait()
 
@@ -300,10 +307,18 @@ describe('harness.session.hub:', function()
     local loaded = hub.load({ dir = '/w', id = 'old', title = 'yesterday' }):wait()
 
     eq('yesterday', loaded.title)
+    assert.are_not.equal(live.connection, loaded.connection)
 
     hub.delete({ dir = '/w', id = 'old' }):wait()
 
-    eq('old', fake:sent_method('session/delete').params.sessionId)
+    local deleted
+
+    for _, entry in ipairs(spawned) do
+      deleted = deleted or entry.fake:sent_method('session/delete')
+    end
+
+    eq('old', deleted.params.sessionId)
+    assert.is_nil(spawned[1].fake:sent_method('session/delete'))
   end)
 
   it('falls back to the exported default agent when none is configured', function()
