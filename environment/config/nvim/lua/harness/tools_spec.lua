@@ -247,7 +247,7 @@ describe('harness.tools:', function()
 
   it('lets a queued member start while its lead only waits on it, and frees the slot once the wait ends', function()
     local me = hub.start({ dir = '/w' }):wait()
-    local member = hub.start({ dir = '/w' }):wait()
+    local member = hub.start({ dir = '/w', parent = me.key }):wait()
 
     hub.config.max_running = 1
     me:_to('running')

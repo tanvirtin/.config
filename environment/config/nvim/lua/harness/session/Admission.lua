@@ -13,18 +13,41 @@ function Admission.awaiting(session)
   return session.awaiting_until ~= nil and Timer.now() < session.awaiting_until
 end
 
-function Admission:running()
+local function descends(session, lead, by_key)
+  local key = session.parent
+
+  while key do
+    if key == lead.key then return true end
+
+    local up = by_key[key]
+
+    key = up and up.parent
+  end
+
+  return false
+end
+
+function Admission:running(candidate)
+  local sessions, by_key = {}, {}
   local count = 0
 
   self.store.each(function(session)
-    if session:running() and not Admission.awaiting(session) then count = count + 1 end
+    sessions[#sessions + 1] = session
+
+    if session.key then by_key[session.key] = session end
   end)
+
+  for _, session in ipairs(sessions) do
+    local lent = candidate and Admission.awaiting(session) and descends(candidate, session, by_key)
+
+    if session:running() and not lent then count = count + 1 end
+  end
 
   return count
 end
 
 function Admission:allows(session)
-  return session:running() or self:running() < self.limit()
+  return session:running() or self:running(session) < self.limit()
 end
 
 function Admission:waiting()
@@ -43,9 +66,7 @@ end
 
 function Admission:release()
   for _, session in ipairs(self:waiting()) do
-    if self:running() >= self.limit() then return end
-
-    session.prompts:drain()
+    if self:running(session) < self.limit() then session.prompts:drain() end
   end
 end
 
