@@ -17,6 +17,8 @@ local FleetMember = dataclass.define('FleetMember', {
   model = STRING,
   tool = STRING,
   result = STRING,
+  reply = STRING,
+  error = STRING,
   ask = STRING,
   cost = NUMBER,
   started = NUMBER,
@@ -133,13 +135,23 @@ local function activity(history, times, now)
   return buckets
 end
 
-local function result_of(session, found)
+local function reply_of(session, found)
   local event = found.message and session.history[found.message]
   local text = event and event.text and vim.trim(event.text) or ''
 
-  if text == '' then return nil end
+  return text ~= '' and text or nil
+end
 
-  return compact.line((text:gsub('[*`]+', ''):gsub('%s+', ' ')), FleetMember.RESULT_WIDTH)
+local function result_of(reply)
+  if not reply then return nil end
+
+  return compact.line((reply:gsub('[*`]+', ''):gsub('%s+', ' ')), FleetMember.RESULT_WIDTH)
+end
+
+local function error_of(session, found)
+  local event = found.error and session.history[found.error]
+
+  return event and event.message and tostring(event.message) or nil
 end
 
 local function usage_cost(session)
@@ -161,6 +173,7 @@ function FleetMember.of(session, now)
   local state = state_of(session, found)
   local settled = FleetMember.SETTLED[state]
   local waiting = state == STATE.waiting and session:waiting()[1] or nil
+  local reply = settled and reply_of(session, found) or nil
 
   local member = {
     key = session.key,
@@ -168,7 +181,9 @@ function FleetMember.of(session, now)
     agent = session.agent and session.agent.name or nil,
     model = model_of(session),
     tool = not settled and open_tool(found, session.dir) or nil,
-    result = settled and result_of(session, found) or nil,
+    result = result_of(reply),
+    reply = reply,
+    error = state == STATE.failed and error_of(session, found) or nil,
     ask = waiting and (waiting.title or waiting.tool) or nil,
     cost = usage_cost(session),
     started = found.prompt and times[found.prompt] or nil,
@@ -180,6 +195,7 @@ function FleetMember.of(session, now)
     member.state,
     tostring(member.tool),
     tostring(member.result),
+    tostring(member.error),
     tostring(member.ask),
     tostring(member.cost),
     tostring(member.model),

@@ -9,11 +9,15 @@ function Admission:constructor(opts)
   return { store = opts.store, limit = opts.limit, _dispose = nil }
 end
 
+function Admission.awaiting(session)
+  return session.awaiting_until ~= nil and Timer.now() < session.awaiting_until
+end
+
 function Admission:running()
   local count = 0
 
   self.store.each(function(session)
-    if session:running() then count = count + 1 end
+    if session:running() and not Admission.awaiting(session) then count = count + 1 end
   end)
 
   return count

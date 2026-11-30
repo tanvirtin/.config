@@ -245,6 +245,45 @@ describe('harness.tools:', function()
     eq('queued', run('session_read', { session = queued.key }, me.key).state)
   end)
 
+  it('lets a queued member start while its lead only waits on it, and frees the slot once the wait ends', function()
+    local me = hub.start({ dir = '/w' }):wait()
+    local member = hub.start({ dir = '/w' }):wait()
+
+    hub.config.max_running = 1
+    me:_to('running')
+    hub.send(member, 'go')
+
+    eq({ _retry_ms = 500 }, run('session_wait', { sessions = { member.key } }, me.key, 0))
+    settle(function()
+      return #member.history > 0 and not member:running()
+    end)
+
+    local waited = run('session_wait', { sessions = { member.key } }, me.key, 500)
+
+    eq('did go', waited.sessions[1].result)
+    eq(nil, me.awaiting_until)
+  end)
+
+  it('reports the full reply and the error of a failed turn', function()
+    local me = hub.start({ dir = '/w' }):wait()
+    local long = hub.start({ dir = '/w' }):wait()
+    local broken = hub.start({ dir = '/w' }):wait()
+    local reply = string.rep('word ', 40)
+
+    long:_emit({ kind = 'prompt', text = 'go' })
+    long:_emit({ kind = 'message', text = reply })
+    long:_emit({ kind = 'stop', reason = 'end_turn' })
+    broken:_emit({ kind = 'prompt', text = 'go' })
+    broken:_emit({ kind = 'error', message = 'usage limit reached' })
+    broken:_emit({ kind = 'stop', reason = 'error' })
+
+    local waited = run('session_wait', { sessions = { long.key, broken.key } }, me.key, 0)
+
+    eq(vim.trim(reply), waited.sessions[1].result)
+    eq('failed', waited.sessions[2].state)
+    eq('usage limit reached', waited.sessions[2].error)
+  end)
+
   it('returns once every listed session has settled, with each state and result', function()
     local me = hub.start({ dir = '/w' }):wait()
     local idle = hub.start({ dir = '/w' }):wait()

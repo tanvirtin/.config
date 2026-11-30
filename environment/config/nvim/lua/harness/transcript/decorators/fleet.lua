@@ -88,7 +88,7 @@ local function detail_of(member, info)
   if state == STATE.waiting then return member.ask and ('allow ' .. member.ask .. '?') or 'needs you', 'UiWarn' end
   if state == STATE.working then return member.tool or 'thinking', 'UiToolName' end
   if state == STATE.done then return member.result or 'done', 'UiAdded' end
-  if state == STATE.failed then return member.result or 'failed', 'UiError' end
+  if state == STATE.failed then return member.error or member.result or 'failed', 'UiError' end
   if state == STATE.starting then return info.prompt or 'starting', 'UiMuted' end
 
   return (member and fleet.WORDS[state]) or info.prompt or 'ended', 'UiMuted'

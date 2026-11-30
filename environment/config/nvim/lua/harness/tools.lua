@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local guides = lazy('ui.guides')
+local Timer = lazy('core.Timer')
 local tools = lazy('nvim_mcp.tools')
 local schema = lazy('nvim_mcp.schema')
 local mail = lazy('harness.types.mail')
@@ -12,7 +13,7 @@ local text_renderer = lazy('harness.transcript.model.text_renderer')
 
 local session_tools = {}
 
-session_tools.WAIT = { default_ms = 120000, max_ms = 600000, retry_ms = 500 }
+session_tools.WAIT = { default_ms = 120000, max_ms = 600000, retry_ms = 500, hold_ms = 2000 }
 
 local prompting = {}
 
@@ -177,7 +178,8 @@ local function settled(key, ctx, waiting)
     model = member.model,
     cost = member.cost,
     ask = member.ask,
-    result = member.result,
+    result = member.reply,
+    error = member.error,
   }
 end
 
@@ -200,8 +202,18 @@ local function session_wait(args, ctx)
   end
 
   local finished = #pending == 0 or (any and #ready > 0)
+  local caller = caller_of(ctx)
 
-  if not finished and (ctx.waited or 0) < timeout then return { _retry_ms = WAIT.retry_ms } end
+  if not finished and (ctx.waited or 0) < timeout then
+    if caller then
+      caller.awaiting_until = Timer.now() + WAIT.hold_ms
+      hub.admit_waiting()
+    end
+
+    return { _retry_ms = WAIT.retry_ms }
+  end
+
+  if caller then caller.awaiting_until = nil end
 
   return {
     sessions = ready,

@@ -59,6 +59,23 @@ describe('harness.session.Admission:', function()
     eq(2, a:running())
   end)
 
+  it('frees the slot of a lead that only waits on its members, until its hold lapses', function()
+    local Timer = require('core.Timer')
+    local lead = fake_session('lead', 'running')
+    local member = fake_session('member', 'idle', 1, 1)
+    local a = admission({ lead, member }, 1)
+
+    lead.awaiting_until = Timer.now() + 1000
+
+    eq(0, a:running())
+    a:release()
+    eq(true, member.drained)
+
+    lead.awaiting_until = Timer.now() - 1
+
+    eq(2, a:running())
+  end)
+
   it('lets a running session carry on, and admits others only below the limit', function()
     local busy = fake_session('busy', 'running')
     local idle = fake_session('idle', 'idle')
