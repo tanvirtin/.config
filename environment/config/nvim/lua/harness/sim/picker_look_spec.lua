@@ -29,11 +29,11 @@ local function check_footer(terminal, where)
     #footer.line <= footer.width,
     string.format('%d-cell footer in %d cells at %s', #footer.line, footer.width, where)
   )
-  assert.is_truthy(footer.line:match('close$'), 'the hint line is cut short at ' .. where .. ': ' .. footer.line)
+  assert.is_truthy(footer.line:match('keys$'), 'the hint line is cut short at ' .. where .. ': ' .. footer.line)
 
   local screen = terminal:lines()[row]
 
-  for _, hint in ipairs({ '<CR> open', '<Tab> new', '<Esc> close' }) do
+  for _, hint in ipairs({ '<CR> open', '<Tab> new', '<C-k> keys' }) do
     assert.is_truthy(screen:find(hint, 1, true), hint .. ' missing at ' .. where .. ': ' .. screen)
   end
 end

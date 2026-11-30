@@ -11,6 +11,17 @@ format.MODES = { 'sessions', 'agents' }
 format.EVENT = EVENT
 format.STATE_ROLE = { waiting = 'warn', running = 'accent', idle = 'muted' }
 format.STATE_INDICATOR = { waiting = 'waiting', running = 'busy', idle = 'idle' }
+format.MEMBER_BADGE = {
+  starting = { 'starting', 'muted' },
+  queued = { 'queued', 'muted' },
+  idle = { 'idle', 'muted' },
+  working = { 'working', 'accent' },
+  waiting = { 'needs you', 'warn' },
+  done = { 'done', 'muted' },
+  failed = { 'failed', 'warn' },
+  cancelled = { 'cancelled', 'muted' },
+  gone = { 'ended', 'muted' },
+}
 format.SECTION = { live = 'Live', recent = 'Recent' }
 format.CORPUS_KINDS = { [EVENT.prompt] = true, [EVENT.message] = true }
 

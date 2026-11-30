@@ -11,6 +11,18 @@ local preview = {}
 
 preview.PREVIEW_TURNS = 2
 
+preview.EMPTY = 'no turns yet'
+
+function preview.turns_of(session)
+  local total = 0
+
+  for _, event in ipairs(session.history) do
+    if event.kind == EVENT.prompt and not event.steered then total = total + 1 end
+  end
+
+  return total
+end
+
 function preview.preview_tail(session, turns)
   local history, times = session.history, session.times
   local from, seen = 1, 0
@@ -72,6 +84,21 @@ function preview:_draw_preview()
 
   if session then
     history, times = preview.preview_tail(session, preview.PREVIEW_TURNS)
+  end
+
+  if not session or preview.turns_of(session) == 0 then
+    document:clear()
+    element:clear_extmark_highlights()
+    element:set_lines(session and { preview.EMPTY } or {})
+
+    if session then
+      element:place_extmark_highlight({ hl = 'UiMuted', row = 0, col_range = { from = 0, to = #preview.EMPTY } })
+      element:set_cursor({ 1, 0 })
+    end
+
+    document:reset()
+
+    return
   end
 
   local blocks = {}

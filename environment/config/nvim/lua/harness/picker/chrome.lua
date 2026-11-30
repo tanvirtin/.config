@@ -1,6 +1,9 @@
 local lazy = require('core.lazy')
 
+local text = lazy('core.text')
 local client = lazy('harness.client')
+local glyph = lazy('ui.design.glyph')
+local FleetMember = lazy('harness.transcript.model.FleetMember')
 
 local chrome = {}
 
@@ -29,22 +32,14 @@ function chrome:_draw_count()
   if not body or not body.elements.input then return end
 
   local input = body.elements.input
-  local text
-
-  if self._compose then
-    text = self._compose.session:running() and 'steers its turn' or 'starts a turn'
-  elseif self._loading then
-    text = 'loading'
-  elseif self._listing then
-    text = 'scanning'
-  elseif self._mode == 'agents' then
-    text = #client.agents() .. ' agents'
-  else
-    text = string.format('%d live', #self._live)
-  end
 
   input:clear_extmark_texts()
-  input:place_extmark_text({ text = text, hl = 'UiMuted', row = 0, col = 0, pos = 'right_align' })
+
+  if not self._compose then return end
+
+  local label = self._compose.session:running() and 'steers its turn' or 'starts a turn'
+
+  input:place_extmark_text({ text = label, hl = 'UiMuted', row = 0, col = 0, pos = 'right_align' })
 end
 
 function chrome:_draw_tabs()
@@ -76,13 +71,60 @@ function chrome:_draw_tabs()
     row = 0,
     col_range = { from = agents_from, to = agents_from + #agents_label },
   })
+
+  local right
+
+  if self._query ~= '' then
+    right = { #self._filtered .. ' of ' .. #self._rows }
+  else
+    right = self:_swarm_parts()
+  end
+
+  if not right then return end
+
+  local window = title:get_window()
+  local width = window and window:is_valid() and window:get_width() or self:width()
+  local room = width - #line - 2
+
+  if room <= 0 then return end
+
+  while #right > 1 and text.width(glyph.join(right)) > room do
+    right[#right] = nil
+  end
+
   title:place_extmark_text({
-    text = self._mode == 'sessions' and 'transcripts are buffers' or 'on any ACP agent',
+    text = text.truncate(glyph.join(right), room),
     hl = 'UiMuted',
     row = 0,
     col = 0,
     pos = 'right_align',
   })
+end
+
+function chrome:_swarm_parts()
+  local live = {}
+
+  for _, session in ipairs(client.sessions()) do
+    if session.state ~= 'closed' then live[#live + 1] = session end
+  end
+
+  local working, waiting, cost = 0, 0, 0
+
+  for _, session in ipairs(live) do
+    local member = FleetMember.of(session)
+
+    if member.state == FleetMember.STATE.working then working = working + 1 end
+    if member.state == FleetMember.STATE.waiting then waiting = waiting + 1 end
+    if member.cost then cost = cost + member.cost end
+  end
+
+  local parts = { #live .. ' live' }
+
+  if working > 0 then parts[#parts + 1] = working .. ' working' end
+  if waiting > 0 then parts[#parts + 1] = waiting .. ' need you' end
+  if cost > 0 then parts[#parts + 1] = string.format('$%.3f', cost) end
+
+  return parts
 end
 
 chrome.HINT_GAP = 2
@@ -96,15 +138,23 @@ function chrome:_footer_hints()
   end
 
   if self._mode == 'sessions' then
+    if self._footer_full then
+      return {
+        { self:_fork_key(), 'fork' },
+        { self:_delete_key(), 'delete' },
+        { self:_fold_key(), 'fold' },
+        { '<C-n>/<C-p>', 'move' },
+        { '<Esc>', 'close', essential = true },
+        { '<C-k>', 'less', essential = true },
+      }
+    end
+
     return {
       { '<CR>', 'open', essential = true },
-      { self:_fork_key(), 'fork' },
-      { self:_delete_key(), 'delete' },
       { self:_message_key(), 'message' },
       { self:_mail_key(), 'mail' },
-      { self:_fold_key(), 'fold' },
       { '<Tab>', 'new', essential = true },
-      { '<Esc>', 'close', essential = true },
+      { '<C-k>', 'keys', essential = true },
     }
   end
 

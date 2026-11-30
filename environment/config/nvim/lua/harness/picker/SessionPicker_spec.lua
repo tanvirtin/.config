@@ -160,7 +160,7 @@ describe('harness.picker.SessionPicker:', function()
       eq({ 'new', lead.key, scout.key, 't1', loner.key }, vim.list_slice(labels, 1, 5))
       assert.is_truthy(line_with(picker, '├ '):find(require('harness.types.session').label(scout), 1, true))
       assert.is_truthy(line_with(picker, '└ '):find('grep the rows', 1, true))
-      assert.is_truthy(line_with(picker, 'Live 2'))
+      assert.is_truthy(line_with(picker, 'Live 3'))
       assert.is_truthy(line_with(picker, '▾ '))
     end)
 
@@ -273,7 +273,7 @@ describe('harness.picker.SessionPicker:', function()
 
       local text = table.concat(picker._body.elements.detail:get_lines(), '\n')
 
-      assert.is_truthy(text:find(' mail  ' .. scout.key .. ' ← Following_spec, timing', 1, true))
+      assert.is_truthy(text:find(' mail\n ' .. scout.key .. ' ← Following_spec, timing', 1, true))
       assert.is_nil(text:find('which spec is flaky?', 1, true))
 
       pick(picker, scout)
@@ -281,7 +281,7 @@ describe('harness.picker.SessionPicker:', function()
 
       text = table.concat(picker._body.elements.detail:get_lines(), '\n')
 
-      assert.is_truthy(text:find(' mail  ' .. lead.key .. ' → Following_spec, timing', 1, true))
+      assert.is_truthy(text:find(' mail\n ' .. lead.key .. ' → Following_spec, timing', 1, true))
     end)
 
     it('leaves message mode on <Esc> without closing', function()
@@ -399,12 +399,28 @@ describe('harness.picker.SessionPicker:', function()
     end)
   end)
 
-  it('tells the user its fork and delete keys in the footer', function()
+  it('keeps the footer short, and shows the fork and delete keys behind <C-k>', function()
     local picker = open()
     local footer = picker._body.elements.footer:get_lines()[1]
 
+    assert.is_truthy(footer:find('<C-k> keys', 1, true))
+    assert.is_falsy(footer:find('<C-f> fork', 1, true))
+
+    press('<C-k>')
+    footer = picker._body.elements.footer:get_lines()[1]
+
     assert.is_truthy(footer:find('<C-f> fork', 1, true))
     assert.is_truthy(footer:find('<C-x> delete', 1, true))
+  end)
+
+  it('lets the user type a question mark into the filter', function()
+    local picker = open()
+    local input = picker._body.elements.input:get_buffer().bufnr
+    local mapped = vim.tbl_filter(function(map)
+      return map.lhs == '?'
+    end, vim.api.nvim_buf_get_keymap(input, 'i'))
+
+    eq({}, mapped)
   end)
 
   it('forks the selected stored session through its agent', function()
@@ -577,7 +593,7 @@ describe('harness.picker.SessionPicker:', function()
     assert.is_truthy(list_lines(picker)[1]:find('no matches', 1, true))
   end)
 
-  it('shows context, turns and the buffer in the detail of a live session', function()
+  it('shows the state and cost of a live session, without its directory or buffer', function()
     local live = hub.start({ dir = '/w' }):wait()
 
     talk(live, 'hello', 'hi')
@@ -590,8 +606,10 @@ describe('harness.picker.SessionPicker:', function()
 
     local detail = table.concat(picker._body.elements.detail:get_lines(), '\n')
 
-    assert.is_truthy(detail:find('context  40%% · 1 turn · $0.50'))
-    assert.is_truthy(detail:find('buffer  not loaded', 1, true))
+    eq('idle', select(3, picker:_detail_of(picker._filtered[2])).badge)
+    assert.is_truthy(detail:find('$0.500', 1, true))
+    assert.is_nil(detail:find('buffer', 1, true))
+    assert.is_nil(detail:find('dir', 1, true))
   end)
 
   it('leaves the list alone when a refresh changes nothing', function()

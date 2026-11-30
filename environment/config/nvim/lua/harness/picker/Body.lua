@@ -50,10 +50,9 @@ function SessionPickerBody:mount()
       number = false,
       relativenumber = false,
       wrap = false,
-      winhl = 'Normal:UiNormal,FloatBorder:UiBorder,CursorLine:UiSelected',
+      winhl = 'Normal:UiNormal,CursorLine:UiSelected',
     },
-    win_plot = { focusable = true, border = 'rounded' },
-    surface = { elevation = 'raised' },
+    win_plot = { focusable = true },
   })
 
   self.elements.detail = Element({
@@ -64,10 +63,9 @@ function SessionPickerBody:mount()
       relativenumber = false,
       wrap = true,
       linebreak = true,
-      winhl = 'Normal:UiNormal,FloatBorder:UiBorder',
+      winhl = 'Normal:UiSurfaceRaised,EndOfBuffer:UiSurfaceRaised',
     },
-    win_plot = { focusable = false, border = 'rounded', title = ' Details ', title_pos = 'left' },
-    surface = { elevation = 'raised' },
+    win_plot = { focusable = false },
   })
 
   self.elements.preview = Element({
@@ -83,10 +81,9 @@ function SessionPickerBody:mount()
       conceallevel = 2,
       concealcursor = 'nvic',
       fillchars = 'eob: ',
-      winhl = 'Normal:UiNormal,FloatBorder:UiBorder',
+      winhl = 'Normal:UiSurfaceRaised,EndOfBuffer:UiSurfaceRaised',
     },
-    win_plot = { focusable = false, border = 'rounded', title = ' Transcript ', title_pos = 'left' },
-    surface = { elevation = 'raised' },
+    win_plot = { focusable = false },
   })
 
   self.elements.footer = Element({
@@ -110,11 +107,11 @@ function SessionPickerBody:get_layout_spec()
       LayoutSpec.view(self.elements.title, { height = 1 }),
       LayoutSpec.view(self.elements.input, { height = 1 }),
       LayoutSpec.horizontal({
-        LayoutSpec.view(self.elements.list, { flex = 4 }),
+        LayoutSpec.view(self.elements.list, { flex = 3 }),
         LayoutSpec.vertical({
           LayoutSpec.view(self.elements.detail, { flex = 2 }),
           LayoutSpec.view(self.elements.preview, { flex = 3 }),
-        }, { flex = 3 }),
+        }, { flex = 2 }),
       }, { flex = 1 }),
       LayoutSpec.view(self.elements.footer, { height = 1 }),
     }),

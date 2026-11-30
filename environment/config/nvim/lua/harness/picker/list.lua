@@ -13,7 +13,37 @@ local format = require('harness.picker.format')
 local SECTION = format.SECTION
 local shorten = format.shorten
 
+local COLUMNS = {
+  { text = 'STATE', width = 10 },
+  { text = 'MODEL', width = 20 },
+  { text = 'COST', width = 7, right = true },
+  { text = 'TIME', width = 6, right = true },
+}
+
 local list = {}
+
+local COLUMNS_WIDTH = #COLUMNS - 1
+
+for _, column in ipairs(COLUMNS) do
+  COLUMNS_WIDTH = COLUMNS_WIDTH + column.width
+end
+
+local function column_cells(cells)
+  local parts, spans, at = {}, {}, 0
+
+  for i, column in ipairs(COLUMNS) do
+    local cell = cells and cells[i] or column
+    local value = shorten(cell.text or '', column.width)
+    local pad = string.rep(' ', math.max(0, column.width - text.width(value)))
+    local from = at + (column.right and #pad or 0)
+
+    parts[#parts + 1] = column.right and (pad .. value) or (value .. pad)
+    spans[#spans + 1] = { from = from, to = from + #value, hl = cells and cell.hl or 'UiMuted' }
+    at = at + #pad + #value + 1
+  end
+
+  return { text = table.concat(parts, ' '), spans = spans }
+end
 
 local function match_ranges(positions, limit)
   local ranges, from, last = {}, nil, nil
@@ -51,6 +81,7 @@ function list:_draw_list()
   local lines, highlights, marks = {}, {}, {}
   local line_of, row_of = {}, {}
   local sectioned = self._query == '' and self._mode == 'sessions'
+  local columned = inner - COLUMNS_WIDTH - 4 >= 8
   local section
 
   local function push(line)
@@ -64,18 +95,34 @@ function list:_draw_list()
       local count = 0
 
       for _, other in ipairs(rows) do
-        if other.section == row.section and not other.nested then count = count + 1 end
+        if
+          other.section == row.section
+          and (row.section == 'live' and other.session and not other.subagent or not other.nested)
+        then
+          count = count + 1
+        end
       end
 
       local at = push(' ' .. SECTION[row.section] .. ' ' .. count)
 
       highlights[#highlights + 1] = { hl = 'UiMuted', row = at, col_range = { from = 1, to = #lines[#lines] } }
+
+      if columned and row.section == 'live' then
+        local header = column_cells()
+        local lead = ' SESSION'
+        local gap = string.rep(' ', math.max(1, width - text.width(lead) - text.width(header.text) - 2))
+        local header_at = push(lead .. gap .. ' ' .. header.text .. ' ')
+
+        highlights[#highlights + 1] = { hl = 'UiMuted', row = header_at, col_range = { from = 1, to = #lines[#lines] } }
+      end
     end
 
     section = row.section or section
 
     local loading = self._loading and row.stored and row.stored.id == self._loading.id
-    local meta = shorten(loading and 'loading' or row.meta or '', math.max(8, math.floor(inner / 2)))
+    local cells = columned and row.columns and column_cells(row.columns)
+    local meta = cells and cells.text
+      or shorten(loading and 'loading' or row.meta or '', math.max(8, math.floor(inner / 2)))
     local label = shorten(row.label or '', math.max(8, inner - text.width(meta) - 4))
     local icon = row.icon or ' '
     local fold = ''
@@ -113,6 +160,16 @@ function list:_draw_list()
 
     if tail ~= '' then
       highlights[#highlights + 1] = { hl = 'UiMuted', row = at, col_range = { from = #head + #gap, to = #line } }
+    end
+
+    if cells then
+      for _, span in ipairs(cells.spans) do
+        highlights[#highlights + 1] = {
+          hl = span.hl,
+          row = at,
+          col_range = { from = #head + #gap + 1 + span.from, to = #head + #gap + 1 + span.to },
+        }
+      end
     end
 
     local indicator = row.indicator

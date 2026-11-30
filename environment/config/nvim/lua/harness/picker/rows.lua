@@ -8,6 +8,7 @@ local theme = lazy('harness.transcript.theme')
 local format = require('harness.picker.format')
 local session_types = lazy('harness.types.session')
 local session_search = lazy('harness.picker.search')
+local FleetMember = lazy('harness.transcript.model.FleetMember')
 
 local ago, home, one_line, state_of = format.ago, format.home, format.one_line, format.state_of
 local CORPUS_KINDS, STATE_INDICATOR, STATE_ROLE = format.CORPUS_KINDS, format.STATE_INDICATOR, format.STATE_ROLE
@@ -17,6 +18,20 @@ local rows = {}
 rows.SETTLED_SUBAGENTS = 3
 
 local ACTIVE_SUBAGENT = { running = true, active = true, working = true, in_progress = true }
+
+local STATE_WORD = {
+  starting = 'queued',
+  queued = 'queued',
+  idle = 'idle',
+  working = 'working',
+  waiting = 'needs you',
+  done = 'done',
+  failed = 'failed',
+  cancelled = 'done',
+  gone = 'done',
+}
+
+local STATE_HL = { working = 'UiToolDone', waiting = 'UiWarn', failed = 'UiError' }
 
 local function by_urgency(a, b)
   if a.waiting ~= b.waiting then return a.waiting end
@@ -258,6 +273,9 @@ function rows:_live_row(session)
   local agent_name = session.agent and session.agent.name or '?'
   local dir = home(session.dir)
   local unread = status == 'idle' and inbox.unread(session)
+  local now = Timer.now()
+  local member = FleetMember.of(session, now)
+  local elapsed = member.started and theme.duration(math.max(0, (member.finished or now) - member.started))
   local icon, icon_hl
 
   if unread then
@@ -280,7 +298,13 @@ function rows:_live_row(session)
       STATE_INDICATOR[status],
       status == 'running' and 'UiToolDone' or unread and 'accent' or STATE_ROLE[status],
     },
-    label = session_types.label(session),
+    columns = {
+      { text = STATE_WORD[member.state] or 'idle', hl = STATE_HL[member.state] or 'UiMuted' },
+      { text = member.model or '—', hl = 'UiMuted' },
+      { text = member.cost and string.format('$%.3f', member.cost) or '—', hl = 'UiMuted' },
+      { text = elapsed or '—', hl = 'UiMuted' },
+    },
+    label = session.key .. '  ' .. session_types.label(session),
     description = table.concat({ agent_name, status, dir }, ' '),
     meta = unread and glyph.join({ 'new reply', self:_live_facts(session, status, agent_name) })
       or self:_live_facts(session, status, agent_name),

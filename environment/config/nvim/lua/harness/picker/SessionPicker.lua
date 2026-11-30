@@ -97,11 +97,11 @@ function SessionPicker:constructor(opts)
 end
 
 function SessionPicker:width()
-  return math.max(64, math.min(118, math.floor(Window.screen_width() * 0.84)))
+  return Window.screen_width()
 end
 
 function SessionPicker:height()
-  return math.max(14, math.min(26, Window.screen_height() - 8))
+  return math.max(10, Window.screen_height() - 1)
 end
 
 function SessionPicker:open()

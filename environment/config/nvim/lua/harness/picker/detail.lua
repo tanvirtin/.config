@@ -1,22 +1,49 @@
 local lazy = require('core.lazy')
 
+local text = lazy('core.text')
+local Timer = lazy('core.Timer')
 local client = lazy('harness.client')
 local glyph = lazy('ui.design.glyph')
 local catalog = lazy('ui.pixel.catalog')
-local Buffer = lazy('core.editor.Buffer')
-local display = lazy('harness.ui.display')
 local theme = lazy('harness.transcript.theme')
 local threads = lazy('harness.picker.threads')
 local format = require('harness.picker.format')
+local highlight = lazy('core.editor.highlight')
 local session_types = lazy('harness.types.session')
-local winbar = lazy('harness.transcript.view.winbar')
+local FleetMember = lazy('harness.transcript.model.FleetMember')
 
-local home, state_of, turns_of, usage_of = format.home, format.state_of, format.turns_of, format.usage_of
-local STATE_ROLE = format.STATE_ROLE
+local home = format.home
 
 local detail = {}
 
 detail.THREADS = 3
+
+local function width_of(picker)
+  local element = picker._body and picker._body.elements.detail
+
+  if element and element:is_valid() then return element:get_width() end
+
+  return 80
+end
+
+local function wrap(value, width)
+  local out, line = {}, ''
+
+  for word in value:gmatch('%S+') do
+    if line == '' then
+      line = word
+    elseif text.width(line .. ' ' .. word) <= width then
+      line = line .. ' ' .. word
+    else
+      out[#out + 1] = line
+      line = word
+    end
+  end
+
+  if line ~= '' then out[#out + 1] = line end
+
+  return out
+end
 
 function detail:_detail_of(row)
   local lines, highlights = {}, {}
@@ -63,72 +90,72 @@ function detail:_detail_of(row)
     put(' <CR> opens the transcript it runs in', 'UiMuted')
   elseif row and row.session then
     local session = row.session
-    local buffer = display.buffer_of(session)
-    local status = state_of(session)
-    local mode = session:mode()
-    local model = mode and (mode.name or mode.id) or 'default'
-    local usage = usage_of(session)
-    local turns = turns_of(session)
+    local now = Timer.now()
+    local member = FleetMember.of(session, now)
+    local facts = { member.model or 'default' }
 
-    put(' ' .. session_types.label(session), 'UiTitle')
-    field('agent', glyph.join({ session.agent and session.agent.name or '?', model }))
-    field('dir', home(session.dir))
+    if member.cost then facts[#facts + 1] = string.format('$%.3f', member.cost) end
 
-    local facts = {}
+    if member.started then
+      local finish = member.finished or (FleetMember.live(member) and now)
+      local elapsed = finish and theme.duration(finish - member.started)
 
-    if usage and usage.used and usage.size and usage.size > 0 then
-      local share = usage.used / usage.size
-      local percent = math.floor(share * 100 + 0.5)
-
-      facts[#facts + 1] = percent .. '%'
-      extras.ring = {
-        row = #lines,
-        group = percent >= winbar.CONTEXT_FULL and 'UiError'
-          or percent >= winbar.CONTEXT_WARN and 'UiWarn'
-          or 'UiAccent',
-        share = share,
-      }
+      if elapsed then facts[#facts + 1] = elapsed end
     end
 
-    if turns > 0 then facts[#facts + 1] = turns .. (turns == 1 and ' turn' or ' turns') end
-    if usage and usage.cost then facts[#facts + 1] = string.format('$%.2f', usage.cost) end
+    put(
+      ' ' .. session.key .. '  ' .. session_types.label(session),
+      highlight.exists('UiTitle') and 'UiTitle' or 'UiAccent'
+    )
+    put(' ' .. glyph.join(facts), 'UiMuted')
 
-    field('context', glyph.join(facts))
-
-    if not extras.ring or #facts == 0 then extras.ring = nil end
-
-    if buffer then
-      local buf = Buffer(buffer)
-
-      field(
-        'buffer',
-        string.format('#%d' .. glyph.SEPARATOR .. '%d lines', buffer, buf:is_valid() and buf:get_line_count() or 0),
-        'UiMuted'
-      )
-    else
-      field('buffer', 'not loaded', 'UiMuted')
+    if member.state == FleetMember.STATE.waiting and member.ask then
+      put('')
+      put(' asks  ' .. member.ask, 'UiWarn')
+    elseif member.state == FleetMember.STATE.working and member.tool then
+      put('')
+      put(' now  ' .. member.tool, 'UiMuted')
     end
 
-    if #session.queue > 0 then field('queue', #session.queue .. ' queued', 'UiWarn') end
+    local mail = threads.of(session)
 
-    for t, thread in ipairs(threads.of(session)) do
-      if t > detail.THREADS then break end
+    if #mail > 0 then
+      put('')
+      put(' mail', 'UiMuted')
 
-      local last = thread.messages[#thread.messages]
-      local arrow = last.from == session.key and ' → ' or ' ← '
-      local key = ' mail '
-      local head = key .. ' ' .. thread.peer .. arrow
+      for t, thread in ipairs(mail) do
+        if t > detail.THREADS then break end
 
-      lines[#lines + 1] = head .. format.one_line(last.text)
-      highlights[#highlights + 1] = { hl = 'UiMuted', row = #lines - 1, col_range = { from = 1, to = #key } }
-      highlights[#highlights + 1] = {
-        hl = last.from == session.key and 'UiAccent' or 'UiPath',
-        row = #lines - 1,
-        col_range = { from = #key + 1, to = #head },
-      }
+        local last = thread.messages[#thread.messages]
+        local arrow = last.from == session.key and ' → ' or ' ← '
+        local head = ' ' .. thread.peer .. arrow
+
+        lines[#lines + 1] = head .. format.one_line(last.text)
+        highlights[#highlights + 1] = {
+          hl = last.from == session.key and 'UiAccent' or 'UiPath',
+          row = #lines - 1,
+          col_range = { from = 1, to = #head },
+        }
+      end
     end
 
-    extras.badge = status
+    local tree = {}
+
+    if session.parent then tree[#tree + 1] = 'lead ' .. session.parent end
+    if (row.children or 0) > 0 then
+      tree[#tree + 1] = row.children .. (row.children == 1 and ' member' or ' members')
+    end
+
+    if #tree > 0 then
+      put('')
+      put(' ' .. glyph.join(tree), 'UiMuted')
+    end
+
+    local badge = format.MEMBER_BADGE[member.state]
+
+    if badge then
+      extras.badge, extras.color = badge[1], badge[2]
+    end
   elseif row and row.stored then
     local entry = row.stored
     local spec = client.agent(entry.agent)
@@ -144,7 +171,11 @@ function detail:_detail_of(row)
     end
   elseif row and row.action == 'agent' then
     put(' ' .. row.agent, 'UiTitle')
-    put(' ' .. (row.spec.description or ''), 'UiMuted')
+
+    for _, line in ipairs(wrap(row.spec.description or '', math.max(20, width_of(self) - 2))) do
+      put(' ' .. line, 'UiMuted')
+    end
+
     field('command', row.spec.command)
     field('model', row.spec.model or 'whatever it is set to')
     field('login', row.spec.login, 'UiMuted')
@@ -183,8 +214,7 @@ function detail:_draw_detail()
     marks[#marks + 1] = mark.hl .. mark.row .. ':' .. mark.col_range.from .. '-' .. mark.col_range.to
   end
 
-  local ring = extras.ring and (extras.ring.group .. math.floor(extras.ring.share * 100 + 0.5)) or ''
-  local key = table.concat(lines, '\n') .. '\0' .. table.concat(marks, ';') .. '\0' .. (extras.badge or '') .. ring
+  local key = table.concat(lines, '\n') .. '\0' .. table.concat(marks, ';') .. '\0' .. (extras.badge or '')
 
   if key == self._detail_drawn and (not extras.badge or self._badge) then return end
 
@@ -200,16 +230,8 @@ function detail:_draw_detail()
   end
 
   if extras.badge then
-    self._badge = catalog.render('badge', { text = extras.badge, color = STATE_ROLE[extras.badge] })
+    self._badge = catalog.render('badge', { text = extras.badge, color = extras.color })
     detail:place_extmark_text({ texts = self._badge.lines[1], row = 0, col = 0, pos = 'eol' })
-  end
-
-  if extras.ring then
-    local chunk = theme.context_ring(extras.ring.share, extras.ring.group)
-
-    if chunk then
-      detail:place_extmark_text({ texts = { { ' ', 'Normal' }, chunk }, row = extras.ring.row, col = 0, pos = 'eol' })
-    end
   end
 end
 

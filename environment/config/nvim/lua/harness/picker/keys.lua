@@ -64,11 +64,17 @@ function keys:_bind(body)
     end
   end
 
+  local function toggle_hints()
+    self._footer_full = not self._footer_full
+    self:_draw_footer()
+  end
+
   input:set_keymap('i', self:_fork_key(), fork_row, 'Fork the session')
   input:set_keymap('i', self:_delete_key(), delete_row, 'Delete the session (press twice)')
   input:set_keymap('i', self:_fold_key(), fold_row(nil), 'Fold or unfold the swarm under this session')
   input:set_keymap('i', self:_message_key(), message_row, 'Message the selected session')
   input:set_keymap('i', self:_mail_key(), mail_row, 'Read the mail of the selected session')
+  input:set_keymap('i', '<C-k>', toggle_hints, 'Show every key')
   input:set_keymap('i', '<C-n>', function()
     self:move('down')
   end, 'Move down')
@@ -94,6 +100,8 @@ function keys:_bind(body)
     element:set_keymap('n', '<Esc>', close, 'Close')
     element:set_keymap('n', '<C-c>', close, 'Close')
     element:set_keymap('n', 'q', close, 'Close')
+    element:set_keymap('n', '?', toggle_hints, 'Show every key')
+    element:set_keymap('n', '<C-k>', toggle_hints, 'Show every key')
     element:set_keymap('n', self:_fork_key(), fork_row, 'Fork the session')
     element:set_keymap('n', self:_delete_key(), delete_row, 'Delete the session (press twice)')
     element:set_keymap('n', self:_fold_key(), fold_row(nil), 'Fold or unfold the swarm under this session')

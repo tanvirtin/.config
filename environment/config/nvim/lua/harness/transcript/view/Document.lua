@@ -195,6 +195,16 @@ function Document:reset()
   self.decorated = {}
 end
 
+function Document:clear()
+  if self.buffer:is_valid() then
+    self.buffer:clear_namespace(Document.NAMESPACE)
+    self.buffer:clear_namespace(Renderer.NAMESPACE)
+    self.buffer:clear_namespace(Document.STATUS_NAMESPACE)
+  end
+
+  self:reset()
+end
+
 function Document:attach()
   documents[self.bufnr] = self
   return self
