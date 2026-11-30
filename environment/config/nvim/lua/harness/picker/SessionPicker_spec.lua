@@ -95,6 +95,16 @@ end
 describe('harness.picker.SessionPicker:', function()
   local fake, original, agent_names
 
+  local function list_lines(picker)
+    return picker._body.elements.list:get_lines()
+  end
+
+  local function line_with(picker, needle)
+    for _, line in ipairs(list_lines(picker)) do
+      if line:find(needle, 1, true) then return line end
+    end
+  end
+
   before_each(function()
     async.drain()
     hub.shutdown()
@@ -138,16 +148,6 @@ describe('harness.picker.SessionPicker:', function()
       scout:_to('running')
 
       return lead, scout, loner
-    end
-
-    local function list_lines(picker)
-      return picker._body.elements.list:get_lines()
-    end
-
-    local function line_with(picker, needle)
-      for _, line in ipairs(list_lines(picker)) do
-        if line:find(needle, 1, true) then return line end
-      end
     end
 
     it('nests a session\'s children and subagents under it, the busy swarm first', function()
@@ -514,14 +514,88 @@ describe('harness.picker.SessionPicker:', function()
     eq({}, overlays(placed))
   end)
 
-  local function list_lines(picker)
-    return picker._body.elements.list:get_lines()
-  end
-
   local function talk(live, prompt, reply)
     live.log:append({ kind = 'prompt', text = prompt })
     live.log:append({ kind = 'message', text = reply })
   end
+
+  it('aligns a live row\'s state, model, cost and time with the table header in display cells', function()
+    local columns = vim.o.columns
+    local lead = hub.start({ dir = '/w' }):wait()
+
+    hub.start({ dir = '/w', parent = lead.key }):wait()
+    hub.start({ dir = '/w' }):wait()
+
+    vim.o.columns = 160
+
+    local picker = open()
+    local lines = list_lines(picker)
+
+    vim.o.columns = columns
+
+    local function span(line, value, from)
+      local at = assert(line:find(value, from or 1, true))
+      local start = vim.fn.strdisplaywidth(line:sub(1, at - 1))
+
+      return at, start, start + vim.fn.strdisplaywidth(value)
+    end
+
+    local header = line_with(picker, 'SESSION')
+    local heads = {
+      { label = 'STATE' },
+      { label = 'MODEL' },
+      { label = 'COST', right = true },
+      { label = 'TIME', right = true },
+    }
+
+    for _, head in ipairs(heads) do
+      local _, start, stop = span(header, head.label)
+
+      head.start, head.stop = start, stop
+    end
+
+    local live = vim.tbl_filter(function(row)
+      return row.columns ~= nil
+    end, picker._filtered)
+
+    eq(3, #live)
+    eq(
+      { '—', '—', '—' },
+      vim.tbl_map(function(cell)
+        return cell.text
+      end, vim.list_slice(live[1].columns, 2))
+    )
+
+    for i, row in ipairs(picker._filtered) do
+      if row.columns then
+        local line = lines[picker._line_of[i]]
+        local from = 1
+
+        for k, cell in ipairs(row.columns) do
+          local at, start, stop = span(line, cell.text, from)
+
+          from = at + #cell.text
+
+          if heads[k].right then
+            eq(heads[k].stop, stop)
+          else
+            eq(heads[k].start, start)
+          end
+        end
+      end
+    end
+  end)
+
+  it('counts nested members in the Live section line', function()
+    local lead = hub.start({ dir = '/w' }):wait()
+
+    hub.start({ dir = '/w', parent = lead.key }):wait()
+    hub.start({ dir = '/w', parent = lead.key }):wait()
+
+    local picker = open()
+
+    eq('Live 3', vim.trim(line_with(picker, 'Live 3')))
+  end)
 
   it('groups the rows under Live and Recent headers, and moves past them', function()
     hub.start({ dir = '/w' }):wait()
