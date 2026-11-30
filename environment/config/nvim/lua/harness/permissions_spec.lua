@@ -247,6 +247,29 @@ describe('harness.permissions:', function()
       eq(2, asks)
     end)
 
+    it('shares allow_always across a fleet whose sessions each have their own editor server', function()
+      local shared = require('harness.session.PermissionState')()
+      local asks = 0
+      local function approve(tool)
+        local req = request(tool)
+
+        req.grants = shared
+
+        return permissions.new({
+          ask = function()
+            asks = asks + 1
+            return 'allow_always'
+          end,
+        })(req)
+      end
+
+      eq('allow_once', approve('mcp__nvim_h3__lua').kind)
+      eq('allow_once', approve('mcp__nvim_h4__lua').kind)
+      eq('allow_once', approve('mcp__nvim__lua').kind)
+      eq(1, asks)
+      eq(true, shared:granted('mcp__nvim__lua'))
+    end)
+
     it('keeps sessions apart', function()
       local function always()
         return 'allow_always'

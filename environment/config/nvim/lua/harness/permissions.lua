@@ -24,6 +24,12 @@ function permissions.tool_name(tool_name)
   if tool_name:sub(1, #PREFIX) == PREFIX then return tool_name:sub(#PREFIX + 1) end
 end
 
+function permissions.grant_key(tool_name)
+  local name = permissions.tool_name(tool_name)
+
+  return name and PREFIX .. name or tool_name
+end
+
 function permissions.tier(tool_name)
   local name = permissions.tool_name(tool_name)
 
@@ -138,7 +144,7 @@ function permissions.new(opts)
 
     if not destructive then
       if tier == 'read' or tier == 'write' or (tier and opts.auto_allow) then return allow_once end
-      if grants:granted(request.tool) then return allow_once end
+      if grants:granted(permissions.grant_key(request.tool)) then return allow_once end
     end
 
     if not opts.ask then return permission.decision(DECISION.reject_once) end
@@ -150,7 +156,7 @@ function permissions.new(opts)
       if destructive then return allow_once end
       if permissions.offers(request, DECISION.allow_always) then return decision end
 
-      grants:grant(request.tool)
+      grants:grant(permissions.grant_key(request.tool))
 
       return allow_once
     end
