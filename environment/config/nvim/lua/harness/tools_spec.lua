@@ -284,6 +284,30 @@ describe('harness.tools:', function()
     eq('usage limit reached', waited.sessions[2].error)
   end)
 
+  it('reports every turn a member finished since the lead last heard from it', function()
+    local me = hub.start({ dir = '/w' }):wait()
+    local member = hub.start({ dir = '/w' }):wait()
+
+    member:_emit({ kind = 'prompt', text = 'review' })
+    member:_emit({ kind = 'message', text = 'the review' })
+    member:_emit({ kind = 'stop', reason = 'end_turn' })
+    member:_emit({ kind = 'prompt', text = 'late steer' })
+    member:_emit({ kind = 'message', text = 'the steer answer' })
+    member:_emit({ kind = 'stop', reason = 'end_turn' })
+
+    eq(
+      'the review' .. require('harness.tools').TURN_BREAK .. 'the steer answer',
+      run('session_wait', { sessions = { member.key } }, me.key, 0).sessions[1].result
+    )
+    eq('the steer answer', run('session_wait', { sessions = { member.key } }, me.key, 0).sessions[1].result)
+
+    member:_emit({ kind = 'prompt', text = 'again' })
+    member:_emit({ kind = 'message', text = 'third' })
+    member:_emit({ kind = 'stop', reason = 'end_turn' })
+
+    eq('third', run('session_wait', { sessions = { member.key } }, me.key, 0).sessions[1].result)
+  end)
+
   it('returns once every listed session has settled, with each state and result', function()
     local me = hub.start({ dir = '/w' }):wait()
     local idle = hub.start({ dir = '/w' }):wait()

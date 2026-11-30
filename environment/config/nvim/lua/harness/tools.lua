@@ -15,6 +15,8 @@ local session_tools = {}
 
 session_tools.WAIT = { default_ms = 120000, max_ms = 600000, retry_ms = 500, hold_ms = 2000 }
 
+session_tools.TURN_BREAK = '\n\n---\n\n'
+
 local prompting = {}
 
 local function fail(message)
@@ -157,6 +159,39 @@ local function session_read(args, ctx)
   }
 end
 
+local read_up_to = setmetatable({}, { __mode = 'k' })
+
+local function replies(session, caller)
+  local seen = read_up_to[session] or {}
+  local from = seen[caller or ''] or 0
+  local out, last = {}, nil
+
+  if from > #session.history then from = 0 end
+
+  for i = from + 1, #session.history do
+    local event = session.history[i]
+
+    if not event.parent then
+      if event.kind == 'message' and event.text and vim.trim(event.text) ~= '' then last = vim.trim(event.text) end
+      if event.kind == 'prompt' then last = nil end
+
+      if event.kind == 'stop' and last then
+        out[#out + 1] = last
+        last = nil
+      end
+    end
+  end
+
+  return #out > 1 and table.concat(out, session_tools.TURN_BREAK) or out[1]
+end
+
+local function mark_read(session, caller)
+  local seen = read_up_to[session] or {}
+
+  seen[caller or ''] = #session.history
+  read_up_to[session] = seen
+end
+
 local function settled(key, ctx, waiting)
   local starting = hub.starting(key)
 
@@ -173,12 +208,13 @@ local function settled(key, ctx, waiting)
   if member.state == FleetMember.STATE.working or member.state == FleetMember.STATE.queued then return nil end
 
   return {
+    _session = session,
     session = key,
     state = member.state,
     model = member.model,
     cost = member.cost,
     ask = member.ask,
-    result = member.reply,
+    result = replies(session, ctx.caller) or member.reply,
     error = member.error,
   }
 end
@@ -214,6 +250,11 @@ local function session_wait(args, ctx)
   end
 
   if caller then caller.awaiting_until = nil end
+
+  for _, done in ipairs(ready) do
+    mark_read(done._session, ctx.caller)
+    done._session = nil
+  end
 
   return {
     sessions = ready,
