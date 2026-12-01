@@ -1,0 +1,138 @@
+local Timer = require('core.Timer')
+local console = require('core.console')
+local motion = require('ui.design.motion')
+local Notification = require('ui.notifier.Notification')
+
+local notifier = {}
+
+notifier.DEFAULTS = {
+  timeout_ms = 4000,
+  width = 52,
+  max_visible = 4,
+  in_ms = motion.DURATION.fast,
+  out_ms = motion.DURATION.moderate,
+  reduced = function()
+    return false
+  end,
+}
+
+notifier.config = vim.tbl_extend('force', {}, notifier.DEFAULTS)
+
+local stack, original, last, next_id = nil, nil, nil, 0
+local by_key = {}
+
+local function current_stack()
+  stack = stack or require('ui.notifier.Stack')(notifier.config)
+
+  return stack
+end
+
+local function echo(item)
+  local head = item.title and (item.title .. ': ') or ''
+
+  console.echo({ { head .. item.message, item:style().echo } })
+end
+
+local function visible(item)
+  return item ~= nil and stack ~= nil and stack:has(item.id)
+end
+
+function notifier.configure(opts)
+  for key, value in pairs(opts or {}) do
+    notifier.config[key] = value
+  end
+
+  return notifier
+end
+
+function notifier.notify(message, level, opts)
+  if Timer.fast() then
+    Timer.schedule(function()
+      notifier.notify(message, level, opts)
+    end)
+
+    return
+  end
+
+  opts = type(opts) == 'table' and opts or {}
+  level = Notification.level_of(level)
+
+  if not level then return end
+
+  local key = opts.id ~= nil and tostring(opts.id) or nil
+  local fields = {
+    message = Notification.text_of(message),
+    level = level,
+    title = type(opts.title) == 'string' and opts.title ~= '' and opts.title or nil,
+    icon = type(opts.icon) == 'string' and opts.icon ~= '' and opts.icon or nil,
+    key = key,
+    count = 1,
+    at = Timer.now(),
+    timeout = notifier.config.timeout_ms,
+  }
+  local replaced = key and by_key[key]
+
+  if visible(replaced) then
+    fields.id = replaced.id
+  elseif not key and visible(last) and Notification.same(fields, last) then
+    fields.id, fields.count = last.id, last.count + 1
+  else
+    next_id = next_id + 1
+    fields.id = next_id
+  end
+
+  local item = Notification(fields)
+
+  last = item
+
+  if key then by_key[key] = item end
+
+  local ok = pcall(function()
+    current_stack():show(item)
+  end)
+
+  if not ok then echo(item) end
+
+  return item.id
+end
+
+function notifier.dismiss(id)
+  if stack then stack:dismiss(id) end
+end
+
+function notifier.dismiss_all()
+  if stack then stack:dismiss_all() end
+end
+
+function notifier.visible()
+  return stack and stack:visible() or {}
+end
+
+function notifier.setup(opts)
+  notifier.configure(opts)
+
+  if original then return notifier end
+
+  original = vim.notify
+  vim.notify = notifier.notify
+
+  return notifier
+end
+
+function notifier.uninstall()
+  if original then vim.notify = original end
+
+  original = nil
+
+  return notifier
+end
+
+function notifier.reset()
+  if stack then pcall(stack.dismiss_all, stack) end
+
+  stack, last, next_id, by_key = nil, nil, 0, {}
+
+  return notifier
+end
+
+return notifier

@@ -119,14 +119,6 @@ describe('harness.transcript.theme:', function()
 
       eq(false, flashes:scan({ { kind = 'tool', id = 't', start = 0, finished = 1000, status = 'completed' } }, 1000))
     end)
-
-    it('shows a toast at full strength at once, with no timer left running once it is gone', function()
-      local Toast = require('harness.ui.Toast')
-      local window = Toast.show('hi')
-
-      eq(12, window:get_option('winblend'))
-      Toast.dismiss()
-    end)
   end)
 
   it('pluralises counts', function()

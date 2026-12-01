@@ -1,5 +1,5 @@
+local notifier = require('ui.notifier')
 local WaitingNotice = require('harness.asks.WaitingNotice')
-local Toast = require('harness.ui.Toast')
 
 local eq = assert.are.same
 
@@ -18,14 +18,14 @@ describe('harness.asks.WaitingNotice:', function()
 
   before_each(function()
     shown = {}
-    original = Toast.show
-    Toast.show = function(message)
-      shown[#shown + 1] = message
+    original = notifier.notify
+    notifier.notify = function(message, level, opts)
+      shown[#shown + 1] = { message = message, level = level, opts = opts }
     end
   end)
 
   after_each(function()
-    Toast.show = original
+    notifier.notify = original
   end)
 
   it('says nothing when nothing is waiting', function()
@@ -38,14 +38,17 @@ describe('harness.asks.WaitingNotice:', function()
     WaitingNotice(session({ { title = 'Edit a.lua', kind = 'permission' } }), -1):announce()
 
     eq(1, #shown)
-    assert.truthy(shown[1]:find('h7', 1, true))
-    assert.truthy(shown[1]:find('waiting for permission', 1, true))
-    assert.truthy(shown[1]:find('Edit a.lua', 1, true))
+    eq('warn', shown[1].level)
+    eq('Harness', shown[1].opts.title)
+    assert.truthy(shown[1].opts.icon)
+    assert.truthy(shown[1].message:find('h7', 1, true))
+    assert.truthy(shown[1].message:find('waiting for permission', 1, true))
+    assert.truthy(shown[1].message:find('Edit a.lua', 1, true))
   end)
 
   it('asks for the answer when it is a question, and stays quiet when the transcript is in sight', function()
     WaitingNotice(session({ { title = 'Which database?', kind = 'elicitation' } }), -1):announce()
-    assert.truthy(shown[1]:find('waiting for your answer', 1, true))
+    assert.truthy(shown[1].message:find('waiting for your answer', 1, true))
 
     local bufnr = vim.api.nvim_get_current_buf()
 

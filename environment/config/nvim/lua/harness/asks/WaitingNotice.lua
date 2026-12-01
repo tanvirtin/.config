@@ -1,7 +1,7 @@
 local lazy = require('core.lazy')
 
+local notifier = lazy('ui.notifier')
 local Object = require('core.Object')
-local Toast = lazy('harness.ui.Toast')
 local display = lazy('harness.ui.display')
 local Window = require('core.editor.Window')
 local theme = lazy('harness.transcript.theme')
@@ -38,9 +38,10 @@ function WaitingNotice:announce()
   local what = waiting[1].title or waiting[1].tool or 'a tool'
   local why = waiting[1].kind == ASK.elicitation and 'waiting for your answer' or 'waiting for permission'
 
-  Toast.show(
-    string.format('Harness %s: %s: %s', self.session.key, why, what),
-    { icon = theme.WAITING_ICON[1]:gsub('%s+$', '') }
+  notifier.notify(
+    string.format('%s: %s: %s', self.session.key, why, what),
+    'warn',
+    { title = 'Harness', icon = theme.WAITING_ICON[1]:gsub('%s+$', '') }
   )
 end
 

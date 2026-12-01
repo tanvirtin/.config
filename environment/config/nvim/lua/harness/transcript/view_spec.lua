@@ -521,28 +521,28 @@ describe('harness.transcript.view:', function()
     end)
 
     it('tells you a session is waiting for permission only when its transcript is out of sight', function()
-      local Toast = require('harness.ui.Toast')
+      local notifier = require('ui.notifier')
+      local original = notifier.notify
+      local shown = {}
+
+      notifier.notify = function(message, level, opts)
+        shown[#shown + 1] = { message = message, level = level, opts = opts }
+      end
+
       local buf = transcript.open(session)
 
       session._pending[{ tool = 'Edit', id = 't1', title = 'Edit a.lua' }] = true
       transcript.announce_waiting(session, buf)
-      eq(false, Toast.visible())
+      eq({}, shown)
 
       vim.cmd('enew')
       transcript.announce_waiting(session, buf)
 
-      eq(true, Toast.visible())
-
-      local shown = {}
-
-      for _, win in ipairs(vim.api.nvim_list_wins()) do
-        if vim.api.nvim_win_get_config(win).relative == 'editor' then
-          shown[#shown + 1] = table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false))
-        end
-      end
-
-      Toast.dismiss()
-      assert.is_truthy(shown[1]:find(': waiting for permission: Edit a.lua', 1, true))
+      notifier.notify = original
+      eq(1, #shown)
+      eq('warn', shown[1].level)
+      eq('Harness', shown[1].opts.title)
+      eq(session.key .. ': waiting for permission: Edit a.lua', shown[1].message)
       session._pending = {}
     end)
 
