@@ -143,7 +143,6 @@ map('n', '<leader>sc', '<Cmd>lua require("core.editor.selection").clear()<CR>', 
 
 map('n', '<leader>.', '<Cmd>lua require("harness").switch()<CR>', { desc = 'Sessions' })
 
-
 map('n', '<leader>an', function()
   require('harness').new({ choose = true })
 end, { desc = 'New session, choosing the agent' })
