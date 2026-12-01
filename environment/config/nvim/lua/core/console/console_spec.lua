@@ -170,4 +170,34 @@ describe('console:', function()
       assert.are.same({ 'a' }, asked)
     end)
   end)
+
+  describe('echo', function()
+    it('writes highlighted chunks to the message history', function()
+      local echoed
+      local echo = vim.api.nvim_echo
+
+      vim.api.nvim_echo = function(chunks, history)
+        echoed = { chunks, history }
+      end
+
+      console.echo({ { 'disk full', 'ErrorMsg' } })
+      vim.api.nvim_echo = echo
+
+      assert.are.same({ { { 'disk full', 'ErrorMsg' } }, true }, echoed)
+    end)
+
+    it('never raises when Neovim refuses the echo', function()
+      local echo = vim.api.nvim_echo
+
+      vim.api.nvim_echo = function()
+        error('refused')
+      end
+
+      local ok = pcall(console.echo, { { 'x' } })
+
+      vim.api.nvim_echo = echo
+
+      assert.is_true(ok)
+    end)
+  end)
 end)

@@ -79,4 +79,19 @@ describe('core.Timer:', function()
       return ran
     end, 5))
   end)
+
+  it('says whether it runs inside a fast event, where the API is off limits', function()
+    assert.is_false(Timer.fast())
+
+    local fast
+
+    vim.uv.new_timer():start(0, 0, function()
+      fast = Timer.fast()
+    end)
+
+    assert.is_true(vim.wait(200, function()
+      return fast ~= nil
+    end, 5))
+    assert.is_true(fast)
+  end)
 end)

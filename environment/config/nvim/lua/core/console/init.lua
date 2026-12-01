@@ -58,6 +58,10 @@ end)
 
 console.LEVEL = { info = vim.log.levels.INFO, warn = vim.log.levels.WARN, error = vim.log.levels.ERROR }
 
+function console.echo(chunks, history)
+  return pcall(vim.api.nvim_echo, chunks, history ~= false, {})
+end
+
 function console.notify(msg, level)
   vim.schedule(function()
     vim.notify(msg, console.LEVEL[level or 'info'])

@@ -60,6 +60,10 @@ function Timer.defer(ms, callback)
   vim.defer_fn(callback, ms)
 end
 
+function Timer.fast()
+  return vim.in_fast_event()
+end
+
 function Timer.schedule(callback)
   vim.schedule(callback)
 end

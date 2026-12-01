@@ -49,6 +49,10 @@ function Window.screen_width()
   return vim.o.columns
 end
 
+function Window.command_rows()
+  return vim.o.cmdheight
+end
+
 function Window.split_rows()
   local status = vim.o.laststatus
 

@@ -664,4 +664,12 @@ describe('Window:', function()
       eq(false, win:is_visible())
     end)
   end)
+
+  it('reports the rows the command line takes', function()
+    local height = vim.o.cmdheight
+
+    vim.o.cmdheight = 2
+    assert.are.same(2, Window.command_rows())
+    vim.o.cmdheight = height
+  end)
 end)
