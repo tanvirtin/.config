@@ -255,14 +255,14 @@ function Presence:chunks(now)
     if notes > 0 then add(Presence.notes(notes), 'UiAccent') end
     if elapsed then add(glyph.SEPARATOR .. elapsed, 'UiMuted') end
 
-    add(glyph.SEPARATOR .. '<leader>as chat', 'UiMuted')
+    add(glyph.SEPARATOR .. '<leader>. chat', 'UiMuted')
 
     return line
   end
 
   if self.phase == 'failed' then
     add(glyph.STATUS.failed .. ' failed', 'UiError')
-    add(glyph.SEPARATOR .. '<leader>as chat', 'UiMuted')
+    add(glyph.SEPARATOR .. '<leader>. chat', 'UiMuted')
 
     return line
   end

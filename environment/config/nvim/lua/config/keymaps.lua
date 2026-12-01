@@ -117,7 +117,6 @@ map('n', '<leader>gf', '<Cmd>VGit diff --buffer<CR>', { desc = 'Diff buffer' })
 map('n', '<leader>gh', '<Cmd>VGit log<CR>', { desc = 'Log' })
 map('n', '<leader>gd', '<Cmd>VGit status<CR>', { desc = 'Status' })
 map('n', '<leader>gls', '<Cmd>VGit diff --staged<CR>', { desc = 'Diff staged' })
-map('n', '<leader>gt', '<Cmd>VGit status<CR>', { desc = 'Status' })
 
 map('n', '<leader>gg', '<Cmd>VGit toggle_live_blame<CR>', { desc = 'Toggle live blame' })
 map('n', '<leader>gG', '<Cmd>VGit toggle_live_gutter<CR>', { desc = 'Toggle live gutter' })
@@ -144,7 +143,6 @@ map('n', '<leader>sc', '<Cmd>lua require("core.editor.selection").clear()<CR>', 
 
 map('n', '<leader>.', '<Cmd>lua require("harness").switch()<CR>', { desc = 'Sessions' })
 
-map('n', '<leader>as', '<Cmd>lua require("harness").switch()<CR>', { desc = 'Sessions' })
 
 map('n', '<leader>an', function()
   require('harness').new({ choose = true })

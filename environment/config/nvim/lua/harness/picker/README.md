@@ -4,7 +4,7 @@ The session picker is the swarm control center: one list of the live agent sessi
 
 ## Opening it
 
-- `<leader>.` or `<leader>as` runs `require("harness").switch()`.
+- `<leader>.` runs `require("harness").switch()`.
 - `:Harness` with no arguments does the same.
 - The status line opens it when it cannot choose a single session for you.
 

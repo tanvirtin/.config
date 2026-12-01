@@ -241,7 +241,7 @@ describe('harness.presence:', function()
       assert.is_truthy(text():find('✓', 1, true))
       assert.is_truthy(text():find('It is used in two places.', 1, true))
       assert.is_nil(text():find('One is a spec', 1, true))
-      assert.is_truthy(text():find('<leader>as chat', 1, true))
+      assert.is_truthy(text():find('<leader>. chat', 1, true))
     end)
 
     it('should say done when the agent said nothing', function()
