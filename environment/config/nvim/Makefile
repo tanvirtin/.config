@@ -1,4 +1,4 @@
-.PHONY: look sim test test-filter test-file bench bench-check coverage lint format format-check fix-requires check ci install-deps clean
+.PHONY: look sim test test-filter test-file bench bench-picker bench-check coverage lint format format-check fix-requires check ci install-deps clean
 
 LUA_VERSION ?= 5.1
 
@@ -25,6 +25,9 @@ test-file:
 
 bench:
 	nvim --headless -c 'luafile bench/harness.lua'
+
+bench-picker:
+	nvim --headless -c 'luafile bench/picker_preview.lua'
 
 bench-check:
 	@test -n "$(BENCH_BUDGET_MS)" || (echo "set BENCH_BUDGET_MS to a millisecond budget" && exit 1)

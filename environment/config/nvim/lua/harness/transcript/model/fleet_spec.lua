@@ -3,7 +3,7 @@ local Block = require('harness.transcript.model.Block')
 
 local eq = assert.are.same
 
-describe('harness.transcript.model.fleet', function()
+describe('harness.transcript.model.fleet:', function()
   local function call(verb, id, fields)
     return Block.make(
       Block.KIND.tool,

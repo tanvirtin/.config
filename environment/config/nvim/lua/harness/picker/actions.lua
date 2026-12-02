@@ -10,6 +10,7 @@ local display = lazy('harness.ui.display')
 local confirm = lazy('harness.settings.sessions')
 local transcript = lazy('harness.transcript.view')
 local stored_cache = require('harness.picker.stored_cache')
+local StoredSession = require('harness.picker.StoredSession')
 
 local actions = {}
 
@@ -45,7 +46,8 @@ function actions:_load_stored()
 
         for _, entry in ipairs(listed or {}) do
           if not entry.session then
-            fresh[#fresh + 1] = { id = entry.id, title = entry.title, updated_at = entry.updated_at, agent = name }
+            fresh[#fresh + 1] =
+              StoredSession({ id = entry.id, title = entry.title, updated_at = entry.updated_at, agent = name })
           end
         end
 

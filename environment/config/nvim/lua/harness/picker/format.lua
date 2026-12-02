@@ -35,28 +35,10 @@ local function state_of(session)
   return 'idle', 'UiMuted'
 end
 
-local function turns_of(session)
-  local total = 0
-
-  for _, event in ipairs(session.history) do
-    if event.kind == EVENT.prompt and not event.steered then total = total + 1 end
-  end
-
-  return total
-end
-
-local function usage_of(session)
-  for i = #session.history, 1, -1 do
-    if session.history[i].kind == EVENT.usage then return session.history[i] end
-  end
-end
-
 format.one_line = one_line
 format.shorten = shorten
 format.home = home
 format.state_of = state_of
 format.ago = text.ago
-format.turns_of = turns_of
-format.usage_of = usage_of
 
 return format

@@ -72,6 +72,7 @@ function Session:constructor(opts)
     _tools = {},
     _turn = nil,
     _instructed = nil,
+    _send_next = nil,
     auto_edits = nil,
     turn_ended = nil,
     edits = EditLog(opts.file_lines or lines_in(opts.dir)),

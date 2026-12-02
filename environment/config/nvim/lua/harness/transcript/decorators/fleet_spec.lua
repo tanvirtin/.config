@@ -92,7 +92,7 @@ local function live_snapshot(h2_started)
   }
 end
 
-describe('harness.transcript.decorators.fleet', function()
+describe('harness.transcript.decorators.fleet:', function()
   local original
 
   before_each(function()

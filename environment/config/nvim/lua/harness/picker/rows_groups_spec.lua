@@ -36,7 +36,7 @@ local function open()
   return picker
 end
 
-describe('harness.picker recent groups:', function()
+describe('harness.picker.rows:', function()
   local fake, original, agent_names, listed
 
   local function list_lines(picker)

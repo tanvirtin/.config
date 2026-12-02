@@ -2,7 +2,7 @@ local FleetMember = require('harness.transcript.model.FleetMember')
 
 local eq = assert.are.same
 
-describe('harness.transcript.model.FleetMember', function()
+describe('harness.transcript.model.FleetMember:', function()
   local PROMPT = { kind = 'prompt', text = 'go' }
   local STOP = { kind = 'stop', reason = 'end_turn' }
 

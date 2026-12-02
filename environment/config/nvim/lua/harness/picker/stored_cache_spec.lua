@@ -34,7 +34,7 @@ local function rows_text(picker)
   return table.concat(picker._body.elements.list:get_lines(), '\n')
 end
 
-describe('harness.picker stored cache:', function()
+describe('harness.picker.stored_cache:', function()
   local fake, agent_names, requests
 
   local function answer(index, sessions)
