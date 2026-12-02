@@ -38,12 +38,15 @@ describe('utils.date:', function()
   end)
 
   describe('age', function()
+    local time = os.time
+
     before_each(function()
-      os.time = mock(os.time, true)
+      os.time = mock(time, true)
     end)
 
     after_each(function()
       mock.revert(os.time)
+      os.time = time
     end)
 
     it('should handle a single second', function()
