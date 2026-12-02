@@ -407,6 +407,8 @@ function TranscriptView:write(history, state)
     end
   end
 
+  vim.list_extend(list, BlockBuilder.queued(state.queue))
+
   self.document:write(list, state)
   self:fold_fleets(state)
 end

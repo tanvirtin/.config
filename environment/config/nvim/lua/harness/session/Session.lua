@@ -217,8 +217,10 @@ function Session:prompt(text, context, opts)
     if not err and instruct then self._instructed = true end
 
     local turn = self._turn
+    local send_next = self._send_next
 
     self._turn = nil
+    self._send_next = nil
     self:steering():settle()
 
     if self:running() then self:_to(Session.STATE.idle) end
@@ -240,7 +242,7 @@ function Session:prompt(text, context, opts)
     self:_look_up_title()
     self:_note_unasked()
 
-    if reason ~= events.STOP_REASON.cancelled and self.prompts:size() > 0 then
+    if (reason ~= events.STOP_REASON.cancelled or send_next) and self.prompts:size() > 0 then
       Timer.defer(0, function()
         self.prompts:drain()
       end)
@@ -474,6 +476,24 @@ function Session:_return_queued(reason)
   if #returned > 0 then self:_notify({ kind = events.NOTICE.returned, texts = returned, reason = reason }) end
 
   return returned
+end
+
+function Session:send_now(slot)
+  if self.state == Session.STATE.closed then return nil, 'this session is closed' end
+  if not self.prompts:promote(slot) then return nil, 'nothing is queued there' end
+
+  if not self:running() then
+    self.prompts:drain()
+
+    return true
+  end
+
+  self._send_next = true
+  self.elicitations:cancel_all()
+  self.connection:cancel(self.id)
+  self.permissions:cancel_all()
+
+  return true
 end
 
 function Session:cancel()

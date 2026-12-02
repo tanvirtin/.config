@@ -9,7 +9,6 @@ return Config({
   margin_screens = 2,
   preview_lines = 3,
   output_max = 200,
-  queue_preview = 120,
   request_preview = 80,
   live_turns = 50,
   diff_context = 3,

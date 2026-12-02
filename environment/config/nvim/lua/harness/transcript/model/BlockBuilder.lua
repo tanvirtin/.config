@@ -7,6 +7,7 @@ local theme = require('harness.transcript.theme')
 local keymaps = require('harness.settings.keymaps')
 local Block = require('harness.transcript.model.Block')
 local fleet = require('harness.transcript.model.fleet')
+local block_text = require('harness.transcript.model.block_text')
 local TurnBuilder = require('harness.transcript.model.TurnBuilder')
 
 local BlockBuilder = Object:extend()
@@ -314,6 +315,16 @@ function BlockBuilder:run(history, title)
   end
 
   return BlockBuilder.frame(BlockBuilder.tighten(list))
+end
+
+function BlockBuilder.queued(texts)
+  local out = {}
+
+  for slot, text in ipairs(texts or {}) do
+    out[#out + 1] = Block.make(Block.KIND.queued, block_text.quoted(vim.trim(text)), { slot = slot, text = text })
+  end
+
+  return out
 end
 
 function BlockBuilder.build(history, title, opts)

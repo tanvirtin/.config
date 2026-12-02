@@ -16,6 +16,7 @@ decorators.KIND = {
   [Block.KIND.note] = require('harness.transcript.decorators.note'),
   [Block.KIND.plan] = require('harness.transcript.decorators.plan'),
   [Block.KIND.fleet] = require('harness.transcript.decorators.fleet'),
+  [Block.KIND.queued] = require('harness.transcript.decorators.queued'),
 }
 
 decorators.nesting = require('harness.transcript.decorators.nesting')

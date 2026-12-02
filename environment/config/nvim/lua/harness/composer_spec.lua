@@ -1861,28 +1861,16 @@ describe('harness.composer:', function()
       eq({ 'next question' }, session:queued())
 
       local buf = transcript.buffer_of(session)
-      local Document = require('harness.transcript.view.Document')
 
       local function shown()
-        local text = {}
-
-        for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, Document.STATUS_NAMESPACE, 0, -1, { details = true })) do
-          for _, line in ipairs(mark[4].virt_lines or {}) do
-            for _, chunk in ipairs(line) do
-              text[#text + 1] = chunk[1]
-            end
-            text[#text + 1] = '\n'
-          end
-        end
-
-        return table.concat(text)
+        return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
       end
 
       vim.wait(500, function()
-        return shown():find('queued next question', 1, true) ~= nil
+        return shown():find('> next question', 1, true) ~= nil
       end)
 
-      assert.is_truthy(shown():find('queued next question', 1, true))
+      assert.is_truthy(shown():find('> next question', 1, true))
 
       fake:push(jsonrpc.result(prompt_ids[1], { stopReason = 'end_turn' }))
       vim.wait(1000, function()
@@ -1891,6 +1879,34 @@ describe('harness.composer:', function()
 
       eq({ 'long running', 'next question' }, prompts(fake))
       eq({}, session:queued())
+    end)
+
+    it('sends a queued message now on <CR> over it, interrupting the turn and keeping the rest queued', function()
+      session:enqueue('later one')
+      session:enqueue('urgent one')
+
+      local buf = transcript.buffer_of(session)
+      local row
+
+      vim.wait(500, function()
+        for i, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+          if line == '> urgent one' then row = i end
+        end
+
+        return row ~= nil
+      end)
+
+      vim.api.nvim_set_current_win(vim.fn.bufwinid(buf))
+      vim.api.nvim_win_set_cursor(0, { row, 0 })
+      press('<CR>')
+
+      vim.wait(1000, function()
+        return #prompt_ids == 2
+      end)
+
+      eq('s1', fake:sent_method('session/cancel').params.sessionId)
+      eq({ 'long running', 'urgent one' }, prompts(fake))
+      eq({ 'later one' }, session:queued())
     end)
 
     it('interrupts on <C-c>, moving queued messages back into the composer', function()

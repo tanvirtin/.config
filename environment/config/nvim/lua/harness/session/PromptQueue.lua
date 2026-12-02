@@ -71,6 +71,18 @@ function PromptQueue:drain()
   end
 end
 
+function PromptQueue:promote(slot)
+  local item = self.items[slot]
+
+  if not item then return false end
+
+  table.remove(self.items, slot)
+  table.insert(self.items, 1, item)
+  self:_changed()
+
+  return true
+end
+
 function PromptQueue:enqueue(text, context, opts)
   self.items[#self.items + 1] = self:_item(text, context, opts)
   self:_changed()

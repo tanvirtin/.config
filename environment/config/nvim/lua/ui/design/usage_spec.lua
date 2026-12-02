@@ -61,6 +61,7 @@ local OVERLAY_ALLOWED = {
   ['lua/harness/transcript/decorators/nesting.lua'] = 'draws a still rail over its own indent, not an effect',
   ['lua/harness/transcript/decorators/diff.lua'] = 'draws still word marks and gutter voids, not an effect',
   ['lua/harness/transcript/decorators/prompt.lua'] = 'draws the still prompt bar over its own marker',
+  ['lua/harness/transcript/decorators/queued.lua'] = 'draws the still queued bar over its own marker',
   ['lua/harness/transcript/decorators/stop.lua'] = 'draws the still turn rule over its concealed line',
   ['lua/harness/transcript/model/content/table.lua'] = 'draws still table rows over their concealed source',
 }

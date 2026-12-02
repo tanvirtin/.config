@@ -108,10 +108,20 @@ function commands.open_member(view, member)
   return true
 end
 
+function commands.send_queued(view, block)
+  local ok, err = view.session:send_now(block.slot)
+
+  if not ok then notice.info('Harness: ' .. tostring(err)) end
+
+  return true
+end
+
 function commands.activate(view)
   local window = Window.get_current()
   local row = window:get_cursor()[1]
   local at = view.document:block_at(row - 1)
+
+  if at and at.kind == Block.KIND.queued then return commands.send_queued(view, at) end
 
   if at and at.kind == Block.KIND.fleet then
     if row > at.start + 1 and not window:fold_closed(row) then

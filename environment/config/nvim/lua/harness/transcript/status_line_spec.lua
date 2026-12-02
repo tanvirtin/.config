@@ -23,18 +23,15 @@ describe('harness.transcript.status_line:', function()
     assert.is_nil(status_line.lines({ running = false }))
   end)
 
-  it('lists queued prompts by their first line when idle', function()
-    local lines = status_line.lines({ running = false, queue = { '  next thing\nmore' } })
-
-    eq(2, #lines)
-    eq('  ' .. theme.QUEUE_ICON[1] .. 'queued next thing', text(lines[2]))
+  it('leaves queued prompts to the transcript, which lists them as blocks', function()
+    assert.is_nil(status_line.lines({ running = false, queue = { '  next thing\nmore' } }))
   end)
 
   it('says a queued message is waiting for a free turn when the session is held', function()
     local lines = status_line.lines({ running = false, held = true, queue = { 'next' } })
 
     eq(theme.WAITING_ICON[1] .. 'waiting for a free turn: other sessions are running (max_running)', text(lines[2]))
-    eq('  ' .. theme.QUEUE_ICON[1] .. 'queued next', text(lines[3]))
+    eq(2, #lines)
   end)
 
   it('shows the working animation, then the elapsed time while working', function()
@@ -51,12 +48,11 @@ describe('harness.transcript.status_line:', function()
     eq({ glyph.STATUS.current, 'UiBreathRunning2' }, second[2][2])
   end)
 
-  it('says a session is loading while the agent replays it, above prompts waiting for it', function()
+  it('says a session is loading while the agent replays it', function()
     local lines = status_line.lines({ running = false, loading = true, queue = { 'next' } })
 
-    eq(3, #lines)
+    eq(2, #lines)
     eq('⡇ loading · the agent is replaying this session', text(lines[2]))
-    eq('  ' .. theme.QUEUE_ICON[1] .. 'queued next', text(lines[3]))
   end)
 
   it('shows no static under the loading line while motion is reduced', function()
@@ -83,7 +79,7 @@ describe('harness.transcript.status_line:', function()
     eq('▎' .. theme.WAITING_ICON[1] .. 'Allow Bash ls?  (+1 more)', text(lines[2]))
     eq('▎  1 Allow once', text(lines[3]))
     eq('▎  <C-c> interrupt', text(lines[4]))
-    eq(5, #lines)
+    eq(4, #lines)
   end)
 
   it('draws a permission as a warn card: a rail, a surface behind every chunk and rows padded to the width', function()
@@ -153,8 +149,8 @@ describe('harness.transcript.status_line:', function()
       status_line.unregister('background')
     end)
 
-    it('runs in order: closing, ask, replay, sub-agents, held, working, queue', function()
-      eq({ 'closing', 'ask', 'loading', 'subagents', 'held', 'working', 'queue' }, ids())
+    it('runs in order: closing, ask, replay, sub-agents, held, working', function()
+      eq({ 'closing', 'ask', 'loading', 'subagents', 'held', 'working' }, ids())
     end)
 
     it('takes a new line from one registered section, without touching the others', function()
@@ -373,7 +369,6 @@ describe('harness.transcript.status_line:', function()
         '▎  https://x',
         '▎  1 Open in the browser',
         '▎  0 decline   <C-c> interrupt',
-        '  ' .. theme.QUEUE_ICON[1] .. 'queued later',
       }, texts(status_line.lines({ running = false, asks = { prompt }, queue = { 'later' } })))
     end)
   end)
@@ -387,9 +382,8 @@ describe('harness.transcript.status_line:', function()
   it('says subagents are still working after the turn ended', function()
     local lines = status_line.lines({ running = false, active = { a = true, b = true }, queue = { 'next' } }, 0)
 
-    eq(3, #lines)
+    eq(2, #lines)
     assert.truthy(text(lines[2]):find('2 subagents still working', 1, true))
-    eq('  ' .. theme.QUEUE_ICON[1] .. 'queued next', text(lines[3]))
   end)
 
   it('crossfades the label through the fade ramp when work turns to waiting, then settles', function()

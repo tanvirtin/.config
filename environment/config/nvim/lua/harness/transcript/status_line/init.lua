@@ -41,7 +41,7 @@ function status_line.sections()
   return vim.list_slice(sections)
 end
 
-for _, section in ipairs({ closing, ask, replay, subagents, queue.held, working, queue }) do
+for _, section in ipairs({ closing, ask, replay, subagents, queue.held, working }) do
   status_line.register(section)
 end
 

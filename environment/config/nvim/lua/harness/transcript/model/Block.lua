@@ -14,6 +14,7 @@ local KIND = dataclass.enum({
   'note',
   'stop',
   'fleet',
+  'queued',
 })
 
 local STRING, NUMBER, BOOLEAN, TABLE =
@@ -78,6 +79,7 @@ Block = dataclass.define('Block', {
   input = TABLE,
   members = TABLE,
   digest = STRING,
+  slot = NUMBER,
 })
 
 Block.KIND = KIND
