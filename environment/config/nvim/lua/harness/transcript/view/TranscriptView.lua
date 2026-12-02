@@ -212,11 +212,11 @@ function TranscriptView.active_subagents(session)
   return active
 end
 
-function TranscriptView.fleet_of(session, blocks, now)
+function TranscriptView.fleet_of(session, blocks)
   local snapshot = {}
 
   for _, child in ipairs(client.sessions(session.dir)) do
-    if child.parent == session.key and child ~= session then snapshot[child.key] = FleetMember.of(child, now) end
+    if child.parent == session.key and child ~= session then snapshot[child.key] = FleetMember.of(child) end
   end
 
   for _, block in ipairs(blocks or {}) do
@@ -226,7 +226,7 @@ function TranscriptView.fleet_of(session, blocks, now)
           local child = client.session(member.key)
 
           if child then
-            snapshot[member.key] = FleetMember.of(child, now)
+            snapshot[member.key] = FleetMember.of(child)
           elseif client.starting(member.key) == true then
             snapshot[member.key] = FleetMember.starting(member.key)
           end
@@ -255,7 +255,7 @@ end
 
 function TranscriptView:active_now()
   local blocks = self.document.blocks
-  local snapshot = TranscriptView.fleet_of(self.session, blocks, Timer.now())
+  local snapshot = TranscriptView.fleet_of(self.session, blocks)
 
   return TranscriptView.fleet_active(blocks, snapshot, TranscriptView.active_subagents(self.session)), snapshot
 end

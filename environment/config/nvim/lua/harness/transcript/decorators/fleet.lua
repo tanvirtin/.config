@@ -11,7 +11,6 @@ local fleet = {}
 fleet.KEY_WIDTH = 4
 fleet.AGENT_WIDTH = 9
 fleet.MODEL_WIDTH = 12
-fleet.SPARK = { '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█' }
 
 fleet.WORDS = {
   [STATE.starting] = 'starting',
@@ -48,26 +47,6 @@ local function icon_of(member, key, ctx)
   if state == STATE.cancelled then return { theme.TOOL_ICONS.failed[1], 'UiMuted' } end
 
   return theme.IDLE_ICON
-end
-
-local function spark(activity)
-  if not activity then return nil end
-
-  local top = 0
-
-  for _, n in ipairs(activity) do
-    top = math.max(top, n)
-  end
-
-  if top == 0 then return nil end
-
-  local out = {}
-
-  for _, n in ipairs(activity) do
-    out[#out + 1] = n == 0 and ' ' or fleet.SPARK[math.max(1, math.ceil(n / top * #fleet.SPARK))]
-  end
-
-  return table.concat(out)
 end
 
 local function cost_text(cost)
@@ -195,13 +174,11 @@ local function member_row(block, index, ctx, out)
   vim.list_extend(head, body)
 
   local tail = {}
-  local line = spark(member and member.activity)
   local cost = cost_text(member and member.cost)
   local took = duration(member, ctx)
 
-  if line then tail[#tail + 1] = { line, 'UiAccent' } end
-  if cost then tail[#tail + 1] = { (#tail > 0 and '  ' or '') .. cost, 'UiMuted' } end
-  if took then tail[#tail + 1] = { (#tail > 0 and '  ' or '') .. took, 'UiMuted' } end
+  if cost then tail[#tail + 1] = { cost, 'UiMuted' } end
+  if took then tail[#tail + 1] = { (cost and '  ' or '') .. took, 'UiMuted' } end
 
   local row = block.start + index
 

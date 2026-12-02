@@ -8,7 +8,7 @@ local K = events.KIND
 local STATE =
   dataclass.enum({ 'starting', 'queued', 'idle', 'working', 'waiting', 'done', 'failed', 'cancelled', 'gone' })
 
-local STRING, NUMBER, TABLE = { type = 'string' }, { type = 'number' }, { type = 'table' }
+local STRING, NUMBER = { type = 'string' }, { type = 'number' }
 
 local FleetMember = dataclass.define('FleetMember', {
   key = { type = 'string', required = true },
@@ -23,7 +23,6 @@ local FleetMember = dataclass.define('FleetMember', {
   cost = NUMBER,
   started = NUMBER,
   finished = NUMBER,
-  activity = TABLE,
   digest = STRING,
 })
 
@@ -32,10 +31,6 @@ FleetMember.STATE = STATE
 FleetMember.LIVE = { [STATE.starting] = true, [STATE.queued] = true, [STATE.working] = true, [STATE.waiting] = true }
 
 FleetMember.SETTLED = { [STATE.done] = true, [STATE.failed] = true, [STATE.cancelled] = true }
-
-FleetMember.BUCKETS = 6
-
-FleetMember.BUCKET_MS = 2000
 
 FleetMember.RESULT_WIDTH = 60
 
@@ -107,34 +102,6 @@ local function state_of(session, found)
   return STATE.idle
 end
 
-local function activity(history, times, now)
-  local buckets = {}
-
-  for b = 1, FleetMember.BUCKETS do
-    buckets[b] = 0
-  end
-
-  if not now then return buckets end
-
-  local span = FleetMember.BUCKETS * FleetMember.BUCKET_MS
-
-  for i = #history, 1, -1 do
-    local at = times[i]
-
-    if at and now - at >= span then break end
-
-    local event = history[i]
-
-    if at and event.kind == K.tool_call and not event.parent then
-      local b = FleetMember.BUCKETS - math.floor((now - at) / FleetMember.BUCKET_MS)
-
-      if b >= 1 then buckets[b] = buckets[b] + 1 end
-    end
-  end
-
-  return buckets
-end
-
 local function reply_of(session, found)
   local event = found.message and session.history[found.message]
   local text = event and event.text and vim.trim(event.text) or ''
@@ -166,7 +133,7 @@ local function model_of(session)
   return choice and (choice.name or choice.value) or nil
 end
 
-function FleetMember.of(session, now)
+function FleetMember.of(session)
   local history = session.history or {}
   local times = session.times or {}
   local found = scan(history)
@@ -188,7 +155,6 @@ function FleetMember.of(session, now)
     cost = usage_cost(session),
     started = found.prompt and times[found.prompt] or nil,
     finished = settled and found.stop and times[found.stop] or nil,
-    activity = FleetMember.LIVE[state] and activity(history, times, now) or nil,
   }
 
   member.digest = table.concat({

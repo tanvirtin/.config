@@ -78,7 +78,6 @@ local function live_snapshot(h2_started)
       tool = 'Read x.lua',
       cost = 0.004,
       started = h2_started or 1000,
-      activity = { 0, 1, 2, 0, 3, 1 },
       digest = 'x',
     }),
     h3 = FleetMember({
@@ -240,20 +239,10 @@ describe('harness.transcript.decorators.fleet', function()
     eq({ 'ended', 'UiMuted' }, { chunk_on(marks, 2, 'ended')[1], chunk_on(marks, 2, 'ended')[2] })
   end)
 
-  it('draws a sparkline, cost and duration on a member row with activity', function()
+  it('draws the cost and duration on a member row', function()
     local marks = run(fleet_block(), live_snapshot())
 
-    eq(' ▃▆ █▃  $0.004  4s', virt(tail_on(marks, 1).opts))
-  end)
-
-  it('omits the sparkline for a member without activity', function()
-    local snapshot = {
-      h2 = FleetMember({ key = 'h2', state = 'done', agent = 'claude', cost = 0.01, started = 1000, finished = 3000 }),
-      h3 = FleetMember({ key = 'h3', state = 'waiting', agent = 'codex', ask = 'Write', started = 1000 }),
-    }
-    local marks = run(fleet_block(), snapshot)
-
-    eq('$0.010  2s', virt(tail_on(marks, 1).opts))
+    eq('$0.004  4s', virt(tail_on(marks, 1).opts))
   end)
 
   it('shows a member row plainly from the moment it starts', function()

@@ -26,8 +26,8 @@ describe('harness.transcript.model.FleetMember', function()
     }, fields or {})
   end
 
-  local function of(fields, now)
-    return FleetMember.of(session(fields), now)
+  local function of(fields)
+    return FleetMember.of(session(fields))
   end
 
   local function running()
@@ -210,39 +210,6 @@ describe('harness.transcript.model.FleetMember', function()
     eq(5000, settled.finished)
     eq(1000, unsettled.started)
     assert.is_nil(unsettled.finished)
-  end)
-
-  it('counts tool calls per two second bucket over the last twelve seconds while live', function()
-    local history = {
-      tool_call('e', 'completed'),
-      PROMPT,
-      tool_call('a', 'completed'),
-      tool_call('b', 'completed'),
-      tool_call('c', 'completed'),
-      message('working'),
-      tool_call('d', 'completed'),
-    }
-    local times = { [1] = 6000, [2] = 7000, [3] = 9000, [4] = 17000, [5] = 19000, [6] = 19500, [7] = 19800 }
-
-    eq({ 1, 0, 0, 0, 1, 2 }, of({ running = running, history = history, times = times }, 20000).activity)
-  end)
-
-  it('leaves the tool calls of subagents out of the activity', function()
-    local child = tool_call('c', 'completed')
-
-    child.parent = 'a'
-
-    eq(
-      { 0, 0, 0, 0, 0, 0 },
-      of({ running = running, history = { PROMPT, child }, times = { 19000, 19500 } }, 20000).activity
-    )
-  end)
-
-  it('has no activity once the session has settled or is idle', function()
-    local times = { [1] = 1000, [2] = 2000 }
-
-    assert.is_nil(of({ history = { PROMPT, STOP }, times = times }, 20000).activity)
-    assert.is_nil(of({ history = { message('hi') }, times = times }, 20000).activity)
   end)
 
   it('reports no result or tool for a settled turn with no message and no open call', function()
