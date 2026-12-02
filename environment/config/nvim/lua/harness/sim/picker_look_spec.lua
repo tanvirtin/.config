@@ -1,4 +1,5 @@
 local Look = require('ui.sim.Look')
+local Terminal = require('core.testing.Terminal')
 local Scene = require('harness.sim.picker_scene')
 
 local eq = assert.are.same
@@ -47,6 +48,8 @@ describe('harness.sim picker:', function()
   for _, look in ipairs(Scene.LOOKS) do
     for _, state in ipairs(Scene.STATES) do
       it('paints ' .. state.name .. ' cleanly in ' .. look.name, function()
+        if look.real and not Scene.live_config() then return pending(Terminal.NOT_LIVE) end
+
         terminal = Scene.boot(look)
         Scene.state(terminal, state.name)
 

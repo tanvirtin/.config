@@ -13,6 +13,14 @@ local function rgb(value)
   return string.format('#%06x', value)
 end
 
+Terminal.NOT_LIVE = 'this checkout is not the active Neovim config, so there is no real config to look at'
+
+function Terminal.live_config(root)
+  local config, checkout = vim.uv.fs_realpath(vim.fn.stdpath('config')), vim.uv.fs_realpath(root)
+
+  return config ~= nil and config == checkout
+end
+
 function Terminal.open(opts)
   opts = opts or {}
 

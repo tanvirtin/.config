@@ -27,6 +27,10 @@ Scene.STATES = {
   { name = 'loading', code = 'PICKER:_begin_loading({ id = \'stored-1\', title = \'an old session\' })' },
 }
 
+function Scene.live_config()
+  return Terminal.live_config(Scene.ROOT)
+end
+
 function Scene.open(look, size)
   size = size or {}
 

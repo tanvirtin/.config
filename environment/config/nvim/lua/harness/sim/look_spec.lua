@@ -287,6 +287,8 @@ describe('harness.sim look:', function()
 
   for _, look in ipairs(LOOKS) do
     it('shows nothing unreadable, mismatched, ragged or undefined in ' .. look.name, function()
+      if look.real and not Terminal.live_config(ROOT) then return pending(Terminal.NOT_LIVE) end
+
       terminal = boot(look)
 
       local report = {}
