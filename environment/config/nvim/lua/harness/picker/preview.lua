@@ -1,7 +1,9 @@
 local lazy = require('core.lazy')
 
 local Timer = lazy('core.Timer')
+local client = lazy('harness.client')
 local EVENT = require('harness.types.events').KIND
+local settings = lazy('harness.settings.transcript')
 local Block = lazy('harness.transcript.model.Block')
 local Document = lazy('harness.transcript.view.Document')
 local BlockBuilder = lazy('harness.transcript.model.BlockBuilder')
@@ -13,32 +15,11 @@ preview.PREVIEW_TURNS = 2
 
 preview.EMPTY = 'no turns yet'
 
-function preview.turns_of(session)
-  local total = 0
+function preview.has_turns(session)
+  local starts = client.turns(session.history, session.log and session.log.turns).starts
+  local event = session.history[starts[#starts]]
 
-  for _, event in ipairs(session.history) do
-    if event.kind == EVENT.prompt and not event.steered then total = total + 1 end
-  end
-
-  return total
-end
-
-function preview.preview_tail(session, turns)
-  local history, times = session.history, session.times
-  local from, seen = 1, 0
-
-  for i = #history, 1, -1 do
-    local event = history[i]
-
-    if event.kind == EVENT.prompt and not event.steered then
-      seen = seen + 1
-      from = i
-
-      if seen == turns then break end
-    end
-  end
-
-  return vim.list_slice(history, from), vim.list_slice(times or {}, from)
+  return event ~= nil and (event.kind == EVENT.prompt or event.kind == EVENT.user)
 end
 
 function preview:_preview_document(element)
@@ -52,6 +33,52 @@ function preview:_preview_document(element)
   return self._document
 end
 
+function preview:_watch_preview(session)
+  if self._watched == session then return end
+
+  self:_unwatch_preview()
+  self._watched = session
+  self._preview_cache = {}
+
+  if not session then return end
+
+  self._revision = 0
+  self._unwatch = session:subscribe(function()
+    self._revision = self._revision + 1
+    self:_schedule_preview()
+  end)
+end
+
+function preview:_unwatch_preview()
+  if self._unwatch then self._unwatch() end
+  if self._pacer then self._pacer:stop() end
+
+  self._unwatch, self._watched, self._revision, self._preview_scheduled = nil, nil, 0, false
+  self._preview_cache = nil
+end
+
+function preview:_schedule_preview()
+  if self._preview_scheduled then return end
+
+  self._preview_scheduled = true
+  self._pacer = self._pacer or Timer()
+
+  local function draw()
+    self._preview_scheduled = false
+
+    if self:is_open() then self:_draw_detail() end
+  end
+
+  local frame = math.max(settings:get('frame_ms'), (self._preview_cost or 0) * 2)
+  local wait = self._preview_at and frame - (Timer.now() - self._preview_at) or 0
+
+  if wait > 0 then
+    self._pacer:after(wait, draw)
+  else
+    Timer.schedule(draw)
+  end
+end
+
 function preview:_draw_preview()
   local body = self._body
   local element = body and body.elements.preview
@@ -60,6 +87,15 @@ function preview:_draw_preview()
 
   local row = self._filtered[self._selected]
   local session = row and row.session
+
+  self:_watch_preview(session)
+
+  if self._detail_drawn then
+    self._detail_drawn = nil
+    element:clear_extmark_highlights()
+    element:clear_extmark_texts()
+  end
+
   local document = self:_preview_document(element)
   local state = session
       and {
@@ -72,21 +108,18 @@ function preview:_draw_preview()
         owner = document,
       }
     or { running = false }
-  local key = session and table.concat({ session.key, #session.history, session.state, #state.waiting }, ':') or ''
+  local key = session
+      and table.concat({ session.key, self._revision, #session.history, session.state, #state.waiting }, ':')
+    or ''
 
   if key == self._previewed then return document:tick(state) end
 
   if not session or (self._previewed or ''):match('^[^:]*') ~= session.key then document:reset() end
 
   self._previewed = key
+  self._preview_at = Timer.now()
 
-  local history, times = {}, {}
-
-  if session then
-    history, times = preview.preview_tail(session, preview.PREVIEW_TURNS)
-  end
-
-  if not session or preview.turns_of(session) == 0 then
+  if not session or not preview.has_turns(session) then
     document:clear()
     element:clear_extmark_highlights()
     element:set_lines(session and { preview.EMPTY } or {})
@@ -101,21 +134,29 @@ function preview:_draw_preview()
     return
   end
 
+  local width = document:text_width()
+
+  if width ~= self._preview_width then
+    self._preview_width = width
+    self._preview_cache = {}
+  end
+
   local blocks = {}
 
-  if #history > 0 then
-    for _, block in
-      ipairs(BlockBuilder.build(history, nil, {
-        times = times,
-        dir = session.dir,
-        running = state.running,
-        waiting = state.waiting,
-        groups = true,
-        width = document:text_width(),
-      }))
-    do
-      if block.kind ~= Block.KIND.title then blocks[#blocks + 1] = block end
-    end
+  for _, block in
+    ipairs(BlockBuilder.build(session.history, nil, {
+      times = session.times,
+      dir = session.dir,
+      running = state.running,
+      waiting = state.waiting,
+      cache = self._preview_cache,
+      index = session.log and session.log.turns,
+      groups = true,
+      live_turns = preview.PREVIEW_TURNS,
+      width = width,
+    }))
+  do
+    if block.kind ~= Block.KIND.title and block.kind ~= Block.KIND.collapsed then blocks[#blocks + 1] = block end
   end
 
   document:write(blocks, state)
@@ -124,6 +165,8 @@ function preview:_draw_preview()
   local count = #element:get_lines()
 
   if count > 0 then element:set_cursor({ count, 0 }) end
+
+  self._preview_cost = Timer.now() - self._preview_at
 end
 
 return preview

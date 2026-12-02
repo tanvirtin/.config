@@ -22,7 +22,7 @@ A full-screen popup with four bands:
    - The list has **Live** and **Recent** sections. Live rows form a tree: a lead session, its child sessions, and its subagents. Fold markers hide a swarm. Rows sort by urgency: waiting, then unread, then running, then most recently seen.
    - Live rows show `STATE`, `MODEL`, `COST`, and `TIME` columns under `SESSION` when there is room. `TIME` is this turn's elapsed time; `—` means none.
    - **Recent** holds stored sessions that are not open. Picking one resumes it.
-   - The right pane stacks **detail** over **preview**. Detail shows the session key and title, with the state as a badge on the title line, then model, cost, elapsed time, `asks` when waiting, `now` when working, the last three mail threads, and lead/member counts. Preview shows the last two turns of the transcript, or `no turns yet`.
+   - The right pane is the live transcript of the selected session: its last two turns, streamed as they arrive, or `no turns yet`. On a stored session, an agent, or the `New session` row it describes that row instead.
 4. **Footer**: key hints for the current mode. Essential hints always stay; others drop as the window narrows. `<C-k>` shows every hint.
 
 ## What the states mean
@@ -37,8 +37,6 @@ The STATE column uses these words:
 | `needs you` | waiting for your answer       |
 | `done`      | finished, cancelled, or ended |
 | `failed`    | the turn failed               |
-
-The detail badge can also say `starting`, `cancelled`, or `ended`.
 
 ## Keys
 

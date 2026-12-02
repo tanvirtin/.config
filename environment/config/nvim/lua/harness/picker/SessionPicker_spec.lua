@@ -251,39 +251,6 @@ describe('harness.picker.SessionPicker:', function()
       assert.is_truthy(busy:steering():take()[1]:find('stop and run the specs', 1, true))
     end)
 
-    it('shows the latest word of each conversation a session has in its details', function()
-      local mail = require('harness.types.mail')
-      local lead = hub.start({ dir = '/w' }):wait()
-      local scout = hub.start({ dir = '/w' }):wait()
-
-      hub.send(scout, mail.wrap(lead.key, 'which spec is flaky?'))
-      settle(function()
-        return not scout:running() and #scout.history > 0
-      end)
-      vim.wait(20)
-      hub.send(lead, mail.wrap(scout.key, 'Following_spec, timing'))
-      settle(function()
-        return not lead:running() and #lead.history > 0
-      end)
-
-      local picker = open()
-
-      pick(picker, lead)
-      picker:_draw_detail()
-
-      local text = table.concat(picker._body.elements.detail:get_lines(), '\n')
-
-      assert.is_truthy(text:find(' mail\n ' .. scout.key .. ' ← Following_spec, timing', 1, true))
-      assert.is_nil(text:find('which spec is flaky?', 1, true))
-
-      pick(picker, scout)
-      picker:_draw_detail()
-
-      text = table.concat(picker._body.elements.detail:get_lines(), '\n')
-
-      assert.is_truthy(text:find(' mail\n ' .. lead.key .. ' → Following_spec, timing', 1, true))
-    end)
-
     it('leaves message mode on <Esc> without closing', function()
       hub.start({ dir = '/w' }):wait()
 
@@ -387,7 +354,125 @@ describe('harness.picker.SessionPicker:', function()
       eq(#element:get_lines(), element:get_cursor()[1])
     end)
 
-    it('empties when nothing live is selected', function()
+    it('streams a message as its chunks merge into one event, without waiting for a refresh', function()
+      local EVENT = require('harness.types.events').KIND
+      local session = hub.start({ dir = '/w' }):wait()
+
+      hub.send(session, 'first')
+      settle(function()
+        return not session:running()
+      end)
+
+      local picker = open()
+
+      pick(picker, session)
+      session:_emit({ kind = EVENT.message, text = 'streamed ' })
+      assert.is_true(vim.wait(500, function()
+        return preview_text(picker):find('streamed', 1, true) ~= nil
+      end, 5))
+
+      local count = #session.history
+
+      session:_emit({ kind = EVENT.message, text = 'and merged' })
+
+      eq(count, #session.history)
+      assert.is_true(vim.wait(500, function()
+        return preview_text(picker):find('streamed and merged', 1, true) ~= nil
+      end, 5))
+    end)
+
+    it('reuses the older turn from its cache while the last turn streams', function()
+      local EVENT = require('harness.types.events').KIND
+      local session = hub.start({ dir = '/w' }):wait()
+
+      for _, text in ipairs({ 'turn one', 'turn two', 'turn three' }) do
+        hub.send(session, text)
+        settle(function()
+          return not session:running()
+        end)
+      end
+
+      local picker = open()
+
+      pick(picker, session)
+
+      local starts = session.log.turns.starts
+      local cached = picker._preview_cache[starts[#starts - 1]]
+
+      assert.is_not_nil(cached)
+
+      session:_emit({ kind = EVENT.message, text = 'streaming more' })
+      picker:_draw_detail()
+
+      eq(cached, picker._preview_cache[starts[#starts - 1]])
+      assert.is_truthy(preview_text(picker):find('streaming more', 1, true))
+    end)
+
+    it('does not reuse another session\'s cached turns', function()
+      local first = hub.start({ dir = '/w' }):wait()
+      local second = hub.start({ dir = '/w' }):wait()
+
+      for _, text in ipairs({ 'first one', 'first two', 'first three' }) do
+        hub.send(first, text)
+        settle(function()
+          return not first:running()
+        end)
+      end
+
+      for _, text in ipairs({ 'second one', 'second two', 'second three' }) do
+        hub.send(second, text)
+        settle(function()
+          return not second:running()
+        end)
+      end
+
+      local picker = open()
+
+      pick(picker, first)
+
+      local cached = picker._preview_cache
+      local starts = first.log.turns.starts
+
+      assert.is_not_nil(cached[starts[#starts - 1]])
+
+      pick(picker, second)
+
+      assert.are_not.equal(cached, picker._preview_cache)
+      assert.are_not.equal(cached[starts[#starts - 1]], picker._preview_cache[starts[#starts - 1]])
+      assert.is_truthy(preview_text(picker):find('second three', 1, true))
+      assert.is_nil(preview_text(picker):find('first three', 1, true))
+    end)
+
+    it('shows a stored session\'s details in the same pane, and the transcript again on a live one', function()
+      local session = hub.start({ dir = '/w' }):wait()
+
+      hub.send(session, 'live words')
+      settle(function()
+        return not session:running()
+      end)
+
+      local picker = open()
+
+      picker:query('Yesterday')
+
+      assert.is_truthy(preview_text(picker):find('Yesterday', 1, true))
+      eq(nil, picker._unwatch)
+
+      picker:query('')
+      pick(picker, session)
+
+      local element = picker._body.elements.preview
+
+      assert.is_truthy(preview_text(picker):find('live words', 1, true))
+      assert.is_nil(preview_text(picker):find('Yesterday', 1, true))
+      local titles = vim.tbl_filter(function(mark)
+        return mark[4].hl_group == 'UiTitle'
+      end, vim.api.nvim_buf_get_extmarks(element:get_buffer().bufnr, -1, 0, -1, { details = true }))
+
+      eq(0, #titles)
+    end)
+
+    it('describes the new-session row instead of a transcript', function()
       hub.start({ dir = '/w' }):wait()
 
       local picker = open()
@@ -395,7 +480,8 @@ describe('harness.picker.SessionPicker:', function()
       picker._selected = 1
       picker:_draw_detail()
 
-      eq('', vim.trim(preview_text(picker)))
+      assert.is_truthy(preview_text(picker):find('Start a conversation', 1, true))
+      eq(nil, picker._unwatch)
     end)
   end)
 
@@ -667,25 +753,6 @@ describe('harness.picker.SessionPicker:', function()
     assert.is_truthy(list_lines(picker)[1]:find('no matches', 1, true))
   end)
 
-  it('shows the state and cost of a live session, without its directory or buffer', function()
-    local live = hub.start({ dir = '/w' }):wait()
-
-    talk(live, 'hello', 'hi')
-    live.log:append({ kind = 'usage', used = 40, size = 100, cost = 0.5 })
-
-    local picker = open()
-
-    picker._selected = 2
-    picker:refresh()
-
-    local detail = table.concat(picker._body.elements.detail:get_lines(), '\n')
-
-    eq('idle', select(3, picker:_detail_of(picker._filtered[2])).badge)
-    assert.is_truthy(detail:find('$0.500', 1, true))
-    assert.is_nil(detail:find('buffer', 1, true))
-    assert.is_nil(detail:find('dir', 1, true))
-  end)
-
   it('leaves the list alone when a refresh changes nothing', function()
     hub.start({ dir = '/w' }):wait()
 
@@ -773,7 +840,7 @@ describe('harness.picker.SessionPicker:', function()
     assert.is_truthy(title:find('Yesterday', 1, true))
     assert.is_truthy(table.concat(list_lines(picker), '\n'):find('Yesterday', 1, true))
     eq(0, #glitches(body.list))
-    eq(0, #glitches(body.detail))
+    eq(0, #glitches(body.preview))
 
     picker:select()
     eq('old', picker._loading.id)
@@ -803,26 +870,17 @@ describe('harness.picker.SessionPicker:', function()
     eq(true, stopped)
   end)
 
-  it('stops its refresh timer and releases the state badge on close', function()
+  it('stops its refresh timer and stops watching the previewed session on close', function()
     hub.start({ dir = '/w' }):wait()
 
     local picker = open()
 
-    assert.is_not_nil(picker._badge)
+    assert.is_not_nil(picker._unwatch)
     eq(true, clock.has(picker._beat))
-
-    local released = false
-    local release = picker._badge.release
-
-    picker._badge.release = function()
-      released = true
-      release()
-    end
 
     picker:close()
 
-    eq(true, released)
-    eq(nil, picker._badge)
+    eq(nil, picker._unwatch)
     eq(false, clock.has(picker._beat))
   end)
 end)

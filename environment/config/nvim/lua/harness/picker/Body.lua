@@ -55,19 +55,6 @@ function SessionPickerBody:mount()
     win_plot = { focusable = true },
   })
 
-  self.elements.detail = Element({
-    buf_options = { modifiable = false, buflisted = false, bufhidden = 'wipe' },
-    win_options = {
-      cursorline = false,
-      number = false,
-      relativenumber = false,
-      wrap = true,
-      linebreak = true,
-      winhl = 'Normal:UiSurfaceRaised,EndOfBuffer:UiSurfaceRaised',
-    },
-    win_plot = { focusable = false },
-  })
-
   self.elements.preview = Element({
     buf_options = { modifiable = false, buflisted = false, bufhidden = 'wipe', filetype = 'harness' },
     win_options = {
@@ -81,7 +68,7 @@ function SessionPickerBody:mount()
       conceallevel = 2,
       concealcursor = 'nvic',
       fillchars = 'eob: ',
-      winhl = 'Normal:UiSurfaceRaised,EndOfBuffer:UiSurfaceRaised',
+      winhl = 'Normal:UiNormal,EndOfBuffer:UiNormal',
     },
     win_plot = { focusable = false },
   })
@@ -108,10 +95,7 @@ function SessionPickerBody:get_layout_spec()
       LayoutSpec.view(self.elements.input, { height = 1 }),
       LayoutSpec.horizontal({
         LayoutSpec.view(self.elements.list, { flex = 3 }),
-        LayoutSpec.vertical({
-          LayoutSpec.view(self.elements.detail, { flex = 2 }),
-          LayoutSpec.view(self.elements.preview, { flex = 3 }),
-        }, { flex = 2 }),
+        LayoutSpec.view(self.elements.preview, { flex = 2 }),
       }, { flex = 1 }),
       LayoutSpec.view(self.elements.footer, { height = 1 }),
     }),

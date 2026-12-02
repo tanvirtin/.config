@@ -274,7 +274,7 @@ function rows:_live_row(session)
   local dir = home(session.dir)
   local unread = status == 'idle' and inbox.unread(session)
   local now = Timer.now()
-  local member = FleetMember.of(session, now)
+  local member = FleetMember.of(session)
   local elapsed = member.started and theme.duration(math.max(0, (member.finished or now) - member.started))
   local icon, icon_hl
 
@@ -300,7 +300,7 @@ function rows:_live_row(session)
     },
     columns = {
       { text = STATE_WORD[member.state] or 'idle', hl = STATE_HL[member.state] or 'UiMuted' },
-      { text = member.model or '—', hl = 'UiMuted' },
+      { text = member.model and member.model:gsub('^[^/]*/', '') or '—', hl = 'UiMuted' },
       { text = member.cost and string.format('$%.3f', member.cost) or '—', hl = 'UiMuted' },
       { text = elapsed or '—', hl = 'UiMuted' },
     },

@@ -17,7 +17,7 @@ local COLUMNS = {
   { text = 'STATE', width = 10 },
   { text = 'MODEL', width = 20 },
   { text = 'COST', width = 7, right = true },
-  { text = 'TIME', width = 6, right = true },
+  { text = 'TIME', width = 7, right = true },
 }
 
 local list = {}

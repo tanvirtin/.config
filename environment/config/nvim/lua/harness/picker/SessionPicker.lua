@@ -79,7 +79,6 @@ function SessionPicker:constructor(opts)
   instance._stored = {}
   instance._body = nil
   instance._timer = nil
-  instance._badge = nil
   instance._pending_delete = nil
   instance._select_pending = true
   instance._dir = opts.dir or client.dir()
@@ -137,6 +136,7 @@ function SessionPicker:_tick(now)
     self:refresh()
   else
     self:_draw_indicators()
+    self:_draw_detail()
   end
 
   return true
@@ -145,8 +145,10 @@ end
 function SessionPicker:close()
   if self._beat then clock.remove(self._beat) end
   self:_stop_shimmer()
+  self:_unwatch_preview()
+  if self._pacer then self._pacer:close() end
+  self._pacer = nil
   self._listing = nil
-  self:_release_badge()
   if self.state == 'closed' then return self end
 
   Surface.close(self)
@@ -187,12 +189,6 @@ function SessionPicker:fold(open)
   self:refresh()
 
   return self
-end
-
-function SessionPicker:_release_badge()
-  if self._badge then self._badge.release() end
-
-  self._badge = nil
 end
 
 function SessionPicker:set_mode(name)
