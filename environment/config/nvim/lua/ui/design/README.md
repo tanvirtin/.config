@@ -70,9 +70,12 @@ the colour scheme the user runs, so the harness follows their theme.
 
 Derived colours mix the text colour into the background by a named strength
 (`color.MIX`): `surface` 0.05, `elevated` 0.09, `tint` 0.1, `code` 0.12,
-`border` 0.16, `flash` 0.24, `rule` 0.3, `fade` 0.45, `glint` 0.6,
-`thought` 0.62. Any role colour below a 3:1 contrast ratio (`color.CONTRAST`,
-WCAG large text) is lifted toward the text until it reads.
+`selected` 0.14, `border` 0.16, `flash` 0.24, `rule` 0.3, `fade` 0.45,
+`glint` 0.6, `thought` 0.62. Any role colour below a 3:1 contrast ratio
+(`color.CONTRAST`, WCAG large text) is lifted toward the text until it reads.
+A selection whose background sits below 1.25:1 against the background
+(`color.SELECTED_CONTRAST`) is drawn at `selected` strength instead, so the
+selected row stands out from the raised surfaces.
 
 Ramps (`color.RAMP`) are the steps colour motion moves through. Each is defined
 once per colour scheme in `ui/hl.lua`.

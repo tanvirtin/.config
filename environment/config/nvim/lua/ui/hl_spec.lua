@@ -51,6 +51,29 @@ describe('ui.hl:', function()
       hl.clear_overrides()
     end)
 
+    it('lifts a selection the scheme draws too close to the background, and keeps one that stands out', function()
+      local cursor = vim.api.nvim_get_hl(0, { name = 'CursorLine' })
+      local float = vim.api.nvim_get_hl(0, { name = 'NormalFloat' })
+
+      vim.api.nvim_set_hl(0, 'NormalFloat', { bg = 0x272a30 })
+      vim.api.nvim_set_hl(0, 'CursorLine', { bg = 0x2e323c })
+      hl.define()
+
+      local selected = vim.api.nvim_get_hl(0, { name = 'UiSelected', link = false }).bg
+
+      eq(true, hl.contrast(selected, 0x272a30) >= hl.SELECTED_CONTRAST)
+      eq(hl.blend(0xffffff, 0x272a30, hl.SELECTED_LIFT), selected)
+
+      vim.api.nvim_set_hl(0, 'CursorLine', { bg = 0x505560 })
+      hl.define()
+
+      eq('CursorLine', vim.api.nvim_get_hl(0, { name = 'UiSelected' }).link)
+
+      vim.api.nvim_set_hl(0, 'CursorLine', cursor)
+      vim.api.nvim_set_hl(0, 'NormalFloat', float)
+      hl.define()
+    end)
+
     it(
       'draws the turn rule from the text colour, so a scheme whose separator is the background still shows it',
       function()

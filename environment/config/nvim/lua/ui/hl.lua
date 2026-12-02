@@ -175,10 +175,28 @@ end
 hl.SURFACE_BASE = palette.MIX.surface
 hl.SURFACE_RAISED = palette.MIX.elevated
 hl.SURFACE_TINT = palette.MIX.tint
+hl.SELECTED_LIFT = palette.MIX.selected
+hl.SELECTED_CONTRAST = palette.SELECTED_CONTRAST
+
+local function selected_bg()
+  local cursor = color(role('element.selected'), 'bg')
+  local background = color(role('surface.background'), 'bg') or color('Normal', 'bg')
+  local foreground = color('Normal', 'fg')
+
+  if not background or not foreground then return cursor, false end
+  if cursor and hl.contrast(cursor, background) >= hl.SELECTED_CONTRAST then return cursor, false end
+
+  return hl.blend(foreground, background, hl.SELECTED_LIFT), true
+end
 
 hl.COMPUTED = {
   UiSurface = surface(hl.SURFACE_BASE, 'Normal', 'ColorColumn'),
   UiSurfaceRaised = surface(hl.SURFACE_RAISED, 'Normal', 'CursorLine'),
+  UiSelected = function()
+    local bg, lifted = selected_bg()
+
+    return lifted and { bg = bg } or { link = role('element.selected') }
+  end,
   UiBackdropNormal = function()
     local foreground = color('Normal', 'fg')
 
@@ -419,7 +437,7 @@ end
 
 for i = 1, hl.EASE_STEPS do
   hl.COMPUTED['UiSelectedEase' .. i] = function()
-    local selected = color(role('element.selected'), 'bg')
+    local selected = selected_bg()
     local background = color(role('surface.background'), 'bg') or color('Normal', 'bg')
 
     if not selected or not background then return { link = 'UiSelected' } end
@@ -486,6 +504,10 @@ local function lift_surfaces(text, background)
   for _, strength in ipairs({ hl.SURFACE_BASE, hl.SURFACE_RAISED, hl.SURFACE_TINT, SURFACE }) do
     surfaces[#surfaces + 1] = hl.blend(text, background, strength)
   end
+
+  local selected, computed = selected_bg()
+
+  if computed then surfaces[#surfaces + 1] = selected end
 
   return surfaces
 end

@@ -27,6 +27,7 @@ color.MIX = {
   elevated = 0.09,
   tint = 0.1,
   code = 0.12,
+  selected = 0.14,
   border = 0.16,
   flash = 0.24,
   rule = 0.3,
@@ -46,6 +47,8 @@ color.RAMP = {
 }
 
 color.CONTRAST = 3
+
+color.SELECTED_CONTRAST = 1.25
 
 function color.source(role)
   local group = color.ROLE[role]
