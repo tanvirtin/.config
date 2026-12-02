@@ -11,7 +11,7 @@ format.MODES = { 'sessions', 'agents' }
 format.EVENT = EVENT
 format.STATE_ROLE = { waiting = 'warn', running = 'accent', idle = 'muted' }
 format.STATE_INDICATOR = { waiting = 'waiting', running = 'busy', idle = 'idle' }
-format.SECTION = { live = 'Live', recent = 'Recent' }
+format.SECTION = { live = 'Live', today = 'Today', week = 'This week', older = 'Older' }
 format.CORPUS_KINDS = { [EVENT.prompt] = true, [EVENT.message] = true }
 
 local function one_line(text)

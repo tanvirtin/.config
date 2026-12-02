@@ -9,6 +9,7 @@ local Window = lazy('core.editor.Window')
 local display = lazy('harness.ui.display')
 local confirm = lazy('harness.settings.sessions')
 local transcript = lazy('harness.transcript.view')
+local stored_cache = require('harness.picker.stored_cache')
 
 local actions = {}
 
@@ -36,7 +37,7 @@ function actions:_load_stored()
       end
 
       Timer.schedule(function()
-        local kept = {}
+        local kept, fresh = {}, {}
 
         for _, entry in ipairs(self._stored) do
           if entry.agent ~= name then kept[#kept + 1] = entry end
@@ -44,9 +45,15 @@ function actions:_load_stored()
 
         for _, entry in ipairs(listed or {}) do
           if not entry.session then
-            kept[#kept + 1] = { id = entry.id, title = entry.title, updated_at = entry.updated_at, agent = name }
+            fresh[#fresh + 1] = { id = entry.id, title = entry.title, updated_at = entry.updated_at, agent = name }
           end
         end
+
+        for _, entry in ipairs(fresh) do
+          kept[#kept + 1] = entry
+        end
+
+        stored_cache.put(self._dir, name, fresh)
 
         self._stored = kept
         self:_listed()
@@ -199,6 +206,8 @@ function actions:delete()
       for _, stored in ipairs(self._stored) do
         if stored.id ~= entry.id then kept[#kept + 1] = stored end
       end
+
+      stored_cache.remove(self._dir, entry.agent, entry.id)
 
       self._stored = kept
       self:refresh()

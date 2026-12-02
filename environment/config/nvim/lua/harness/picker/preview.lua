@@ -15,11 +15,86 @@ preview.PREVIEW_TURNS = 2
 
 preview.EMPTY = 'no turns yet'
 
+function preview:_preview_height(window, top, count)
+  local status = self._document and self._document.status
+
+  return window:get_text_height(top - 1, count - 1) + (status and #status.lines or 0)
+end
+
 function preview.has_turns(session)
   local starts = client.turns(session.history, session.log and session.log.turns).starts
   local event = session.history[starts[#starts]]
 
   return event ~= nil and (event.kind == EVENT.prompt or event.kind == EVENT.user)
+end
+
+function preview:_preview_to_end(element)
+  local count = #element:get_lines()
+
+  if count == 0 then return end
+
+  local window = element:get_window()
+
+  if not window or not window:is_valid() then return end
+
+  element:set_cursor({ count, 0 })
+
+  local height = window:get_height()
+  local low, high = 1, count
+
+  while low < high do
+    local mid = math.floor((low + high) / 2)
+
+    if self:_preview_height(window, mid, count) <= height then
+      high = mid
+    else
+      low = mid + 1
+    end
+  end
+
+  local view = window:get_view()
+
+  if view.topline ~= low then
+    view.topline = low
+    window:set_view(view)
+  end
+end
+
+function preview:_at_bottom(element)
+  local window = element:get_window()
+
+  if not window or not window:is_valid() then return true end
+
+  local view = window:get_view()
+
+  return self:_preview_height(window, view.topline, #element:get_lines()) <= window:get_height()
+end
+
+function preview:_scroll_preview(direction)
+  local body = self._body
+  local element = body and body.elements.preview
+
+  if not element or not element:is_valid() or self._loading then return end
+
+  local row = self._filtered[self._selected]
+
+  if not row or not row.session then return end
+
+  local window = element:get_window()
+
+  if not window or not window:is_valid() then return end
+
+  local rows = math.max(1, math.floor(window:get_height() / 2))
+
+  if direction == 'up' then
+    window:scroll_up(rows)
+  else
+    window:scroll_down(rows)
+  end
+
+  self._preview_following = self:_at_bottom(element)
+
+  if self._preview_following then self:_preview_to_end(element) end
 end
 
 function preview:_preview_document(element)
@@ -54,7 +129,7 @@ function preview:_unwatch_preview()
   if self._pacer then self._pacer:stop() end
 
   self._unwatch, self._watched, self._revision, self._preview_scheduled = nil, nil, 0, false
-  self._preview_cache = nil
+  self._preview_cache, self._preview_following = nil, true
 end
 
 function preview:_schedule_preview()
@@ -112,7 +187,13 @@ function preview:_draw_preview()
       and table.concat({ session.key, self._revision, #session.history, session.state, #state.waiting }, ':')
     or ''
 
-  if key == self._previewed then return document:tick(state) end
+  if key == self._previewed then
+    document:tick(state)
+
+    if self._preview_following then self:_preview_to_end(element) end
+
+    return
+  end
 
   if not session or (self._previewed or ''):match('^[^:]*') ~= session.key then document:reset() end
 
@@ -162,9 +243,7 @@ function preview:_draw_preview()
   document:write(blocks, state)
   document:tick(state)
 
-  local count = #element:get_lines()
-
-  if count > 0 then element:set_cursor({ count, 0 }) end
+  if self._preview_following then self:_preview_to_end(element) end
 
   self._preview_cost = Timer.now() - self._preview_at
 end

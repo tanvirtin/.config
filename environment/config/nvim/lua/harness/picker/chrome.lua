@@ -143,6 +143,7 @@ function chrome:_footer_hints()
         { self:_fork_key(), 'fork' },
         { self:_delete_key(), 'delete' },
         { self:_fold_key(), 'fold' },
+        { '<C-d>/<C-u>', 'scroll' },
         { '<C-n>/<C-p>', 'move' },
         { '<Esc>', 'close', essential = true },
         { '<C-k>', 'less', essential = true },

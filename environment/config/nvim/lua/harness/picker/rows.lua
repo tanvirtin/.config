@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local Timer = lazy('core.Timer')
+local date = lazy('core.utils.date')
 local client = lazy('harness.client')
 local glyph = lazy('ui.design.glyph')
 local inbox = lazy('harness.picker.inbox')
@@ -33,12 +34,28 @@ local STATE_WORD = {
 
 local STATE_HL = { working = 'UiToolDone', waiting = 'UiWarn', failed = 'UiError' }
 
-local function by_urgency(a, b)
-  if a.waiting ~= b.waiting then return a.waiting end
-  if a.unread ~= b.unread then return a.unread end
-  if a.running ~= b.running then return a.running end
+local DAY = 86400
+local RECENT_ORDER = { today = 1, week = 2, older = 3 }
 
-  return a.seen > b.seen
+local function recent_section(entry, now)
+  local when = entry.updated_at and date.from_iso(entry.updated_at)
+
+  if not when then return 'older' end
+
+  local elapsed = now - when
+
+  if elapsed < DAY then return 'today' end
+  if elapsed < DAY * 7 then return 'week' end
+
+  return 'older'
+end
+
+local function by_start(a, b)
+  local x, y = tonumber(a.key:match('%d+$')), tonumber(b.key:match('%d+$'))
+
+  if x and y and x ~= y then return x < y end
+
+  return a.key < b.key
 end
 
 function rows:_live_sessions()
@@ -48,12 +65,7 @@ function rows:_live_sessions()
     if session.state ~= 'closed' then out[#out + 1] = session end
   end
 
-  table.sort(out, function(a, b)
-    return by_urgency(
-      { waiting = #a:waiting() > 0, unread = inbox.unread(a), running = a:running(), seen = a.times[#a.times] or 0 },
-      { waiting = #b:waiting() > 0, unread = inbox.unread(b), running = b:running(), seen = b.times[#b.times] or 0 }
-    )
-  end)
+  table.sort(out, by_start)
 
   return out
 end
@@ -83,7 +95,6 @@ function rows:_forest(sessions)
       waiting = #session:waiting() > 0,
       unread = inbox.unread(session),
       running = session:running(),
-      seen = session.times[#session.times] or 0,
       inside = 0,
       busy = 0,
       asking = 0,
@@ -97,7 +108,6 @@ function rows:_forest(sessions)
       own.fresh = own.fresh + below.fresh + (inbox.unread(child) and 1 or 0)
       own.unread = own.unread or below.unread
       own.running = own.running or below.running
-      own.seen = math.max(own.seen, below.seen)
       own.inside = own.inside + 1 + below.inside
       own.busy = own.busy + below.busy + ((#child:waiting() == 0 and child:running()) and 1 or 0)
       own.asking = own.asking + below.asking + (#child:waiting() > 0 and 1 or 0)
@@ -112,16 +122,10 @@ function rows:_forest(sessions)
     measure(root)
   end
 
-  local function sort(list)
-    table.sort(list, function(a, b)
-      return by_urgency(urgency[a.key], urgency[b.key])
-    end)
-  end
-
-  sort(roots)
+  table.sort(roots, by_start)
 
   for _, list in pairs(children) do
-    sort(list)
+    table.sort(list, by_start)
   end
 
   return roots, children, urgency
@@ -156,6 +160,30 @@ function rows:_subagents_of(session)
   for i = 1, math.min(#settled, rows.SETTLED_SUBAGENTS) do
     active[#active + 1] = settled[i]
   end
+
+  local order = self._subagent_order
+  local fresh = {}
+
+  for _, entry in ipairs(active) do
+    local key = session.key .. ':' .. entry.id
+
+    if not order[key] then fresh[#fresh + 1] = { key = key, entry = entry } end
+  end
+
+  table.sort(fresh, function(a, b)
+    if a.entry.seen ~= b.entry.seen then return a.entry.seen < b.entry.seen end
+
+    return a.key < b.key
+  end)
+
+  for _, item in ipairs(fresh) do
+    self._subagent_next = self._subagent_next + 1
+    order[item.key] = self._subagent_next
+  end
+
+  table.sort(active, function(a, b)
+    return order[session.key .. ':' .. a.id] < order[session.key .. ':' .. b.id]
+  end)
 
   return active
 end
@@ -340,24 +368,28 @@ function rows:_session_rows()
     if session.state ~= 'closed' then open[session.id] = true end
   end
 
+  local now = os.time()
   local stored = {}
 
   for _, entry in ipairs(self._stored) do
-    if not open[entry.id] then stored[#stored + 1] = entry end
+    if not open[entry.id] then stored[#stored + 1] = { entry = entry, section = recent_section(entry, now) } end
   end
 
   table.sort(stored, function(a, b)
-    return (a.updated_at or '') > (b.updated_at or '')
+    if a.section ~= b.section then return RECENT_ORDER[a.section] < RECENT_ORDER[b.section] end
+
+    return (a.entry.updated_at or '') > (b.entry.updated_at or '')
   end)
 
-  for _, entry in ipairs(stored) do
+  for _, item in ipairs(stored) do
+    local entry = item.entry
     local title = entry.title or 'untitled'
-    local when = entry.updated_at and require('core.utils.date').from_iso(entry.updated_at)
-    local age = when and require('core.utils.date').age(when, os.time()).display or ''
+    local when = entry.updated_at and date.from_iso(entry.updated_at)
+    local age = when and date.age(when, now).display or ''
 
     rows[#rows + 1] = {
       stored = entry,
-      section = 'recent',
+      section = item.section,
       icon = ' ',
       label = title,
       age = age,

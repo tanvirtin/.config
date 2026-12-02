@@ -10,6 +10,7 @@ local Window = lazy('core.editor.Window')
 local display = lazy('harness.ui.display')
 local format = require('harness.picker.format')
 local SessionPickerBody = require('harness.picker.Body')
+local stored_cache = require('harness.picker.stored_cache')
 
 local MODES = format.MODES
 local one_line = format.one_line
@@ -84,6 +85,8 @@ function SessionPicker:constructor(opts)
   instance._dir = opts.dir or client.dir()
   instance._corpus = {}
   instance._folded = {}
+  instance._subagent_order = {}
+  instance._subagent_next = 0
   instance._compose = nil
   instance._lines = {}
   instance._rows_at = {}
@@ -114,6 +117,10 @@ function SessionPicker:open()
   clock.add(self._beat, function(now)
     return self:_tick(now)
   end, { rate = clock.RATE.step })
+
+  local cached = stored_cache.get(self._dir)
+
+  if cached then self._stored = cached end
 
   self:_begin_listing()
   self:refresh()

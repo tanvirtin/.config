@@ -109,6 +109,7 @@ describe('harness.picker.SessionPicker:', function()
     async.drain()
     hub.shutdown()
     surfaces.close_all()
+    require('harness.picker.stored_cache').clear()
     hub.config = vim.deepcopy(defaults)
     hub.config.spawn = function()
       fake = fake_agent.new(FORKABLE)
@@ -150,7 +151,7 @@ describe('harness.picker.SessionPicker:', function()
       return lead, scout, loner
     end
 
-    it('nests a session\'s children and subagents under it, the busy swarm first', function()
+    it('nests a session\'s children and subagents under it, in the order they started', function()
       local lead, scout, loner = swarm()
       local picker = open()
       local labels = vim.tbl_map(function(row)
@@ -162,6 +163,34 @@ describe('harness.picker.SessionPicker:', function()
       assert.is_truthy(line_with(picker, '└ '):find('grep the rows', 1, true))
       assert.is_truthy(line_with(picker, 'Live 3'))
       assert.is_truthy(line_with(picker, '▾ '))
+    end)
+
+    it('keeps every row in place while the sessions change state', function()
+      local lead, scout, loner = swarm()
+      local picker = open()
+
+      local function order()
+        return vim.tbl_map(function(row)
+          return row.subagent and row.subagent.id or (row.session and row.session.key) or row.action
+        end, picker._filtered)
+      end
+
+      local before = order()
+
+      loner:_to('running')
+      lead.subagents.children.t2 = { id = 't2', title = 'read the spec', state = 'running', tool = 't2' }
+      lead.subagents.seen.t2 = 2
+      picker:refresh()
+
+      local after = order()
+
+      lead.subagents.seen.t1 = 9
+      scout:_to('idle')
+      picker:refresh()
+
+      eq({ 'new', lead.key, scout.key, 't1', 't2', loner.key }, vim.list_slice(after, 1, 6))
+      eq(after, order())
+      eq(vim.list_slice(before, 1, 4), vim.list_slice(after, 1, 4))
     end)
 
     it('folds a swarm into its lead, saying what runs inside, and unfolds it again', function()
@@ -683,13 +712,13 @@ describe('harness.picker.SessionPicker:', function()
     eq('Live 3', vim.trim(line_with(picker, 'Live 3')))
   end)
 
-  it('groups the rows under Live and Recent headers, and moves past them', function()
+  it('groups the rows under Live and age headers, and moves past them', function()
     hub.start({ dir = '/w' }):wait()
 
     local picker = open()
     local lines = list_lines(picker)
 
-    eq({ 'New session', 'Live 1', 'Recent 1' }, {
+    eq({ 'New session', 'Live 1', 'Older 1' }, {
       vim.trim(lines[1]:gsub('^%s*%+', '')),
       vim.trim(lines[2]),
       vim.trim(lines[4]),
@@ -707,7 +736,7 @@ describe('harness.picker.SessionPicker:', function()
     eq(
       {},
       vim.tbl_filter(function(line)
-        return line:find('Recent', 1, true) ~= nil
+        return line:find('Older', 1, true) ~= nil
       end, list_lines(picker))
     )
   end)
@@ -822,7 +851,7 @@ describe('harness.picker.SessionPicker:', function()
 
     eq(nil, picker._listing)
     eq(0, #glitches(body.list))
-    assert.is_truthy(table.concat(list_lines(picker), '\n'):find('Recent', 1, true))
+    assert.is_truthy(table.concat(list_lines(picker), '\n'):find('Older', 1, true))
   end)
 
   it('shows a clean loading title and row while a stored session loads, then opens it', function()

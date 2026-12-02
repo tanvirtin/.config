@@ -29,8 +29,11 @@ function loading:_begin_listing()
 
   if #names == 0 then return end
 
+  local cached = #self._stored > 0
+
   self._listing = {
-    pending = #names,
+    cached = cached,
+    pending = cached and 0 or #names,
     ends_at = Timer.now() + design.motion.DURATION.moderate,
     gives_up = Timer.now() + LISTING_MAX_MS,
   }
