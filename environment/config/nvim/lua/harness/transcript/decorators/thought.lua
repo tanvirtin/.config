@@ -1,3 +1,4 @@
+local text = require('core.text')
 local compact = require('compact')
 local MarkSpec = require('ui.MarkSpec')
 local layer = require('ui.design.layer')
@@ -11,6 +12,30 @@ local GIST = 72
 local BODY_PRIORITY = layer.of('body')
 local THOUGHT_TAIL = 3
 local FADES = { 'UiThoughtFade2', 'UiThoughtFade1', 'UiThought' }
+
+local function body(line)
+  return (line:gsub('^%s*>%s?', ''))
+end
+
+local function preview(block, width, count)
+  local rows, limit = {}, math.max((width or 80) - 1, 8)
+
+  for index = #block.lines, 2, -1 do
+    local room = count - #rows
+
+    if room <= 0 then break end
+
+    rows = vim.list_extend(text.wrap_tail(body(block.lines[index]), limit, room), rows)
+  end
+
+  local lines = {}
+
+  for i, row in ipairs(rows) do
+    lines[#lines + 1] = { { row, FADES[#FADES - (#rows - i)] } }
+  end
+
+  return lines
+end
 
 local function gist(block, ctx)
   for index = 2, #block.lines do
@@ -54,35 +79,31 @@ end
 return function(block, ctx)
   local out = {}
   local first = block.lines[1] or ''
+  local last = #block.lines
   local pulsing = block.live and ctx.running
+  local revealed = ctx.revealed and block.first_event and ctx.revealed[block.first_event]
   local header = pulsing and theme.shimmer('Thinking', 'Thought', ctx.now, 'UiThought')
     or { { CALLOUT.label, CALLOUT.hl } }
 
   if not pulsing and CALLOUT.icon ~= '' then table.insert(header, 1, { CALLOUT.icon, CALLOUT.hl }) end
+
+  if not pulsing and last > 1 then
+    header[#header + 1] = { ' ' .. (revealed and glyph.FOLD.open or glyph.FOLD.closed), 'UiMuted' }
+  end
 
   MarkSpec.add(out, block.start, #(first:match('^[%s>]*') or ''), {
     virt_text = header,
     virt_text_pos = 'inline',
   })
 
-  local last = #block.lines
-  local revealed = ctx.revealed and block.first_event and ctx.revealed[block.first_event]
-
-  if last > 1 and pulsing and not revealed then
-    local visible = math.min(THOUGHT_TAIL, last - 1)
-
-    for index = 2, last - visible do
+  if last > 1 and not revealed then
+    for index = 2, last do
       MarkSpec.add(out, block.start + index - 1, 0, { conceal_lines = '' })
     end
 
-    for index = last - visible + 1, last do
-      local group = FADES[#FADES - (last - index)]
+    local lines = preview(block, ctx.width, THOUGHT_TAIL)
 
-      MarkSpec.add(out, block.start + index - 1, 0, {
-        end_col = #block.lines[index],
-        hl_group = group,
-      }, BODY_PRIORITY)
-    end
+    if #lines > 0 then MarkSpec.add(out, block.start, 0, { virt_lines = lines }) end
   elseif last > 1 then
     MarkSpec.add(out, block.start + 1, 0, {
       end_row = block.start + last - 1,
@@ -91,9 +112,9 @@ return function(block, ctx)
     }, BODY_PRIORITY)
   end
 
-  local text = tail(block, ctx, pulsing)
+  local chunks = tail(block, ctx, pulsing)
 
-  if #text > 0 then MarkSpec.add(out, block.start, 0, { virt_text = text, virt_text_pos = 'eol' }) end
+  if #chunks > 0 then MarkSpec.add(out, block.start, 0, { virt_text = chunks, virt_text_pos = 'eol' }) end
 
   return out
 end

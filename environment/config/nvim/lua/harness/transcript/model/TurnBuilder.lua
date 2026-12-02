@@ -418,7 +418,6 @@ function TurnBuilder:_finish()
     if block.text then
       if block.kind == Block.KIND.thought then
         block.lines = block_text.quoted(block.text, '> [!thought]')
-        block.folds = { { 1, #block.lines - 1 } }
         block.started = times[block.first_event]
         block.finished = times[block.last_event + 1]
         block.live = tail and opts.running and not (opts.waiting and #opts.waiting > 0) or false

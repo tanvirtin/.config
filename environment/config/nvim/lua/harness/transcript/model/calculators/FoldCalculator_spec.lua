@@ -84,13 +84,4 @@ describe('harness.transcript.model.calculators.FoldCalculator:', function()
     eq('0', FoldCalculator.level(blocks, 4))
     eq('0', FoldCalculator.level(blocks, 5))
   end)
-
-  it('folds a finished thought at the end, so Enter can open and close it', function()
-    local blocks = {
-      { start = 0, finish = 3, kind = 'thought', live = false, folds = { { 1, 2 } }, index = 1 },
-    }
-
-    eq('>1', FoldCalculator.level(blocks, 1))
-    eq('1', FoldCalculator.level(blocks, 2))
-  end)
 end)

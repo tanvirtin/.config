@@ -51,6 +51,18 @@ local function tail(marks)
   return table.concat(text)
 end
 
+local function preview(marks)
+  local found = vim.tbl_filter(function(mark)
+    return mark.opts.virt_lines ~= nil
+  end, marks)[1]
+
+  if not found then return nil end
+
+  return vim.tbl_map(function(line)
+    return { line[1][1], line[1][2] }
+  end, found.opts.virt_lines)
+end
+
 local SIX = { '> [!thought]', '> one', '> two', '> three', '> four', '> five', '> six' }
 
 describe('harness.transcript.decorators.thought:', function()
@@ -67,39 +79,63 @@ describe('harness.transcript.decorators.thought:', function()
     Tile.available = original
   end)
 
-  it('conceals the older body rows of a pulsing thought and fades in its last three', function()
+  it('previews the newest rows of a pulsing thought at a fixed height, concealing the rest', function()
     local marks = decorators.decorate(make(SIX, { live = true, started = 0 }), { running = true, now = 0 })
 
-    eq({ 1, 2, 3 }, concealed(marks))
-    eq('UiThoughtFade2', body_group(marks, 4))
-    eq('UiThoughtFade1', body_group(marks, 5))
-    eq('UiThought', body_group(marks, 6))
-    eq(nil, body_group(marks, 3))
+    eq({ 1, 2, 3, 4, 5, 6 }, concealed(marks))
+    eq({ { 'four', 'UiThoughtFade2' }, { 'five', 'UiThoughtFade1' }, { 'six', 'UiThought' } }, preview(marks))
   end)
 
-  it('shows a lone body row of a pulsing thought in the full thought colour, hiding nothing', function()
+  it('keeps a finished thought to its newest rows, concealing the rest', function()
+    local marks = decorators.decorate(make(SIX, { started = 0, finished = 2000 }), { width = 80 })
+
+    eq(' ▸', inline(marks)[2][1])
+    eq({ 1, 2, 3, 4, 5, 6 }, concealed(marks))
+    eq({ { 'four', 'UiThoughtFade2' }, { 'five', 'UiThoughtFade1' }, { 'six', 'UiThought' } }, preview(marks))
+  end)
+
+  it('previews a lone body row of a pulsing thought in the full thought colour', function()
     local marks = decorators.decorate(make({ '> [!thought]', '> only' }, { live = true }), { running = true, now = 0 })
 
-    eq({}, concealed(marks))
-    eq('UiThought', body_group(marks, 1))
+    eq({ 1 }, concealed(marks))
+    eq({ { 'only', 'UiThought' } }, preview(marks))
   end)
 
   it('fades in two rows when only two body rows exist, the newest in the full thought colour', function()
     local marks =
       decorators.decorate(make({ '> [!thought]', '> one', '> two' }, { live = true }), { running = true, now = 0 })
 
-    eq({}, concealed(marks))
-    eq('UiThoughtFade1', body_group(marks, 1))
-    eq('UiThought', body_group(marks, 2))
+    eq({ 1, 2 }, concealed(marks))
+    eq({ { 'one', 'UiThoughtFade1' }, { 'two', 'UiThought' } }, preview(marks))
   end)
 
-  it('hides nothing of a revealed pulsing thought', function()
+  it('wraps a long pulsing thought so its preview keeps the same height', function()
+    local line = string.rep('word ', 20):gsub(' $', '')
+    local marks = decorators.decorate(
+      make({ '> [!thought]', '> ' .. line }, { live = true, started = 0 }),
+      { running = true, now = 0, width = 20 }
+    )
+    local rows = preview(marks)
+
+    eq(3, #rows)
+    eq('UiThoughtFade2', rows[1][2])
+    eq('UiThoughtFade1', rows[2][2])
+    eq('UiThought', rows[3][2])
+    eq('word', rows[3][1]:sub(-4))
+
+    for _, row in ipairs(rows) do
+      assert.is_true(vim.fn.strdisplaywidth(row[1]) <= 19)
+    end
+  end)
+
+  it('hides nothing of a revealed thought', function()
     local marks = decorators.decorate(
       make(SIX, { live = true, first_event = 7 }),
       { running = true, now = 0, revealed = { [7] = true } }
     )
 
     eq({}, concealed(marks))
+    eq(nil, preview(marks))
     eq('UiThought', body_group(marks, 1))
   end)
 
@@ -128,10 +164,13 @@ describe('harness.transcript.decorators.thought:', function()
     eq('  4s', tail(live))
   end)
 
-  it('conceals nothing and dims the whole body once it is done', function()
-    local done = decorators.decorate(make(SIX, { started = 0, finished = 2000 }), {})
+  it('conceals nothing and dims the whole body once it is revealed', function()
+    local done =
+      decorators.decorate(make(SIX, { started = 0, finished = 2000, first_event = 7 }), { revealed = { [7] = true } })
 
+    eq(' ▾', inline(done)[2][1])
     eq({}, concealed(done))
+    eq(nil, preview(done))
     eq('UiThought', body_group(done, 1))
   end)
 end)

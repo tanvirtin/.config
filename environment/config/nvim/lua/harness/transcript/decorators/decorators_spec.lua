@@ -425,7 +425,7 @@ describe('harness.transcript.decorators:', function()
     end
   )
 
-  it('conceals a live thought\'s older body rows, row by row, until it finishes', function()
+  it('conceals a thought\'s body behind its fixed preview until it is revealed', function()
     local lines = { '> [!thought]', '> one', '> two', '> three', '> four', '> five' }
     local function hidden(marks)
       return vim.tbl_map(
@@ -439,18 +439,13 @@ describe('harness.transcript.decorators:', function()
     end
 
     eq(
-      { 1, 2 },
+      { 1, 2, 3, 4, 5 },
       hidden(decorators.decorate(make(Block.KIND.thought, lines, { live = true }), { running = true, now = 0 }))
     )
-    eq({}, hidden(decorators.decorate(make(Block.KIND.thought, lines, {}), {})))
+    eq({ 1, 2, 3, 4, 5 }, hidden(decorators.decorate(make(Block.KIND.thought, lines, {}), {})))
     eq(
       {},
-      hidden(
-        decorators.decorate(
-          make(Block.KIND.thought, lines, { live = true, first_event = 7 }),
-          { running = true, now = 0, revealed = { [7] = true } }
-        )
-      )
+      hidden(decorators.decorate(make(Block.KIND.thought, lines, { first_event = 7 }), { revealed = { [7] = true } }))
     )
   end)
 
@@ -466,15 +461,21 @@ describe('harness.transcript.decorators:', function()
     eq({}, overlays(decorators.decorate(make(Block.KIND.thought, lines, {}), {})))
   end)
 
-  it('dims the whole body of a thought with one mark beneath the markdown styling, leaving the header alone', function()
-    local marks = decorators.decorate(make(Block.KIND.thought, { '> [!thought]', '> one', '>', '> two' }), {})
-    local dimmed = vim.tbl_filter(function(mark)
-      return mark.opts.hl_group == 'UiThought'
-    end, marks)
+  it(
+    'dims the whole body of a revealed thought with one mark beneath the markdown styling, leaving the header alone',
+    function()
+      local marks = decorators.decorate(
+        make(Block.KIND.thought, { '> [!thought]', '> one', '>', '> two' }, { first_event = 7 }),
+        { revealed = { [7] = true } }
+      )
+      local dimmed = vim.tbl_filter(function(mark)
+        return mark.opts.hl_group == 'UiThought'
+      end, marks)
 
-    eq(1, #dimmed)
-    eq({ 1, 3, 5, 90 }, { dimmed[1].row, dimmed[1].opts.end_row, dimmed[1].opts.end_col, dimmed[1].opts.priority })
-  end)
+      eq(1, #dimmed)
+      eq({ 1, 3, 5, 90 }, { dimmed[1].row, dimmed[1].opts.end_row, dimmed[1].opts.end_col, dimmed[1].opts.priority })
+    end
+  )
 
   it('folds an inline plan to its progress while the plan panel shows it', function()
     local plan = make(

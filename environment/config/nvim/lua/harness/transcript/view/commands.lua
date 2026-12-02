@@ -128,12 +128,21 @@ function commands.activate(view)
     return true
   end
 
+  local head = view.document:block_at(row - 1)
+  local thought = head ~= nil and head.kind == Block.KIND.thought and #head.lines > 1 and head.first_event ~= nil
+
+  if thought and not view.document.revealed[head.first_event] then
+    view:toggle_reveal(head)
+
+    return true
+  end
+
   if links.open(view:_target_at(window), { owner = view.session.key, anchor = window }) then return true end
 
-  local head = view.document:block_at(row - 1)
+  if thought then
+    view:toggle_reveal(head)
+    window:set_cursor({ head.start + 1, 0 })
 
-  if head and head.kind == Block.KIND.thought and head.live then
-    view:toggle_live(head)
     return true
   end
 

@@ -222,16 +222,27 @@ function Document:block_at(row)
   return Layout.block_at(self.blocks, row)
 end
 
-function Document:toggle_live(block)
-  if not block or not block.live or not block.first_event then return false end
+function Document:toggle_reveal(block)
+  if not block or block.kind ~= Block.KIND.thought or not block.first_event then return false end
 
   local key = block.first_event
+  local open = not self.revealed[key]
 
-  self.revealed[key] = not self.revealed[key] or nil
+  self.revealed[key] = open or nil
+  self.pending[block.index], self.partial[block.index], self.deferred[block.index] = nil, nil, nil
 
-  if self.buffer:is_valid() then self:_decorate(block) end
+  if self.buffer:is_valid() then
+    if open then
+      self.renderer:render(block.start, block.finish)
+    else
+      self.renderer:clear(block.start, block.finish)
+      self.renderer:render(block.start, block.start + 1)
+    end
 
-  return self.revealed[key] == true
+    self:_decorate(block)
+  end
+
+  return open
 end
 
 function Document:_set_lines(lines, from, to)
@@ -531,6 +542,8 @@ end
 
 function Document:folded(block)
   if #block.lines < 2 then return false end
+
+  if block.kind == Block.KIND.thought then return not (block.first_event and self.revealed[block.first_event]) end
 
   for _, window in ipairs(self.buffer:get_windows()) do
     if not window:fold_closed(block.start + 2) then return false end

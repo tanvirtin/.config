@@ -14,6 +14,18 @@ describe('core.text:', function()
     eq(0, text.width_of({}))
   end)
 
+  it('keeps the last display rows of a wrapped value, oldest first', function()
+    eq({ 'abcd', 'efgh' }, text.wrap_tail('abcdefgh', 4, 2))
+    eq({ 'bcde', 'fghi' }, text.wrap_tail('abcdefghi', 4, 2))
+    eq({ 'a▓', 'bc' }, text.wrap_tail('a▓bc', 2, 2))
+    eq({}, text.wrap_tail('', 4, 2))
+    eq(
+      { 'lazy dog and keeps', 'running through the', 'meadow until sunset' },
+      text.wrap_tail('the lazy dog and keeps running through the meadow until sunset', 20, 3)
+    )
+    eq({ 'tail' }, text.wrap_tail('tail   ', 10, 3))
+  end)
+
   it('formats ages coarsely', function()
     eq('just now', text.ago(4999))
     eq('5s ago', text.ago(5000))

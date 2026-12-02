@@ -360,8 +360,8 @@ function TranscriptView:reveal(row)
   return motion.reveal(self, row)
 end
 
-function TranscriptView:toggle_live(block)
-  return self.document:toggle_live(block)
+function TranscriptView:toggle_reveal(block)
+  return self.document:toggle_reveal(block)
 end
 
 function TranscriptView:diff_layout()

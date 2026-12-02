@@ -264,7 +264,7 @@ describe('harness.transcript.view.Document:', function()
       eq('para three', lines(buf)[#lines(buf)])
     end)
 
-    it('draws a live thought, growing inside its callout, the same as one written in one go', function()
+    it('draws a live thought\'s preview the same as one written in one go', function()
       local text =
         'First thought with `code`.\n\n- a list\n- of points\n\n```lua\nlocal a = 1\n\nreturn a\n```\n\nLast thought.'
       local running = { running = true }
@@ -283,7 +283,7 @@ describe('harness.transcript.view.Document:', function()
         document:write(blocks.build(history, nil, running))
       end
 
-      assert.is_true(annotated[#annotated] > 0)
+      assert.is_true(#annotated > 0)
 
       local streamed = drawn(buf)
       local whole = vim.api.nvim_create_buf(false, true)
@@ -296,13 +296,8 @@ describe('harness.transcript.view.Document:', function()
       vim.api.nvim_buf_delete(whole, { force = true })
     end)
 
-    it('draws only the header of a thought folded away, and the rest once it unfolds', function()
-      local folded = true
+    it('draws only the header of a collapsed thought, and the rest once it is revealed', function()
       local running = { running = true }
-
-      document.folded = function()
-        return folded
-      end
 
       events.append(history, events.prompt('hi'))
 
@@ -338,14 +333,16 @@ describe('harness.transcript.view.Document:', function()
       )
       assert.is_true(document:has_pending(thought.start, thought.finish))
 
-      folded = false
-      document:decorate_visible()
+      assert.is_true(document:toggle_reveal(thought))
 
       local streamed = drawn(buf)
       local whole = vim.api.nvim_create_buf(false, true)
+      local whole_document = Document(whole)
+
+      whole_document.revealed[thought.first_event] = true
 
       vim.api.nvim_win_set_buf(0, whole)
-      Document(whole):write(blocks.build(history, nil, running))
+      whole_document:write(blocks.build(history, nil, running))
 
       eq(drawn(whole), streamed)
       assert.is_false(document:has_pending(thought.start, thought.finish))
@@ -394,7 +391,7 @@ describe('harness.transcript.view.Document:', function()
       document:write(blocks.build(history, nil, running), running)
       document:decorate_visible()
 
-      eq({ { 'Thought', 'UiMuted' } }, header())
+      eq({ { 'Thought', 'UiMuted' }, { ' ▸', 'UiMuted' } }, header())
     end)
 
     it('keeps a settled thought\'s markdown as drawn, and redraws only its decorations', function()
@@ -431,7 +428,8 @@ describe('harness.transcript.view.Document:', function()
 
       eq(drawn, ids())
       assert.truthy(vim.iter(marks(buf, Document.NAMESPACE)):find(function(mark)
-        return mark[2] == thought.start and vim.deep_equal(mark[4].virt_text, { { 'Thought', 'UiMuted' } })
+        return mark[2] == thought.start
+          and vim.deep_equal(mark[4].virt_text, { { 'Thought', 'UiMuted' }, { ' ▸', 'UiMuted' } })
       end))
     end)
 
@@ -455,11 +453,69 @@ describe('harness.transcript.view.Document:', function()
         return rows
       end
 
-      eq({ thought.start + 1, thought.start + 2 }, concealed())
-      assert.is_true(document:toggle_live(thought))
+      local hidden = {}
+
+      for row = thought.start + 1, thought.start + 5 do
+        hidden[#hidden + 1] = row
+      end
+
+      eq(hidden, concealed())
+
+      local preview
+
+      for _, mark in ipairs(marks(buf, Document.NAMESPACE)) do
+        if mark[2] == thought.start and mark[4].virt_lines then preview = mark[4].virt_lines end
+      end
+
+      eq(3, #preview)
+      assert.is_true(document:toggle_reveal(thought))
       eq({}, concealed())
-      assert.is_false(document:toggle_live(thought))
-      eq({ thought.start + 1, thought.start + 2 }, concealed())
+      assert.is_false(document:toggle_reveal(thought))
+      eq(hidden, concealed())
+    end)
+
+    it('keeps a finished thought to its preview until it is revealed', function()
+      events.append(history, events.prompt('hi'))
+      events.append(history, { kind = 'thought', text = 'one\ntwo\nthree\nfour\nfive' })
+      events.append(history, { kind = 'message', text = 'done' })
+      document:write(blocks.build(history), { running = false })
+      document:decorate_visible()
+
+      local thought
+
+      for _, block in ipairs(document.blocks) do
+        if block.kind == Block.KIND.thought then thought = block end
+      end
+
+      local function concealed()
+        local rows = {}
+
+        for _, mark in ipairs(marks(buf, Document.NAMESPACE)) do
+          if mark[2] >= thought.start and mark[4].conceal_lines ~= nil then rows[#rows + 1] = mark[2] end
+        end
+
+        return rows
+      end
+
+      local hidden = {}
+
+      for row = thought.start + 1, thought.start + 5 do
+        hidden[#hidden + 1] = row
+      end
+
+      eq(hidden, concealed())
+
+      local preview
+
+      for _, mark in ipairs(marks(buf, Document.NAMESPACE)) do
+        if mark[2] == thought.start and mark[4].virt_lines then preview = mark[4].virt_lines end
+      end
+
+      eq(3, #preview)
+      assert.is_true(document:toggle_reveal(thought))
+      eq({}, concealed())
+      assert.is_false(document:toggle_reveal(thought))
+      eq(hidden, concealed())
     end)
 
     it('drops a table\'s box from above once the table grows past the settled line', function()
@@ -733,7 +789,7 @@ describe('harness.transcript.view.Document:', function()
     assert.is_nil(Block.file_line(block, rows['local c = 2']))
   end)
 
-  it('folds long output and thoughts', function()
+  it('folds long output but leaves thoughts to their preview', function()
     local output = table.concat(vim.tbl_map(tostring, vim.fn.range(1, 10)), '\n')
 
     emit({ kind = 'thought', text = 'a\nb' })
@@ -743,8 +799,8 @@ describe('harness.transcript.view.Document:', function()
     local thought, tool = document.blocks[2], document.blocks[3]
 
     eq('0', document:fold_level(thought.start))
-    eq('>1', document:fold_level(thought.start + 1))
-    eq('1', document:fold_level(thought.start + 2))
+    eq('0', document:fold_level(thought.start + 1))
+    eq('0', document:fold_level(thought.start + 2))
     eq('>1', document:fold_level(tool.start + 2 + require('harness.settings.transcript'):get('preview_lines')))
     eq('0', document:fold_level(tool.start + 2))
   end)

@@ -282,6 +282,12 @@ describe('harness.transcript.model.BlockBuilder:', function()
     eq(true, blocks.build({ { kind = 'thought', text = 'hmm' } }, nil, { running = true })[2].live)
   end)
 
+  it('leaves a thought unfolded, so its preview can expand it', function()
+    local list = blocks.build({ { kind = 'thought', text = 'a\nb' } })
+
+    assert.is_nil(list[2].folds)
+  end)
+
   it('labels command output with the language it is in, and strips colour codes into spans', function()
     local list = blocks.build({
       {

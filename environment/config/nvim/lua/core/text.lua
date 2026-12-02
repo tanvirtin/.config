@@ -59,6 +59,48 @@ function text.chars(value)
   return vim.fn.split(value, '\\zs')
 end
 
+function text.wrap_tail(value, width, count)
+  local chars = vim.fn.split(value, '\\zs')
+  local rows, limit, from = {}, math.max(width, 1), #chars
+
+  while #rows < count do
+    while from > 0 and chars[from] == ' ' do
+      from = from - 1
+    end
+
+    if from == 0 then break end
+
+    local start, used = from, 0
+
+    while start > 0 do
+      local step = text.width(chars[start])
+
+      if used > 0 and used + step > limit then break end
+
+      used, start = used + step, start - 1
+    end
+
+    if start > 0 and chars[start] ~= ' ' then
+      local space = start + 1
+
+      while space < from and chars[space] ~= ' ' do
+        space = space + 1
+      end
+
+      if space < from then start = space end
+    end
+
+    while start < from and chars[start + 1] == ' ' do
+      start = start + 1
+    end
+
+    table.insert(rows, 1, table.concat(chars, '', start + 1, from))
+    from = start
+  end
+
+  return rows
+end
+
 function text.truncate(value, width)
   if width <= 0 then return '' end
   if text.width(value) <= width then return value end

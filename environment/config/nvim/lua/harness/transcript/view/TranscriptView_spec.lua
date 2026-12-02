@@ -615,6 +615,37 @@ describe('harness.transcript.view.TranscriptView:', function()
     view:dispose()
   end)
 
+  it('expands a thought from any of its rows, and collapses it back to the header', function()
+    for i = 1, 10 do
+      session:_emit(events.prompt('turn ' .. i))
+    end
+
+    local view = TranscriptView(session):mount()
+    local win = vim.api.nvim_get_current_win()
+    local Window = require('core.editor.Window')
+
+    view:show_in(Window(win))
+    session:_emit(events.new({ kind = 'thought', text = 'one\ntwo\nthree\nfour\nfive' }))
+    view:render()
+
+    local thought
+
+    for _, block in ipairs(view.document.blocks) do
+      if block.kind == 'thought' then thought = block end
+    end
+
+    assert.is_truthy(thought)
+    vim.api.nvim_win_set_cursor(win, { thought.start + 2, 0 })
+    assert.is_true(view:activate())
+    assert.is_true(view.document.revealed[thought.first_event])
+
+    vim.api.nvim_win_set_cursor(win, { thought.start + 2, 0 })
+    assert.is_true(view:activate())
+    assert.is_false(view.document.revealed[thought.first_event] == true)
+    eq(thought.start + 1, vim.api.nvim_win_get_cursor(win)[1])
+    view:dispose()
+  end)
+
   it('scrolls the reply up as it grows past the window, keeping the end in view', function()
     for i = 1, 30 do
       session:_emit(events.prompt('turn ' .. i))
