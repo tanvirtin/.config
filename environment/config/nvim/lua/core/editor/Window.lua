@@ -539,8 +539,6 @@ end
 function Window:start_insert()
   if not self:is_valid() then return self end
 
-  -- startinsert inside nvim_win_call is dropped when the call returns, so focus
-  -- the window first and start the insert from the current context.
   self:focus()
   vim.cmd('startinsert!')
 

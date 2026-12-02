@@ -665,8 +665,6 @@ end
 
 function TranscriptView:bind(actions)
   local session = self.session
-  -- i/a are already visual-mode prefixes for the objects (io, ib, ...) and o
-  -- jumps to the other end of a selection, so only the blockwise I/A write.
   local insert_like = { I = true, A = true }
 
   for _, lhs in ipairs(settings.keymaps:get('transcript').write) do

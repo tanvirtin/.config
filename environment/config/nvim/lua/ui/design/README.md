@@ -77,6 +77,15 @@ A selection whose background sits below 1.25:1 against the background
 (`color.SELECTED_CONTRAST`) is drawn at `selected` strength instead, so the
 selected row stands out from the raised surfaces.
 
+Text sits on more than the Normal background: floats use NormalFloat, and the
+pixel surfaces blend Normal with its text. A mid-tone colour can clear the two
+extremes and still vanish on a shade between them, so a lift steps until every
+surface clears the minimum and settles for the best step if none can.
+
+A border draws its line in the border colour and takes its background from the
+window it frames. Inheriting FloatBorder's background would leave a strip of
+another theme colour inside a float whose fill is the surface.
+
 Ramps (`color.RAMP`) are the steps colour motion moves through. Each is defined
 once per colour scheme in `ui/hl.lua`.
 

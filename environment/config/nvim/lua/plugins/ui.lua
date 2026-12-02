@@ -148,9 +148,6 @@ return {
     config = function(_, opts)
       require('bufferline').setup(opts)
 
-      -- Rendering the tabline makes Neovim collect sign info from every buffer
-      -- (getbufinfo), which costs ~60ms once transcripts pile up extmarks. The
-      -- tabline only changes on buffer and window events, so cache its output.
       local render = _G.nvim_bufferline
 
       if not render or (_G.__tabline_cache and _G.__tabline_cache.render == render) then return end

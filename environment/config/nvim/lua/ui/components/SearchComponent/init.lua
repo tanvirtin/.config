@@ -207,8 +207,6 @@ function SearchComponent:set_items(items)
   self:_fire_on_move()
 end
 
--- startinsert lands on a later tick and can replay the prompt after insert mode is already up.
--- Hold a command's query across that replay, then release it so a real delete sticks.
 local QUERY_HOLD_MS = 300
 
 function SearchComponent:_write_query(query)
@@ -256,8 +254,6 @@ function SearchComponent:set_query(query)
 
   if not self._forced_query then return end
 
-  -- Re-issue once the replay has had time to land. Do not drop the guard here: a later
-  -- prompt replay must not replace this search with an empty one. A different typed query does.
   Timer.defer(QUERY_HOLD_MS, function()
     if self._forced_gen ~= gen or not self._mounted or not self._forced_query then return end
 
@@ -450,8 +446,6 @@ function SearchComponent:_setup_input_tracking()
       local query = line:sub(#prompt + 1)
       local forced = self._forced_query
 
-      -- A deferred startinsert can replay the prompt after insert mode is up and cancel a command's
-      -- search. Put that query back until the hold expires; a different edit is the user.
       if forced and query ~= forced then
         if query == '' then
           self:_restore_forced_query()

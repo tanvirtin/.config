@@ -19,9 +19,6 @@ function shimmer.group(tint, step)
   return 'UiShimmer' .. tint .. step
 end
 
--- The band holds one cell per ramp step and moves one cell per clock step, so a
--- sweep never stalls or double-steps between frames. A seven-cell word crosses
--- the band in PERIOD.shimmer; longer words take proportionally longer.
 local function head(width, now)
   local span = math.max(1, width + shimmer.BAND)
   local at = math.floor((now or 0) / tokens.STEP_MS) % span

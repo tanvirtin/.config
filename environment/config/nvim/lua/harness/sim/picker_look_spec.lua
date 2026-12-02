@@ -3,9 +3,6 @@ local Scene = require('harness.sim.picker_scene')
 
 local eq = assert.are.same
 
--- The ratchet: findings that were here before this spec existed. Key them by
--- "<look>/<state>:<signature>" and delete an entry once the defect is fixed. Empty means the picker
--- is clean in every look; anything new fails the spec.
 local KNOWN = {}
 
 local function unknown(look, state, found)

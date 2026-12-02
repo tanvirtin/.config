@@ -256,9 +256,6 @@ hl.COMPUTED = {
 
     return { fg = foreground, bg = hl.blend(foreground, background, palette.MIX.border), bold = true, italic = true }
   end,
-  -- A border draws its line in the border colour and takes its background from the window it
-  -- frames. Inheriting FloatBorder's background leaves a strip of another theme colour inside
-  -- a float whose fill is the surface.
   UiBorder = function()
     local border, separator, text = color('FloatBorder', 'fg'), color('WinSeparator', 'fg'), color('Normal', 'fg')
     local fg = border or separator or text
@@ -495,9 +492,6 @@ hl.LIFTED = {
 
 local lifted = {}
 
--- Text sits on more than the Normal background: floats use NormalFloat and the pixel surfaces
--- blend Normal with its foreground. A mid-tone colour can clear the extremes and still disappear
--- on a shade in between, so lift against all of them.
 local function lift_surfaces(text, background)
   local surfaces = { background, color('NormalFloat', 'bg') or background }
 
@@ -526,9 +520,6 @@ local function worst_contrast(fg, surfaces)
   return found, ratio
 end
 
--- Lifting for one background can land on a colour that still fails on another: a mid tone is
--- legible against the darkest and lightest shade and disappears between them. Step until every
--- surface clears the minimum, and settle for the best step if no shade can.
 local function legible_on(fg, surfaces, text)
   local _, initial = worst_contrast(fg, surfaces)
   local best, best_ratio = fg, initial

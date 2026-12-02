@@ -171,8 +171,6 @@ local function hint_width(hint)
   return #hint[1] + 1 + #hint[2]
 end
 
--- Whole hints only: a hint that does not fit is dropped, never cut in half. The essentials
--- survive every width, and the least used hints go first.
 function chrome:_fit_hints(hints, budget)
   local kept = {}
 

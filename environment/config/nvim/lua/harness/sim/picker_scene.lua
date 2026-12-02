@@ -1,5 +1,3 @@
--- Boots the session picker in a real Neovim screen for the look tests: one look per colourscheme,
--- one state per screen the picker can show. Everything is driven the way a user would see it.
 local Look = require('ui.sim.Look')
 local Terminal = require('core.testing.Terminal')
 
@@ -21,8 +19,6 @@ Scene.SIZES = {
   { width = 120, height = 40 },
 }
 
--- The states worth seeing: both modes, the compose prompt, a filter that matches nothing, and a
--- stored session opening.
 Scene.STATES = {
   { name = 'sessions', code = nil },
   { name = 'agents', code = 'PICKER:set_mode(\'agents\')' },
@@ -79,7 +75,6 @@ function Scene.state(terminal, name)
   terminal:settle()
 end
 
--- The screen rectangle the picker covers, borders included, as 1-based inclusive rows and columns.
 function Scene.picker_box(terminal)
   local box = terminal:exec([[
     local top, bottom, left, right
@@ -102,7 +97,6 @@ function Scene.picker_box(terminal)
   return box
 end
 
--- Only the picker, not the transcript behind it: a look regression here is the picker's.
 function Scene.grid(terminal)
   local box = Scene.picker_box(terminal)
   local full = terminal:grid()
@@ -122,14 +116,9 @@ function Scene.grid(terminal)
 end
 
 function Scene.audit(terminal)
-  -- ragged compares the first band of each row from the screen edge inwards. In a centred float
-  -- that is the float's own left border, and a selected row legitimately starts its fill one cell
-  -- later, so the rule only makes sense on a whole screen (look_spec runs it there).
   return Look.audit(Scene.grid(terminal), { default = terminal.defaults.bg, skip = { ragged = true } })
 end
 
--- Highlight groups the picker itself paints with, checked for a typo. Scoped to the picker so a
--- group another surface uses cannot fail this test.
 function Scene.undefined(terminal)
   return terminal:exec([[
     local names = {}
@@ -182,7 +171,6 @@ function Scene.footer(terminal)
   ]])
 end
 
--- The row of the screen the footer hint line is on.
 function Scene.footer_row(terminal)
   local row
 
