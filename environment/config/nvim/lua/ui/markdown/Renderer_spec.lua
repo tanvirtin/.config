@@ -209,6 +209,26 @@ describe('ui.markdown.Renderer:', function()
     assert.is_truthy(find(1, 'conceal_lines'))
     assert.is_truthy(find(3, 'conceal_lines'))
   end)
+
+  it('closes an inline span still being written, so its markers are drawn before the rest arrives', function()
+    local function strong(marks)
+      return vim.iter(marks):any(function(mark)
+        return mark.opts.hl_group == '@markup.strong.markdown_inline'
+      end)
+    end
+
+    assert.is_false(strong(Renderer(0):annotate({ 'a **bold' }, 0)))
+    assert.is_true(strong(Renderer(0):annotate({ 'a **bold' }, 0, nil, { live = true })))
+
+    local concealed = vim
+      .iter(Renderer(0):annotate({ 'a ' .. string.char(96) .. 'code' }, 0, nil, { live = true }))
+      :any(function(mark)
+        return mark.opts.conceal ~= nil and mark.col == 2
+      end)
+
+    assert.is_true(concealed)
+  end)
+
   it('annotates lines into mark specs without a buffer, shifted by the offset', function()
     local marks = Renderer(0):annotate({ '# Title', '', '- item' }, 10)
     local rows = {}

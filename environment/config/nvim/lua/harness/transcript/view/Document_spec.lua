@@ -296,6 +296,23 @@ describe('harness.transcript.view.Document:', function()
       vim.api.nvim_buf_delete(whole, { force = true })
     end)
 
+    it('draws a half-written inline span, so its raw markers never show', function()
+      emit(events.prompt('hi'))
+      emit({ kind = 'message', text = 'a **bold' })
+
+      local block = document.blocks[#document.blocks]
+      local strong, concealed = false, false
+
+      for _, mark in ipairs(marks(buf, Renderer.NAMESPACE)) do
+        if mark[2] == block.start and mark[4].hl_group == '@markup.strong.markdown_inline' then strong = true end
+
+        if mark[2] == block.start and mark[3] == 2 and mark[4].conceal ~= nil then concealed = true end
+      end
+
+      assert.is_true(strong)
+      assert.is_true(concealed)
+    end)
+
     it('draws only the header of a collapsed thought, and the rest once it is revealed', function()
       local running = { running = true }
 

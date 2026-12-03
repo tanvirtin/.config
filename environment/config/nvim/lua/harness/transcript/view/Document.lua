@@ -233,7 +233,7 @@ function Document:toggle_reveal(block)
 
   if self.buffer:is_valid() then
     if open then
-      self.renderer:render(block.start, block.finish)
+      self.renderer:render(block.start, block.finish, nil, { live = self:_live(block) })
     else
       self.renderer:clear(block.start, block.finish)
       self.renderer:render(block.start, block.start + 1)
@@ -569,7 +569,7 @@ function Document:decorate_visible()
   local group
 
   local function flush()
-    if group then self.renderer:render(group[1], group[2], group[3]) end
+    if group then self.renderer:render(group[1], group[2], group[3], { live = group[4] }) end
     group = nil
   end
 
@@ -597,9 +597,15 @@ function Document:decorate_visible()
         flush()
       elseif group and group[2] == block.start then
         group[2] = block.finish
+        group[4] = group[4] or Document.growing(self.blocks, i)
       else
         flush()
-        group = { top, block.finish, content.option(block, 'quote') and block.start or top }
+        group = {
+          top,
+          block.finish,
+          content.option(block, 'quote') and block.start or top,
+          Document.growing(self.blocks, i),
+        }
       end
     else
       flush()

@@ -300,12 +300,88 @@ function Renderer.reaches(row, opts, from)
   return opts.end_row ~= nil and opts.end_row >= from
 end
 
-function Renderer:annotate(lines, offset, from)
+local function count(line, marker)
+  local n, at = 0, 1
+
+  while true do
+    at = line:find(marker, at, true)
+
+    if not at then break end
+    if at == 1 or line:sub(at - 1, at - 1) ~= '\\' then n = n + 1 end
+
+    at = at + #marker
+  end
+
+  return n
+end
+
+function Renderer.closers(line)
+  local tick = string.char(96)
+
+  if count(line, tick) % 2 == 1 then return tick end
+  if line:find('%]%(%s*[^)]*$') then return ')' end
+  if count(line, '**') % 2 == 1 then return '**' end
+  if count((line:gsub('%*%*', ''):gsub('\\*', '')), '*') % 2 == 1 then return '*' end
+  if count(line, '__') % 2 == 1 then return '__' end
+  if count(line, '[') > count(line, ']') then return '](about:blank)' end
+
+  return ''
+end
+
+function Renderer.complete(lines)
+  local last = lines[#lines]
+
+  if not last or last == '' then return lines end
+
+  local closers = Renderer.closers(last)
+
+  if closers == '' then return lines end
+
+  local out = vim.list_slice(lines)
+
+  out[#out] = last .. closers
+
+  return out
+end
+
+function Renderer.clamp(marks, last_row, last_col)
+  if not last_row then return marks end
+
+  local out = {}
+
+  for _, mark in ipairs(marks) do
+    if mark.row <= last_row then
+      if mark.row == last_row then
+        if mark.col > last_col then mark.col = last_col end
+
+        if mark.opts.end_row == nil or mark.opts.end_row == last_row then
+          if mark.opts.end_col and mark.opts.end_col > last_col then mark.opts.end_col = last_col end
+        elseif mark.opts.end_row > last_row then
+          mark.opts.end_row, mark.opts.end_col = last_row, last_col
+        end
+      elseif mark.opts.end_row and mark.opts.end_row > last_row then
+        mark.opts.end_row, mark.opts.end_col = last_row, last_col
+      end
+
+      out[#out + 1] = mark
+    end
+  end
+
+  return out
+end
+
+function Renderer:annotate(lines, offset, from, opts)
   local out = {}
 
   offset = offset or 0
 
   register_aliases(lines)
+  local last_row, last_col
+
+  if opts and opts.live and not require('core.fences').fenced_at(lines, #lines) then
+    last_row, last_col = offset + #lines - 1, #(lines[#lines] or '')
+    lines = Renderer.complete(lines)
+  end
 
   local src = nodes.source(lines, offset)
   local ok, parser = pcall(treesitter.string_parser, src.text, 'markdown')
@@ -325,7 +401,7 @@ function Renderer:annotate(lines, offset, from)
   highlight(out, parser, src, first, last)
   self:_inline(out, parser, src, first, last)
 
-  if first == 0 then return out end
+  if first == 0 then return Renderer.clamp(out, last_row, last_col) end
 
   local kept = {}
 
@@ -333,7 +409,7 @@ function Renderer:annotate(lines, offset, from)
     if Renderer.reaches(mark.row, mark.opts, offset + first) then kept[#kept + 1] = mark end
   end
 
-  return kept
+  return Renderer.clamp(kept, last_row, last_col)
 end
 
 Renderer.WARM_SAMPLE = {
@@ -424,7 +500,7 @@ function Renderer:source_lines(from_row, to_row, context_row)
   return buffer:get_lines(context_row, to_row), context_row
 end
 
-function Renderer:render(from_row, to_row, context_row)
+function Renderer:render(from_row, to_row, context_row, opts)
   if not self.buffer:is_valid() then return end
 
   to_row = to_row or self.buffer:get_line_count()
@@ -432,7 +508,7 @@ function Renderer:render(from_row, to_row, context_row)
   self:clear(from_row, to_row)
 
   local lines, offset = self:source_lines(from_row, to_row, context_row)
-  local marks = self:annotate(lines, offset, from_row)
+  local marks = self:annotate(lines, offset, from_row, opts)
 
   if offset ~= context_row then
     for _, mark in ipairs(marks) do
