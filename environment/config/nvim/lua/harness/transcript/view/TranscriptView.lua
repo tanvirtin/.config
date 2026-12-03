@@ -354,6 +354,8 @@ function TranscriptView:render()
     self.following:sync_all(windows)
   end
 
+  self.document:decorate_visible()
+
   if not loading then motion.settle(self) end
 
   self:update_plan()
@@ -515,6 +517,8 @@ function TranscriptView:sync(windows)
     if not self.following:resized(window) then self.following:observe(window) end
     self.following:sync(window)
   end
+
+  self.document:decorate_visible()
 end
 
 function TranscriptView:hold_end()
@@ -871,6 +875,7 @@ function TranscriptView:mount(callbacks)
   self.group.on('BufWinEnter', function()
     self:on_show()
   end, { buffer = self.buffer })
+
   self.group.on('WinClosed', function(args)
     local win_id = tonumber(args.match)
 

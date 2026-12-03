@@ -417,6 +417,32 @@ describe('harness.transcript.view.TranscriptView:', function()
       eq(0, closed())
     end)
 
+    it('draws the rows a sync brings into view before the next redraw', function()
+      for i = 1, 80 do
+        session:_emit(events.prompt('ask ' .. i))
+        session:_emit(events.new({ kind = events.KIND.message, text = 'reply **' .. i .. '**' }))
+      end
+
+      local view = TranscriptView(session):mount()
+
+      view:show_in(require('core.editor.Window').get_current())
+      _G.test_foldexpr = function()
+        return view.document:fold_level(vim.v.lnum - 1)
+      end
+      vim.wo.foldexpr = 'v:lua.test_foldexpr()'
+      view:render()
+
+      local target = view.document.blocks[math.floor(#view.document.blocks / 2)]
+
+      assert.is_false(view.document.decorated[target.index] == true)
+
+      vim.fn.winrestview({ topline = target.start + 1, lnum = target.start + 1 })
+      view:sync()
+
+      assert.is_true(view.document.decorated[target.index] == true)
+      view:dispose()
+    end)
+
     it('folds and unfolds a sub-agent from its header, and keeps that choice as it streams', function()
       local output = table.concat(vim.tbl_map(tostring, vim.fn.range(1, 12)), '\n')
 
