@@ -17,6 +17,18 @@ local function body(line)
   return (line:gsub('^%s*>%s?', ''))
 end
 
+local function plain(line)
+  return (
+    line
+      :gsub('%[([^%]]-)%]%b()', '%1')
+      :gsub('`([^`]*)`', '%1')
+      :gsub('%*%*(.-)%*%*', '%1')
+      :gsub('__(.-)__', '%1')
+      :gsub('%*(.-)%*', '%1')
+      :gsub('_(.-)_', '%1')
+  )
+end
+
 local function preview(block, width, count)
   local rows, limit = {}, math.max((width or 80) - 1, 8)
 
@@ -25,7 +37,7 @@ local function preview(block, width, count)
 
     if room <= 0 then break end
 
-    rows = vim.list_extend(text.wrap_tail(body(block.lines[index]), limit, room), rows)
+    rows = vim.list_extend(text.wrap_tail(plain(body(block.lines[index])), limit, room), rows)
   end
 
   local lines = {}

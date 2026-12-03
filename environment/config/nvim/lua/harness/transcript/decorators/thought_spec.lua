@@ -86,6 +86,16 @@ describe('harness.transcript.decorators.thought:', function()
     eq({ { 'four', 'UiThoughtFade2' }, { 'five', 'UiThoughtFade1' }, { 'six', 'UiThought' } }, preview(marks))
   end)
 
+  it('draws the preview as plain text, without the markdown markers', function()
+    local tick = string.char(96)
+    local marks = decorators.decorate(
+      make({ '> [!thought]', '> one **bold** and ' .. tick .. 'code' .. tick }, { live = true }),
+      { running = true, now = 0 }
+    )
+
+    eq({ { 'one bold and code', 'UiThought' } }, preview(marks))
+  end)
+
   it('keeps a finished thought to its newest rows, concealing the rest', function()
     local marks = decorators.decorate(make(SIX, { started = 0, finished = 2000 }), { width = 80 })
 
