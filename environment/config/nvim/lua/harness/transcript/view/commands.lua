@@ -90,6 +90,8 @@ function commands.toggle_at(view, window, fold_row, row)
   window:normal(opening and 'zo' or 'zc')
   window:set_cursor({ row, 0 })
 
+  if view.remember_fold then view:remember_fold(fold_row, opening) end
+
   if opening then view:reveal(fold_row) end
 
   return view
@@ -133,9 +135,20 @@ function commands.activate(view)
 
   if window:fold_closed(row) then
     window:normal('zo')
+    if view.remember_fold then view:remember_fold(row, true) end
     view:reveal(row)
 
     return true
+  end
+
+  if at and at.kind == Block.KIND.tool and not at.parent and at.index then
+    local first = view.document.blocks[at.index + 1]
+
+    if first and first.parent == at.id and first.sibling == 1 and window:fold_level(first.start + 1) > 0 then
+      view:_toggle_at(window, first.start + 1, row)
+
+      return true
+    end
   end
 
   local head = view.document:block_at(row - 1)
@@ -163,6 +176,8 @@ function commands.activate(view)
 
   if window:fold_level(row) > 0 then
     window:normal('zc')
+    if view.remember_closed then view:remember_closed(window, row) end
+
     return true
   end
 

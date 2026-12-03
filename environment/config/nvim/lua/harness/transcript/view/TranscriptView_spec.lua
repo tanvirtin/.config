@@ -416,6 +416,75 @@ describe('harness.transcript.view.TranscriptView:', function()
       vim.cmd('normal zU')
       eq(0, closed())
     end)
+
+    it('folds and unfolds a sub-agent from its header, and keeps that choice as it streams', function()
+      local output = table.concat(vim.tbl_map(tostring, vim.fn.range(1, 12)), '\n')
+
+      local function child(i)
+        session:_emit(events.new({
+          kind = events.KIND.tool_call,
+          id = 'c' .. i,
+          parent = 't',
+          name = 'Bash',
+          status = 'completed',
+          output = output,
+        }))
+      end
+
+      session:_emit(events.prompt('go'))
+      session:_emit(events.new({ kind = events.KIND.tool_call, id = 't', name = 'Agent', status = 'completed' }))
+
+      for i = 1, 5 do
+        child(i)
+      end
+
+      local view = TranscriptView(session):mount()
+      local win = vim.api.nvim_get_current_win()
+
+      view:show_in(require('core.editor.Window').get_current())
+
+      _G.test_foldexpr = function()
+        return view.document:fold_level(vim.v.lnum - 1)
+      end
+      vim.wo.foldexpr = 'v:lua.test_foldexpr()'
+      vim.cmd('normal! zM')
+
+      local function agent()
+        for _, block in ipairs(view.document.blocks) do
+          if block.id == 't' then return block end
+        end
+      end
+
+      local function fold_row()
+        return view.document.blocks[agent().index + 1].start + 1
+      end
+
+      local function closed()
+        return vim.fn.foldclosed(fold_row()) == fold_row()
+      end
+
+      local function press()
+        vim.api.nvim_win_set_cursor(win, { agent().start + 1, 0 })
+
+        return view:activate()
+      end
+
+      assert.is_true(closed())
+      assert.is_true(press())
+      assert.is_false(closed())
+      assert.is_true(press())
+      assert.is_true(closed())
+
+      child(6)
+      view:render()
+      assert.is_true(closed(), 'a child streaming in reopened the sub-agent')
+
+      view.subagent_folds.t = 'open'
+      view:render()
+      assert.is_false(closed(), 'the open choice was not put back')
+
+      view:dispose()
+    end)
   end)
 
   it('names the buffer after the session, by agent until it has a title', function()

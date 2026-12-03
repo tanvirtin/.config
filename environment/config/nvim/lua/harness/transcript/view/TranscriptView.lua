@@ -121,6 +121,7 @@ function TranscriptView:constructor(session, opts)
     frame = 1,
     cache = {},
     fleet_folds = {},
+    subagent_folds = {},
     layout = nil,
     edits = session.edits,
     dirty = true,
@@ -419,6 +420,7 @@ function TranscriptView:write(history, state)
 
   self.document:write(list, state)
   self:fold_fleets(state)
+  self:fold_subagents()
 end
 
 function TranscriptView:touch_fleet(id)
@@ -444,6 +446,50 @@ function TranscriptView:fold_fleets(state)
         for _, window in ipairs(windows) do
           window:set_fold(block.start + fold[1] + 1, wanted == 'closed')
         end
+      end
+    end
+  end
+end
+
+function TranscriptView:cluster_at(row)
+  local block = self.document:block_at(row)
+
+  if not block or not block.parent or not block.depth or not block.sibling or not block.index then return nil end
+
+  local first = self.document.blocks[block.index - block.sibling + 1]
+
+  if not first or first.parent ~= block.parent then return nil end
+
+  return first.parent, first
+end
+
+function TranscriptView:remember_fold(row, open)
+  local parent, first = self:cluster_at(row - 1)
+
+  if first and row == first.start + 1 then self.subagent_folds[parent] = open and 'open' or 'closed' end
+end
+
+function TranscriptView:remember_closed(window, row)
+  local parent, first = self:cluster_at(row - 1)
+
+  if first and window:fold_closed(first.start + 1) then self.subagent_folds[parent] = 'closed' end
+end
+
+function TranscriptView:fold_subagents()
+  if not next(self.subagent_folds) then return end
+
+  local windows
+
+  for _, block in ipairs(self.document.blocks) do
+    local wanted = block.depth and block.sibling == 1 and self.subagent_folds[block.parent]
+
+    if wanted then
+      local closed = wanted == 'closed'
+
+      windows = windows or self:windows()
+
+      for _, window in ipairs(windows) do
+        if window:fold_closed(block.start + 1) ~= closed then window:set_fold(block.start + 1, closed) end
       end
     end
   end
@@ -600,6 +646,7 @@ function TranscriptView:on_show()
   self.buffer:set_option('buflisted', true)
   self:resume()
   self:style(Window.get_current())
+  self:fold_subagents()
 
   if self.document:stale() then
     self.document:reset()
