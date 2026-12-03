@@ -330,6 +330,12 @@ describe('harness.composer:', function()
     end)
     eq(require('harness.settings.composer'):get('height'), vim.api.nvim_win_get_height(win))
     eq(true, vim.wo[win].winfixheight)
+    eq(true, vim.wo[win].winpinned)
+
+    vim.api.nvim_set_current_win(above)
+    vim.cmd('only')
+
+    eq(true, vim.api.nvim_win_is_valid(win))
     eq(composer.WINBAR, vim.wo[win].winbar)
     eq('', vim.go.winbar)
     eq('acwrite', vim.bo[buf].buftype)
@@ -1598,14 +1604,21 @@ describe('harness.composer:', function()
     open_composer(session)
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'closed with <C-w>c' })
     vim.wait(50)
-    vim.cmd('wincmd p')
-    vim.cmd('only')
+    vim.cmd('wincmd c')
 
     eq(false, composer.is_open())
     eq(0, #composers())
 
     open_composer(session)
     eq({ 'closed with <C-w>c' }, input(session))
+  end)
+
+  it('stays open when the transcript beside it is made the only window', function()
+    open_composer(session)
+    vim.cmd('wincmd p')
+    vim.cmd('only')
+
+    eq(true, composer.is_open())
   end)
 
   describe('attached to its transcript', function()

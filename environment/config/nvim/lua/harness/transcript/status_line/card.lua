@@ -1,5 +1,4 @@
 local tone = require('ui.tone')
-local text = require('core.text')
 local glyph = require('ui.design.glyph')
 local theme = require('harness.transcript.theme')
 local indicators = require('ui.pixel.indicators')
@@ -17,7 +16,7 @@ local function shaded(group)
   return { group or 'UiMuted', SURFACE }
 end
 
-function card.build(state, lines, now)
+function card.build(lines, now)
   local out = {}
   local pixels = now and not theme.reduced()
 
@@ -40,15 +39,7 @@ function card.build(state, lines, now)
       if chunk then card_line[#card_line + 1] = { chunk[1], shaded(chunk[2]) } end
     end
 
-    local used = 0
-
-    for _, chunk in ipairs(card_line) do
-      used = used + text.width(chunk[1])
-    end
-
-    if state.width and used < state.width then
-      card_line[#card_line + 1] = { string.rep(' ', state.width - used), SURFACE }
-    end
+    card_line[#card_line + 1] = { '', SURFACE }
 
     rows[card_line] = true
     out[#out + 1] = card_line

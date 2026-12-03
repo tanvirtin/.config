@@ -808,6 +808,7 @@ function ComposerView:mount(insert)
   local win_options = {
     winbar = ComposerView.WINBAR,
     winfixheight = true,
+    winpinned = true,
     fillchars = 'eob: ',
     wrap = true,
     linebreak = true,
@@ -826,7 +827,7 @@ function ComposerView:mount(insert)
   }
 
   if place then
-    win_options.winbar, win_options.winfixheight = nil, nil
+    win_options.winbar, win_options.winfixheight, win_options.winpinned = nil, nil, nil
     place:reserve(composer_geometry.inline_height())
 
     win_plot = place:plot(composer_geometry.inline_height())

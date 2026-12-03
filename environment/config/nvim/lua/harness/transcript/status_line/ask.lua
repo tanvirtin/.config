@@ -111,9 +111,9 @@ end
 function ask.lines(state, now)
   local request = state.asks[1]
 
-  if request.kind == ASK.elicitation then return card.build(state, elicitation_rows(state, request), now) end
+  if request.kind == ASK.elicitation then return card.build(elicitation_rows(state, request), now) end
 
-  return card.build(state, permission_rows(state, request), now)
+  return card.build(permission_rows(state, request), now)
 end
 
 return ask

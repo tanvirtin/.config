@@ -82,7 +82,7 @@ describe('harness.transcript.status_line:', function()
     eq(4, #lines)
   end)
 
-  it('draws a permission as a warn card: a rail, a surface behind every chunk and rows padded to the width', function()
+  it('draws a permission as a warn card: a rail, a surface behind every chunk and rows filled to the edge', function()
     local lines = status_line.lines({
       running = true,
       width = 30,
@@ -93,7 +93,7 @@ describe('harness.transcript.status_line:', function()
     eq({ '1', { 'UiAccent', 'UiSurfaceWarn' } }, lines[3][2])
 
     for i = 2, #lines do
-      eq(30, vim.fn.strdisplaywidth(text(lines[i])))
+      eq({ '', 'UiSurfaceWarn' }, lines[i][#lines[i]])
     end
   end)
 
@@ -113,7 +113,7 @@ describe('harness.transcript.status_line:', function()
       Tile.available, graphics.upload, graphics.delete = original.available, original.upload, original.delete
     end)
 
-    it('starts each card row with a pixel rail one cell wide, and keeps every row the same width', function()
+    it('starts each card row with a pixel rail one cell wide, and keeps every row the same width and fill', function()
       local state = {
         running = true,
         width = 30,
@@ -133,7 +133,7 @@ describe('harness.transcript.status_line:', function()
       for index, row in ipairs(pixel) do
         eq(indicators.chunk('rail', 'warn', index, #pixel), row[1])
         eq(vim.fn.strdisplaywidth(text(plain[index])), vim.fn.strdisplaywidth(text(row)))
-        eq(30, vim.fn.strdisplaywidth(text(row)))
+        eq({ '', 'UiSurfaceWarn' }, row[#row])
       end
     end)
   end)

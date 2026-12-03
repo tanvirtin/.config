@@ -41,6 +41,14 @@ local TranscriptView = Object:extend()
 
 TranscriptView.FILETYPE = 'harness'
 
+local function foldexpr()
+  return require('harness.transcript.view').foldexpr()
+end
+
+local function foldtext()
+  return require('harness.transcript.view').foldtext()
+end
+
 TranscriptView.WINDOW_OPTIONS = {
   wrap = true,
   linebreak = true,
@@ -52,8 +60,8 @@ TranscriptView.WINDOW_OPTIONS = {
   conceallevel = 2,
   concealcursor = 'nvic',
   foldmethod = 'expr',
-  foldexpr = 'v:lua.require\'harness.transcript.view\'.foldexpr()',
-  foldtext = 'v:lua.require\'harness.transcript.view\'.foldtext()',
+  foldexpr = foldexpr,
+  foldtext = foldtext,
   foldlevel = 0,
   foldenable = true,
   fillchars = 'fold: ,eob: ',
