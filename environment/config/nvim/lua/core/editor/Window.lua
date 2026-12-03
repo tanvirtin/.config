@@ -377,12 +377,12 @@ function Window:set_buffer(buffer)
 end
 
 function Window:set_height(height)
-  vim.api.nvim_win_set_height(self.win_id, height)
+  vim.api.nvim_win_resize(self.win_id, -1, height)
   return self
 end
 
 function Window:set_width(width)
-  vim.api.nvim_win_set_width(self.win_id, width)
+  vim.api.nvim_win_resize(self.win_id, width, -1)
   return self
 end
 

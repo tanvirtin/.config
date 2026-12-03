@@ -1,4 +1,4 @@
-if vim.async == nil then error('tin neovim is outdated') end
+if vim.async == nil or vim.hl.hl_op == nil or vim.api.nvim_win_resize == nil then error('tin neovim is outdated') end
 
 require('config.jit')
 require('config.options')

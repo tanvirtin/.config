@@ -39,10 +39,14 @@ function lsp.markdown_lines(contents)
 end
 
 function lsp.uri_from_bufnr(buf)
+  if vim.uri then return vim.uri.from_buf(buf) end
+
   return vim.uri_from_bufnr(buf)
 end
 
 function lsp.uri_to_fname(uri)
+  if vim.uri then return vim.uri.to_fname(uri) end
+
   return vim.uri_to_fname(uri)
 end
 
