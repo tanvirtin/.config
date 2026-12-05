@@ -45,6 +45,10 @@ describe('core.system.vt.sgr:', function()
     eq({ { 1, 0, 5, { fg = 3 } }, { 2, 0, 6, { fg = 3 } } }, runs)
   end)
 
+  it('strips escapes and keeps the last frame of each line when there is no terminal', function()
+    eq('build done\nnext', sgr.strip('build 10%\r\27[32mbuild done\27[0m\r\n\27]8;;x\7next\n'))
+  end)
+
   it('measures columns in bytes for wide text', function()
     local _, runs = sgr.parse('日本\27[3mx')
 

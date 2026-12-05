@@ -149,6 +149,19 @@ function Parser:line(text, row, runs, style)
   return table.concat(out), style
 end
 
+function sgr.strip(text)
+  local lines = {}
+
+  for line in (text .. '\n'):gmatch('(.-)\n') do
+    line = line:gsub('\27%[[%d;:?]*[%a@]', ''):gsub('\27%].-\7', ''):gsub('\27%].-\27\\', ''):gsub('\r$', '')
+    lines[#lines + 1] = line:match('[^\r]*$')
+  end
+
+  if lines[#lines] == '' then lines[#lines] = nil end
+
+  return table.concat(lines, '\n')
+end
+
 function sgr.parse(text, palette)
   local parser = setmetatable({ palette = palette, cache = {} }, Parser)
   local lines, runs, style = {}, {}, EMPTY

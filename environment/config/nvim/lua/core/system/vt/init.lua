@@ -1,3 +1,4 @@
+local sgr = require('core.system.vt.sgr')
 local Screen = require('core.system.vt.Screen')
 local ghostty = require('core.system.vt.ghostty')
 
@@ -31,6 +32,14 @@ function vt.screen(bytes, opts)
   screen:close()
 
   return lines, runs
+end
+
+function vt.plain(bytes)
+  if not bytes:find('[\27\r\8]') then return bytes end
+
+  local lines = vt.screen(bytes)
+
+  return lines and table.concat(lines, '\n') or sgr.strip(bytes)
 end
 
 return vt

@@ -123,6 +123,20 @@ describe('harness.session.Watch:', function()
     assert.is_truthy(queued[1].text:find('all green', 1, true))
   end)
 
+  it('tells the agent what the screen showed, without escape codes', function()
+    settings:assign({ tools = true })
+
+    watch:open('tool', 't1', { name = 'Bash' })
+    watch:turn_ended('end_turn')
+    watch:settle('tool', 't1', { status = 'completed', output = 'build 10%\rbuild \27[32mdone\27[0m\n' })
+
+    local text = woken()[1].text
+
+    assert.is_truthy(text:find('build done', 1, true))
+    assert.is_falsy(text:find('\27', 1, true))
+    assert.is_falsy(text:find('10%', 1, true))
+  end)
+
   it('caps the items it names and says how many more there are', function()
     settings:assign({ max_items = 2 })
 

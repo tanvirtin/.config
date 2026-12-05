@@ -2,6 +2,7 @@ local lazy = require('core.lazy')
 local compact = require('compact')
 
 local Timer = lazy('core.Timer')
+local vt = lazy('core.system.vt')
 local Object = lazy('core.Object')
 local settings = lazy('harness.settings.wake')
 
@@ -150,7 +151,7 @@ function Watch:_text(items)
   for i = 1, math.min(#items, limit) do
     local item = items[i]
     local detail = item.kind == Watch.KIND.subagent and item.stop or item.status
-    local body = compact.line(vim.trim((item.summary or item.output or ''):gsub('%s+', ' ')), preview)
+    local body = compact.line(vim.trim((item.summary or vt.plain(item.output or '')):gsub('%s+', ' ')), preview)
     local label = compact.line(item.title or item.name or item.id or '?', 60)
 
     lines[#lines + 1] = string.format(
