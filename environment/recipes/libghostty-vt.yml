@@ -1,0 +1,21 @@
+name: libghostty-vt
+description: Build the pinned libghostty-vt terminal state library (Zig 0.17 required)
+
+steps:
+  - name: Install Zig (macOS)
+    install: zig
+    if: os == 'darwin'
+
+  - name: Build libghostty-vt
+    run: |
+      set -e
+      VERSION="1.0.2"
+      SHA256="1dcafa8a3357f3a6bbf4f2696e61de611400c5469518716793dfffd35f008b3e"
+      PREFIX="$HOME/.local/share/tin/libghostty-vt"
+      WORK="$(mktemp -d)"
+      trap 'rm -rf "$WORK"' EXIT
+      curl -fsSL -o "$WORK/src.tar.gz" "https://release.files.ghostty.org/libghostty-vt/$VERSION/libghostty-vt-$VERSION.tar.gz"
+      echo "$SHA256  $WORK/src.tar.gz" | shasum -a 256 -c -
+      tar -xzf "$WORK/src.tar.gz" -C "$WORK"
+      (cd "$WORK/libghostty-vt-$VERSION" && zig build -Doptimize=ReleaseFast --prefix "$PREFIX")
+      echo "  libghostty-vt $VERSION -> $PREFIX/lib"
