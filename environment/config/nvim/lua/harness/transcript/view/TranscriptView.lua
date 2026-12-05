@@ -13,7 +13,10 @@ local settings = require('harness.settings')
 local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
 local keymap = require('core.editor.keymap')
-local ASK = require('harness.types.events').ASK
+local view = lazy('harness.transcript.view')
+local events = require('harness.types.events')
+local ASK = events.ASK
+local EVENT, NOTICE = events.KIND, events.NOTICE
 local theme = require('harness.transcript.theme')
 local motion = lazy('harness.transcript.effects')
 local hints = lazy('harness.transcript.view.hints')
@@ -35,18 +38,17 @@ local FleetMember = require('harness.transcript.model.FleetMember')
 local BlockBuilder = require('harness.transcript.model.BlockBuilder')
 local Layout = require('harness.transcript.model.calculators.Layout')
 local sticky_bottom = require('harness.transcript.view.sticky_bottom')
-local EVENT, NOTICE = require('harness.types.events').KIND, require('harness.types.events').NOTICE
 
 local TranscriptView = Object:extend()
 
 TranscriptView.FILETYPE = 'harness'
 
 local function foldexpr()
-  return require('harness.transcript.view').foldexpr()
+  return view.foldexpr()
 end
 
 local function foldtext()
-  return require('harness.transcript.view').foldtext()
+  return view.foldtext()
 end
 
 TranscriptView.WINDOW_OPTIONS = {

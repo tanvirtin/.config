@@ -2,11 +2,11 @@ local lazy = require('core.lazy')
 
 local event = lazy('core.event')
 local console = lazy('core.console')
-local dataclass = lazy('core.dataclass')
+local dataclass = require('core.dataclass')
 
 local session_store = {}
 
-session_store.EVENT = require('core.dataclass').enum({ 'start', 'event', 'close' })
+session_store.EVENT = dataclass.enum({ 'start', 'event', 'close' })
 session_store.USER_EVENT = 'HarnessEvent'
 
 local sessions = {}

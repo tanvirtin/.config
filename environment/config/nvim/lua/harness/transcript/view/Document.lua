@@ -18,7 +18,7 @@ local FoldCalculator = require('harness.transcript.model.calculators.FoldCalcula
 builtin()
 require('harness.transcript.model.content.json')
 require('harness.transcript.model.content.markdown')
-require('harness.transcript.model.content.table')
+local content_table = require('harness.transcript.model.content.table')
 
 local Document = Object:extend()
 
@@ -131,9 +131,7 @@ function Document:_decorate(block, ctx)
 
   local table_spec = content.option(block, 'table')
 
-  if table_spec then
-    vim.list_extend(marks, require('harness.transcript.model.content.table').render(block, table_spec, decorate_ctx))
-  end
+  if table_spec then vim.list_extend(marks, content_table.render(block, table_spec, decorate_ctx)) end
 
   self:_links(marks, block)
 

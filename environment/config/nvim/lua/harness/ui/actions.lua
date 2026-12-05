@@ -110,7 +110,7 @@ function actions.cancel()
     end
   end
 
-  if session then require('harness.composer').interrupt(session) end
+  if session then composer.interrupt(session) end
 end
 
 function actions.fork()
@@ -352,11 +352,9 @@ composer.set_chooser(actions.retarget)
 require('harness.picker.inbox').watch()
 
 client.on('start', function(session)
-  if session.parent then
-    require('core.Timer').defer(0, function()
-      transcript.open(session, { background = true })
-    end)
-  end
+  if session.parent then Timer.defer(0, function()
+    transcript.open(session, { background = true })
+  end) end
 end)
 
 return actions

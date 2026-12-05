@@ -1,5 +1,6 @@
 local lazy = require('core.lazy')
 
+local compact = lazy('compact')
 local text = lazy('core.text')
 local fs = lazy('core.system.fs')
 local async = lazy('harness.async')
@@ -105,7 +106,7 @@ function permissions.describe(request)
       local size = type(content) == 'string' and text.plural(count_lines(content), 'line') or nil
 
       if request.tool:find(path, 1, true) then
-        return require('compact').line(request.tool .. (size and (' (' .. size .. ')') or ''), WIDTH)
+        return compact.line(request.tool .. (size and (' (' .. size .. ')') or ''), WIDTH)
       end
 
       detail = path .. (size and (' (' .. size .. ')') or '')
@@ -116,7 +117,7 @@ function permissions.describe(request)
     detail = tostring(input)
   end
 
-  return require('compact').line(request.tool .. (detail and (': ' .. detail) or ''), WIDTH)
+  return compact.line(request.tool .. (detail and (': ' .. detail) or ''), WIDTH)
 end
 
 local Grants = {}

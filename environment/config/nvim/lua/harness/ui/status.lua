@@ -3,7 +3,10 @@ local lazy = require('core.lazy')
 local compact = require('compact')
 local client = lazy('harness.client')
 local glyph = require('ui.design.glyph')
+local display = lazy('harness.ui.display')
 local theme = lazy('harness.transcript.theme')
+local motions = lazy('harness.transcript.view.motions')
+local SessionPicker = lazy('harness.picker.SessionPicker')
 
 local status = {}
 
@@ -71,7 +74,7 @@ function status.text(list)
 end
 
 function status.current()
-  local view = require('harness.ui.display').last()
+  local view = display.last()
   local session = view and view.session
 
   if not session or session.state == 'closed' then return nil end
@@ -93,7 +96,7 @@ end
 function status.open_current()
   local session = status.current()
 
-  if session then return require('harness.ui.display').open(session) end
+  if session then return display.open(session) end
 
   return status.jump()
 end
@@ -111,9 +114,9 @@ function status.jump()
     if active(session) then active_sessions[#active_sessions + 1] = session end
   end
 
-  if #active_sessions == 1 then return require('harness.ui.display').open(active_sessions[1]) end
+  if #active_sessions == 1 then return display.open(active_sessions[1]) end
 
-  return require('harness.picker.SessionPicker').launch({ dir = client.dir() })
+  return SessionPicker.launch({ dir = client.dir() })
 end
 
 function status.to_waiting()
@@ -121,10 +124,9 @@ function status.to_waiting()
 
   if #waiting == 0 then return require('core.console').notify_now('Harness: no session is waiting for you', 'info') end
 
-  if #waiting > 1 then return require('harness.picker.SessionPicker').launch({ dir = client.dir() }) end
+  if #waiting > 1 then return SessionPicker.launch({ dir = client.dir() }) end
 
   local session = waiting[1]
-  local display = require('harness.ui.display')
   local view = display.view(display.open(session))
 
   if not view then return end
@@ -133,7 +135,7 @@ function status.to_waiting()
 
   if window:get_buffer().bufnr == view.bufnr then
     window:set_cursor({ 1, 0 })
-    require('harness.transcript.view.motions').jump(view, require('harness.transcript.view.motions').KIND.waiting, 1)
+    motions.jump(view, motions.KIND.waiting, 1)
   end
 
   return view

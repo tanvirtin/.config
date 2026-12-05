@@ -1,4 +1,4 @@
-.PHONY: look sim test test-filter test-file bench bench-picker bench-check coverage lint format format-check fix-requires check ci install-deps clean
+.PHONY: look sim test architecture test-filter test-file bench bench-picker bench-check coverage lint format format-check fix-requires check ci install-deps clean
 
 LUA_VERSION ?= 5.1
 
@@ -10,6 +10,9 @@ Stylua_CANDIDATES := stylua $(HOME)/.cargo/bin/stylua
 
 test:
 	$(GIT_ENV) vusted
+
+architecture:
+	$(GIT_ENV) vusted lua/architecture
 
 test-filter:
 	$(GIT_ENV) vusted --filter="$(FILTER)"
