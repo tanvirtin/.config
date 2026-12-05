@@ -1,6 +1,9 @@
 local output_style = require('harness.transcript.model.output_style')
+local vt = require('core.system.vt')
 
 local eq = assert.are.same
+
+local native = vt.available() and it or pending
 
 describe('harness.transcript.model.output_style:', function()
   describe('language', function()
@@ -32,7 +35,36 @@ describe('harness.transcript.model.output_style:', function()
     end)
   end)
 
-  describe('strip', function()
+  describe('strip with libghostty-vt', function()
+    native('renders the screen a terminal would show, with every colour kept', function()
+      local clean, spans =
+        output_style.strip({ 'red plain\rXY', '\27[1;38;2;255;128;0mhot\27[0m \27[42mbg\27[0m \27[3mit\27[0m' })
+
+      eq({ 'XYd plain', 'hot bg it' }, clean)
+      eq({
+        { 2, 0, 3, 'UiAnsiFgff8000' },
+        { 2, 0, 3, 'UiAnsiBold' },
+        { 2, 4, 6, 'UiAnsiBg2' },
+        { 2, 7, 9, 'UiAnsiItalic' },
+      }, spans)
+    end)
+
+    native('defines a group for each truecolour it meets', function()
+      output_style.strip({ '\27[38;2;1;2;3mx' })
+
+      eq(true, vim.api.nvim_get_hl(0, { name = 'UiAnsiFg010203' }).fg == 0x010203)
+    end)
+  end)
+
+  describe('strip without libghostty-vt', function()
+    before_each(function()
+      vt._reset(false)
+    end)
+
+    after_each(function()
+      vt._reset()
+    end)
+
     it('leaves lines without escapes as the same table', function()
       local lines = { 'a', 'b' }
       local clean, spans = output_style.strip(lines)

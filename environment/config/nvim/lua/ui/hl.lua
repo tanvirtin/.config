@@ -276,6 +276,18 @@ hl.COMPUTED = {
   UiAnsiBold = function()
     return { bold = true }
   end,
+  UiAnsiItalic = function()
+    return { italic = true }
+  end,
+  UiAnsiUnderline = function()
+    return { underline = true }
+  end,
+  UiAnsiStrike = function()
+    return { strikethrough = true }
+  end,
+  UiAnsiFaint = function()
+    return { link = 'UiMuted' }
+  end,
   UiGlint = function()
     local accent = color('UiAccent', 'fg')
 
@@ -445,6 +457,24 @@ end
 
 for n = 0, 15 do
   hl.COMPUTED['UiAnsi' .. n] = ansi(n)
+  hl.COMPUTED['UiAnsiBg' .. n] = function()
+    return { bg = ansi(n)().fg }
+  end
+end
+
+function hl.ansi_rgb(kind, hex)
+  local group = (kind == 'bg' and 'UiAnsiBg' or 'UiAnsiFg') .. hex:gsub('^#', '')
+
+  if not hl.COMPUTED[group] then
+    local spec = { [kind == 'bg' and 'bg' or 'fg'] = hex }
+
+    hl.COMPUTED[group] = function()
+      return spec
+    end
+    highlight.set(group, spec)
+  end
+
+  return group
 end
 
 local overrides = {}

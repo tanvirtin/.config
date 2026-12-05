@@ -1,3 +1,6 @@
+local hl = require('ui.hl')
+local vt = require('core.system.vt')
+
 local output_style = {}
 
 output_style.LABEL = 'output'
@@ -244,7 +247,64 @@ local function strip_line(line, row, spans, state)
   return table.concat(out)
 end
 
+local FACES = {
+  { 'bold', 'UiAnsiBold' },
+  { 'italic', 'UiAnsiItalic' },
+  { 'underline', 'UiAnsiUnderline' },
+  { 'strike', 'UiAnsiStrike' },
+  { 'faint', 'UiAnsiFaint' },
+}
+
+local function group(kind, value)
+  if type(value) == 'number' then return (kind == 'bg' and 'UiAnsiBg' or 'UiAnsi') .. value end
+
+  return hl.ansi_rgb(kind, value)
+end
+
+local function needs_terminal(lines)
+  for _, line in ipairs(lines) do
+    if line:find('[\27\r\8]') then return true end
+  end
+
+  return false
+end
+
+function output_style.styled(lines, runs, rows)
+  local spans = {}
+
+  for _, run in ipairs(runs) do
+    local row, from, to, style = run[1], run[2], run[3], run[4]
+
+    if not rows or row <= rows then
+      if style.fg then spans[#spans + 1] = { row, from, to, group('fg', style.fg) } end
+      if style.bg then spans[#spans + 1] = { row, from, to, group('bg', style.bg) } end
+
+      for _, face in ipairs(FACES) do
+        if style[face[1]] then spans[#spans + 1] = { row, from, to, face[2] } end
+      end
+    end
+  end
+
+  return lines, #spans > 0 and spans or nil
+end
+
+local function render(lines)
+  local clean, runs = vt.screen(table.concat(lines, '\n'))
+
+  if not clean then return nil end
+
+  return output_style.styled(clean, runs)
+end
+
 function output_style.strip(lines)
+  if not needs_terminal(lines) then return lines, nil end
+
+  if vt.available() then
+    local clean, spans = render(lines)
+
+    if clean then return clean, spans end
+  end
+
   local spans, state, clean = {}, {}, nil
 
   for row, line in ipairs(lines) do
