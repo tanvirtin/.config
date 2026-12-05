@@ -14,7 +14,7 @@ end
 
 function AcpServer.connect(agent, dir, opts)
   local spawned = opts and opts.spawn and opts.spawn(agent, dir) or AcpServer.spawn(agent, dir)
-  local connection = Connection(spawned)
+  local connection = Connection(spawned, dir)
 
   connection.login = agent.login
   connection.fork_at_message = agent.fork_at_message == true

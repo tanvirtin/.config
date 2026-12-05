@@ -76,6 +76,7 @@ function Agent:constructor(name, spec)
     fork_at_message = spec.fork_at_message,
     per_session = spec.per_session,
     system = spec.system,
+    meta = spec.meta or {},
     mcp = spec.mcp or {},
     policy = spec.policy or {},
     transcripts = spec.transcripts,

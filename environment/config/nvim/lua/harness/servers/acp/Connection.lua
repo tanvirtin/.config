@@ -3,6 +3,7 @@ local Object = require('core.Object')
 local async = require('harness.async')
 local console = require('core.console')
 local wire = require('acp.terminal.wire')
+local files = require('harness.servers.acp.files')
 local jsonrpc = require('harness.servers.acp.jsonrpc')
 local updates = require('harness.servers.acp.updates')
 local permission = require('harness.types.permission')
@@ -10,6 +11,7 @@ local acp_config = require('harness.servers.acp.config')
 local elicitation = require('harness.types.elicitation')
 local capabilities = require('harness.types.capabilities')
 local translate = require('harness.servers.acp.translate')
+local Terminals = require('harness.servers.acp.Terminals')
 
 local Connection = Object:extend()
 
@@ -22,9 +24,10 @@ Connection.AUTH_REQUIRED = -32000
 Connection.REQUEST_TIMEOUT_MS = 30000
 Connection.CANCEL_GRACE_MS = 10000
 
-function Connection:constructor(transport)
+function Connection:constructor(transport, dir)
   local conn = {
     _transport = transport,
+    dir = dir,
     _next_id = 0,
     _pending = {},
     _methods = {},
@@ -37,6 +40,7 @@ function Connection:constructor(transport)
     _scopes = {},
     _elicitations = {},
     _terminals = {},
+    _terminal_manager = Terminals(),
     closed = false,
     agent_capabilities = {},
   }
@@ -82,6 +86,7 @@ function Connection:_closed(out)
   if stderr ~= '' then reason = reason .. ': ' .. stderr:sub(-500) end
 
   self.closed = true
+  self._terminal_manager:close()
 
   for id, future in pairs(self._pending) do
     self:_forget(id)
@@ -273,10 +278,43 @@ function Connection:_settle(message, ok, value, shape)
   self:_reply(message, ok, ok and shape(value) or value)
 end
 
+local CLIENT_REQUESTS = {
+  ['fs/read_text_file'] = function(conn, params)
+    return files.read(params, conn.dir)
+  end,
+  ['fs/write_text_file'] = function(conn, params)
+    return files.write(params, conn.dir)
+  end,
+  ['terminal/create'] = function(conn, params)
+    return { terminalId = conn._terminal_manager:create(params) }
+  end,
+  ['terminal/output'] = function(conn, params)
+    return conn._terminal_manager:output(params.terminalId)
+  end,
+  ['terminal/wait_for_exit'] = function(conn, params)
+    return conn._terminal_manager:wait(params.terminalId)
+  end,
+  ['terminal/kill'] = function(conn, params)
+    return conn._terminal_manager:kill(params.terminalId)
+  end,
+  ['terminal/release'] = function(conn, params)
+    return conn._terminal_manager:release(params.terminalId)
+  end,
+}
+
 function Connection:_on_request(message)
   local params = message.params or {}
   local session_id = params.sessionId or self._scopes[params.requestId]
   local listener = session_id and self._listeners[session_id]
+  local client_request = CLIENT_REQUESTS[message.method]
+
+  if client_request then
+    local ok, result = pcall(client_request, self, params)
+
+    return self:_settle(message, ok, result, function(value)
+      return value
+    end)
+  end
 
   if message.method == Connection.ELICIT_METHOD then return self:_elicit(message, params, session_id, listener) end
 
@@ -411,6 +449,8 @@ function Connection:initialize()
     protocolVersion = Connection.PROTOCOL_VERSION,
     clientInfo = Connection.CLIENT_INFO,
     clientCapabilities = {
+      fs = { readTextFile = true, writeTextFile = true },
+      terminal = true,
       subagents = vim.empty_dict(),
       elicitation = { form = vim.empty_dict(), url = vim.empty_dict() },
       _meta = wire.CLIENT_META,
@@ -446,7 +486,17 @@ function Connection:session_params(opts)
     params.systemPrompt = { mode = 'append', content = { { type = 'text', text = opts.system_prompt } } }
   end
 
+  if type(opts.meta) == 'table' and next(opts.meta) ~= nil then params._meta = vim.deepcopy(opts.meta) end
+
   return params
+end
+
+function Connection:authenticate(method_id)
+  return async.await(self:request('authenticate', { methodId = method_id }))
+end
+
+function Connection:logout()
+  return async.await(self:request('logout', {}))
 end
 
 function Connection:new_session(opts)
@@ -468,6 +518,24 @@ function Connection:load_session(session_id, opts)
   params.sessionId = session_id
 
   local result, err = async.await(self:request('session/load', params))
+
+  if err then return nil, err end
+
+  return acp_config.opened(result)
+end
+
+function Connection:can_resume()
+  return self:supports('resume')
+end
+
+function Connection:resume_session(session_id, opts)
+  if not self:can_resume() then return nil, 'this agent cannot resume sessions' end
+
+  local params = self:session_params(opts)
+
+  params.sessionId = session_id
+
+  local result, err = async.await(self:request('session/resume', params))
 
   if err then return nil, err end
 
@@ -515,7 +583,10 @@ function Connection:fork_session(session_id, opts)
 
   params.sessionId = session_id
 
-  if opts.message_id and self.fork_at_message then params._meta = Connection.fork_point(opts.message_id) end
+  if opts.message_id and self.fork_at_message then
+    params._meta = params._meta or {}
+    params._meta.jetbrains = Connection.fork_point(opts.message_id).jetbrains
+  end
 
   local result, err = async.await(self:request('session/fork', params))
 
@@ -630,6 +701,7 @@ end
 
 function Connection:close()
   self.closed = true
+  self._terminal_manager:close()
   self._transport:close()
 end
 

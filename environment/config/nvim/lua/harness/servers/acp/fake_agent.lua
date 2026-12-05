@@ -102,6 +102,17 @@ function fake_agent.new(script)
 
       return replies
     end,
+    authenticate = function(message)
+      agent.authenticated = message.params.methodId
+      return { jsonrpc.result(message.id, {}) }
+    end,
+    logout = function(message)
+      agent.authenticated = nil
+      return { jsonrpc.result(message.id, {}) }
+    end,
+    ['session/resume'] = function(message)
+      return { jsonrpc.result(message.id, { sessionId = message.params.sessionId }) }
+    end,
     ['session/close'] = function(message)
       return { jsonrpc.result(message.id, {}) }
     end,

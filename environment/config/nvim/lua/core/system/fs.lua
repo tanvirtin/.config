@@ -157,6 +157,10 @@ function fs.resolve(filepath)
   return vim.fn.resolve(filepath)
 end
 
+function fs.realpath(path)
+  return vim.uv.fs_realpath(path)
+end
+
 function fs.open(filepath)
   vim.cmd('e ' .. vim.fn.fnameescape(filepath))
 end

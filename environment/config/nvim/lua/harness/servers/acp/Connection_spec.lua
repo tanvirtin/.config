@@ -11,9 +11,9 @@ local function run(fn)
   return async.run(fn):wait()
 end
 
-local function connected(script)
+local function connected(script, dir)
   local agent = fake_agent.new(script)
-  local conn = Connection(agent)
+  local conn = Connection(agent, dir)
 
   run(function()
     conn:initialize()
@@ -212,12 +212,12 @@ describe('harness.servers.acp.Connection:', function()
     eq('allow', agent:selected())
   end)
 
-  it('answers requests no listener handles with method-not-found', function()
+  it('answers requests it does not implement with method-not-found', function()
     local conn, agent = connected()
 
     conn:attach('s1', { update = function() end, request = function() end })
-    agent:push(jsonrpc.request('fs-1', 'fs/read_text_file', { sessionId = 's1', path = '/x' }))
-    agent:push(jsonrpc.request('fs-2', 'fs/read_text_file', { sessionId = 'nobody', path = '/x' }))
+    agent:push(jsonrpc.request('fs-1', 'fs/move_file', { sessionId = 's1', path = '/x' }))
+    agent:push(jsonrpc.request('fs-2', 'terminal/hibernate', { sessionId = 'nobody' }))
 
     for _, id in ipairs({ 'fs-1', 'fs-2' }) do
       local reply = agent:find(function(message)
@@ -697,6 +697,207 @@ describe('harness.servers.acp.Connection:', function()
       agent:push(jsonrpc.notification('$/cancel_request', { requestId = 'ask-1' }))
 
       eq({ action = 'cancel' }, agent:reply_to('ask-1').result)
+    end)
+  end)
+
+  describe('client requests:', function()
+    local function scratch()
+      local dir = vim.fn.tempname()
+
+      vim.fn.mkdir(dir, 'p')
+
+      return dir
+    end
+
+    local function request(agent, id, method, params)
+      agent:push(jsonrpc.request(id, method, params))
+
+      return agent:reply_to(id)
+    end
+
+    it('advertises the filesystem and terminal it implements', function()
+      local _, agent = connected()
+      local capabilities = agent:sent_method('initialize').params.clientCapabilities
+
+      eq(true, capabilities.fs.readTextFile)
+      eq(true, capabilities.fs.writeTextFile)
+      eq(true, capabilities.terminal)
+    end)
+
+    it('refuses a relative path', function()
+      local _, agent = connected()
+
+      eq(
+        jsonrpc.INTERNAL_ERROR,
+        request(agent, 'read', 'fs/read_text_file', { sessionId = 's', path = 'relative.txt' }).error.code
+      )
+    end)
+
+    it('refuses to write outside the directory it serves', function()
+      local dir = scratch()
+      local other = scratch()
+      local path = other .. '/notes.txt'
+      local _, agent = connected(nil, dir)
+
+      local reply = request(agent, 'write', 'fs/write_text_file', {
+        sessionId = 's',
+        path = path,
+        content = 'hello',
+      })
+
+      eq(jsonrpc.INTERNAL_ERROR, reply.error.code)
+      eq('outside the project: ' .. path, reply.error.message)
+      eq(nil, vim.uv.fs_stat(path))
+
+      vim.fn.delete(dir, 'rf')
+      vim.fn.delete(other, 'rf')
+    end)
+
+    it('reads a slice of a file the agent asks for', function()
+      local _, agent = connected()
+      local dir = scratch()
+      local path = dir .. '/notes.txt'
+
+      vim.fn.writefile({ 'one', 'two', 'three' }, path)
+
+      local reply = request(agent, 'read', 'fs/read_text_file', { sessionId = 's', path = path, line = 2, limit = 1 })
+
+      eq({ content = 'two' }, reply.result)
+
+      vim.fn.delete(dir, 'rf')
+    end)
+
+    it('reads what the user sees, including unsaved changes', function()
+      local _, agent = connected()
+      local dir = scratch()
+      local path = dir .. '/notes.txt'
+
+      vim.fn.writefile({ 'on disk' }, path)
+
+      local bufnr = vim.fn.bufadd(path)
+
+      vim.fn.bufload(bufnr)
+      vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'in the buffer' })
+
+      local reply = request(agent, 'read', 'fs/read_text_file', { sessionId = 's', path = path })
+
+      eq('in the buffer\n', reply.result.content)
+
+      vim.api.nvim_buf_delete(bufnr, { force = true })
+      vim.fn.delete(dir, 'rf')
+    end)
+
+    it('writes through an open buffer and saves it', function()
+      local _, agent = connected()
+      local dir = scratch()
+      local path = dir .. '/notes.txt'
+
+      vim.fn.writefile({ 'before' }, path)
+
+      local bufnr = vim.fn.bufadd(path)
+
+      vim.fn.bufload(bufnr)
+
+      request(agent, 'write', 'fs/write_text_file', { sessionId = 's', path = path, content = 'after\n' })
+
+      eq({ 'after' }, vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
+      eq({ 'after' }, vim.fn.readfile(path))
+
+      vim.api.nvim_buf_delete(bufnr, { force = true })
+      vim.fn.delete(dir, 'rf')
+    end)
+
+    it('creates a file when nothing is open and the directory exists', function()
+      local _, agent = connected()
+      local dir = scratch()
+      local path = dir .. '/new.txt'
+
+      request(agent, 'write', 'fs/write_text_file', { sessionId = 's', path = path, content = 'hello' })
+
+      eq('hello', table.concat(vim.fn.readfile(path), '\n'))
+
+      vim.fn.delete(dir, 'rf')
+    end)
+
+    it('runs a command in a terminal and returns its output', function()
+      local _, agent = connected()
+
+      local created = request(agent, 'new', 'terminal/create', {
+        sessionId = 's',
+        command = 'sh',
+        args = { '-c', 'printf hello' },
+      })
+
+      local id = created.result.terminalId
+
+      assert.is_truthy(id)
+
+      agent:push(jsonrpc.request('wait', 'terminal/wait_for_exit', { sessionId = 's', terminalId = id }))
+      assert.is_true(vim.wait(5000, function()
+        return agent:reply_to('wait') ~= nil
+      end, 10))
+
+      eq(0, agent:reply_to('wait').result.exitCode)
+      eq(
+        { output = 'hello', truncated = false, exitStatus = { exitCode = 0 } },
+        request(agent, 'out', 'terminal/output', { sessionId = 's', terminalId = id }).result
+      )
+
+      request(agent, 'release', 'terminal/release', { sessionId = 's', terminalId = id })
+    end)
+
+    it('keeps only the tail of a terminal\'s output when it is capped', function()
+      local _, agent = connected()
+
+      local id = request(agent, 'new', 'terminal/create', {
+        sessionId = 's',
+        command = 'sh',
+        args = { '-c', 'printf abcdef' },
+        outputByteLimit = 4,
+      }).result.terminalId
+
+      agent:push(jsonrpc.request('wait', 'terminal/wait_for_exit', { sessionId = 's', terminalId = id }))
+      assert.is_true(vim.wait(5000, function()
+        return agent:reply_to('wait') ~= nil
+      end, 10))
+
+      eq(
+        { output = 'cdef', truncated = true, exitStatus = { exitCode = 0 } },
+        request(agent, 'out', 'terminal/output', { sessionId = 's', terminalId = id }).result
+      )
+
+      request(agent, 'release', 'terminal/release', { sessionId = 's', terminalId = id })
+    end)
+
+    it('carries the agent\'s own metadata into a new session', function()
+      local conn, agent = connected()
+
+      run(function()
+        conn:new_session({ cwd = '/w', mcp_servers = {}, meta = { permissionMode = 'plan' } })
+      end)
+
+      eq({ permissionMode = 'plan' }, agent:sent_method('session/new').params._meta)
+    end)
+
+    it('resumes a session without replaying it', function()
+      local conn, agent = connected()
+
+      local opened = run(function()
+        return conn:resume_session('s7', { cwd = '/w', mcp_servers = {} })
+      end)
+
+      eq('s7', opened.id)
+      eq('session/resume', agent:sent_method('session/resume').method)
+    end)
+
+    it('authenticates with a method the agent advertised', function()
+      local conn, agent = connected()
+
+      run(function()
+        conn:authenticate('claude')
+      end)
+
+      eq('claude', agent.authenticated)
     end)
   end)
 

@@ -65,7 +65,12 @@ function Workspace:_tool_servers(agent, key)
 end
 
 function Workspace:_session_opts(agent, key)
-  return { cwd = self.dir, mcp_servers = self:_tool_servers(agent, key), system_prompt = agent and agent.system }
+  return {
+    cwd = self.dir,
+    mcp_servers = self:_tool_servers(agent, key),
+    system_prompt = agent and agent.system,
+    meta = agent and agent.meta,
+  }
 end
 
 function Workspace:new_session(agent, opts)
