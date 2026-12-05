@@ -220,6 +220,8 @@ describe('harness.tools:', function()
     eq('exec', permissions.tier('mcp__nvim__session_new'))
     eq('exec', permissions.tier('mcp__nvim__session_prompt'))
     eq('read', permissions.tier('mcp__nvim__session_read'))
+    eq('read', permissions.tier('mcp__nvim__session_summary'))
+    eq('read', permissions.tier('mcp__nvim__session_diff'))
     eq('write', permissions.tier('mcp__nvim__session_close'))
   end)
 
@@ -454,5 +456,66 @@ describe('harness.tools:', function()
     eq(0.5, listed[2].cost)
     eq(nil, listed[1].model)
     eq(nil, listed[1].cost)
+  end)
+
+  it('summarises and diffs the edits a session reported, refusing itself and another directory', function()
+    local me = hub.start({ dir = '/w' }):wait()
+    local other = hub.start({ dir = '/w' }):wait()
+    local far = hub.start({ dir = '/elsewhere' }):wait()
+    local path = '/w/a.lua'
+    local files = { [path] = { 'a2' } }
+
+    other.edits.file_lines = function(name)
+      return files[name]
+    end
+
+    other:_emit({ kind = 'prompt', text = 'go' })
+    other:_emit({
+      kind = 'tool_call',
+      id = 't1',
+      name = 'Edit',
+      category = 'edit',
+      status = 'completed',
+      diffs = { { path = path, old = 'a1', new = 'a2' } },
+    })
+    other:_emit({ kind = 'tool_update', id = 't1', status = 'completed', diffs = {} })
+    other:_emit({ kind = 'tool_call', id = 't2', name = 'Bash', category = 'execute', status = 'completed', diffs = {} })
+    other:_emit({ kind = 'tool_update', id = 't2', status = 'completed', diffs = {} })
+    other:_emit({ kind = 'message', text = 'done' })
+    other:_emit({ kind = 'stop', reason = 'end_turn' })
+
+    local summary = run('session_summary', { session = other.key }, me.key)
+
+    assert.is_truthy(summary:find('turns: 1 · tools: 2 (edit 1, execute 1) · failed: 0 · stop: end_turn', 1, true))
+    assert.is_truthy(summary:find('changed: a.lua (+1 -1)', 1, true))
+    assert.is_truthy(summary:find('last reply: done', 1, true))
+
+    local diff = run('session_diff', { session = other.key }, me.key)
+
+    assert.is_truthy(diff:find('reported edits only', 1, true))
+    assert.is_truthy(diff:find('--- a/a.lua', 1, true))
+    assert.is_truthy(diff:find('-a1', 1, true))
+    assert.is_truthy(diff:find('+a2', 1, true))
+    eq('no reported edits', run('session_diff', { session = other.key, path = 'b.lua' }, me.key))
+
+    local ok, err = pcall(run, 'session_summary', { session = me.key }, me.key)
+
+    eq(false, ok)
+    eq('a session cannot drive itself', err)
+
+    ok, err = pcall(run, 'session_diff', { session = me.key }, me.key)
+
+    eq(false, ok)
+    eq('a session cannot drive itself', err)
+
+    ok, err = pcall(run, 'session_summary', { session = far.key }, me.key)
+
+    eq(false, ok)
+    assert.is_truthy(err:find('another directory', 1, true))
+
+    ok, err = pcall(run, 'session_diff', { session = far.key }, me.key)
+
+    eq(false, ok)
+    assert.is_truthy(err:find('another directory', 1, true))
   end)
 end)

@@ -6,8 +6,10 @@ local schema = lazy('core.schema')
 local tools = lazy('nvim_mcp.tools')
 local mail = lazy('harness.types.mail')
 local hub = lazy('harness.session.hub')
+local Diff = lazy('harness.session.diff')
 local store = lazy('harness.session.store')
 local tool_util = lazy('nvim_mcp.tools.util')
+local Summary = lazy('harness.session.summary')
 local settings = lazy('harness.settings.transcript')
 local FleetMember = lazy('harness.transcript.model.FleetMember')
 local text_renderer = lazy('harness.transcript.model.text_renderer')
@@ -162,6 +164,18 @@ local function session_read(args, ctx)
     next = #session.history,
     transcript = table.concat(lines, '\n', 3),
   }
+end
+
+local function session_summary(args, ctx)
+  local session = target(args.session, ctx)
+
+  return Summary.of(session, FleetMember.of(session))
+end
+
+local function session_diff(args, ctx)
+  local session = target(args.session, ctx)
+
+  return Diff.of(session, args.path)
 end
 
 local read_up_to = setmetatable({}, { __mode = 'k' })
@@ -333,6 +347,27 @@ session_tools.TOOLS = {
     summary = 'A session\'s state and its transcript as text. Pass the returned "next" as since to read only what is new.',
     params = { KEY, { name = 'since', type = schema.int(), optional = true } },
     fn = session_read,
+  },
+  {
+    name = 'session_summary',
+    risk = 'read',
+    summary = 'A compact read-only summary of a session: model, state, elapsed time, cost, turns, tools, changed files, waiting ask, queued prompts, parent and children, last reply and error. Use it before reading a whole transcript.',
+    params = { KEY },
+    fn = session_summary,
+  },
+  {
+    name = 'session_diff',
+    risk = 'read',
+    summary = 'The net unified diff of the edits a session reported, one per changed file, with 3 context lines. Only reported edits are included, not changes made by shell commands or without a diff.',
+    params = {
+      KEY,
+      {
+        name = 'path',
+        type = schema.str({ description = 'Only this file, absolute or relative to the session directory.' }),
+        optional = true,
+      },
+    },
+    fn = session_diff,
   },
   {
     name = 'session_wait',
