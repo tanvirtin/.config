@@ -380,7 +380,7 @@ function Document:write(list, state)
   self.pending = pending
   self.partial = partial
   self.deferred = deferred
-  self:decorate_visible()
+  self:_draw(self:visible_ranges())
   self:_restyle(restyle)
   self:_status()
 end
@@ -557,12 +557,13 @@ function Document:decorate_visible()
 
   local ranges = self:visible_ranges()
 
-  if #ranges == 0 then
-    self:_trim({})
-    return false
-  end
-
   self:_trim(ranges)
+
+  return self:_draw(ranges)
+end
+
+function Document:_draw(ranges)
+  if #ranges == 0 then return false end
 
   if not next(self.pending) and not next(self.deferred) and not self:_undecorated(ranges) then return false end
 

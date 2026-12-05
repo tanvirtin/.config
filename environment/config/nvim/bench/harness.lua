@@ -14,6 +14,7 @@ local CHUNKS = tonumber(os.getenv('CHUNKS') or 1500)
 local BUDGET_MS = tonumber(os.getenv('BENCH_BUDGET_MS') or '')
 local TICKS = tonumber(os.getenv('TICKS') or 300)
 local TICK_BUDGET_MS = tonumber(os.getenv('TICK_BUDGET_MS') or 33)
+local STREAM_GROWTH = tonumber(os.getenv('STREAM_GROWTH') or 2)
 
 vim.o.columns, vim.o.lines = 160, 50
 
@@ -254,8 +255,18 @@ log('new prompt')
 log('  render %.2f ms', now() - prompted)
 report()
 
+local function window(costs, from, to)
+  local sum, n = 0, 0
+
+  for i = math.max(math.floor(#costs * from), 1), math.floor(#costs * to) do
+    sum, n = sum + costs[i], n + 1
+  end
+
+  return n > 0 and sum / n or 0
+end
+
 local function stream(label, kind, chunks)
-  local total, worst, at, samples = 0, 0, 0, {}
+  local total, worst, at, samples, costs = 0, 0, 0, {}, {}
 
   for chunk = 1, chunks do
     local piece = chunk % 60 == 0 and ('\n' .. CODE .. '\n')
@@ -275,6 +286,7 @@ local function stream(label, kind, chunks)
     end
 
     total = total + took
+    costs[chunk] = took
 
     if chunk % 300 == 0 then samples[#samples + 1] = string.format('%d:%.1f', chunk, took) end
   end
@@ -287,6 +299,17 @@ local function stream(label, kind, chunks)
     at,
     table.concat(samples, ' ')
   )
+
+  local early, late = window(costs, 0.1, 0.3), window(costs, 0.8, 1)
+  local growth = early > 0 and late / early or 0
+
+  log('  early %.2f ms, late %.2f ms, growth %.1fx', early, late, growth)
+
+  if BUDGET_MS and growth > STREAM_GROWTH then
+    failed = true
+    log('  growth %.1fx exceeds %.1fx: a chunk costs more as the block grows', growth, STREAM_GROWTH)
+  end
+
   report()
 end
 

@@ -641,6 +641,51 @@ describe('harness.transcript.view.Document:', function()
     eq(0, drawn(Renderer.NAMESPACE, reply))
   end)
 
+  it('leaves what it drew in place while a write sees a view that has not settled', function()
+    local Renderer = require('ui.markdown.Renderer')
+
+    for i = 1, 6 do
+      emit(events.prompt('ask ' .. i))
+      emit({ kind = 'message', text = 'reply **' .. i .. '**' })
+    end
+
+    local reply, last = document.blocks[3], document.blocks[#document.blocks]
+    local ranges = { { 0, #document.lines } }
+
+    document.visible_ranges = function()
+      return ranges
+    end
+
+    document:decorate_visible()
+
+    local renders = 0
+    local render = document.renderer.render
+
+    document.renderer.render = function(...)
+      renders = renders + 1
+      return render(...)
+    end
+
+    local function drawn()
+      return #vim.api.nvim_buf_get_extmarks(buf, Renderer.NAMESPACE, { reply.start, 0 }, { reply.finish - 1, -1 }, {})
+    end
+
+    for i = 1, 3 do
+      ranges = { { last.start, last.finish } }
+      emit({ kind = 'message', text = ' more ' .. i })
+      ranges = { { 0, #document.lines } }
+      document:decorate_visible()
+    end
+
+    assert.is_true(drawn() > 0)
+    eq(3, renders)
+
+    ranges = { { last.start, last.finish } }
+    document:decorate_visible()
+
+    eq(0, drawn())
+  end)
+
   it('keeps only the marks near the viewport as it scrolls through a long transcript', function()
     for i = 1, 30 do
       emit(events.prompt('ask ' .. i))
