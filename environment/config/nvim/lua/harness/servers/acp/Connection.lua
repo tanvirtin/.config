@@ -79,8 +79,14 @@ function Connection:prompt_capabilities()
   return self.agent_capabilities.promptCapabilities or {}
 end
 
+function Connection.exit_reason(out)
+  if out and out.signal and out.signal ~= 0 then return 'agent was killed by signal ' .. out.signal end
+
+  return 'agent exited' .. (out and out.code and (' with code ' .. out.code) or '')
+end
+
 function Connection:_closed(out)
-  local reason = 'agent exited' .. (out and out.code and (' with code ' .. out.code) or '')
+  local reason = Connection.exit_reason(out)
   local stderr = vim.trim(table.concat(self._transport.stderr or {}))
 
   if stderr ~= '' then reason = reason .. ': ' .. stderr:sub(-500) end

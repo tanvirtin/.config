@@ -478,6 +478,12 @@ describe('harness.servers.acp.Connection:', function()
     eq(true, conn.closed)
   end)
 
+  it('names the signal that ended an agent, not a made-up exit code', function()
+    eq('agent was killed by signal 9', Connection.exit_reason({ code = 0, signal = 9 }))
+    eq('agent exited with code 1', Connection.exit_reason({ code = 1, signal = 0 }))
+    eq('agent exited', Connection.exit_reason(nil))
+  end)
+
   it('closes a session only when the agent supports it', function()
     local conn, agent = connected()
 
