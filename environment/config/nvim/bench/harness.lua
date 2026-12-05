@@ -7,6 +7,7 @@ local Session = require('harness.session.Session')
 local BlockBuilder = require('harness.transcript.model.BlockBuilder')
 local display = require('harness.ui.display')
 local events = require('harness.servers.acp.updates')
+local jsonrpc = require('harness.servers.acp.jsonrpc')
 local fake_agent = require('harness.servers.acp.fake_agent')
 
 local TURNS = tonumber(os.getenv('TURNS') or 30)
@@ -14,6 +15,8 @@ local CHUNKS = tonumber(os.getenv('CHUNKS') or 1500)
 local BUDGET_MS = tonumber(os.getenv('BENCH_BUDGET_MS') or '')
 local TICKS = tonumber(os.getenv('TICKS') or 300)
 local TICK_BUDGET_MS = tonumber(os.getenv('TICK_BUDGET_MS') or 33)
+local TTFT_BUDGET_MS = tonumber(os.getenv('TTFT_BUDGET_MS') or 0.5)
+local TOOL_BUDGET_MS = tonumber(os.getenv('TOOL_BUDGET_MS') or 1)
 local STREAM_GROWTH = tonumber(os.getenv('STREAM_GROWTH') or 2)
 
 vim.o.columns, vim.o.lines = 160, 50
@@ -62,6 +65,37 @@ local function report()
   end
 
   spent = {}
+end
+
+local function wired(agent)
+  local transport = { stderr = {} }
+  local on_message, on_close
+
+  function transport:on_message(callback)
+    on_message = callback
+  end
+
+  function transport:on_close(callback)
+    on_close = callback
+  end
+
+  function transport:send(message)
+    agent:send(jsonrpc.decode(jsonrpc.encode(message)))
+  end
+
+  function transport:close()
+    agent:close()
+  end
+
+  agent:on_message(function(message)
+    if on_message then on_message(jsonrpc.decode(jsonrpc.encode(message))) end
+  end)
+
+  agent:on_close(function(out)
+    if on_close then on_close(out) end
+  end)
+
+  return transport
 end
 
 wrap('harness.transcript.model.BlockBuilder', 'build', 'BlockBuilder.build')
@@ -167,6 +201,14 @@ local function median(values)
   table.sort(sorted)
 
   return sorted[math.ceil(#sorted / 2)]
+end
+
+local function percentile(values, p)
+  local sorted = vim.deepcopy(values)
+
+  table.sort(sorted)
+
+  return sorted[math.max(1, math.min(#sorted, math.ceil(#sorted * p)))]
 end
 
 local function open_once()
@@ -460,9 +502,163 @@ local function frames()
 end
 
 frames()
+view:dispose()
+
+local function ttft()
+  local samples = {}
+  local session = Session({
+    key = 'ttft',
+    id = 'bench',
+    dir = root,
+    connection = Connection(wired(fake_agent.new())),
+  })
+  local first
+
+  session:attach()
+
+  local unsubscribe = session:subscribe(function(event)
+    if not first and event.kind == events.KIND.message then first = now() end
+  end)
+
+  for prompt = 1, 20 do
+    first = nil
+
+    local started = now()
+
+    session:prompt('bench ' .. prompt)
+    vim.wait(1000, function()
+      return first ~= nil
+    end, 1)
+
+    samples[prompt] = (first or now()) - started
+
+    vim.wait(1000, function()
+      return session.state == 'idle'
+    end, 1)
+  end
+
+  unsubscribe()
+
+  log('time to first token (%d prompts, Session:prompt to the first agent_message_chunk in history)', #samples)
+  log('  median %.3f ms, p95 %.3f ms', median(samples), percentile(samples, 0.95))
+
+  if BUDGET_MS and median(samples) > TTFT_BUDGET_MS then
+    failed = true
+    log('  ttft budget %.3f ms exceeded by %.3f ms', TTFT_BUDGET_MS, median(samples) - TTFT_BUDGET_MS)
+  end
+
+  report()
+end
+
+local function relay_tools(name, calls)
+  local address = vim.fn.serverstart()
+
+  address = vim.v.servername ~= '' and vim.v.servername or address
+
+  local buffer = ''
+  local proc = vim.system({
+    vim.v.progpath,
+    '--headless',
+    '-u',
+    'NONE',
+    '-l',
+    root .. '/lua/nvim_mcp/run.lua',
+    address,
+  }, {
+    stdin = true,
+    stdout = function(_, data)
+      if data then buffer = buffer .. data end
+    end,
+  })
+
+  local function count()
+    local n = 0
+
+    for _ in buffer:gmatch('\n') do
+      n = n + 1
+    end
+
+    return n
+  end
+
+  local function send(id, method, params, timeout)
+    local before = count()
+
+    proc:write(jsonrpc.encode({ jsonrpc = '2.0', id = id, method = method, params = params }) .. '\n')
+
+    return vim.wait(timeout, function()
+      return count() > before
+    end, 1)
+  end
+
+  local ready = send(0, 'initialize', {}, 5000)
+  local samples = {}
+
+  if ready then
+    for call = 1, calls do
+      local started = now()
+      local ok = send(call, 'tools/call', { name = name, arguments = {} }, 2000)
+
+      samples[call] = now() - started
+
+      if not ok then break end
+    end
+  end
+
+  proc:kill(15)
+
+  local waited, done = pcall(function()
+    return proc:wait(1000)
+  end)
+
+  if not waited or not done then proc:kill(9) end
+
+  return samples, ready
+end
+
+local function tools_bench()
+  local tools = require('nvim_mcp.tools')
+  local name = 'editor_state'
+  local calls = 200
+  local samples = {}
+
+  for call = 1, calls do
+    local started = now()
+
+    tools.run(name, {}, '', 0)
+    samples[call] = now() - started
+  end
+
+  local in_process = median(samples)
+
+  log('editor tool round-trip (%s, %d calls)', name, calls)
+  log('  in-process median %.3f ms, p95 %.3f ms', in_process, percentile(samples, 0.95))
+
+  if BUDGET_MS and in_process > TOOL_BUDGET_MS then
+    failed = true
+    log('  tool budget %.3f ms exceeded by %.3f ms', TOOL_BUDGET_MS, in_process - TOOL_BUDGET_MS)
+  end
+
+  local relay, ready = relay_tools(name, calls)
+
+  if ready and #relay == calls then
+    log(
+      '  relay median %.3f ms, p95 %.3f ms, overhead %.3f ms',
+      median(relay),
+      percentile(relay, 0.95),
+      median(relay) - in_process
+    )
+  else
+    log('  relay unavailable, in-process sample only')
+  end
+
+  report()
+end
+
+ttft()
+tools_bench()
 
 session.state = 'idle'
-view:dispose()
 
 io.stdout:write(table.concat(out, '\n') .. '\n')
 vim.cmd(failed and 'cquit 1' or 'qa!')
