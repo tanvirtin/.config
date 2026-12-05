@@ -323,6 +323,124 @@ describe('harness.session.Session:', function()
     eq('s1', agent:sent_method('session/cancel').params.sessionId)
   end)
 
+  describe('cancelling a turn', function()
+    local function held(cancel)
+      local ids = {}
+
+      return ids,
+        {
+          ['session/prompt'] = function(message)
+            ids[#ids + 1] = message.id
+            return {}
+          end,
+          ['session/cancel'] = function()
+            return cancel or {}
+          end,
+        }
+    end
+
+    local function start(cancel)
+      local ids, script = held(cancel)
+      local session, agent = session_with(script)
+
+      session:prompt('first')
+      vim.wait(500, function()
+        return #ids == 1
+      end)
+
+      return session, agent, ids
+    end
+
+    local function prompt_texts(agent)
+      local out = {}
+
+      for _, message in ipairs(agent.sent) do
+        if message.method == 'session/prompt' then out[#out + 1] = message.params.prompt[1].text end
+      end
+
+      return out
+    end
+
+    local function stops(session)
+      return vim.tbl_filter(function(event)
+        return event.kind == 'stop'
+      end, session.history)
+    end
+
+    it('shows the stop block and idle state at once, before the agent answers', function()
+      local session = start()
+
+      session:cancel()
+
+      eq(false, session:running())
+      eq('idle', session.state)
+      eq({ kind = 'stop', reason = 'cancelled' }, session.history[#session.history])
+    end)
+
+    it('drops the updates the cancelled turn still sends', function()
+      local session, agent = start()
+
+      session:cancel()
+      agent:push(fake_agent.chunk('s1', 'late'))
+
+      eq(
+        nil,
+        vim.tbl_filter(function(event)
+          return event.kind == 'message' and event.text == 'late'
+        end, session.history)[1]
+      )
+    end)
+
+    it('holds a prompt sent after the cancel, then sends it when the agent answers', function()
+      local session, agent, ids = start()
+
+      session:cancel()
+
+      eq('queued', session:submit('second').how)
+      eq({ 'second' }, session:queued())
+      eq({ 'first' }, prompt_texts(agent))
+
+      agent:push(jsonrpc.result(ids[1], { stopReason = 'cancelled' }))
+      vim.wait(500, function()
+        return #prompt_texts(agent) == 2
+      end)
+
+      eq({ 'first', 'second' }, prompt_texts(agent))
+      eq({}, session:queued())
+    end)
+
+    it('does not show a second stop block when the agent answers', function()
+      local session, agent, ids = start()
+
+      session:cancel()
+      agent:push(jsonrpc.result(ids[1], { stopReason = 'cancelled' }))
+      vim.wait(500, function()
+        return session._cancelling == nil
+      end)
+
+      eq(1, #stops(session))
+    end)
+
+    it('shows no error when the grace expires after a cancel', function()
+      local session = start()
+
+      session.connection.CANCEL_GRACE_MS = 10
+      session:cancel()
+      vim.wait(500, function()
+        return session._cancelling == nil
+      end)
+
+      eq(1, #stops(session))
+      eq(
+        {},
+        vim.tbl_filter(function(event)
+          return event.kind == 'error'
+        end, session.history)
+      )
+      eq(true, session:idle())
+    end)
+  end)
+
   it('asks approve for permissions and answers with the matching option', function()
     local asked
     local session, agent = session_with(asking('Bash'), function(request)

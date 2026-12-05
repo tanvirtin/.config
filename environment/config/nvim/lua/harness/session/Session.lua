@@ -73,6 +73,7 @@ function Session:constructor(opts)
     _turn = nil,
     _instructed = nil,
     _send_next = nil,
+    _cancelling = nil,
     auto_edits = nil,
     turn_ended = nil,
     edits = EditLog(opts.file_lines or lines_in(opts.dir)),
@@ -154,6 +155,7 @@ function Session:_on_event(event)
   end
 
   if event.kind == K.delegation then return end
+  if self._cancelling then return end
   if event.kind == K.user and event.text then event.text = editor_context.strip_echoed(event.text) end
 
   self:_handle(event)
@@ -198,6 +200,7 @@ function Session:prompt(text, context, opts)
   if self:running() then return nil, 'a turn is already running in this session' end
   if self:loading() then return nil, 'this session is loading' end
   if self.state == Session.STATE.closed then return nil, 'this session is closed' end
+  if self._cancelling then return nil, PromptQueue.BUSY end
   if self.admit and not self.admit(self) then return nil, PromptQueue.BUSY end
 
   self.watch:prompted(opts)
@@ -219,12 +222,24 @@ function Session:prompt(text, context, opts)
 
     local turn = self._turn
     local send_next = self._send_next
+    local cancelling = self._cancelling
 
     self._turn = nil
     self._send_next = nil
+    self._cancelling = nil
     self:steering():settle()
 
     if self:running() then self:_to(Session.STATE.idle) end
+
+    if cancelling then
+      self:_resume_cancelled()
+
+      return {
+        stop_reason = events.STOP_REASON.cancelled,
+        text = table.concat(turn.text, ''),
+        permissions = turn.permissions,
+      }
+    end
 
     if err then
       self.turn_ended = Timer.now()
@@ -326,7 +341,7 @@ function Session:loading()
 end
 
 function Session:idle()
-  return self.state == Session.STATE.idle
+  return self.state == Session.STATE.idle and not self._cancelling
 end
 
 function Session:running()
@@ -353,7 +368,9 @@ function Session:_queued(text, context)
 end
 
 function Session:submit(text, context, opts)
-  if self:loading() or (self:running() and not (opts and opts.steer)) then return self:_queued(text, context) end
+  if self:loading() or self._cancelling or (self:running() and not (opts and opts.steer)) then
+    return self:_queued(text, context)
+  end
 
   if self:running() then
     local task, err = self:steer(text, context)
@@ -497,6 +514,14 @@ function Session:send_now(slot)
   return true
 end
 
+function Session:_resume_cancelled()
+  if self.prompts:size() == 0 then return end
+
+  Timer.defer(0, function()
+    self.prompts:drain()
+  end)
+end
+
 function Session:cancel()
   self:steering():settle()
 
@@ -506,6 +531,15 @@ function Session:cancel()
 
   if not self:running() then return returned end
 
+  self:_to(Session.STATE.idle)
+  self.attribution:settle(true)
+  self.turn_ended = Timer.now()
+  self:_emit(events.stop(events.STOP_REASON.cancelled))
+  self.watch:turn_ended(events.STOP_REASON.cancelled)
+  self:_look_up_title()
+  self:_note_unasked()
+
+  self._cancelling = true
   self.connection:cancel(self.id)
   self.permissions:cancel_all()
 
