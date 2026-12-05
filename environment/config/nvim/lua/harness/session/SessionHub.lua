@@ -10,6 +10,7 @@ local permissions = lazy('harness.permissions')
 local Workspace = lazy('harness.session.Workspace')
 local Admission = lazy('harness.session.Admission')
 local session_store = require('harness.session.store')
+local mail = require('harness.types.mail')
 local PermissionState = lazy('harness.session.PermissionState')
 
 local SessionHub = Object:extend()
@@ -169,6 +170,13 @@ function SessionHub:_open(key, opts)
 
   local dir = opts.dir or (parent and parent.dir) or self:dir()
 
+  local notify_parent
+  if parent then
+    notify_parent = function(text)
+      return self:send(parent, mail.wrap(key, text), nil, { steer = true })
+    end
+  end
+
   local session, start_err = self:workspace(dir):new_session(
     a,
     self:_session_opts(a, {
@@ -177,6 +185,7 @@ function SessionHub:_open(key, opts)
       depth = depth,
       grants = self:_fleet_grants(parent),
       model = opts.model,
+      notify_parent = notify_parent,
     })
   )
 

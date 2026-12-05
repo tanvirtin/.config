@@ -749,6 +749,8 @@ describe('harness.transcript.decorators:', function()
 
       eq({ '0:UiSurfaceError', '1:UiSurfaceError' }, note('error'))
       eq({ '0:UiSurfaceWarn', '1:UiSurfaceWarn' }, note('refused'))
+      eq({ '0:UiSurface', '1:UiSurface' }, note('restarting'))
+      eq({ '0:UiSurface', '1:UiSurface' }, note('restarted'))
     end)
 
     it('colours nested rails by depth', function()

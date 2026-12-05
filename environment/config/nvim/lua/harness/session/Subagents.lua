@@ -109,6 +109,12 @@ function Subagents:summary(now)
   return { active = active, quiet = quiet }
 end
 
+function Subagents:reattach()
+  for _, child in pairs(self.children) do
+    if not child.done then self:_follow(child) end
+  end
+end
+
 function Subagents:detach_all()
   local connection = self.session.connection
 

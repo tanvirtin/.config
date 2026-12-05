@@ -28,15 +28,16 @@ local K = events.KIND
 
 local Session = Object:extend()
 
-Session.STATE = dataclass.enum({ 'idle', 'running', 'loading', 'reloading', 'closed' })
+Session.STATE = dataclass.enum({ 'idle', 'running', 'loading', 'reloading', 'lost', 'closed' })
 
 Session.SENT = dataclass.enum({ 'started', 'queued', 'steered' })
 
 Session.TRANSITIONS = {
-  idle = { running = true, loading = true, reloading = true, closed = true },
-  running = { idle = true, closed = true },
-  loading = { idle = true, closed = true },
-  reloading = { idle = true, closed = true },
+  idle = { running = true, loading = true, reloading = true, lost = true, closed = true },
+  running = { idle = true, lost = true, closed = true },
+  loading = { idle = true, lost = true, closed = true },
+  reloading = { idle = true, lost = true, closed = true },
+  lost = { idle = true, closed = true },
   closed = {},
 }
 
@@ -65,6 +66,8 @@ function Session:constructor(opts)
     parent = opts.parent,
     depth = opts.depth or 0,
     title = opts.title,
+    on_lost = opts.on_lost,
+    notify_parent = opts.notify_parent,
     state = Session.STATE.idle,
     options = {},
     commands = {},
@@ -190,6 +193,17 @@ end
 function Session:_on_close(reason)
   local running = self:running()
 
+  if self.state == Session.STATE.lost then return end
+
+  if self.on_lost and self.state ~= Session.STATE.closed then
+    self:_to(Session.STATE.lost)
+    self.permissions:cancel_all()
+    self.elicitations:cancel_all()
+    self.on_lost(self, reason)
+
+    return
+  end
+
   self:_to(Session.STATE.closed)
   self.elicitations:cancel_all()
 
@@ -199,6 +213,7 @@ end
 function Session:prompt(text, context, opts)
   if self:running() then return nil, 'a turn is already running in this session' end
   if self:loading() then return nil, 'this session is loading' end
+  if self.state == Session.STATE.lost then return nil, 'this session is restarting' end
   if self.state == Session.STATE.closed then return nil, 'this session is closed' end
   if self._cancelling then return nil, PromptQueue.BUSY end
   if self.admit and not self.admit(self) then return nil, PromptQueue.BUSY end
@@ -344,6 +359,39 @@ function Session:idle()
   return self.state == Session.STATE.idle and not self._cancelling
 end
 
+function Session:lost()
+  return self.state == Session.STATE.lost
+end
+
+function Session:reattach(connection)
+  if self.state ~= Session.STATE.lost then return nil, 'this session is not lost' end
+
+  self.connection = connection
+
+  self:_to(Session.STATE.idle)
+  self:attach()
+  self.subagents:reattach()
+
+  return self
+end
+
+function Session:close_lost(note)
+  if self.state == Session.STATE.closed then return end
+
+  self:_to(Session.STATE.closed)
+  self.elicitations:cancel_all()
+
+  if note then self:_emit(events.error(note)) end
+
+  return self
+end
+
+function Session:inform_parent(text)
+  if not self.parent or not self.notify_parent then return false end
+
+  return pcall(self.notify_parent, text)
+end
+
 function Session:running()
   return self.state == Session.STATE.running
 end
@@ -368,7 +416,12 @@ function Session:_queued(text, context)
 end
 
 function Session:submit(text, context, opts)
-  if self:loading() or self._cancelling or (self:running() and not (opts and opts.steer)) then
+  if
+    self:loading()
+    or self._cancelling
+    or self.state == Session.STATE.lost
+    or (self:running() and not (opts and opts.steer))
+  then
     return self:_queued(text, context)
   end
 

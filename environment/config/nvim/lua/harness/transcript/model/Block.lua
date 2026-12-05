@@ -94,9 +94,15 @@ end
 
 Block.STATUS = dataclass.enum({ 'pending', 'in_progress', 'completed', 'failed' })
 
-Block.NOTE = dataclass.enum({ 'answered', 'opened', 'done', 'declined', 'cancelled' })
+Block.NOTE = dataclass.enum({ 'answered', 'opened', 'done', 'declined', 'cancelled', 'restarting', 'restarted' })
 
-Block.SETTLED_NOTES = { [Block.NOTE.answered] = true, [Block.NOTE.opened] = true, [Block.NOTE.done] = true }
+Block.SETTLED_NOTES = {
+  [Block.NOTE.answered] = true,
+  [Block.NOTE.opened] = true,
+  [Block.NOTE.done] = true,
+  [Block.NOTE.restarting] = true,
+  [Block.NOTE.restarted] = true,
+}
 
 Block.CATEGORY = dataclass.enum({ 'read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'other' })
 

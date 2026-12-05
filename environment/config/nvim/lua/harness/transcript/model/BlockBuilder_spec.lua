@@ -24,6 +24,17 @@ describe('harness.transcript.model.BlockBuilder:', function()
     eq({ 'Looking' }, list[2].lines)
   end)
 
+  it('draws a local note as a note block with its label and text', function()
+    local list = blocks.build({
+      events.prompt('go'),
+      events.note('restarting', 'agent exited with code 1; restarting'),
+    })
+
+    eq({ Block.KIND.title, Block.KIND.prompt, Block.KIND.note }, kinds(list))
+    eq({ 'restarting: agent exited with code 1; restarting' }, list[3].lines)
+    eq('restarting', list[3].label)
+  end)
+
   it('frames each artifact once: a tool with output, or a tool line with the diffs attached under it', function()
     local list = blocks.frame({
       Block.make(Block.KIND.message, { 'text' }),

@@ -533,6 +533,73 @@ describe('harness.session.Session:', function()
     eq({ nil, 'this session is closed' }, { session:prompt('hi') })
   end)
 
+  it('hands a lost session to its owner, and takes it back on a new connection', function()
+    local agent = fake_agent.new()
+    local session
+    local lost
+
+    session = Session({
+      key = 'h1',
+      id = 's1',
+      dir = '/w',
+      connection = Connection(agent),
+      on_lost = function(s, reason)
+        lost = { session = s, reason = reason }
+      end,
+    }):attach()
+
+    agent:exit(2)
+
+    eq('lost', session.state)
+    eq(session, lost.session)
+    assert.is_truthy(lost.reason:find('code 2', 1, true))
+    eq({}, session.history)
+    eq({ nil, 'this session is restarting' }, { session:prompt('hi') })
+
+    local replacement = fake_agent.new()
+
+    eq(session, session:reattach(Connection(replacement)))
+    eq('idle', session.state)
+    eq('end_turn', session:prompt('after'):wait().stop_reason)
+    eq(1, replacement:count('session/prompt'))
+  end)
+
+  it('cancels an in-flight permission ask when it is lost', function()
+    local answer = async.Future.new()
+    local lost = false
+    local agent = fake_agent.new({
+      ['session/prompt'] = function()
+        return { fake_agent.permission('s1', 'Edit') }
+      end,
+    })
+    local session = Session({
+      key = 'h1',
+      id = 's1',
+      dir = '/w',
+      connection = Connection(agent),
+      approve = function()
+        return answer
+      end,
+      on_lost = function()
+        lost = true
+      end,
+    }):attach()
+
+    session:prompt('edit')
+    vim.wait(500, function()
+      return next(session.permissions.pending) ~= nil
+    end)
+
+    agent:exit(1)
+
+    eq(true, lost)
+    eq({}, session:waiting())
+    eq(nil, next(session.permissions.pending))
+    eq(1, #vim.tbl_filter(function(event)
+      return event.kind == 'permission' and event.cancelled
+    end, session.history))
+  end)
+
   it('keeps the title the agent gives it', function()
     local session, agent = session_with()
 

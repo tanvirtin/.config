@@ -99,7 +99,8 @@ function History:replaying()
 end
 
 local USER = { [events.KIND.prompt] = true, [events.KIND.user] = true }
-local LOCAL = { [events.KIND.stop] = true, [events.KIND.permission] = true, [events.KIND.error] = true }
+local LOCAL =
+  { [events.KIND.stop] = true, [events.KIND.permission] = true, [events.KIND.error] = true, [events.KIND.note] = true }
 
 function History:_prompts(list)
   local out = {}

@@ -344,4 +344,32 @@ describe('harness.session.hub:', function()
     eq({}, hub.sessions())
     eq('closed', session.state)
   end)
+
+  it('mails the parent when a child agent restarts', function()
+    hub.config.agent = 'opencode'
+
+    local root = hub.start({ dir = '/w' }):wait()
+    local child = hub.start({ dir = '/w', parent = root.key }):wait()
+
+    spawned[2].fake:exit(1)
+
+    local function told()
+      for _, event in ipairs(root.history) do
+        if event.kind == 'prompt' and event.text:find('restarting', 1, true) then return event end
+      end
+    end
+
+    vim.wait(3000, function()
+      return told() ~= nil
+    end)
+
+    local mail = told()
+
+    assert.is_truthy(mail, 'the parent never heard about the restart')
+    assert.is_truthy(mail.text:find('<mail from="' .. child.key .. '">', 1, true))
+    vim.wait(3000, function()
+      return child.state == 'idle'
+    end)
+    eq('idle', child.state)
+  end)
 end)

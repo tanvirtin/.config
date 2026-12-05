@@ -1,6 +1,7 @@
 local Workspace = require('harness.session.Workspace')
 local agent = require('harness.agent')
 local async = require('harness.async')
+local events = require('harness.types.events')
 local fake_agent = require('harness.servers.acp.fake_agent')
 local jsonrpc = require('harness.servers.acp.jsonrpc')
 
@@ -15,20 +16,35 @@ local claude = agent.Agent(
   { command = 'claude-agent-acp', system = 'be brief', model = 'claude-sonnet-5-5', fork_at_message = true }
 )
 
-local function workspace(script)
+local function workspace(script, opts)
   local spawned = {}
-  local ws = Workspace('/w', {
-    spawn = function(a, dir)
-      local fake = fake_agent.new(script)
-      spawned[#spawned + 1] = { agent = a.name, dir = dir, fake = fake }
-      return fake
-    end,
-    servers = function(_, key)
-      return { { name = 'nvim', command = 'nvim', args = {}, env = { { name = 'HARNESS_SESSION', value = key } } } }
-    end,
-  })
+  local ws = Workspace(
+    '/w',
+    vim.tbl_extend('force', {
+      spawn = function(a, dir)
+        local fake = fake_agent.new(script)
+        spawned[#spawned + 1] = { agent = a.name, dir = dir, fake = fake }
+        return fake
+      end,
+      servers = function(_, key)
+        return {
+          { name = 'nvim', command = 'nvim', args = {}, env = { { name = 'HARNESS_SESSION', value = key } } },
+        }
+      end,
+    }, opts or {})
+  )
 
   return ws, spawned
+end
+
+local function history_kinds(session)
+  return vim.tbl_map(function(event)
+    return event.kind
+  end, session.history)
+end
+
+local function wait_for(condition)
+  vim.wait(3000, condition)
 end
 
 describe('harness.session.Workspace:', function()
@@ -519,5 +535,311 @@ describe('harness.session.Workspace:', function()
     eq(true, spawned[1].fake.closed)
     eq('closed', session.state)
     eq({}, ws.sessions)
+  end)
+
+  describe('restarting an agent that exited', function()
+    local function started(ws, key)
+      return run(function()
+        return ws:new_session(claude, { key = key or 'h1' })
+      end)
+    end
+
+    it('restarts the agent and resumes the same session after it exits while idle', function()
+      local ws, spawned = workspace(nil, { restart_ms = 0 })
+      local session = started(ws)
+      local notices = {}
+
+      session:subscribe(function(event)
+        if event.kind == events.NOTICE.restarting or event.kind == events.NOTICE.restarted then
+          notices[#notices + 1] = event
+        end
+      end)
+
+      spawned[1].fake:exit(1)
+      wait_for(function()
+        return session.state == 'idle' and #spawned == 2
+      end)
+
+      eq(2, #spawned)
+      eq('idle', session.state)
+      eq(session, ws.sessions.h1)
+      eq(1, spawned[2].fake:count('session/resume'))
+      eq(0, spawned[2].fake:count('session/load'))
+
+      local result = session:prompt('after'):wait()
+
+      eq('end_turn', result.stop_reason)
+      eq(
+        { 'restarting', 'restarted' },
+        vim.tbl_map(function(event)
+          return event.kind
+        end, notices)
+      )
+      assert.is_truthy(notices[1].text:find('restarting', 1, true))
+      assert.is_truthy(notices[2].text:find('resumed', 1, true))
+
+      local notes = vim.tbl_filter(function(event)
+        return event.kind == events.KIND.note
+      end, session.history)
+
+      eq(
+        { 'restarting', 'restarted' },
+        vim.tbl_map(function(event)
+          return event.label
+        end, notes)
+      )
+      eq(
+        { notices[1].text, notices[2].text },
+        vim.tbl_map(function(event)
+          return event.text
+        end, notes)
+      )
+    end)
+
+    it('shows the failed turn, then recovers when the agent exits mid-turn', function()
+      local held = 0
+
+      local ws, spawned = workspace({
+        ['session/prompt'] = function(message)
+          held = held + 1
+
+          if held == 1 then return {} end
+
+          return { fake_agent.chunk('s1', 'after'), jsonrpc.result(message.id, { stopReason = 'end_turn' }) }
+        end,
+      }, { restart_ms = 0 })
+      local session = started(ws)
+
+      session:prompt('go')
+      wait_for(function()
+        return held == 1
+      end)
+
+      spawned[1].fake:exit(1)
+      wait_for(function()
+        return session.state == 'idle' and #spawned == 2
+      end)
+
+      eq(
+        { 'prompt', 'error', 'stop' },
+        vim.tbl_filter(function(kind)
+          return kind ~= 'note'
+        end, history_kinds(session))
+      )
+      eq(
+        'error',
+        vim.tbl_filter(function(event)
+          return event.kind == 'stop'
+        end, session.history)[1].reason
+      )
+      eq('idle', session.state)
+      eq('end_turn', session:prompt('after'):wait().stop_reason)
+    end)
+
+    it('recovers a per-session agent on its own slot', function()
+      local opencode = agent.Agent('opencode', { command = 'opencode', args = { 'acp' }, per_session = true })
+      local ws, spawned = workspace(nil, { restart_ms = 0 })
+      local one = run(function()
+        return ws:new_session(opencode, { key = 'h2' })
+      end)
+      local two = run(function()
+        return ws:new_session(opencode, { key = 'h3' })
+      end)
+
+      local original = two.connection
+
+      eq(2, #spawned)
+
+      spawned[1].fake:exit(1)
+      wait_for(function()
+        return one.state == 'idle' and #spawned == 3
+      end)
+
+      eq(3, #spawned)
+      eq('opencode', spawned[3].agent)
+      eq('opencode:h2', ws._slots.h2)
+      eq('opencode:h3', ws._slots.h3)
+      eq(1, spawned[3].fake:count('session/resume'))
+      eq(original, two.connection)
+      assert.are_not.equal(original, one.connection)
+      eq(nil, spawned[2].fake.closed)
+    end)
+
+    it('replays through session/load when the agent cannot resume, without duplicating history', function()
+      local updates = {
+        { sessionUpdate = 'user_message_chunk', content = { type = 'text', text = 'one' } },
+        { sessionUpdate = 'agent_message_chunk', content = { type = 'text', text = 'first' } },
+      }
+      local load_only = agent.Agent('loadonly', { command = 'loadonly' })
+
+      local ws, spawned = workspace({
+        initialize = function(message)
+          return {
+            jsonrpc.result(message.id, {
+              protocolVersion = 1,
+              agentCapabilities = {
+                loadSession = true,
+                sessionCapabilities = { list = {}, close = {}, delete = {}, systemPrompt = {} },
+              },
+            }),
+          }
+        end,
+        ['session/load'] = function(message)
+          local replies = {}
+
+          for _, update in ipairs(updates) do
+            replies[#replies + 1] = fake_agent.update(message.params.sessionId, update)
+          end
+
+          replies[#replies + 1] = jsonrpc.result(message.id, {})
+
+          return replies
+        end,
+      }, { restart_ms = 0 })
+      local session = run(function()
+        return ws:load_session(load_only, 'old', { key = 'h1' })
+      end)
+
+      eq({ 'user', 'message' }, history_kinds(session))
+
+      spawned[1].fake:exit(1)
+      wait_for(function()
+        return session.state == 'idle' and #spawned == 2
+      end)
+
+      eq(1, spawned[2].fake:count('session/load'))
+      eq(0, spawned[2].fake:count('session/resume'))
+      eq({
+        { kind = 'user', text = 'one' },
+        { kind = 'message', text = 'first' },
+        { kind = 'note', label = 'restarting', text = 'agent exited with code 1; restarting' },
+        { kind = 'note', label = 'restarted', text = 'agent restarted; session reloaded' },
+      }, session.history)
+    end)
+
+    it('stays closed after a fourth exit within the window', function()
+      local ws, spawned = workspace(nil, { restart_ms = 0 })
+      local session = started(ws)
+
+      for i = 1, 3 do
+        spawned[#spawned].fake:exit(1)
+        wait_for(function()
+          return session.state == 'idle' and #spawned == i + 1
+        end)
+
+        eq('idle', session.state)
+      end
+
+      spawned[#spawned].fake:exit(1)
+      wait_for(function()
+        return session.state == 'closed'
+      end)
+
+      eq(4, #spawned)
+      eq('closed', session.state)
+
+      local errors = vim.tbl_filter(function(event)
+        return event.kind == 'error'
+      end, session.history)
+
+      assert.is_truthy(errors[#errors].message:find('restart limit', 1, true))
+    end)
+
+    it('stays closed with a note when the agent cannot start again', function()
+      local attempts = 0
+
+      local ws, spawned = workspace({
+        initialize = function(message)
+          attempts = attempts + 1
+
+          if attempts > 1 then return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'no auth') } end
+
+          return { jsonrpc.result(message.id, { protocolVersion = 1 }) }
+        end,
+      }, { restart_ms = 0 })
+      local session = started(ws)
+
+      spawned[1].fake:exit(1)
+      wait_for(function()
+        return session.state == 'closed'
+      end)
+
+      eq(2, #spawned)
+      eq('closed', session.state)
+
+      local errors = vim.tbl_filter(function(event)
+        return event.kind == 'error'
+      end, session.history)
+
+      assert.is_truthy(errors[#errors].message:find('no auth', 1, true))
+    end)
+
+    it('does not restart a session the user closed', function()
+      local ws, spawned = workspace(nil, { restart_ms = 0 })
+      local session = started(ws)
+
+      session:close()
+      spawned[1].fake:exit(1)
+      vim.wait(100)
+
+      eq(1, #spawned)
+      eq('closed', session.state)
+    end)
+
+    it('cancels an in-flight permission ask when the agent exits', function()
+      local pending = async.Future.new()
+      local ws, spawned = workspace({
+        ['session/prompt'] = function()
+          return { fake_agent.permission('s1', 'Edit') }
+        end,
+      }, { restart_ms = 0 })
+      local session = run(function()
+        return ws:new_session(claude, {
+          key = 'h1',
+          approve = function()
+            return pending
+          end,
+        })
+      end)
+
+      session:prompt('edit')
+      wait_for(function()
+        return next(session.permissions.pending) ~= nil
+      end)
+
+      spawned[1].fake:exit(1)
+      wait_for(function()
+        return session.state == 'idle' and #spawned == 2
+      end)
+
+      eq({}, session:waiting())
+      eq(nil, next(session.permissions.pending))
+      eq(1, #vim.tbl_filter(function(event)
+        return event.kind == 'permission' and event.cancelled
+      end, session.history))
+    end)
+
+    it('tells the parent about the exit and the recovery', function()
+      local told = {}
+      local ws, spawned = workspace(nil, { restart_ms = 0 })
+      local session = run(function()
+        return ws:new_session(claude, {
+          key = 'h2',
+          parent = 'h1',
+          notify_parent = function(text)
+            told[#told + 1] = text
+          end,
+        })
+      end)
+
+      spawned[1].fake:exit(1)
+      wait_for(function()
+        return session.state == 'idle' and #spawned == 2
+      end)
+
+      eq(2, #told)
+      assert.is_truthy(told[1]:find('restarting', 1, true))
+      assert.is_truthy(told[2]:find('resumed', 1, true))
+    end)
   end)
 end)

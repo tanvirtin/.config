@@ -17,6 +17,7 @@ events.KIND = dataclass.enum({
   'elicitation',
   'stop',
   'error',
+  'note',
   'config',
   'mode',
   'commands',
@@ -34,6 +35,8 @@ events.NOTICE = dataclass.enum({
   'returned',
   'loaded',
   'permissions',
+  'restarting',
+  'restarted',
 })
 
 events.ASK = dataclass.enum({ 'permission', 'elicitation' })
@@ -130,6 +133,10 @@ events.TYPES = {
   ),
   [K.stop] = dataclass.define('Stop', schema({ reason = STRING })),
   [K.error] = dataclass.define('Error', schema({ message = { type = 'string', required = true } })),
+  [K.note] = dataclass.define(
+    'Note',
+    schema({ label = { type = 'string', required = true }, text = { type = 'string', required = true } })
+  ),
   [K.config] = dataclass.define('Config', schema({ options = { type = 'table', required = true } })),
   [K.mode] = dataclass.define('Mode', schema({ id = { type = 'string', required = true } })),
   [K.commands] = dataclass.define('Commands', schema({ commands = { type = 'table', required = true } })),
@@ -187,6 +194,10 @@ end
 
 function events.error(message)
   return events.new({ kind = K.error, message = message })
+end
+
+function events.note(label, text)
+  return events.new({ kind = K.note, label = label, text = text })
 end
 
 function events.append(history, event)

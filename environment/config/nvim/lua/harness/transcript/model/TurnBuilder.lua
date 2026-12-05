@@ -428,6 +428,10 @@ function TurnBuilder:on_error(event)
   self:_add(Block.KIND.note, block_text.note('error', event.message), { label = 'error' })
 end
 
+function TurnBuilder:on_note(event)
+  self:_add(Block.KIND.note, block_text.note(event.label, event.text), { label = event.label })
+end
+
 TurnBuilder.HANDLERS = {
   prompt = TurnBuilder.on_prompt,
   user = TurnBuilder.on_prompt,
@@ -440,6 +444,7 @@ TurnBuilder.HANDLERS = {
   elicitation = TurnBuilder.on_elicitation,
   stop = TurnBuilder.on_stop,
   error = TurnBuilder.on_error,
+  note = TurnBuilder.on_note,
 }
 
 function TurnBuilder:_finish()

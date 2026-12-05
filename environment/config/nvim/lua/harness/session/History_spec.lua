@@ -133,6 +133,21 @@ describe('harness.session.History:', function()
       eq({ 'user:one', 'message:first', 'stop' }, kinds(history))
     end)
 
+    it('keeps a local note the agent did not replay', function()
+      local history = History()
+
+      history:append(user('one'))
+      history:append(reply('first'))
+      history:append(events.note('restarting', 'agent exited with code 1; restarting'))
+      history:begin_replay()
+      history:append(user('one'))
+      history:append(reply('first'))
+      history:append(reply('more'))
+
+      eq(events.NOTICE.appended, history:end_replay(true))
+      eq({ 'user:one', 'message:first', 'note:agent exited with code 1; restarting', 'message:more' }, kinds(history))
+    end)
+
     it('adopts nothing when what it already shows disagrees with the replay', function()
       local history = finished()
 
