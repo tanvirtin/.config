@@ -1,6 +1,6 @@
 local eq = assert.are.same
 
-local ROOTS = { 'lua/nvim_mcp', 'lua/surfaces', 'lua/sources', 'lua/ui' }
+local ROOTS = { 'lua/acp', 'lua/nvim_mcp', 'lua/surfaces', 'lua/sources', 'lua/ui' }
 
 local NEOVIM = {
   'api',

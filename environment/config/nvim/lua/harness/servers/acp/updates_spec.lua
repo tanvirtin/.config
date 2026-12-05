@@ -21,6 +21,36 @@ describe('harness.servers.acp.updates:', function()
       )
     end)
 
+    it('carries the terminal of a tool call, and takes its output when there is no text', function()
+      local links = {}
+      local event = events.from_update({
+        sessionUpdate = 'tool_call_update',
+        toolCallId = 't1',
+        status = 'completed',
+        content = { { type = 'terminal', terminalId = 'term' } },
+        rawOutput = { stdout = 'ignored' },
+        _meta = {
+          terminal_output_delta = { terminal_id = 'term', data = 'out\n' },
+          terminal_exit = { terminal_id = 'term', exit_code = 0, signal = vim.NIL },
+        },
+      }, links)
+
+      eq({ { id = 'term', chunk = 'out\n' }, { id = 'term', exit = { code = 0 } } }, event.terminals)
+      eq('out\n', event.output)
+      eq({ term = 't1' }, links)
+    end)
+
+    it('routes a v2 terminal update to the tool call it belongs to', function()
+      local event = events.from_update(
+        { sessionUpdate = 'terminal_output_chunk', terminalId = 'term', data = vim.base64.encode('x') },
+        { term = 't1' }
+      )
+
+      eq('tool_update', event.kind)
+      eq('t1', event.id)
+      eq({ { id = 'term', chunk = 'x' } }, event.terminals)
+    end)
+
     it('names tool calls from _meta and keeps their diffs', function()
       local event = events.from_update({
         sessionUpdate = 'tool_call',

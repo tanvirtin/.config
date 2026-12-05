@@ -2,6 +2,7 @@ local Timer = require('core.Timer')
 local Object = require('core.Object')
 local async = require('harness.async')
 local console = require('core.console')
+local wire = require('acp.terminal.wire')
 local jsonrpc = require('harness.servers.acp.jsonrpc')
 local updates = require('harness.servers.acp.updates')
 local permission = require('harness.types.permission')
@@ -35,6 +36,7 @@ function Connection:constructor(transport)
     _incoming = {},
     _scopes = {},
     _elicitations = {},
+    _terminals = {},
     closed = false,
     agent_capabilities = {},
   }
@@ -149,7 +151,7 @@ end
 Connection.PERMISSION_METHOD = 'session/request_permission'
 
 function Connection:_deliver(delegate, update)
-  local event = updates.from_update(update)
+  local event = updates.from_update(update, self._terminals)
 
   if event and delegate.event then delegate.event(event) end
 end
@@ -411,6 +413,7 @@ function Connection:initialize()
     clientCapabilities = {
       subagents = vim.empty_dict(),
       elicitation = { form = vim.empty_dict(), url = vim.empty_dict() },
+      _meta = wire.CLIENT_META,
     },
   }))
 

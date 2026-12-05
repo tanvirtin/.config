@@ -71,8 +71,7 @@ function block_text.plan(entries)
   return lines, statuses
 end
 
-function block_text.output(output)
-  local lines = block_text.split(output:gsub('%s+$', ''))
+function block_text.cap(lines)
   local hidden = #lines - settings:get('output_max')
 
   if hidden > 0 then
@@ -81,6 +80,10 @@ function block_text.output(output)
   end
 
   return lines
+end
+
+function block_text.output(output)
+  return block_text.cap(block_text.split(output:gsub('%s+$', '')))
 end
 
 function block_text.diff(edit, path, text, layout)

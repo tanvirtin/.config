@@ -1,0 +1,8 @@
+{
+  "about": "An omitted field is unchanged, null clears it, and exitStatus ends the run.",
+  "updates": [
+    { "sessionUpdate": "terminal_update", "terminalId": "t1", "command": "ls", "cwd": "/a" },
+    { "sessionUpdate": "terminal_update", "terminalId": "t1", "cwd": null, "exitStatus": { "exitCode": 2, "signal": null } }
+  ],
+  "expect": { "command": "ls", "cwd": null, "running": false, "exit": { "code": 2 } }
+}

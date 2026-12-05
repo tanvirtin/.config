@@ -1,5 +1,6 @@
 local fs = require('core.system.fs')
 local fences = require('core.fences')
+local wire = require('acp.terminal.wire')
 local types = require('harness.types.events')
 local acp_config = require('harness.servers.acp.config')
 
@@ -98,7 +99,35 @@ local function raw_output(raw)
   end
 end
 
-local function output(update)
+local function terminals(update, links)
+  local out = wire.from_meta(update._meta)
+  local tool = str(update.toolCallId)
+
+  if links and tool then
+    for _, id in ipairs(wire.references(update.content)) do
+      links[id] = tool
+    end
+
+    for _, terminal in ipairs(out) do
+      links[terminal.id] = tool
+    end
+  end
+
+  return #out > 0 and out or nil
+end
+
+local function terminal_text(list)
+  local parts = {}
+
+  for _, terminal in ipairs(list or {}) do
+    if terminal.output ~= nil then parts = { terminal.output or nil } end
+    if terminal.chunk then parts[#parts + 1] = terminal.chunk end
+  end
+
+  return #parts > 0 and table.concat(parts) or nil
+end
+
+local function output(update, list)
   if not FINISHED[update.status] then return nil end
 
   local parts = {}
@@ -112,7 +141,7 @@ local function output(update)
 
   if #parts > 0 then return table.concat(parts, '\n') end
 
-  return raw_output(update.rawOutput)
+  return terminal_text(list) or raw_output(update.rawOutput)
 end
 
 local function locations(update)
@@ -165,6 +194,33 @@ function events.selection_of(block)
   return string.format('%s:%s', fs.display(path), (to == '' or to == from) and from or (from .. '-' .. to))
 end
 
+local function terminal_event(update, links)
+  local terminal = wire.from_update(update)
+
+  if not terminal then return nil end
+
+  return events.new({ kind = K.tool_update, id = links and links[terminal.id] or terminal.id, terminals = { terminal } })
+end
+
+local function tool_event(kind, update, links)
+  local list = terminals(update, links)
+
+  return events.new({
+    kind = kind,
+    id = str(update.toolCallId),
+    parent = events.parent_of(update),
+    name = events.tool_name(update),
+    category = str(update.kind),
+    title = str(update.title),
+    status = str(update.status),
+    input = input(update),
+    locations = locations(update),
+    output = output(update, list),
+    diffs = tool_diffs(update),
+    terminals = list,
+  })
+end
+
 local FROM_UPDATE = {
   agent_message_chunk = function(update)
     local text = text_of(update)
@@ -210,37 +266,17 @@ local FROM_UPDATE = {
     return text and events.new({ kind = K.user, text = text })
   end,
 
-  tool_call = function(update)
-    return events.new({
-      kind = K.tool_call,
-      id = str(update.toolCallId),
-      parent = events.parent_of(update),
-      name = events.tool_name(update),
-      category = str(update.kind),
-      title = str(update.title),
-      status = str(update.status),
-      input = input(update),
-      locations = locations(update),
-      output = output(update),
-      diffs = tool_diffs(update),
-    })
+  tool_call = function(update, links)
+    return tool_event(K.tool_call, update, links)
   end,
 
-  tool_call_update = function(update)
-    return events.new({
-      kind = K.tool_update,
-      id = str(update.toolCallId),
-      parent = events.parent_of(update),
-      name = events.tool_name(update),
-      category = str(update.kind),
-      title = str(update.title),
-      status = str(update.status),
-      input = input(update),
-      locations = locations(update),
-      output = output(update),
-      diffs = tool_diffs(update),
-    })
+  tool_call_update = function(update, links)
+    return tool_event(K.tool_update, update, links)
   end,
+
+  terminal_update = terminal_event,
+
+  terminal_output_chunk = terminal_event,
 
   plan = function(update)
     local entries = {}
@@ -287,10 +323,10 @@ local FROM_UPDATE = {
   end,
 }
 
-function events.from_update(update)
+function events.from_update(update, links)
   local convert = FROM_UPDATE[update and update.sessionUpdate]
 
-  return convert and convert(update) or nil
+  return convert and convert(update, links) or nil
 end
 
 return events

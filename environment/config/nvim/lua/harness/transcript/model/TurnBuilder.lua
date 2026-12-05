@@ -10,6 +10,7 @@ local Block = require('harness.transcript.model.Block')
 local settings = require('harness.settings.transcript')
 local elicitation = require('harness.types.elicitation')
 local link_text = require('harness.transcript.model.link_text')
+local terminals = require('harness.transcript.model.terminals')
 local block_text = require('harness.transcript.model.block_text')
 local tool_label = require('harness.transcript.model.tool_label')
 local output_style = require('harness.transcript.model.output_style')
@@ -88,6 +89,7 @@ function TurnBuilder:_collect_states()
       end
 
       if event.diffs and #event.diffs > 0 then state.diffs = event.diffs end
+      if event.terminals then state.terminals = vim.list_extend(state.terminals or {}, event.terminals) end
       state.parent = state.parent or event.parent
 
       for key, value in pairs(event.input or {}) do
@@ -259,6 +261,17 @@ function TurnBuilder:on_thought(event, i)
   self:_stream(Block.KIND.thought, event.text, i, event.parent)
 end
 
+function TurnBuilder.body(terminal, output)
+  local lines, runs
+
+  if terminal then
+    lines, runs = terminal:render()
+  end
+  if not lines then return output_style.strip(block_text.output(output)) end
+
+  return output_style.styled(block_text.cap(lines), runs, settings:get('output_max'))
+end
+
 function TurnBuilder:on_tool_call(event)
   local opts = self.opts
   local state = self.states[event.id] or { input = {} }
@@ -267,12 +280,14 @@ function TurnBuilder:on_tool_call(event)
   local category = state.category or Block.CATEGORY.other
   local folds = {}
   local lang, ansi
+  local terminal = state.terminals and terminals.of(self.history, event.id, state.terminals)
+  local output = terminal and terminal:output() or state.output
 
-  if opts.outputs ~= false and state.output and state.output ~= '' then
+  if opts.outputs ~= false and output and output ~= '' then
     if TurnBuilder.BODY[category] or state.status == Block.STATUS.failed then
       local body
 
-      body, ansi = output_style.strip(block_text.output(state.output))
+      body, ansi = TurnBuilder.body(terminal, output)
       lang = not ansi and state.status ~= Block.STATUS.failed and output_style.language(state.input.command, body)
         or nil
 
@@ -293,7 +308,7 @@ function TurnBuilder:on_tool_call(event)
     status = state.status,
     category = category,
     locations = state.locations,
-    output = state.output,
+    output = output,
     lang = lang,
     ansi = ansi,
     started = self.times[state.started],

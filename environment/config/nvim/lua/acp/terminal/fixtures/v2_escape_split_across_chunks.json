@@ -1,0 +1,8 @@
+{
+  "about": "An escape sequence split across two chunks still applies.",
+  "updates": [
+    { "sessionUpdate": "terminal_output_chunk", "terminalId": "t1", "data": "G1sz" },
+    { "sessionUpdate": "terminal_output_chunk", "terminalId": "t1", "data": "MW1yZWQbWzBtIHBsYWluCg==" }
+  ],
+  "expect": { "lines": ["red plain"], "runs": [[1, 0, 3, { "fg": 1 }]] }
+}

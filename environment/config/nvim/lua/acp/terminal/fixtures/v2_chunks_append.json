@@ -1,0 +1,9 @@
+{
+  "about": "terminal_output_chunk appends; each chunk is decoded on its own, and a redraw settles on its last frame.",
+  "updates": [
+    { "sessionUpdate": "terminal_output_chunk", "terminalId": "t1", "data": "cHJvZ3Jlc3MgMTAl" },
+    { "sessionUpdate": "terminal_output_chunk", "terminalId": "t1", "data": "DXByb2dyZXNzIDEwMCUK" },
+    { "sessionUpdate": "terminal_output_chunk", "terminalId": "t1", "data": "ZG9uZQ==" }
+  ],
+  "expect": { "lines": ["progress 100%", "done"], "running": true }
+}

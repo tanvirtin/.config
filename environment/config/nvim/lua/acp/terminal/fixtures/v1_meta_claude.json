@@ -1,0 +1,11 @@
+{
+  "about": "The v1 _meta extension as claude-agent-acp sends it: terminal_info when the call starts, then one delta and the exit in the result.",
+  "updates": [
+    { "_meta": { "terminal_info": { "terminal_id": "t1" } } },
+    { "_meta": {
+        "terminal_info": { "terminal_id": "t1" },
+        "terminal_output_delta": { "terminal_id": "t1", "data": "step [=   ]\rstep [====] done\n\u001b[1;31merror\u001b[0m\n" },
+        "terminal_exit": { "terminal_id": "t1", "exit_code": 0, "signal": null } } }
+  ],
+  "expect": { "lines": ["step [====] done", "error"], "runs": [[2, 0, 5, { "bold": true, "fg": 1 }]], "running": false, "exit": { "code": 0 } }
+}

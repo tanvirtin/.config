@@ -1,0 +1,8 @@
+{
+  "about": "A terminal_update output is a snapshot: it replaces every byte before it.",
+  "updates": [
+    { "sessionUpdate": "terminal_update", "terminalId": "t1", "command": "make", "cwd": "/repo", "output": { "data": "b2xkIG91dHB1dAo=" } },
+    { "sessionUpdate": "terminal_update", "terminalId": "t1", "output": { "data": "bmV3IG91dHB1dAo=" } }
+  ],
+  "expect": { "lines": ["new output"], "command": "make", "cwd": "/repo", "running": true }
+}

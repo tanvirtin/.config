@@ -1,0 +1,8 @@
+{
+  "about": "The v1 terminal_output key is a snapshot, as the v2 output field it maps to.",
+  "updates": [
+    { "_meta": { "terminal_output": { "terminal_id": "t1", "data": "first\n" } } },
+    { "_meta": { "terminal_output": { "terminal_id": "t1", "data": "line one\nline two\n" } } }
+  ],
+  "expect": { "lines": ["line one", "line two"], "running": true }
+}

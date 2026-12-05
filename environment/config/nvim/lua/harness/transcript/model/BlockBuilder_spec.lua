@@ -318,6 +318,31 @@ describe('harness.transcript.model.BlockBuilder:', function()
     eq(nil, list[3].lang)
   end)
 
+  local native = require('core.system.vt').available() and it or pending
+
+  native('draws a command from its terminal, as it streams and once it exits', function()
+    local history = {
+      { kind = 'tool_call', id = 'c', name = 'Bash', category = 'execute', input = { command = 'make' }, diffs = {} },
+      { kind = 'tool_update', id = 'c', terminals = { { id = 'c', chunk = 'build 10%' } }, diffs = {} },
+    }
+    local list = blocks.build(history)
+
+    eq({ '-> Bash make', '```terminal', 'build 10%', '```' }, list[2].lines)
+
+    history[#history + 1] = {
+      kind = 'tool_update',
+      id = 'c',
+      status = Block.STATUS.completed,
+      terminals = { { id = 'c', chunk = '\rbuild \27[32mdone\27[0m\n' }, { id = 'c', exit = { code = 0 } } },
+      diffs = {},
+    }
+    list = blocks.build(history)
+
+    eq({ '-> Bash make', '```terminal', 'build done', '```' }, list[2].lines)
+    eq({ { 1, 6, 10, 'UiAnsi2' } }, list[2].ansi)
+    eq('build 10%\rbuild \27[32mdone\27[0m\n', list[2].output)
+  end)
+
   it('packs runs of tools and diffs tight, and attaches a diff to its tool', function()
     local list = blocks.build({
       events.prompt('one'),

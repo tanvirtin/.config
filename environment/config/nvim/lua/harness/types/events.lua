@@ -68,6 +68,7 @@ local function tool_schema(extra)
     status = STRING,
     input = TABLE,
     locations = TABLE,
+    terminals = TABLE,
     diffs = {
       type = 'table',
       default = function()
