@@ -17,31 +17,11 @@ local Presence = Object:extend()
 
 Presence.LINGER_MS = 8000
 
-Presence.BAR_WIDTH = 10
-
 Presence.ACTIVITY_WIDTH = 46
 
+Presence.QUEUE_ROWS = 3
+
 local active = {}
-
-function Presence.head(step, width)
-  local span = 2 * (width - 1)
-  local at = step % span
-
-  return at < width and at or span - at
-end
-
-function Presence.bar(step, width)
-  if theme.reduced() then return { { string.rep('▱', width), 'UiMuted' } } end
-
-  local head = Presence.head(step, width)
-  local from, to = math.max(head - 1, 0), math.min(head + 1, width - 1)
-
-  return {
-    { string.rep('▱', from), 'UiMuted' },
-    { string.rep('▰', to - from + 1), 'UiAccent' },
-    { string.rep('▱', width - 1 - to), 'UiMuted' },
-  }
-end
 
 local function signature(chunks)
   local parts = {}
@@ -101,6 +81,18 @@ function Presence.sentence(reply)
   return text:match('^(.-[%.%?!])%s') or text:match('^([^\n]+)') or ''
 end
 
+function Presence.queue_rows(texts, width)
+  local rows, shown = {}, #texts > Presence.QUEUE_ROWS and Presence.QUEUE_ROWS - 1 or #texts
+
+  for i = 1, shown do
+    rows[i] = { { '   ' }, { theme.PROMPT_ICON .. ' ' .. compact.line(texts[i], width - 2), 'UiMuted' } }
+  end
+
+  if shown < #texts then rows[#rows + 1] = { { '   ' }, { string.format('+%d more', #texts - shown), 'UiMuted' } } end
+
+  return rows
+end
+
 function Presence:constructor(session, request)
   return {
     session = session,
@@ -118,6 +110,7 @@ function Presence:constructor(session, request)
     frame = 0,
     drawn = nil,
     lens = nil,
+    reserved = 1,
     held = nil,
     unsubscribe = nil,
     beat = 'harness.presence.' .. session.key,
@@ -207,7 +200,21 @@ function Presence:observe(event)
     self:finish('failed')
   elseif kind == K.prompt and self.phase ~= 'working' then
     self:dispose()
+  elseif kind == K.prompt and not event.steered then
+    self:restart()
   end
+end
+
+function Presence:restart()
+  self.steps, self.step_count = {}, 0
+  self.activity, self.reply, self.stream, self.stream_group = 'starting', '', '', 'UiMuted'
+  self.started = Timer.now()
+end
+
+function Presence:queued()
+  return vim.tbl_map(function(item)
+    return item.text or ''
+  end, self.session.queue or {})
 end
 
 function Presence:chunks(now)
@@ -232,9 +239,17 @@ function Presence:chunks(now)
       return line
     end
 
+    local queued = #self:queued()
+
+    if queued > 0 then
+      line[#line + 1] = theme.QUEUE_ICON
+      add(queued == 1 and 'queued' or (queued .. ' queued'), 'UiAccent')
+      add(glyph.SEPARATOR .. 'sends when the current turn ends', 'UiMuted')
+
+      return line
+    end
+
     vim.list_extend(line, theme.working(clock, self.started, 'work', session.key))
-    add(' ')
-    vim.list_extend(line, Presence.bar(self.frame, Presence.BAR_WIDTH))
     add(' ' .. compact.line(self.activity, Presence.ACTIVITY_WIDTH), 'UiMuted')
 
     if self.step_count > 0 then add(glyph.SEPARATOR .. Presence.count(self.step_count, 'step'), 'UiMuted') end
@@ -276,6 +291,14 @@ function Presence:width()
   return math.max(20, self.lens.window:get_text_width() - 4)
 end
 
+function Presence:rows()
+  local queued = self.phase == 'working' and self:queued() or {}
+
+  if #queued > 0 then return Presence.queue_rows(queued, self:width()) end
+
+  return { self:body() }
+end
+
 function Presence:body()
   local width = self:width()
 
@@ -295,13 +318,25 @@ end
 function Presence:draw(now)
   if not self.lens then return false end
 
-  local head, body = self:chunks(now), self:body()
-  local drawn = signature(head) .. '\1' .. signature(body)
+  local head, rows = self:chunks(now), self:rows()
+  local parts = { signature(head) }
+
+  for _, row in ipairs(rows) do
+    parts[#parts + 1] = signature(row)
+  end
+
+  local drawn = table.concat(parts, '\1')
 
   if drawn == self.drawn then return false end
 
   self.drawn = drawn
-  self.lens:header(Lens.band(head), { Lens.band(body) })
+
+  if #rows ~= self.reserved then
+    self.reserved = #rows
+    self.lens:reserve(#rows)
+  end
+
+  self.lens:header(Lens.band(head), vim.tbl_map(Lens.band, rows))
 
   return true
 end

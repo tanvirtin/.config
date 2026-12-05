@@ -95,33 +95,6 @@ describe('harness.presence:', function()
     buffer:clear_namespace(Lens.NAMESPACE)
   end)
 
-  describe('bar', function()
-    local function shape(step)
-      return table.concat(vim.tbl_map(function(chunk)
-        return chunk[1]
-      end, Presence.bar(step, 10)))
-    end
-
-    it('should be the width asked for, in three runs', function()
-      eq(10, vim.fn.strchars(shape(0)))
-      eq(3, #Presence.bar(4, 10))
-    end)
-
-    it('should move exactly one cell per frame, bouncing at the ends, never skipping or stalling', function()
-      for step = 0, 100 do
-        eq(1, math.abs(Presence.head(step + 1, 10) - Presence.head(step, 10)))
-      end
-    end)
-
-    it('should keep the bright part inside the bar', function()
-      for step = 0, 100 do
-        local head = Presence.head(step, 10)
-
-        assert.is_true(head >= 0 and head <= 9)
-      end
-    end)
-  end)
-
   describe('count', function()
     it('should say one thing and several things', function()
       eq('1 step', Presence.count(1, 'step'))
@@ -340,7 +313,7 @@ describe('harness.presence:', function()
       presence.get('s1'):draw(Timer.now())
 
       assert.is_truthy(row(1):find('writing the answer', 1, true))
-      assert.is_truthy(row(1):find('▰', 1, true))
+      assert.is_falsy(row(1):find('▰', 1, true))
     end)
 
     it('should keep both rows when done, so the code below does not jump', function()
@@ -363,6 +336,50 @@ describe('harness.presence:', function()
     end)
   end)
 
+  describe('queued', function()
+    local function rows()
+      return #marks()[1][4].virt_lines
+    end
+
+    it('should say it is queued and show the prompt, in the room it already has', function()
+      session.queue = { { text = 'fix the tests' } }
+      start()
+
+      assert.is_truthy(row(1):find('queued', 1, true))
+      assert.is_falsy(row(1):find('starting', 1, true))
+      assert.is_truthy(row(2):find('fix the tests', 1, true))
+      eq(2, rows())
+    end)
+
+    it('should list every queued prompt, and fold the rest into a count', function()
+      session.queue = { { text = 'one' }, { text = 'two' }, { text = 'three' }, { text = 'four' } }
+      start()
+
+      assert.is_truthy(row(1):find('4 queued', 1, true))
+      assert.is_truthy(row(2):find('one', 1, true))
+      assert.is_truthy(row(3):find('two', 1, true))
+      assert.is_truthy(row(4):find('+2 more', 1, true))
+      eq(4, rows())
+    end)
+
+    it('should work on its own prompt once it starts, counting only its steps', function()
+      session.queue = { { text = 'fix the tests' } }
+      start()
+      session:emit({ kind = K.tool_call, id = 'earlier', title = 'Read' })
+      session:emit({ kind = K.stop, reason = 'end_turn' })
+
+      session.queue = {}
+      session:emit(events.prompt('fix the tests'))
+      session:emit({ kind = K.tool_call, id = 'mine', title = 'Edit' })
+      presence.get('s1'):draw(Timer.now())
+
+      assert.is_falsy(row(1):find('queued', 1, true))
+      assert.is_truthy(row(1):find('Edit', 1, true))
+      eq(1, presence.get('s1').step_count)
+      eq(2, rows())
+    end)
+  end)
+
   describe('drawing', function()
     it('should redraw only when the line changes', function()
       start()
@@ -371,13 +388,11 @@ describe('harness.presence:', function()
       local now = Timer.now()
 
       eq(false, shown:draw(now))
-
-      shown.frame = shown.frame + 1
-      eq(true, shown:draw(now))
       eq(false, shown:draw(now))
 
       session:emit({ kind = K.thought, text = 'hm' })
       eq(true, shown:draw(now))
+      eq(false, shown:draw(now))
     end)
 
     it('should advance one frame per tick', function()
