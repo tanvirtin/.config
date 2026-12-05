@@ -27,6 +27,13 @@ describe('harness.transcript.model.tool_label:', function()
     eq({ 'Searching', 'for foo' }, label({ title = 'Searching for foo' }))
   end)
 
+  it('names a tool from its kind when the title is only the command', function()
+    local command = 'for i in 1 2 3; do echo $i; done'
+
+    eq({ 'Shell', command }, label({ title = command, category = 'execute', input = { command = command } }))
+    eq({ 'tool', 'go test ./...' }, label({ title = 'go test', input = { command = 'go test ./...' } }))
+  end)
+
   it('keeps a shell command whole, and shortens other arguments', function()
     local long = string.rep('x', 200)
 

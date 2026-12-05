@@ -44,13 +44,26 @@ local function argument_text(key, value, dir)
   return key:lower():find('path') and tool_label.relative(value, dir) or value
 end
 
+tool_label.CATEGORY_NAMES = {
+  execute = 'Shell',
+  read = 'Read',
+  edit = 'Edit',
+  search = 'Search',
+  fetch = 'Fetch',
+  delete = 'Delete',
+  move = 'Move',
+}
+
+local function title_name(state, argument)
+  local title = state.title and vim.trim(state.title)
+
+  if not title or title == '' then return nil end
+  if argument and argument:sub(1, #title) == title then return nil end
+
+  return title:match('^(%S+)')
+end
+
 function tool_label.label(state, id, dir)
-  local raw = state.name or (state.title and state.title:match('^(%S+)')) or 'tool'
-  local name = raw
-  local server, tool = name:match('^mcp__(.-)__(.+)$')
-
-  if server then name = server:gsub('_h%d+$', '') .. ':' .. tool end
-
   local argument
 
   for _, key in ipairs(ARGUMENT_KEYS) do
@@ -65,6 +78,12 @@ function tool_label.label(state, id, dir)
   if not argument and state.locations and state.locations[1] then
     argument = tool_label.relative(state.locations[1].path, dir)
   end
+
+  local raw = state.name or title_name(state, argument) or tool_label.CATEGORY_NAMES[state.category] or 'tool'
+  local name = raw
+  local server, tool = name:match('^mcp__(.-)__(.+)$')
+
+  if server then name = server:gsub('_h%d+$', '') .. ':' .. tool end
 
   if not argument and state.title and state.title:find('%s') then
     argument = state.title:gsub('^' .. vim.pesc(raw) .. '%s*', '')
