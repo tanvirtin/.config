@@ -1,4 +1,5 @@
 local compact = require('compact')
+local vt = require('core.system.vt')
 local Object = require('core.Object')
 local fences = require('core.fences')
 local client = require('harness.client')
@@ -272,6 +273,20 @@ function TurnBuilder.body(terminal, output)
   return output_style.styled(block_text.cap(lines), runs, settings:get('output_max'))
 end
 
+function TurnBuilder.tail(terminal, output, count)
+  local lines = terminal and terminal:render() or block_text.split(vt.plain(output))
+
+  while #lines > 0 and vim.trim(lines[#lines]) == '' do
+    lines[#lines] = nil
+  end
+
+  if #lines <= count then return lines end
+
+  local out = { string.format('─ %d earlier lines', #lines - count) }
+
+  return vim.list_extend(out, lines, #lines - count + 1)
+end
+
 function TurnBuilder:on_tool_call(event)
   local opts = self.opts
   local state = self.states[event.id] or { input = {} }
@@ -294,6 +309,14 @@ function TurnBuilder:on_tool_call(event)
       vim.list_extend(lines, fences.wrap(body, output_style.label(lang, TurnBuilder.SURFACE[category])))
 
       if #body > settings:get('preview_lines') + 1 then folds[1] = { 2 + settings:get('preview_lines'), #lines - 2 } end
+    end
+  elseif opts.output_tail and output and output ~= '' then
+    if TurnBuilder.BODY[category] or state.status == Block.STATUS.failed then
+      local body = TurnBuilder.tail(terminal, output, opts.output_tail)
+
+      if #body > 0 then
+        vim.list_extend(lines, fences.wrap(body, output_style.label(nil, TurnBuilder.SURFACE[category])))
+      end
     end
   end
 

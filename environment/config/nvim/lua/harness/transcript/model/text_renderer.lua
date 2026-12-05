@@ -9,6 +9,7 @@ function text_renderer.render(history, title, opts)
 
   return BlockBuilder.lines(BlockBuilder.build(history, title, {
     outputs = false,
+    output_tail = opts.output_tail,
     edits = opts.edits or client.edit_log(buffers.lines_of),
   }))
 end

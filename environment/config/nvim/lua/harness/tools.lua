@@ -8,6 +8,7 @@ local mail = lazy('harness.types.mail')
 local hub = lazy('harness.session.hub')
 local store = lazy('harness.session.store')
 local tool_util = lazy('nvim_mcp.tools.util')
+local settings = lazy('harness.settings.transcript')
 local FleetMember = lazy('harness.transcript.model.FleetMember')
 local text_renderer = lazy('harness.transcript.model.text_renderer')
 
@@ -146,7 +147,11 @@ local function session_read(args, ctx)
   local session = target(args.session, ctx)
   local since = args.since or 0
   local events = vim.list_slice(session.history, since + 1)
-  local lines = text_renderer.render(events, session.title, { edits = session.edits })
+  local lines = text_renderer.render(
+    events,
+    session.title,
+    { edits = session.edits, output_tail = settings:get('read_output_lines') }
+  )
 
   local queued = not session:running() and session.prompts and session.prompts:size() > 0
 
