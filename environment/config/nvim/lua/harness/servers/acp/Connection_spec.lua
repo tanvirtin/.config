@@ -715,6 +715,44 @@ describe('harness.servers.acp.Connection:', function()
       return agent:reply_to(id)
     end
 
+    local function attached(conn)
+      local seen = {}
+
+      conn:attach('s', {
+        event = function(event)
+          seen[#seen + 1] = event
+        end,
+      })
+
+      return seen
+    end
+
+    local function terminal_records(seen, id)
+      local out = {}
+
+      for _, event in ipairs(seen) do
+        if event.id == id then
+          for _, record in ipairs(event.terminals or {}) do
+            out[#out + 1] = record
+          end
+        end
+      end
+
+      return out
+    end
+
+    local function replay(records)
+      local text, exit = '', nil
+
+      for _, record in ipairs(records) do
+        if record.output ~= nil then text = record.output end
+        if record.chunk then text = text .. record.chunk end
+        if record.exit then exit = record.exit end
+      end
+
+      return text, exit
+    end
+
     it('advertises the filesystem and terminal it implements', function()
       local _, agent = connected()
       local capabilities = agent:sent_method('initialize').params.clientCapabilities
@@ -865,6 +903,78 @@ describe('harness.servers.acp.Connection:', function()
         { output = 'cdef', truncated = true, exitStatus = { exitCode = 0 } },
         request(agent, 'out', 'terminal/output', { sessionId = 's', terminalId = id }).result
       )
+
+      request(agent, 'release', 'terminal/release', { sessionId = 's', terminalId = id })
+    end)
+
+    it('shows a standard terminal live when its tool call comes before the output', function()
+      local conn, agent = connected()
+      local seen = attached(conn)
+
+      local id = request(agent, 'new', 'terminal/create', {
+        sessionId = 's',
+        command = 'sh',
+        args = { '-c', 'sleep 0.2; printf hello' },
+        cwd = '/tmp',
+      }).result.terminalId
+
+      agent:push(fake_agent.update('s', {
+        sessionUpdate = 'tool_call_update',
+        toolCallId = 't1',
+        status = 'in_progress',
+        kind = 'execute',
+        content = { { type = 'terminal', terminalId = id } },
+      }))
+
+      assert.is_true(vim.wait(5000, function()
+        local _, exit = replay(terminal_records(seen, 't1'))
+        return exit ~= nil
+      end, 10))
+
+      local text, exit = replay(terminal_records(seen, 't1'))
+      local created = terminal_records(seen, 't1')[1]
+
+      eq('hello', text)
+      eq({ code = 0 }, exit)
+      eq('sh -c sleep 0.2; printf hello', created.command)
+      eq('/tmp', created.cwd)
+      eq({}, terminal_records(seen, id))
+
+      request(agent, 'release', 'terminal/release', { sessionId = 's', terminalId = id })
+    end)
+
+    it('catches a standard terminal up when its tool call comes after the output', function()
+      local conn, agent = connected()
+      local seen = attached(conn)
+
+      local id = request(agent, 'new', 'terminal/create', {
+        sessionId = 's',
+        command = 'sh',
+        args = { '-c', 'printf hello' },
+        cwd = '/tmp',
+      }).result.terminalId
+
+      vim.wait(300)
+
+      eq({}, terminal_records(seen, id))
+
+      agent:push(fake_agent.update('s', {
+        sessionUpdate = 'tool_call_update',
+        toolCallId = 't1',
+        status = 'completed',
+        kind = 'execute',
+        content = { { type = 'terminal', terminalId = id } },
+      }))
+
+      assert.is_true(vim.wait(1000, function()
+        return #terminal_records(seen, 't1') > 0
+      end, 10))
+
+      local caught, caught_exit = replay(terminal_records(seen, 't1'))
+
+      eq(1, #terminal_records(seen, 't1'))
+      eq('hello', caught)
+      eq({ code = 0 }, caught_exit)
 
       request(agent, 'release', 'terminal/release', { sessionId = 's', terminalId = id })
     end)

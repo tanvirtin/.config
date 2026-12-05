@@ -194,9 +194,7 @@ function events.selection_of(block)
   return string.format('%s:%s', fs.display(path), (to == '' or to == from) and from or (from .. '-' .. to))
 end
 
-local function terminal_event(update, links)
-  local terminal = wire.from_update(update)
-
+function events.terminal_event(terminal, links)
   if not terminal then return nil end
 
   return events.new({ kind = K.tool_update, id = links and links[terminal.id] or terminal.id, terminals = { terminal } })
@@ -274,9 +272,13 @@ local FROM_UPDATE = {
     return tool_event(K.tool_update, update, links)
   end,
 
-  terminal_update = terminal_event,
+  terminal_update = function(update, links)
+    return events.terminal_event(wire.from_update(update), links)
+  end,
 
-  terminal_output_chunk = terminal_event,
+  terminal_output_chunk = function(update, links)
+    return events.terminal_event(wire.from_update(update), links)
+  end,
 
   plan = function(update)
     local entries = {}

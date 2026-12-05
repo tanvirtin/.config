@@ -45,7 +45,7 @@ function Terminal:text()
 end
 
 function Terminal:finish(code)
-  if self.exit then return end
+  if self.exit then return false end
 
   self.exit = { exitCode = type(code) == 'number' and code >= 0 and code or nil, signal = nil }
 
@@ -55,6 +55,12 @@ function Terminal:finish(code)
   for _, waiter in ipairs(waiters) do
     waiter(self.exit)
   end
+
+  return true
+end
+
+local function joined(params)
+  return table.concat(vim.list_extend({ params.command }, type(params.args) == 'table' and params.args or {}), ' ')
 end
 
 local Terminals = Object:extend()
@@ -71,7 +77,7 @@ function Terminals:_get(id)
   return terminal
 end
 
-function Terminals:create(params)
+function Terminals:create(params, notify)
   if type(params.command) ~= 'string' or params.command == '' then error('a command is required', 0) end
 
   self.next_id = self.next_id + 1
@@ -79,6 +85,10 @@ function Terminals:create(params)
   local id = 'term-' .. self.next_id
   local terminal = Terminal(id, params.outputByteLimit)
   local env = {}
+
+  terminal.command = joined(params)
+  terminal.cwd = params.cwd
+  terminal.notify = notify
 
   self.by_id[id] = terminal
 
@@ -94,9 +104,17 @@ function Terminals:create(params)
     env = next(env) and env or nil,
     on_output = function(chunk)
       terminal:append(chunk)
+      if terminal.notify then pcall(terminal.notify, id, { chunk = chunk }) end
     end,
     on_exit = function(code)
-      terminal:finish(code)
+      local finished = terminal:finish(code)
+
+      if finished and terminal.notify then
+        local callback = terminal.notify
+
+        terminal.notify = nil
+        pcall(callback, id, { exit = { code = terminal.exit.exitCode, signal = terminal.exit.signal } })
+      end
     end,
   })
 
@@ -108,6 +126,30 @@ function Terminals:create(params)
   terminal.job = job
 
   return id
+end
+
+function Terminals:info(id)
+  local terminal = self.by_id[id]
+
+  if not terminal then return nil end
+
+  return { id = id, command = terminal.command, cwd = terminal.cwd }
+end
+
+function Terminals:snapshot(id)
+  local terminal = self.by_id[id]
+
+  if not terminal then return nil end
+
+  local text = terminal:text()
+
+  return {
+    id = id,
+    command = terminal.command,
+    cwd = terminal.cwd,
+    output = text,
+    exit = terminal.exit and { code = terminal.exit.exitCode, signal = terminal.exit.signal } or nil,
+  }
 end
 
 function Terminals:output(id)
@@ -168,6 +210,8 @@ end
 function Terminals:release(id)
   local terminal = self:_get(id)
 
+  terminal.notify = nil
+
   if not terminal.exit then terminal:finish(nil) end
   if terminal.job then pty.kill(terminal.job) end
 
@@ -178,6 +222,7 @@ end
 
 function Terminals:close()
   for _, terminal in pairs(self.by_id) do
+    terminal.notify = nil
     if terminal.job and not terminal.exit then pty.kill(terminal.job) end
   end
 

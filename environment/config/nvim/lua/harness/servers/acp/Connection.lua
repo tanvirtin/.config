@@ -155,10 +155,33 @@ end
 
 Connection.PERMISSION_METHOD = 'session/request_permission'
 
+function Connection:_terminal_event(delegate, record)
+  if self.closed or not record or not self._terminals[record.id] then return end
+  if not (delegate and delegate.event) then return end
+
+  local event = updates.terminal_event(record, self._terminals)
+
+  if event then delegate.event(event) end
+end
+
+function Connection:_notify_terminal(session_id, record)
+  self:_terminal_event(session_id and self._listeners[session_id], record)
+end
+
 function Connection:_deliver(delegate, update)
+  local unlinked = {}
+
+  for _, id in ipairs(wire.references(update and update.content)) do
+    if not self._terminals[id] then unlinked[#unlinked + 1] = id end
+  end
+
   local event = updates.from_update(update, self._terminals)
 
   if event and delegate.event then delegate.event(event) end
+
+  for _, id in ipairs(unlinked) do
+    if self._terminals[id] then self:_terminal_event(delegate, self._terminal_manager:snapshot(id)) end
+  end
 end
 
 function Connection:attach(session_id, delegate)
@@ -285,8 +308,15 @@ local CLIENT_REQUESTS = {
   ['fs/write_text_file'] = function(conn, params)
     return files.write(params, conn.dir)
   end,
-  ['terminal/create'] = function(conn, params)
-    return { terminalId = conn._terminal_manager:create(params) }
+  ['terminal/create'] = function(conn, params, session_id)
+    local id = conn._terminal_manager:create(params, function(terminal_id, change)
+      change.id = terminal_id
+      conn:_notify_terminal(session_id, change)
+    end)
+
+    conn:_notify_terminal(session_id, conn._terminal_manager:info(id))
+
+    return { terminalId = id }
   end,
   ['terminal/output'] = function(conn, params)
     return conn._terminal_manager:output(params.terminalId)
@@ -309,7 +339,7 @@ function Connection:_on_request(message)
   local client_request = CLIENT_REQUESTS[message.method]
 
   if client_request then
-    local ok, result = pcall(client_request, self, params)
+    local ok, result = pcall(client_request, self, params, session_id)
 
     return self:_settle(message, ok, result, function(value)
       return value

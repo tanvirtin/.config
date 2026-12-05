@@ -38,6 +38,45 @@ describe('harness.servers.acp.Terminals:', function()
     terminals:close()
   end)
 
+  it('reports output and exit as they happen', function()
+    local terminals = Terminals()
+    local changes, seen_id = {}, nil
+    local id = terminals:create({ command = 'sh', args = { '-c', 'printf hello' } }, function(terminal_id, change)
+      seen_id = terminal_id
+      changes[#changes + 1] = change
+    end)
+
+    assert.is_true(finished(terminals, id))
+    eq(id, seen_id)
+
+    local text, exit = '', nil
+
+    for _, change in ipairs(changes) do
+      if change.chunk then text = text .. change.chunk end
+      if change.exit then exit = change.exit end
+    end
+
+    eq('hello', text)
+    eq({ code = 0 }, exit)
+
+    terminals:close()
+  end)
+
+  it('stops reporting once a terminal is released', function()
+    local terminals = Terminals()
+    local changes = {}
+    local id = terminals:create({ command = 'sh', args = { '-c', 'sleep 0.2; printf late' } }, function(_, change)
+      changes[#changes + 1] = change
+    end)
+
+    terminals:release(id)
+    vim.wait(400, function()
+      return #changes > 0
+    end, 10)
+
+    eq({}, changes)
+  end)
+
   it('forgets a terminal when it is released', function()
     local terminals = Terminals()
     local id = terminals:create({ command = 'sh', args = { '-c', 'sleep 5' } })

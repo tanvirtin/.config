@@ -51,6 +51,18 @@ describe('harness.servers.acp.updates:', function()
       eq({ { id = 'term', chunk = 'x' } }, event.terminals)
     end)
 
+    it('builds a terminal event for a terminal a standard client runs, routed by its tool link', function()
+      eq(
+        { kind = 'tool_update', id = 'term-1', terminals = { { id = 'term-1', chunk = 'x' } }, diffs = {} },
+        events.terminal_event({ id = 'term-1', chunk = 'x' }, {})
+      )
+      eq(
+        { kind = 'tool_update', id = 't1', terminals = { { id = 'term-1', exit = { code = 0 } } }, diffs = {} },
+        events.terminal_event({ id = 'term-1', exit = { code = 0 } }, { ['term-1'] = 't1' })
+      )
+      eq(nil, events.terminal_event(nil, {}))
+    end)
+
     it('names tool calls from _meta and keeps their diffs', function()
       local event = events.from_update({
         sessionUpdate = 'tool_call',
