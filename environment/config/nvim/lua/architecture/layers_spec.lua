@@ -29,9 +29,6 @@ local function placed(name)
   return false
 end
 
--- A literal require of a harness module. An eager edge is a `require` at module
--- scope: `lazy(...)` and requires inside functions only run when called, so they
--- cannot create a load-time cycle.
 local function dependencies(module, eager_only)
   local out = {}
 
@@ -94,44 +91,9 @@ describe('harness layers:', function()
   end)
 
   it('has no eager require cycles', function()
-    local graph, names = {}, {}
-
-    for _, module in ipairs(project.harness()) do
-      names[module.name] = true
-      graph[module.name] = {}
-    end
-
-    for _, module in ipairs(project.harness()) do
-      for _, target in ipairs(dependencies(module, true)) do
-        if names[target] then graph[module.name][#graph[module.name] + 1] = target end
-      end
-    end
-
-    local visiting, done, found = {}, {}, {}
-
-    local function visit(name, path)
-      if done[name] then return end
-
-      if visiting[name] then
-        found[#found + 1] = table.concat(path, ' -> ') .. ' -> ' .. name
-        return
-      end
-
-      visiting[name] = true
-      path[#path + 1] = name
-
-      for _, target in ipairs(graph[name]) do
-        visit(target, path)
-      end
-
-      path[#path] = nil
-      visiting[name] = nil
-      done[name] = true
-    end
-
-    for name in pairs(graph) do
-      visit(name, {})
-    end
+    local found = project.cycles(project.harness(), function(module)
+      return dependencies(module, true)
+    end)
 
     eq({}, found)
   end)

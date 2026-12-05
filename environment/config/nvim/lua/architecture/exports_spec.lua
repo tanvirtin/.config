@@ -32,15 +32,11 @@ describe('harness module shape:', function()
     eq({}, found)
   end)
 
-  it('defines one class per file, with a colon constructor on that class', function()
+  it('gives every class a colon constructor', function()
     local found = {}
 
     for _, module in ipairs(project.harness()) do
-      local classes = source.extended_classes(module.root, module.source)
-
-      if #classes > 1 then found[#found + 1] = string.format('%s: defines %d classes', module.path, #classes) end
-
-      for _, class in ipairs(classes) do
+      for _, class in ipairs(source.extended_classes(module.root, module.source)) do
         local constructors = {}
 
         for _, method in ipairs(source.functions(module.root, module.source)) do

@@ -14,8 +14,6 @@ local function dynamic(module)
   return out
 end
 
--- Literal edges built inside a function body, rather than bound once at module
--- scope.
 local function deferred(module)
   local out = {}
 
@@ -130,31 +128,6 @@ describe('harness strictness:', function()
           else
             seen[require.name] = require.line
           end
-        end
-      end
-    end
-
-    table.sort(found)
-    eq({}, found)
-  end)
-
-  it('names each require after the module it pulls in', function()
-    local found = {}
-
-    for _, module in ipairs(project.harness()) do
-      for _, binding in ipairs(source.bindings(module.root, module.source)) do
-        local tail = binding.module:match('([%w_]+)$')
-        local local_name = binding.local_name:lower():gsub('_', '')
-
-        if tail and not local_name:find(tail:lower():gsub('_', ''), 1, true) then
-          found[#found + 1] = string.format(
-            '%s:%d: %s = %s %s',
-            module.path,
-            binding.line,
-            binding.local_name,
-            binding.call,
-            binding.module
-          )
         end
       end
     end

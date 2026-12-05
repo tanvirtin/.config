@@ -1,5 +1,11 @@
 # Agent rules
 
+## Code
+
+- Do not add explanatory comments. Code has to be self-explanatory. The
+  architecture suite rejects prose comments; only Lua annotations (`---@`) and
+  tool directives (`-- luacheck:`, `-- stylua:`) are allowed.
+
 ## Commits and pull requests
 
 - Never add an AI agent as an author or co-author. No `Co-Authored-By:` trailers

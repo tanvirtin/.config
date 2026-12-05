@@ -75,7 +75,7 @@ local AT = util.params(util.TARGET, util.POSITION)
 local OFFSET = {
   {
     name = 'offset',
-    type = require('nvim_mcp.schema').int({ description = 'Continue from a "… more (offset=N)" line.' }),
+    type = require('core.schema').int({ description = 'Continue from a "… more (offset=N)" line.' }),
     optional = true,
   },
 }

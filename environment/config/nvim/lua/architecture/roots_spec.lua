@@ -4,8 +4,6 @@ local project = require('architecture.support.project')
 local rules = require('architecture.support.rules')
 local source = require('architecture.support.source')
 
--- Raw vim.* accesses in a module, minus the utility helpers that are too small
--- to be worth wrapping.
 local function raw(module)
   local counts = {}
 

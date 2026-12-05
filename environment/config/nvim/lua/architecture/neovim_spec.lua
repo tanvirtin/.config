@@ -8,8 +8,6 @@ local function accesses(module)
   return source.vim_accesses(module.root, module.source)
 end
 
--- vim.split and friends are approved utility calls, not raw API reaches. The
--- shrink-only budget counts the raw ones.
 local function raw(module)
   local out = {}
 

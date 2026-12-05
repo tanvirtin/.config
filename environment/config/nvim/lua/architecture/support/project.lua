@@ -1,7 +1,3 @@
--- Discovers Lua modules, parses each one once, and exposes the questions the
--- architecture rules ask of it. Parsing is cached for the life of the vusted
--- process, so the whole suite reads and parses the tree a single time.
-
 local source = require('architecture.support.source')
 
 local project = {}
@@ -75,6 +71,51 @@ function project.class_modules(modules)
   end
 
   return out
+end
+
+function project.cycles(modules, edges)
+  local graph, names = {}, {}
+
+  for _, module in ipairs(modules) do
+    names[module.name] = true
+    graph[module.name] = {}
+  end
+
+  for _, module in ipairs(modules) do
+    for _, target in ipairs(edges(module)) do
+      if names[target] then graph[module.name][#graph[module.name] + 1] = target end
+    end
+  end
+
+  local visiting, done, found = {}, {}, {}
+
+  local function visit(name, path)
+    if done[name] then return end
+
+    if visiting[name] then
+      found[#found + 1] = table.concat(path, ' -> ') .. ' -> ' .. name
+      return
+    end
+
+    visiting[name] = true
+    path[#path + 1] = name
+
+    for _, target in ipairs(graph[name]) do
+      visit(target, path)
+    end
+
+    path[#path] = nil
+    visiting[name] = nil
+    done[name] = true
+  end
+
+  for name in pairs(graph) do
+    visit(name, {})
+  end
+
+  table.sort(found)
+
+  return found
 end
 
 return project

@@ -1,4 +1,4 @@
-local schema = require('nvim_mcp.schema')
+local schema = require('core.schema')
 
 local eq = assert.are.same
 
@@ -17,7 +17,7 @@ local function errors(value)
   return schema.format_errors(result)
 end
 
-describe('nvim_mcp.schema:', function()
+describe('core.schema:', function()
   describe('validate', function()
     it('accepts valid arguments and leaves omitted optionals out', function()
       eq({ true, { line = 3, names = { 'a' } } }, { schema.validate(ARGS, { line = 3, names = { 'a' } }) })

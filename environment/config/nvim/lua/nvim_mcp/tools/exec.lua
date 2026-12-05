@@ -1,5 +1,5 @@
 local editor = require('core.editor.editor')
-local schema = require('nvim_mcp.schema')
+local schema = require('core.schema')
 local script = require('nvim_mcp.script')
 
 return {

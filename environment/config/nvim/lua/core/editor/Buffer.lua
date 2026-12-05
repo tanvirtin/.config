@@ -2,7 +2,7 @@ local lazy = require('core.lazy')
 
 local fs = lazy('core.system.fs')
 local event = lazy('core.event')
-local Extmark = lazy('ui.Extmark')
+local Extmark = lazy('core.editor.Extmark')
 local Object = lazy('core.Object')
 local keymap = lazy('core.editor.keymap')
 local renderer = lazy('core.editor.renderer')

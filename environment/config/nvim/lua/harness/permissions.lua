@@ -1,7 +1,7 @@
 local lazy = require('core.lazy')
 
-local compact = lazy('compact')
 local text = lazy('core.text')
+local compact = lazy('compact')
 local fs = lazy('core.system.fs')
 local async = lazy('harness.async')
 local tools = lazy('nvim_mcp.tools')

@@ -8,7 +8,7 @@ local LinesComponent = require('ui.components.LinesComponent')
 local markup = require('ui.markup')
 local catalog = require('ui.pixel.catalog')
 local compact = require('compact')
-local schema = require('nvim_mcp.schema')
+local schema = require('core.schema')
 
 local Canvas = Surface:extend()
 

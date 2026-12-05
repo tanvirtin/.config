@@ -516,13 +516,13 @@ describe('nvim_mcp.tools:', function()
         spots = {
           { at = dir .. '/outline.lua:3' },
           { at = dir .. '/spots.lua:1-2' },
-          { at = dir .. '/schema.lua' },
+          { at = dir .. '/run.lua' },
         },
       })
 
       eq(3, #vim.api.nvim_tabpage_list_wins(0))
       assert.is_truthy(out:find('2%. peek .-spots%.lua:1%-2'))
-      assert.is_truthy(out:find('3%. painted .-schema%.lua:1%-1'))
+      assert.is_truthy(out:find('3%. painted .-run%.lua:1%-1'))
     end)
 
     it('replaces the last guides unless asked to keep them', function()
@@ -659,7 +659,7 @@ describe('nvim_mcp.tools:', function()
         name = name,
         risk = 'read',
         summary = 'test tool',
-        params = { { name = 'n', type = require('nvim_mcp.schema').int(), optional = true } },
+        params = { { name = 'n', type = require('core.schema').int(), optional = true } },
         fn = fn or function(args, ctx)
           return { n = args.n, caller = ctx.caller }
         end,

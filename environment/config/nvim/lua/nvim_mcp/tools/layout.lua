@@ -2,7 +2,7 @@ local guides = require('ui.guides')
 local Buffer = require('core.editor.Buffer')
 local compact = require('compact')
 local panes = require('core.editor.panes')
-local schema = require('nvim_mcp.schema')
+local schema = require('core.schema')
 local spots = require('nvim_mcp.spots')
 local util = require('nvim_mcp.tools.util')
 

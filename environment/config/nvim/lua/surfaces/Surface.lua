@@ -1,6 +1,6 @@
 local Object = require('core.Object')
 local console = require('core.console')
-local schema = require('nvim_mcp.schema')
+local schema = require('core.schema')
 
 local Surface = Object:extend()
 

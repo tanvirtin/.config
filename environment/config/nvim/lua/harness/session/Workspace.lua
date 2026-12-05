@@ -1,10 +1,10 @@
 local lazy = require('core.lazy')
 
-local Object = lazy('core.Object')
 local Timer = lazy('core.Timer')
+local Object = lazy('core.Object')
 local async = lazy('harness.async')
-local events = lazy('harness.types.events')
 local servers = lazy('harness.servers')
+local events = lazy('harness.types.events')
 local Session = lazy('harness.session.Session')
 local session_types = lazy('harness.types.session')
 

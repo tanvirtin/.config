@@ -16,6 +16,10 @@ function source.child(node, kind)
   return nil
 end
 
+local function assignment_sides(assignment)
+  return source.child(assignment, 'variable_list'), source.child(assignment, 'expression_list')
+end
+
 function source.text(node, text)
   if not node then return nil end
 
@@ -30,8 +34,6 @@ function source.tree(text)
   return parser:parse()[1]:root()
 end
 
--- Walks every node, passing the chain of ancestors (nearest last), so a rule can
--- ask where a node sits without re-parsing or tracking parents by hand.
 function source.walk(node, visit)
   local ancestors = {}
 
@@ -138,7 +140,7 @@ function source.aliases(root, text)
 
     if not assignment then return end
 
-    local values = first(assignment, 'value')
+    local _, values = assignment_sides(assignment)
 
     if not values then return end
 
@@ -186,9 +188,6 @@ local function vim_root(path)
   return path:match('^vim%.([%w_]+)') or path:match('^vim%[%s*[\'"]([%w_]+)[\'"]%s*%]') or path:match('^vim:([%w_]+)')
 end
 
--- Every place the code touches the vim global: vim.api..., vim['fn']..., vim:foo.
--- Only an index expression rooted at `vim` counts, so a table key named vim or the
--- word in a comment is not an access.
 function source.vim_accesses(root, text)
   local out = {}
 
@@ -237,9 +236,6 @@ function source.defines_class(root, text)
   return source.class_calls(root, text)[1] ~= nil
 end
 
--- Classes built by extending another, named by the local they are bound to.
--- This is the vgit `Object:extend()` pattern, as opposed to dataclass schemas,
--- which several files define in one go.
 function source.extended_classes(root, text)
   local out = {}
 
@@ -250,8 +246,7 @@ function source.extended_classes(root, text)
 
     if not assignment then return end
 
-    local variables = first(assignment, 'name')
-    local values = first(assignment, 'value')
+    local variables, values = assignment_sides(assignment)
     local value = values and values:named_child(0)
 
     if not value or value:type() ~= 'function_call' then return end
@@ -274,8 +269,6 @@ function source.extended_classes(root, text)
   return out
 end
 
--- Named methods and static functions, with their owner, so a rule can tell
--- `Class:method` from `Class.method` and who defines what.
 function source.functions(root, text)
   local out = {}
 
@@ -315,42 +308,29 @@ function source.top_returns(root)
   return out
 end
 
--- Top-level `local name = require(...)` pairs. Used to check that a binding is
--- named after the module it holds.
-function source.bindings(root, text)
+function source.assigned_strings(root, text, target)
   local out = {}
 
-  source.walk(root, function(node, ancestors)
-    if node:type() ~= 'variable_declaration' or #ancestors ~= 1 then return end
+  source.walk(root, function(node)
+    if node:type() ~= 'assignment_statement' then return end
 
-    local assignment = source.child(node, 'assignment_statement')
+    local variables, values = assignment_sides(node)
 
-    if not assignment then return end
+    if not variables or not values or source.text(variables, text) ~= target then return end
 
-    local variables = first(assignment, 'name')
-    local values = first(assignment, 'value')
+    local table_node = values:named_child(0)
 
-    if not variables or not values or variables:named_child_count() ~= values:named_child_count() then return end
+    if not table_node or table_node:type() ~= 'table_constructor' then return end
 
-    for i = 0, variables:named_child_count() - 1 do
-      local variable, value = variables:named_child(i), values:named_child(i)
+    for i = 0, table_node:named_child_count() - 1 do
+      local child = table_node:named_child(i)
 
-      if variable:type() == 'identifier' and value:type() == 'function_call' then
-        local callee = first(value, 'name')
-        local call = callee and source.text(callee, text)
+      if child:type() == 'field' then child = first(child, 'value') end
 
-        if call == 'require' or call == 'lazy' then
-          local argument = source.strings({ arguments = first(value, 'arguments') }, text)[1]
+      if child and child:type() == 'string' then
+        local content = first(child, 'content')
 
-          if argument then
-            out[#out + 1] = {
-              call = call,
-              local_name = source.text(variable, text),
-              module = argument.content,
-              line = source.line(node),
-            }
-          end
-        end
+        if content then out[#out + 1] = source.text(content, text) end
       end
     end
   end)
@@ -374,8 +354,7 @@ function source.returns_class(root, text)
 
     if not assignment then return end
 
-    local variables = first(assignment, 'name')
-    local values = first(assignment, 'value')
+    local variables, values = assignment_sides(assignment)
     local value = values and values:named_child(0)
 
     if not variables or not value or not definitions[value] then return end
@@ -417,8 +396,6 @@ local function contains(outer, inner)
   return true
 end
 
--- Top-level declarations that pull in a module, as runs on adjacent lines. Used
--- by the rule that keeps the shortest require first.
 function source.require_declarations(root, text)
   local requires = source.requires(root, text)
   local lines = vim.split(text, '\n', { plain = true })
@@ -431,7 +408,7 @@ function source.require_declarations(root, text)
 
     if not assignment then return end
 
-    local values = first(assignment, 'value')
+    local _, values = assignment_sides(assignment)
     local value = values and values:named_child(0)
 
     if not value then return end

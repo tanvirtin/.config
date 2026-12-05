@@ -8,7 +8,7 @@ local SearchComponent = require('ui.components.SearchComponent')
 local compact = require('compact')
 local sources = require('sources')
 
-local schema = require('nvim_mcp.schema')
+local schema = require('core.schema')
 
 local Picker = Surface:extend()
 

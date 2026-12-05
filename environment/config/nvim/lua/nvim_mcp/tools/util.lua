@@ -5,7 +5,7 @@ local editor = require('core.editor.editor')
 local fs = require('core.system.fs')
 local lsp = require('core.editor.lsp')
 local compact = require('compact')
-local schema = require('nvim_mcp.schema')
+local schema = require('core.schema')
 
 local util = {}
 

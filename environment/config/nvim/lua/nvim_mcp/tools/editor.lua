@@ -4,7 +4,7 @@ local buffers = require('core.editor.buffers')
 local compact = require('compact')
 local editor = require('core.editor.editor')
 local fs = require('core.system.fs')
-local schema = require('nvim_mcp.schema')
+local schema = require('core.schema')
 local util = require('nvim_mcp.tools.util')
 
 local function buf_name(buf)

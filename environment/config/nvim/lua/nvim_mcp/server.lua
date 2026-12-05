@@ -1,4 +1,4 @@
-local schema = require('nvim_mcp.schema')
+local schema = require('core.schema')
 
 local server = {}
 

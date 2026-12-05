@@ -3,7 +3,7 @@ local Surface = require('surfaces.Surface')
 local View = require('ui.View')
 local LinesComponent = require('ui.components.LinesComponent')
 local compact = require('compact')
-local schema = require('nvim_mcp.schema')
+local schema = require('core.schema')
 
 local List = Surface:extend()
 

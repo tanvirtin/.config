@@ -4,7 +4,7 @@ local View = require('ui.View')
 local LinesComponent = require('ui.components.LinesComponent')
 local Renderer = require('ui.markdown.Renderer')
 local compact = require('compact')
-local schema = require('nvim_mcp.schema')
+local schema = require('core.schema')
 
 local Panel = Surface:extend()
 

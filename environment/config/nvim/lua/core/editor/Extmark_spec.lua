@@ -1,4 +1,4 @@
-local Extmark = require('ui.Extmark')
+local Extmark = require('core.editor.Extmark')
 
 describe('Extmark:', function()
   describe('constructor', function()
