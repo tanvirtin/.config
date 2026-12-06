@@ -113,7 +113,7 @@ describe('nvim_mcp.tools:', function()
     end)
 
     it('fails on a path that does not exist', function()
-      local ok, err = pcall(run, 'buffer_read', { path = '/nonexistent/harness.lua' })
+      local ok, err = pcall(run, 'buffer_read', { path = '/nonexistent/agent_ui.lua' })
 
       eq(false, ok)
       assert.is_truthy(err:find('no buffer or file', 1, true))

@@ -89,49 +89,49 @@ rules.NAMESPACE_ROOTS = {
   'lua/features',
 }
 
-rules.NAMESPACE_OUTSIDE = { 'config', 'plugins', 'harness' }
+rules.NAMESPACE_OUTSIDE = { 'config', 'plugins', 'agent_ui' }
 
 rules.NO_EXPORT = {
-  ['harness.transcript.model.content.json'] = 'binds a hit test on load',
-  ['harness.transcript.model.content.markdown'] = 'binds a hit test on load',
+  ['agent_ui.transcript.model.content.json'] = 'binds a hit test on load',
+  ['agent_ui.transcript.model.content.markdown'] = 'binds a hit test on load',
 }
 
 rules.NEOVIM_ALLOWED = {}
 
 rules.LAYERS = {
-  { 'harness.types', 1 },
-  { 'harness.async', 1 },
-  { 'harness.settings', 1 },
-  { 'harness.vgit', 1 },
-  { 'harness.context', 2 },
-  { 'harness.agent', 2 },
-  { 'harness.servers', 2 },
-  { 'harness.permissions', 2 },
-  { 'harness.permission_rules', 2 },
-  { 'harness.session.Session', 3 },
-  { 'harness.session', 3 },
-  { 'harness.edits', 3 },
-  { 'harness.session.Workspace', 4 },
-  { 'harness.session.store', 4 },
-  { 'harness.session.hub', 5 },
-  { 'harness.session.SessionHub', 5 },
-  { 'harness.session.Admission', 5 },
-  { 'harness.tools', 6 },
-  { 'harness.follow', 6 },
-  { 'harness.client', 6 },
-  { 'harness.features', 6 },
-  { 'harness.transcript', 6 },
-  { 'harness.transcript.view', 7 },
-  { 'harness.transcript.effects', 7 },
-  { 'harness.ui', 7 },
-  { 'harness.composer', 7 },
-  { 'harness.asks', 7 },
-  { 'harness.picker', 7 },
-  { 'harness.presence', 7 },
-  { 'harness.scene', 7 },
-  { 'harness.sim', 8 },
-  { 'harness.cli', 8 },
-  { 'harness', 8 },
+  { 'agent_ui.types', 1 },
+  { 'agent_ui.async', 1 },
+  { 'agent_ui.settings', 1 },
+  { 'agent_ui.vgit', 1 },
+  { 'agent_ui.context', 2 },
+  { 'agent_ui.agent', 2 },
+  { 'agent_ui.servers', 2 },
+  { 'agent_ui.permissions', 2 },
+  { 'agent_ui.permission_rules', 2 },
+  { 'agent_ui.session.Session', 3 },
+  { 'agent_ui.session', 3 },
+  { 'agent_ui.edits', 3 },
+  { 'agent_ui.session.Workspace', 4 },
+  { 'agent_ui.session.store', 4 },
+  { 'agent_ui.session.hub', 5 },
+  { 'agent_ui.session.SessionHub', 5 },
+  { 'agent_ui.session.Admission', 5 },
+  { 'agent_ui.tools', 6 },
+  { 'agent_ui.follow', 6 },
+  { 'agent_ui.client', 6 },
+  { 'agent_ui.features', 6 },
+  { 'agent_ui.transcript', 6 },
+  { 'agent_ui.transcript.view', 7 },
+  { 'agent_ui.transcript.effects', 7 },
+  { 'agent_ui.ui', 7 },
+  { 'agent_ui.composer', 7 },
+  { 'agent_ui.asks', 7 },
+  { 'agent_ui.picker', 7 },
+  { 'agent_ui.presence', 7 },
+  { 'agent_ui.scene', 7 },
+  { 'agent_ui.sim', 8 },
+  { 'agent_ui.cli', 8 },
+  { 'agent_ui', 8 },
 }
 
 rules.WIRE = {
@@ -149,38 +149,38 @@ rules.WIRE = {
   { string = 'session/' },
 }
 
-rules.UI = { 'harness.transcript', 'harness.composer', 'harness.asks', 'harness.picker', 'harness.ui' }
+rules.UI = { 'agent_ui.transcript', 'agent_ui.composer', 'agent_ui.asks', 'agent_ui.picker', 'agent_ui.ui' }
 
 rules.DOMAIN = {
-  'harness.session',
-  'harness.agent',
-  'harness.follow',
-  'harness.permissions',
-  'harness.permission_rules',
-  'harness.edits',
-  'harness.servers',
-  'harness.tools',
+  'agent_ui.session',
+  'agent_ui.agent',
+  'agent_ui.follow',
+  'agent_ui.permissions',
+  'agent_ui.permission_rules',
+  'agent_ui.edits',
+  'agent_ui.servers',
+  'agent_ui.tools',
 }
 
 rules.UPWARD_ALLOWED = {}
 
 rules.DYNAMIC_ALLOWED = {
-  ['harness.cli.router'] = 1,
-  ['harness.servers'] = 2,
-  ['harness.settings'] = 1,
+  ['agent_ui.cli.router'] = 1,
+  ['agent_ui.servers'] = 2,
+  ['agent_ui.settings'] = 1,
 }
 
 rules.REQUIRE_SCOPE_ALLOWED = {
-  ['harness.cli.router'] = 1,
-  ['harness.follow'] = 2,
-  ['harness.picker.SessionPicker'] = 1,
-  ['harness.picker.ThreadPanel'] = 1,
-  ['harness.picker.compose'] = 1,
-  ['harness.picker.rows'] = 1,
-  ['harness.session.fake_session'] = 1,
-  ['harness.transcript.view'] = 1,
-  ['harness.ui.actions'] = 1,
-  ['harness.ui.status'] = 3,
+  ['agent_ui.cli.router'] = 1,
+  ['agent_ui.follow'] = 2,
+  ['agent_ui.picker.SessionPicker'] = 1,
+  ['agent_ui.picker.ThreadPanel'] = 1,
+  ['agent_ui.picker.compose'] = 1,
+  ['agent_ui.picker.rows'] = 1,
+  ['agent_ui.session.fake_session'] = 1,
+  ['agent_ui.transcript.view'] = 1,
+  ['agent_ui.ui.actions'] = 1,
+  ['agent_ui.ui.status'] = 3,
 }
 
 rules.PASCAL_EXEMPT = '%.calculators%.'

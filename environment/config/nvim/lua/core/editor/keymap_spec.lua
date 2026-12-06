@@ -96,9 +96,9 @@ describe('keymap.count:', function()
   end)
 
   it('names the key a command is mapped to, writing the leader as <leader>', function()
-    vim.keymap.set('n', '<leader>zq', '<Cmd>NoSuchHarnessCommand<CR>')
+    vim.keymap.set('n', '<leader>zq', '<Cmd>NoSuchAgentCommand<CR>')
 
-    assert.are.same('<leader>zq', keymap.lhs_of('NoSuchHarnessCommand'))
+    assert.are.same('<leader>zq', keymap.lhs_of('NoSuchAgentCommand'))
     assert.is_nil(keymap.lhs_of('NothingIsMappedToThis'))
 
     vim.keymap.del('n', '<leader>zq')

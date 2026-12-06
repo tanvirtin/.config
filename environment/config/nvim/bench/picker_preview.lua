@@ -4,18 +4,16 @@ package.path = root .. '/lua/?.lua;' .. root .. '/lua/?/init.lua;' .. package.pa
 
 local preview_path = os.getenv('PREVIEW_MODULE')
 
-if preview_path and preview_path ~= '' then
-  package.loaded['harness.picker.preview'] = dofile(preview_path)
-end
+if preview_path and preview_path ~= '' then package.loaded['agent_ui.picker.preview'] = dofile(preview_path) end
 
 vim.o.columns, vim.o.lines = 160, 50
 
-local events = require('harness.types.events')
-local fake_agent = require('harness.servers.acp.fake_agent')
-local hub = require('harness.session.hub')
-local BlockBuilder = require('harness.transcript.model.BlockBuilder')
-local Document = require('harness.transcript.view.Document')
-local SessionPicker = require('harness.picker.SessionPicker')
+local events = require('agent_ui.types.events')
+local fake_agent = require('agent_ui.servers.acp.fake_agent')
+local hub = require('agent_ui.session.hub')
+local BlockBuilder = require('agent_ui.transcript.model.BlockBuilder')
+local Document = require('agent_ui.transcript.view.Document')
+local SessionPicker = require('agent_ui.picker.SessionPicker')
 
 local K = events.KIND
 local CHUNKS = tonumber(os.getenv('CHUNKS') or 300)
@@ -35,7 +33,7 @@ end
 
 local session
 
-local PARAGRAPH = 'Here is some **bold** text with `inline code` and a [link](lua/harness/init.lua) to read.\n'
+local PARAGRAPH = 'Here is some **bold** text with `inline code` and a [link](lua/agent_ui/init.lua) to read.\n'
 local CODE = '```lua\nlocal x = 1\nfor i = 1, 10 do\n  print(i, x)\nend\nreturn x\n```\n'
 
 local function tool_output(id)
@@ -59,7 +57,7 @@ local function tool(turn, index)
     category = name == 'Read' and 'read' or 'search',
     title = 'Tool ' .. id,
     status = 'pending',
-    input = { path = 'lua/harness/init.lua' },
+    input = { path = 'lua/agent_ui/init.lua' },
   }))
 
   session:_emit(events.new({

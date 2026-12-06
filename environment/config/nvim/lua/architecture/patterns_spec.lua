@@ -31,12 +31,12 @@ local function report(found, module, defined, name, only_colon)
   end
 end
 
-describe('harness patterns:', function()
+describe('agent_ui patterns:', function()
   it('gives every feature a constructor, register_events and cleanup', function()
     local found = {}
 
-    for _, module in ipairs(project.harness()) do
-      if rules.prefix(module.name, 'harness.features') then
+    for _, module in ipairs(project.agent_ui()) do
+      if rules.prefix(module.name, 'agent_ui.features') then
         local defined = methods(module)
 
         report(found, module, defined, 'constructor', true)
@@ -52,8 +52,8 @@ describe('harness patterns:', function()
   it('gives every transcript effect a step', function()
     local found = {}
 
-    for _, module in ipairs(project.harness()) do
-      if rules.prefix(module.name, 'harness.transcript.effects') and module.name ~= 'harness.transcript.effects' then
+    for _, module in ipairs(project.agent_ui()) do
+      if rules.prefix(module.name, 'agent_ui.transcript.effects') and module.name ~= 'agent_ui.transcript.effects' then
         report(found, module, methods(module), 'step', true)
       end
     end
@@ -65,7 +65,7 @@ describe('harness patterns:', function()
   it('keeps the calculators free of Neovim', function()
     local found = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       if module.path:find('/calculators/') then
         for _, access in ipairs(source.vim_accesses(module.root, module.source)) do
           found[#found + 1] = string.format('%s:%d: vim.%s', module.path, access.line, access.name)

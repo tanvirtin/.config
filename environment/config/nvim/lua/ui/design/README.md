@@ -1,9 +1,9 @@
 # Design system
 
-One look across the harness: flat, quiet, and guided by colour and spacing.
+One look across the agent_ui: flat, quiet, and guided by colour and spacing.
 Motion is colour: highlights shimmer, breathe and pulse; nothing moves the text.
 Every colour, timing, density, layer and glyph comes from this folder. Modules
-above it (`ui/`, `harness/`, `surfaces/`) compose these tokens and never invent
+above it (`ui/`, `agent_ui/`, `surfaces/`) compose these tokens and never invent
 their own values. `ui/design/usage_spec.lua` fails the build when they do.
 
 ```lua
@@ -27,7 +27,7 @@ design.color.source('text.muted')
   low-level utilities.
 - **Never draw over text.** Effects change highlights only, so Visual, Search
   and CursorLine always show through. Virtual text keeps its own text and only
-  changes its groups; buffer text gets range highlights. The harness places no
+  changes its groups; buffer text gets range highlights. The agent_ui places no
   `overlay` text except the still glyphs and pixel placeholders allowed in
   `usage_spec.lua`.
 - **Animate by moving extmarks, never by redefining groups.** Every ramp group
@@ -52,7 +52,7 @@ design.color.source('text.muted')
 ### Colour (`color.lua`)
 
 Semantic roles named after Zed's theme schema. Each role points at a group from
-the colour scheme the user runs, so the harness follows their theme.
+the colour scheme the user runs, so the agent_ui follows their theme.
 
 | Role                                      | Source         | Ui groups                                   |
 | ----------------------------------------- | -------------- | ------------------------------------------- |
@@ -99,7 +99,7 @@ once per colour scheme in `ui/hl.lua`.
 Tones are `Accent`, `Warn`, `Error`, `Info`. `shimmer` and `breath` also have
 `Thought`. The running circle uses `UiBreathRunning1..8`, which blends
 `UiToolDone` (the theme's `DiagnosticOk`) with `UiMuted` (the theme's `Comment`).
-Both groups can be customized through the harness theme's `highlights` setting.
+Both groups can be customized through the agent_ui theme's `highlights` setting.
 
 The shimmer band is one ramp step per cell, and it advances one cell per clock
 step. A sweep therefore glides evenly instead of stalling or double-stepping

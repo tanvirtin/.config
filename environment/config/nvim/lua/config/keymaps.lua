@@ -141,16 +141,16 @@ map(
 map('n', '<leader>sf', '<Cmd>lua require("core.editor.selection").flush()<CR>', { desc = 'Flush the selection' })
 map('n', '<leader>sc', '<Cmd>lua require("core.editor.selection").clear()<CR>', { desc = 'Clear the selection' })
 
-map('n', '<leader>.', '<Cmd>lua require("harness").switch()<CR>', { desc = 'Sessions' })
+map('n', '<leader>.', '<Cmd>lua require("agent_ui").switch()<CR>', { desc = 'Sessions' })
 
 map('n', '<leader>an', function()
-  require('harness').new({ choose = true })
+  require('agent_ui').new({ choose = true })
 end, { desc = 'New session, choosing the agent' })
 
 map('n', '<leader>aw', function()
-  require('harness').waiting()
+  require('agent_ui').waiting()
 end, { desc = 'Go to the waiting request' })
 
 map({ 'n', 'v' }, '<leader>aa', function()
-  require('harness').compose()
+  require('agent_ui').compose()
 end, { desc = 'Compose a prompt, with the selection attached' })

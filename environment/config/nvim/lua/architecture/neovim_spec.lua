@@ -18,11 +18,11 @@ local function raw(module)
   return out
 end
 
-describe('harness Neovim usage:', function()
+describe('agent_ui Neovim usage:', function()
   it('calls Neovim only through core and ui, and only ever less than before', function()
     local over = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       local count = #raw(module)
       local allowed = rules.NEOVIM_ALLOWED[module.name] or 0
 
@@ -37,7 +37,7 @@ describe('harness Neovim usage:', function()
   it('keeps the allowlist tight, so every removal is locked in', function()
     local loose = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       local allowed = rules.NEOVIM_ALLOWED[module.name]
       local count = #raw(module)
 
@@ -52,7 +52,7 @@ describe('harness Neovim usage:', function()
   it('uses only approved Neovim helpers outside core and ui', function()
     local found = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       for _, access in ipairs(accesses(module)) do
         if not rules.NEOVIM_SET[access.name] and not rules.UTILITY[access.name] then
           found[#found + 1] = string.format('%s:%d: vim.%s', module.path, access.line, access.name)

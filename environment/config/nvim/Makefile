@@ -18,23 +18,23 @@ test-filter:
 	$(GIT_ENV) vusted --filter="$(FILTER)"
 
 look:
-	$(GIT_ENV) vusted lua/harness/sim/look_spec.lua lua/harness/sim/picker_look_spec.lua lua/ui/sim
+	$(GIT_ENV) vusted lua/agent_ui/sim/look_spec.lua lua/agent_ui/sim/picker_look_spec.lua lua/ui/sim
 
 sim:
-	$(GIT_ENV) SIM_SEEDS=$(or $(SEEDS),200) vusted lua/harness/sim/sim_spec.lua
+	$(GIT_ENV) SIM_SEEDS=$(or $(SEEDS),200) vusted lua/agent_ui/sim/sim_spec.lua
 
 test-file:
 	$(GIT_ENV) vusted $(FILE)
 
 bench:
-	nvim --headless -c 'luafile bench/harness.lua'
+	nvim --headless -c 'luafile bench/agent_ui.lua'
 
 bench-picker:
 	nvim --headless -c 'luafile bench/picker_preview.lua'
 
 bench-check:
 	@test -n "$(BENCH_BUDGET_MS)" || (echo "set BENCH_BUDGET_MS to a millisecond budget" && exit 1)
-	BENCH_BUDGET_MS=$(BENCH_BUDGET_MS) nvim --headless -c 'luafile bench/harness.lua'
+	BENCH_BUDGET_MS=$(BENCH_BUDGET_MS) nvim --headless -c 'luafile bench/agent_ui.lua'
 
 coverage:
 	$(GIT_ENV) vusted --coverage

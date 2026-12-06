@@ -39,16 +39,16 @@ function project.scan(root)
   return out
 end
 
-function project.harness()
-  if cache.harness then return cache.harness end
+function project.agent_ui()
+  if cache.agent_ui then return cache.agent_ui end
 
   local out = {}
 
-  for _, module in ipairs(project.scan('lua/harness')) do
-    if not module.path:match('^lua/harness/sim/') then out[#out + 1] = module end
+  for _, module in ipairs(project.scan('lua/agent_ui')) do
+    if not module.path:match('^lua/agent_ui/sim/') then out[#out + 1] = module end
   end
 
-  cache.harness = out
+  cache.agent_ui = out
 
   return out
 end

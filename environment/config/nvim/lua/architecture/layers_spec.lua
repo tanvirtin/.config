@@ -18,12 +18,12 @@ local function rank(name)
 end
 
 local function placed(name)
-  if name == 'harness' then return true end
+  if name == 'agent_ui' then return true end
 
   for _, layer in ipairs(rules.LAYERS) do
     local prefix = layer[1]
 
-    if prefix ~= 'harness' and rules.prefix(name, prefix) then return true end
+    if prefix ~= 'agent_ui' and rules.prefix(name, prefix) then return true end
   end
 
   return false
@@ -35,7 +35,7 @@ local function dependencies(module, eager_only)
   for _, require in ipairs(module.requires) do
     local eager = require.call == 'require' and not require.lazy
 
-    if require.literal and rules.prefix(require.name, 'harness') and (not eager_only or eager) then
+    if require.literal and rules.prefix(require.name, 'agent_ui') and (not eager_only or eager) then
       out[#out + 1] = require.name
     end
   end
@@ -58,11 +58,11 @@ local function upward(module)
   return out
 end
 
-describe('harness layers:', function()
+describe('agent_ui layers:', function()
   it('only requires its own layer or lower ones', function()
     local found = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       for _, edge in ipairs(upward(module)) do
         if not rules.UPWARD_ALLOWED[edge] then found[#found + 1] = edge end
       end
@@ -74,7 +74,7 @@ describe('harness layers:', function()
   it('lists only upward requires that still exist', function()
     local present = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       for _, edge in ipairs(upward(module)) do
         present[edge] = true
       end
@@ -91,23 +91,23 @@ describe('harness layers:', function()
   end)
 
   it('has no eager require cycles', function()
-    local found = project.cycles(project.harness(), function(module)
+    local found = project.cycles(project.agent_ui(), function(module)
       return dependencies(module, true)
     end)
 
     eq({}, found)
   end)
 
-  it('keeps harness.types dependent on types and core alone', function()
+  it('keeps agent_ui.types dependent on types and core alone', function()
     local found = {}
 
-    for _, module in ipairs(project.harness()) do
-      if rules.prefix(module.name, 'harness.types') then
+    for _, module in ipairs(project.agent_ui()) do
+      if rules.prefix(module.name, 'agent_ui.types') then
         for _, require in ipairs(module.requires) do
           if
             require.literal
-            and rules.prefix(require.name, 'harness')
-            and not rules.prefix(require.name, 'harness.types')
+            and rules.prefix(require.name, 'agent_ui')
+            and not rules.prefix(require.name, 'agent_ui.types')
           then
             found[#found + 1] = string.format('%s:%d: %s %s', module.path, require.line, require.call, require.name)
           end
@@ -118,10 +118,10 @@ describe('harness layers:', function()
     eq({}, found)
   end)
 
-  it('places every harness module in a layer', function()
+  it('places every agent_ui module in a layer', function()
     local unranked = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       if not placed(module.name) then unranked[#unranked + 1] = module.name end
     end
 

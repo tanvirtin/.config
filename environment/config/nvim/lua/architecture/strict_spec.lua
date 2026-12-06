@@ -24,11 +24,11 @@ local function deferred(module)
   return out
 end
 
-describe('harness strictness:', function()
+describe('agent_ui strictness:', function()
   it('allows a dynamic require only where the allowlist says, and no more', function()
     local over = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       local count = #dynamic(module)
       local allowed = rules.DYNAMIC_ALLOWED[module.name] or 0
 
@@ -46,7 +46,7 @@ describe('harness strictness:', function()
   it('keeps the dynamic require allowlist tight, so every removal is locked in', function()
     local loose = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       local allowed = rules.DYNAMIC_ALLOWED[module.name]
       local count = #dynamic(module)
 
@@ -60,13 +60,13 @@ describe('harness strictness:', function()
 
   it('requires at module scope, deferring with lazy, so every edge is built once', function()
     local over = {}
-    local names = project.names(project.harness())
+    local names = project.names(project.agent_ui())
 
     for name in pairs(rules.REQUIRE_SCOPE_ALLOWED) do
       if not names[name] then over[#over + 1] = name .. ': module no longer exists' end
     end
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       local allowed = rules.REQUIRE_SCOPE_ALLOWED[module.name] or 0
       local count = #deferred(module)
 
@@ -85,7 +85,7 @@ describe('harness strictness:', function()
   it('keeps the module-scope budget tight, so every cleanup is locked in', function()
     local loose = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       local allowed = rules.REQUIRE_SCOPE_ALLOWED[module.name]
       local count = #deferred(module)
 
@@ -100,7 +100,7 @@ describe('harness strictness:', function()
   it('never aliases require or lazy, so every edge stays visible', function()
     local found = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       for _, alias in ipairs(source.aliases(module.root, module.source)) do
         found[#found + 1] = string.format('%s:%d: local ... = %s', module.path, alias.line, alias.name)
       end
@@ -112,7 +112,7 @@ describe('harness strictness:', function()
   it('requires each module once, so a second binding cannot drift', function()
     local found = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       local seen = {}
 
       for _, require in ipairs(module.requires) do

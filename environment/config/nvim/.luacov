@@ -1,4 +1,4 @@
 statsfile = "luacov.stats.out"
 reportfile = "luacov.report.out"
-include = { "harness" }
-exclude = { "harness.*_spec" }
+include = { "agent_ui" }
+exclude = { "agent_ui.*_spec" }

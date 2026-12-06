@@ -12,11 +12,11 @@ local function pascal(module)
   return file_name(module):match('^%u') ~= nil
 end
 
-describe('harness conventions:', function()
+describe('agent_ui conventions:', function()
   it('defines a class in every PascalCase file, as vgit names them', function()
     local found = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       if
         pascal(module)
         and not module.name:find(rules.PASCAL_EXEMPT)
@@ -32,7 +32,7 @@ describe('harness conventions:', function()
   it('names every file that returns a class in PascalCase', function()
     local found = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       if not pascal(module) and source.returns_class(module.root, module.source) then
         found[#found + 1] = module.name
       end
@@ -44,7 +44,7 @@ describe('harness conventions:', function()
   it('orders its requires by length, shortest first', function()
     local found = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       for _, block in ipairs(source.require_declarations(module.root, module.source)) do
         for i = 2, #block do
           if block[i].length < block[i - 1].length then
@@ -57,12 +57,12 @@ describe('harness conventions:', function()
     eq({}, found)
   end)
 
-  it('requires every harness module by its exact name', function()
-    local names, found = project.names(project.harness()), {}
+  it('requires every agent_ui module by its exact name', function()
+    local names, found = project.names(project.agent_ui()), {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       for _, require in ipairs(module.requires) do
-        if require.literal and rules.prefix(require.name, 'harness') and not names[require.name] then
+        if require.literal and rules.prefix(require.name, 'agent_ui') and not names[require.name] then
           found[#found + 1] = string.format('%s:%d: %s -> %s', module.path, require.line, module.name, require.name)
         end
       end

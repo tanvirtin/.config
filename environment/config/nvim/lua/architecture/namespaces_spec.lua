@@ -45,7 +45,7 @@ describe('shared namespaces:', function()
     eq({}, found)
   end)
 
-  it('never requires the entry layers or harness', function()
+  it('never requires the entry layers or agent_ui', function()
     local found = {}
 
     for _, module in ipairs(layers()) do

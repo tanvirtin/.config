@@ -1,0 +1,44 @@
+local lazy = require('core.lazy')
+
+local text = lazy('core.text')
+local EVENT = require('agent_ui.types.events').KIND
+
+local format = {}
+
+format.PROMPT = '> '
+format.COMPOSE = 'to %s > '
+format.MODES = { 'sessions', 'agents' }
+format.EVENT = EVENT
+format.STATE_ROLE = { waiting = 'warn', running = 'accent', idle = 'muted' }
+format.STATE_INDICATOR = { waiting = 'waiting', running = 'busy', idle = 'idle' }
+format.SECTION = { live = 'Live', today = 'Today', week = 'This week', older = 'Older' }
+format.CORPUS_KINDS = { [EVENT.prompt] = true, [EVENT.message] = true }
+
+local function one_line(text)
+  return text and (tostring(text):gsub('[\r\n]+', ' ')) or ''
+end
+
+local function shorten(value, width)
+  return text.truncate(one_line(value), width)
+end
+
+local function home(dir)
+  if not dir or dir == '' then return '?' end
+
+  return text.display_path(dir)
+end
+
+local function state_of(session)
+  if #session:waiting() > 0 then return 'waiting', 'UiWarn' end
+  if session:running() then return 'running', 'UiAccent' end
+
+  return 'idle', 'UiMuted'
+end
+
+format.one_line = one_line
+format.shorten = shorten
+format.home = home
+format.state_of = state_of
+format.ago = text.ago
+
+return format

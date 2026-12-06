@@ -72,13 +72,13 @@ describe('the editor tools, surfaces, sources and ui:', function()
     eq({}, missing)
   end)
 
-  it('never reach up into the harness', function()
+  it('never reach up into the agent_ui', function()
     local found = {}
 
     for _, root in ipairs(rules.ROOTS) do
       for _, module in ipairs(project.scan(root)) do
         for _, require in ipairs(module.requires) do
-          if require.literal and rules.prefix(require.name, 'harness') then
+          if require.literal and rules.prefix(require.name, 'agent_ui') then
             found[#found + 1] = string.format('%s:%d: %s %s', module.path, require.line, require.call, require.name)
           end
         end

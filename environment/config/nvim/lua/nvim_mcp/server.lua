@@ -188,7 +188,7 @@ function server.connect(addr)
   if chan == 0 then error('cannot connect to editor at ' .. tostring(addr)) end
 
   local editor = vim.rpcrequest(chan, 'nvim_exec_lua', 'return require(\'nvim_mcp.tools\').definitions()', {})
-  local caller = vim.env.HARNESS_SESSION or ''
+  local caller = vim.env.AGENT_SESSION or ''
 
   local function call_editor(name, args, waited)
     if next(args) == nil then args = vim.empty_dict() end

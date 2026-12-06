@@ -4,16 +4,16 @@ local project = require('architecture.support.project')
 local rules = require('architecture.support.rules')
 local source = require('architecture.support.source')
 
-describe('harness module shape:', function()
+describe('agent_ui module shape:', function()
   it('exports once, as the last statement, or not at all if it registers itself', function()
     local found = {}
-    local names = project.names(project.harness())
+    local names = project.names(project.agent_ui())
 
     for name in pairs(rules.NO_EXPORT) do
       if not names[name] then found[#found + 1] = name .. ': registrar no longer exists' end
     end
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       local returns = source.top_returns(module.root)
       local registrar = rules.NO_EXPORT[module.name]
 
@@ -35,7 +35,7 @@ describe('harness module shape:', function()
   it('gives every class a colon constructor', function()
     local found = {}
 
-    for _, module in ipairs(project.harness()) do
+    for _, module in ipairs(project.agent_ui()) do
       for _, class in ipairs(source.extended_classes(module.root, module.source)) do
         local constructors = {}
 

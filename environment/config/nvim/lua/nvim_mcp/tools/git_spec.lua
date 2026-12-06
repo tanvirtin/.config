@@ -1,4 +1,4 @@
-local permissions = require('harness.permissions')
+local permissions = require('agent_ui.permissions')
 local tools = require('nvim_mcp.tools')
 
 local eq = assert.are.same

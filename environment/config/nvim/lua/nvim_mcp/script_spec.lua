@@ -57,20 +57,20 @@ describe('nvim_mcp.script:', function()
     it('disables an autocmd on its first error and reports it once', function()
       script.run([[
         vim.api.nvim_create_autocmd('User', {
-          pattern = 'HarnessSpec',
+          pattern = 'AgentSpec',
           callback = function()
             vim.api.nvim_buf_set_extmark(0, vim.api.nvim_create_namespace('x'), 0, 999, { virt_text = { { 'x' } } })
           end,
         })
       ]])
 
-      vim.api.nvim_exec_autocmds('User', { pattern = 'HarnessSpec' })
-      vim.api.nvim_exec_autocmds('User', { pattern = 'HarnessSpec' })
+      vim.api.nvim_exec_autocmds('User', { pattern = 'AgentSpec' })
+      vim.api.nvim_exec_autocmds('User', { pattern = 'AgentSpec' })
       settle()
 
       eq(1, #notified)
       assert.is_truthy(notified[1]:find('an autocmd', 1, true))
-      eq(0, #vim.api.nvim_get_autocmds({ event = 'User', pattern = 'HarnessSpec' }))
+      eq(0, #vim.api.nvim_get_autocmds({ event = 'User', pattern = 'AgentSpec' }))
     end)
 
     it('hands callback errors back to the agent with the next script', function()
@@ -102,11 +102,11 @@ describe('nvim_mcp.script:', function()
     it('keeps working callbacks working', function()
       script.run([[
         count = 0
-        vim.api.nvim_create_autocmd('User', { pattern = 'HarnessOk', callback = function() count = count + 1 end })
+        vim.api.nvim_create_autocmd('User', { pattern = 'AgentOk', callback = function() count = count + 1 end })
       ]])
 
-      vim.api.nvim_exec_autocmds('User', { pattern = 'HarnessOk' })
-      vim.api.nvim_exec_autocmds('User', { pattern = 'HarnessOk' })
+      vim.api.nvim_exec_autocmds('User', { pattern = 'AgentOk' })
+      vim.api.nvim_exec_autocmds('User', { pattern = 'AgentOk' })
 
       eq('2', script.run('return count'))
       eq(0, #notified)
@@ -119,21 +119,21 @@ describe('nvim_mcp.script:', function()
 
       script.run([[
         leftover = true
-        local ns = vim.api.nvim_create_namespace('harness_spec')
+        local ns = vim.api.nvim_create_namespace('agent_ui_spec')
         vim.api.nvim_buf_set_extmark(0, ns, 0, 0, { virt_text = { { 'note' } } })
-        vim.api.nvim_create_autocmd('User', { pattern = 'HarnessClear', callback = function() end })
+        vim.api.nvim_create_autocmd('User', { pattern = 'AgentClear', callback = function() end })
         vim.keymap.set('n', '<F8>', function() end)
-        vim.api.nvim_create_user_command('HarnessSpecCommand', function() end, {})
+        vim.api.nvim_create_user_command('AgentSpecCommand', function() end, {})
         vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, { relative = 'editor', row = 0, col = 0, width = 5, height = 1 })
       ]])
 
       eq(5, script.clear())
 
       eq(wins, #vim.api.nvim_list_wins())
-      eq({}, vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace('harness_spec'), 0, -1, {}))
-      eq(0, #vim.api.nvim_get_autocmds({ event = 'User', pattern = 'HarnessClear' }))
+      eq({}, vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace('agent_ui_spec'), 0, -1, {}))
+      eq(0, #vim.api.nvim_get_autocmds({ event = 'User', pattern = 'AgentClear' }))
       eq('', vim.fn.maparg('<F8>', 'n'))
-      eq(nil, vim.api.nvim_get_commands({}).HarnessSpecCommand)
+      eq(nil, vim.api.nvim_get_commands({}).AgentSpecCommand)
       eq('nil', script.run('return leftover'))
     end)
   end)

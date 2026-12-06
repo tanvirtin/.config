@@ -23,7 +23,7 @@ local function report(what, err)
 
   errors[#errors + 1] = message
   vim.schedule(function()
-    vim.notify('Harness script: ' .. message, vim.log.levels.WARN)
+    vim.notify('Agent script: ' .. message, vim.log.levels.WARN)
   end)
 end
 
