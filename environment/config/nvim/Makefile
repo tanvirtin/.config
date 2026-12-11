@@ -1,4 +1,4 @@
-.PHONY: look sim test architecture test-filter test-file bench bench-picker bench-check coverage lint format format-check fix-requires check ci install-deps clean
+.PHONY: look sim test conformance architecture test-filter test-file bench bench-picker bench-check coverage lint format format-check fix-requires check ci install-deps clean
 
 LUA_VERSION ?= 5.1
 
@@ -22,6 +22,9 @@ look:
 
 sim:
 	$(GIT_ENV) SIM_SEEDS=$(or $(SEEDS),200) vusted lua/agent_ui/sim/sim_spec.lua
+
+conformance:
+	nvim -l scripts/conformance.lua $(ARGS)
 
 test-file:
 	$(GIT_ENV) vusted $(FILE)
