@@ -55,7 +55,7 @@ function Surface:commands()
   return out
 end
 
-local function find_command(self, name)
+function Surface:_find_command(name)
   local class = getmetatable(self)
 
   while class do
@@ -66,7 +66,7 @@ local function find_command(self, name)
 end
 
 function Surface:command(name, args)
-  local command = find_command(self, name)
+  local command = self:_find_command(name)
 
   if not command then
     local names = vim.tbl_map(function(c)

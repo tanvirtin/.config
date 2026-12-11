@@ -296,6 +296,26 @@ function source.functions(root, text)
   return out
 end
 
+function source.local_functions(root, text)
+  local out = {}
+
+  source.walk(root, function(node)
+    if node:type() ~= 'function_declaration' then return end
+
+    local name = first(node, 'name')
+
+    if name and name:type() == 'identifier' then out[source.text(name, text)] = source.line(node) end
+  end)
+
+  return out
+end
+
+function source.first_argument(call, text)
+  local first_argument = call.arguments and call.arguments:named_child(0)
+
+  return first_argument and source.text(first_argument, text)
+end
+
 function source.top_returns(root)
   local out = {}
 

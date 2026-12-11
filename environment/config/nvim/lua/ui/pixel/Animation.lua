@@ -55,15 +55,15 @@ function Animation:at(index)
   return (index - 1) * self:frame_ms()
 end
 
-local function done(animation, now)
-  if animation.duration_ms then return animation:elapsed(now) >= animation.duration_ms + animation.linger_ms end
+function Animation:_done(now)
+  if self.duration_ms then return self:elapsed(now) >= self.duration_ms + self.linger_ms end
 
-  return now - animation.last_wanted > animation.linger_ms
+  return now - self.last_wanted > self.linger_ms
 end
 
-local function bake(animation)
-  animation.ids = animation.tile:bake(animation.frames, function(bitmap, index)
-    animation.draw(bitmap, index, animation)
+function Animation:_bake()
+  self.ids = self.tile:bake(self.frames, function(bitmap, index)
+    self.draw(bitmap, index, self)
   end)
 end
 
@@ -83,7 +83,7 @@ function Animation:chunks(row, at)
     end
 
     clock.add(self.key, function(time)
-      if not done(self, time) then return true end
+      if not self:_done(time) then return true end
 
       self:stop()
 
@@ -91,7 +91,7 @@ function Animation:chunks(row, at)
     end, { rate = clock.RATE.step })
   end
 
-  if not self.ids then bake(self) end
+  if not self.ids then self:_bake() end
 
   return self.tile:chunks(row, nil, self.ids[self:index(at or now)])
 end

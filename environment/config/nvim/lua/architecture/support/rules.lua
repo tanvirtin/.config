@@ -1,6 +1,6 @@
 local rules = {}
 
-rules.ROOTS = { 'lua/acp', 'lua/nvim_mcp', 'lua/surfaces', 'lua/sources', 'lua/ui' }
+rules.ROOTS = { 'lua/acp', 'lua/agent', 'lua/nvim_mcp', 'lua/surfaces', 'lua/sources', 'lua/ui' }
 
 rules.RAW_BY_DESIGN = {
   ['lua/nvim_mcp/script.lua'] = 'wraps the raw API to track what a script creates',
@@ -43,6 +43,7 @@ rules.UTILITY = {
   empty_dict = true,
   inspect = true,
   json = true,
+  base64 = true,
   list_extend = true,
   list_slice = true,
   pesc = true,
@@ -63,7 +64,6 @@ for _, name in ipairs(rules.NEOVIM) do
 end
 
 rules.ROOT_ALLOWED = {
-  ['lua/acp/terminal/wire.lua'] = { base64 = 1 },
   ['lua/nvim_mcp/outline.lua'] = { endswith = 2 },
   ['lua/ui/notifier/init.lua'] = { notify = 3 },
 }
@@ -72,6 +72,7 @@ rules.NAMESPACE_LAYERS = {
   compact = 0,
   core = 1,
   acp = 1,
+  agent = 2,
   ui = 2,
   sources = 2,
   surfaces = 3,
@@ -82,6 +83,7 @@ rules.NAMESPACE_LAYERS = {
 rules.NAMESPACE_ROOTS = {
   'lua/core',
   'lua/acp',
+  'lua/agent',
   'lua/ui',
   'lua/sources',
   'lua/surfaces',
