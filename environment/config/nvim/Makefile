@@ -2,6 +2,10 @@
 
 LUA_VERSION ?= 5.1
 
+NVIM_BIN ?= /opt/homebrew/bin/nvim
+
+export VUSTED_NVIM := $(NVIM_BIN)
+
 GIT_ENV := GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
 
 Luacheck_CANDIDATES := luacheck $(HOME)/.luarocks/bin/luacheck

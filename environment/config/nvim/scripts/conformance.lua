@@ -4,6 +4,11 @@ package.path = table.concat({ root .. '/lua/?.lua', root .. '/lua/?/init.lua', p
 
 local LEVELS = {
   { name = 'messages', module = 'agent.messages', check = 'round_trip' },
+  { name = 'run_text', module = 'agent.testing', check = 'play' },
+  { name = 'run_tools', module = 'agent.testing', check = 'play' },
+  { name = 'run_output', module = 'agent.testing', check = 'play' },
+  { name = 'run_stream', module = 'agent.testing', check = 'play' },
+  { name = 'run_limits', module = 'agent.testing', check = 'play' },
 }
 
 local VISIBLE = root .. '/conformance/cases'
@@ -119,6 +124,58 @@ function CHECKS.round_trip(module, case)
     detail,
     not detail and ('reject paths differ: want ' .. vim.inspect(case.expect.reject) .. ' got ' .. vim.inspect(errors))
       or nil
+end
+
+local RUN_KEYS = { 'messages', 'events', 'output', 'error' }
+
+local function plain(value)
+  if value == nil then return vim.NIL end
+
+  return decode(vim.json.encode(value))
+end
+
+local function usage_matches(got, want, tokens)
+  if tokens or want == vim.NIL then return same(plain(got), want) end
+
+  got = plain(got)
+
+  return type(got) == 'table' and got.requests == want.requests and got.tool_calls == want.tool_calls
+end
+
+function CHECKS.play(module, case)
+  local ok, runs = pcall(module.play, case.scenario, frozen_env())
+
+  if not ok then return false, false, 'play raised: ' .. tostring(runs) end
+
+  local want = case.expect.runs
+
+  if type(runs) ~= 'table' or #runs ~= #want then
+    return false, false, string.format('played %s runs, want %d', type(runs) == 'table' and #runs or '?', #want)
+  end
+
+  for index, expected in ipairs(want) do
+    local got = runs[index]
+
+    for _, key in ipairs(RUN_KEYS) do
+      if not same(plain(got[key]), expected[key]) then
+        return false,
+          false,
+          string.format(
+            'run %d %s differs\n  want %s\n  got  %s',
+            index,
+            key,
+            vim.json.encode(expected[key]):sub(1, 600),
+            vim.json.encode(plain(got[key])):sub(1, 600)
+          )
+      end
+    end
+
+    if not usage_matches(got.usage, expected.usage, case.usage_tokens) then
+      return false, false, string.format('run %d usage differs: want %s', index, vim.json.encode(expected.usage))
+    end
+  end
+
+  return true, true
 end
 
 local function read_cases(level)
