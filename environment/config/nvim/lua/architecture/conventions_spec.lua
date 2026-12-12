@@ -71,3 +71,23 @@ describe('agent_ui conventions:', function()
     eq({}, found)
   end)
 end)
+
+describe('shared conventions:', function()
+  it('keeps a class and its PascalCase module together', function()
+    local found = {}
+
+    for _, module in ipairs(project.scan('lua/agent')) do
+      local name = vim.fs.basename(module.path):gsub('%.lua$', '')
+      local pascal = name:match('^%u') ~= nil
+
+      if pascal and not source.defines_class(module.root, module.source) then
+        found[#found + 1] = string.format('%s: a PascalCase module must define a class', module.path)
+      elseif not pascal and source.returns_class(module.root, module.source) then
+        found[#found + 1] = string.format('%s: a class must live in a PascalCase module', module.path)
+      end
+    end
+
+    table.sort(found)
+    eq({}, found)
+  end)
+end)

@@ -310,10 +310,86 @@ function source.local_functions(root, text)
   return out
 end
 
+function source.module_local_functions(root, text)
+  local out = {}
+
+  for _, declaration in ipairs(root:field('local_declaration')) do
+    if declaration:type() == 'function_declaration' then
+      out[#out + 1] = { name = source.text(first(declaration, 'name'), text), line = source.line(declaration) }
+    else
+      local assignment = source.child(declaration, 'assignment_statement')
+
+      if assignment then
+        local variables, values = assignment_sides(assignment)
+
+        for i = 0, values:named_child_count() - 1 do
+          local value, name = values:named_child(i), variables:named_child(i)
+
+          if name and value:type() == 'function_definition' then
+            out[#out + 1] = { name = source.text(name, text), line = source.line(name) }
+          end
+        end
+      end
+    end
+  end
+
+  return out
+end
+
 function source.first_argument(call, text)
   local first_argument = call.arguments and call.arguments:named_child(0)
 
   return first_argument and source.text(first_argument, text)
+end
+
+function source.exported_names(root, text)
+  local names = {}
+
+  for _, statement in ipairs(source.top_returns(root)) do
+    for value in statement:iter_children() do
+      if value:type() == 'expression_list' then value = value:named_child(0) end
+
+      if value and value:type() == 'identifier' then names[source.text(value, text)] = true end
+    end
+  end
+
+  return names
+end
+
+function source.private_accesses(root, text)
+  local out = {}
+
+  source.walk(root, function(node, ancestors)
+    local kind = node:type()
+
+    if kind ~= 'method_index_expression' and kind ~= 'dot_index_expression' then return end
+
+    local parent = node:parent()
+
+    if parent and parent:type() == 'function_declaration' and first(parent, 'name') == node then return end
+
+    local field = first(node, kind == 'method_index_expression' and 'method' or 'field')
+    local name = field and source.text(field, text)
+
+    if not name or not name:match('^_[%a]') then return end
+
+    local constructor = false
+
+    for _, ancestor in ipairs(ancestors) do
+      local declared = ancestor:type() == 'function_declaration' and first(ancestor, 'name')
+
+      if declared and source.text(declared, text):match(':constructor$') then constructor = true end
+    end
+
+    out[#out + 1] = {
+      owner = source.text(first(node, 'table'), text),
+      name = name,
+      line = source.line(node),
+      constructor = constructor,
+    }
+  end)
+
+  return out
 end
 
 function source.top_returns(root)
