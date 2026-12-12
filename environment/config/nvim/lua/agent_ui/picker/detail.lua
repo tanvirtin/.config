@@ -8,14 +8,6 @@ local home = format.home
 
 local detail = {}
 
-local function width_of(picker)
-  local element = picker._body and picker._body.elements.preview
-
-  if element and element:is_valid() then return element:get_width() end
-
-  return 80
-end
-
 local function wrap(value, width)
   local out, line = {}, ''
 
@@ -33,6 +25,14 @@ local function wrap(value, width)
   if line ~= '' then out[#out + 1] = line end
 
   return out
+end
+
+function detail:_preview_columns()
+  local element = self._body and self._body.elements.preview
+
+  if element and element:is_valid() then return element:get_width() end
+
+  return 80
 end
 
 function detail:_detail_of(row)
@@ -76,7 +76,7 @@ function detail:_detail_of(row)
   elseif row and row.action == 'agent' then
     put(' ' .. row.agent, 'UiTitle')
 
-    for _, line in ipairs(wrap(row.spec.description or '', math.max(20, width_of(self) - 2))) do
+    for _, line in ipairs(wrap(row.spec.description or '', math.max(20, self:_preview_columns() - 2))) do
       put(' ' .. line, 'UiMuted')
     end
 

@@ -3,12 +3,14 @@ local Timer = require('core.Timer')
 local Window = require('core.editor.Window')
 local buffers = require('core.editor.buffers')
 local editor = require('core.editor.editor')
+local graphics = require('core.editor.graphics')
 local compact = require('compact')
 local catalog = require('ui.pixel.catalog')
 local schema = require('core.schema')
 local sources = require('sources')
 local surfaces = require('surfaces')
 local util = require('nvim_mcp.tools.util')
+local vt = require('core.system.vt')
 
 local WAIT_MS = 2000
 
@@ -255,6 +257,19 @@ return {
       }
     ),
     fn = search,
+  },
+  {
+    name = 'ui_capabilities',
+    risk = 'read',
+    summary = 'Check whether this editor can display Kitty pixel graphics and parse terminal output with libghostty-vt.',
+    params = {},
+    fn = function()
+      return string.format(
+        'kitty_graphics = %s\nlibghostty_vt = %s',
+        tostring(graphics.supported()),
+        tostring(vt.available())
+      )
+    end,
   },
   {
     name = 'ui_pick',

@@ -42,6 +42,8 @@ function TurnBuilder:constructor(history, range, opts)
     to = range.to,
     last_turn = range.last_turn,
     updates = range.updates,
+    kids = range.kids or {},
+    homes = range.homes or {},
     opts = opts,
     times = opts.times or {},
     edits = opts.edits or client.edit_log(),
@@ -55,19 +57,69 @@ function TurnBuilder:constructor(history, range, opts)
   }
 end
 
+function TurnBuilder:_late_kids()
+  local late = {}
+
+  for i = self.from, self.to do
+    local event = self.history[i]
+
+    if event.kind == EVENT.tool_call then
+      for _, index in ipairs(self.kids[event.id] or {}) do
+        if index > self.to then late[#late + 1] = index end
+      end
+    end
+  end
+
+  table.sort(late)
+
+  return late
+end
+
+function TurnBuilder:_foreign(event)
+  local home = event.parent and self.homes[event.parent]
+
+  return home ~= nil and home ~= self.from
+end
+
+function TurnBuilder:_event_indices()
+  local indices = {}
+
+  for i = self.from, self.to do
+    if not self:_foreign(self.history[i]) then indices[#indices + 1] = i end
+  end
+
+  vim.list_extend(indices, self.late)
+
+  return indices
+end
+
 function TurnBuilder:_tool_indices()
-  local history, indices, own = self.history, {}, {}
+  local history, indices, own, seen = self.history, {}, {}, {}
+
+  local function take(i)
+    if not seen[i] then
+      seen[i] = true
+      indices[#indices + 1] = i
+    end
+  end
 
   for i = self.from, self.to do
     local event = history[i]
 
-    if TurnBuilder.TOOL[event.kind] then indices[#indices + 1] = i end
+    if TurnBuilder.TOOL[event.kind] and not self:_foreign(event) then take(i) end
+    if event.kind == EVENT.tool_call and not self:_foreign(event) then own[event.id] = true end
+  end
+
+  for _, i in ipairs(self.late) do
+    local event = history[i]
+
+    if TurnBuilder.TOOL[event.kind] then take(i) end
     if event.kind == EVENT.tool_call then own[event.id] = true end
   end
 
   for id in pairs(own) do
     for _, i in ipairs(self.updates and self.updates[id] or {}) do
-      if i > self.to then indices[#indices + 1] = i end
+      if i > self.to then take(i) end
     end
   end
 
@@ -494,11 +546,13 @@ function TurnBuilder:_finish()
 end
 
 function TurnBuilder:build()
-  self:_collect_states():_collect_plans()
+  self.late = self:_late_kids()
+  self:_collect_states()
+  self:_collect_plans()
 
   local history, handlers = self.history, TurnBuilder.HANDLERS
 
-  for i = self.from, self.to do
+  for _, i in ipairs(self:_event_indices()) do
     local event = history[i]
     local handler = handlers[event.kind]
 

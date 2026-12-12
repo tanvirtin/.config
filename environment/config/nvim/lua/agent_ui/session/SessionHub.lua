@@ -17,6 +17,7 @@ local SessionHub = Object:extend()
 
 SessionHub.DEFAULTS = {
   agent = nil,
+  subagent = 'tin',
   auto_allow = nil,
   max_running = 4,
   max_depth = 2,
@@ -34,7 +35,7 @@ local function editor_script()
 end
 
 function SessionHub:constructor(store)
-  local hub = {
+  local instance = {
     config = vim.deepcopy(SessionHub.DEFAULTS),
     store = store or session_store,
     workspaces = {},
@@ -43,17 +44,17 @@ function SessionHub:constructor(store)
     _next_key = 0,
   }
 
-  hub.admission = Admission({
-    store = hub.store,
+  instance.admission = Admission({
+    store = instance.store,
     limit = function()
-      return hub.config.max_running
+      return instance.config.max_running
     end,
   })
-  hub._admit = function(session)
-    return hub.admission:allows(session)
+  instance._admit = function(session)
+    return instance.admission:allows(session)
   end
 
-  return hub
+  return instance
 end
 
 function SessionHub:register_events()
@@ -94,7 +95,11 @@ function SessionHub:workspace(dir)
         return self.config.spawn and self.config.spawn(a, d) or nil
       end,
       servers = function(a, key)
-        return vim.list_extend({ self:editor_server(key) }, a:mcp_servers())
+        local servers = a:mcp_servers()
+
+        if a.editor_mcp then table.insert(servers, 1, self:editor_server(key)) end
+
+        return servers
       end,
     })
   end
@@ -119,7 +124,12 @@ function SessionHub:_approve_for(a, member)
 
   if auto_allow == nil then auto_allow = a.policy.auto_allow == true end
 
-  return permissions.new({ ask = self.config.ask, auto_allow = auto_allow, read_only = member })
+  return permissions.new({
+    ask = self.config.ask,
+    auto_allow = auto_allow,
+    auto_tools = a.server == 'tin' and { lua = true } or nil,
+    read_only = member,
+  })
 end
 
 function SessionHub:_session_opts(a, extra)
@@ -157,11 +167,12 @@ function SessionHub:_new_key()
 end
 
 function SessionHub:_open(key, opts)
-  local a, err = self:_resolve_agent(opts.agent)
+  local parent = opts.parent and self.store.get(opts.parent)
+  local name = opts.agent or (parent and not opts.model and self.config.subagent)
+  local a, err = self:_resolve_agent(name)
 
   if err then return nil, err end
 
-  local parent = opts.parent and self.store.get(opts.parent)
   local depth = parent and parent.depth + 1 or 0
 
   if depth > self.config.max_depth then

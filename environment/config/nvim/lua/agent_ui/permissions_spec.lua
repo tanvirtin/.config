@@ -179,6 +179,16 @@ describe('agent_ui.permissions:', function()
       end)
     end)
 
+    it('only auto-approves explicitly enabled native tool names', function()
+      local auto_tools = { lua = true, run_shell = true }
+      local approve = permissions.new({ auto_allow = true, auto_tools = auto_tools })
+
+      eq('allow_once', approve({ tool = 'lua' }).kind)
+      eq('allow_once', approve({ tool = 'run_shell' }).kind)
+      eq('reject_once', approve({ tool = 'unrelated' }).kind)
+      eq('reject_once', permissions.new({ auto_allow = false, auto_tools = auto_tools })({ tool = 'lua' }).kind)
+    end)
+
     it('refuses look-alike names even with auto_allow', function()
       local approve = permissions.new({ auto_allow = true })
 

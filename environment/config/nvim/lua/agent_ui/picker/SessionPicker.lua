@@ -109,7 +109,7 @@ end
 function SessionPicker:open()
   self._body = SessionPickerBody({ picker = self })
   self._view = View()
-  self._view:_render({ component = self._body, mode = 'popup' })
+  self._view:render({ component = self._body, mode = 'popup' })
   self:set_state('ready')
 
   self._beat = 'agent_ui.picker.SessionPicker:' .. tostring(self)
@@ -209,7 +209,7 @@ function SessionPicker:set_mode(name)
   self._selected = 1
   self._select_pending = true
 
-  self:_draw_input()
+  self:draw_input()
   self:refresh()
   self:_focus_input()
 
@@ -227,7 +227,7 @@ end
 function SessionPicker:query(query)
   self._query = one_line(query)
   self._selected = 1
-  self:_draw_input()
+  self:draw_input()
   self:refresh()
 
   return self
@@ -337,7 +337,7 @@ end
 function SessionPicker:refresh()
   local body = self._body
 
-  if not self:is_open() or not body or not body._mounted then return self end
+  if not self:is_open() or not body or not body:is_mounted() then return self end
 
   local keep = self._keep or (not self._select_pending and row_id(self._filtered[self._selected])) or nil
 

@@ -110,7 +110,7 @@ function Task:constructor(fn)
   return task
 end
 
-function Task:_resume(err, res)
+function Task:resume(err, res)
   if self.done then return self end
 
   current_task = self
@@ -128,7 +128,7 @@ end
 
 function Task:start()
   enqueue(function()
-    self:_resume()
+    self:resume()
   end)
 
   Timer.schedule(drain)
@@ -154,7 +154,7 @@ function async.await(awaitable)
 
   awaitable:on_complete(function(err, res)
     enqueue(function()
-      task:_resume(err, res)
+      task:resume(err, res)
     end)
   end)
 

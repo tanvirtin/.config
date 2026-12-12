@@ -230,7 +230,7 @@ function PermissionsView:open()
     title = self.title,
   })
   self._view = View()
-  self._view:_render({
+  self._view:render({
     component = self._body,
     mode = 'popup',
     width = '70vw',

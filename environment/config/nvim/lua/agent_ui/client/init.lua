@@ -57,7 +57,7 @@ function client.starting(key)
 end
 
 function client.notify(session, update)
-  return session:_notify(update)
+  return session:notify(update)
 end
 
 function client.on(names, callback)

@@ -11,7 +11,7 @@ function SessionPickerBody:constructor(props)
 
   instance.picker = props.picker
   instance.elements = {}
-  instance._drawing = false
+  instance.drawing = false
 
   return instance
 end
@@ -109,8 +109,8 @@ end
 
 function SessionPickerBody:on_mount()
   self.elements.input:set_buf_var('completion', false)
-  self.picker:_bind(self)
-  self.picker:_draw_input()
+  self.picker:bind_keys(self)
+  self.picker:draw_input()
   self.picker:refresh()
   self.elements.input:focus()
   self.elements.input:start_insert()

@@ -23,6 +23,7 @@ local SessionConfig = require('agent_ui.session.SessionConfig')
 local PermissionGate = require('agent_ui.session.PermissionGate')
 local EditAttribution = require('agent_ui.session.EditAttribution')
 local ElicitationGate = require('agent_ui.session.ElicitationGate')
+local BackgroundAgents = require('agent_ui.session.BackgroundAgents')
 
 local K = events.KIND
 
@@ -86,13 +87,14 @@ function Session:constructor(opts)
   session.history = session.log.events
   session.times = session.log.times
   session.permissions = PermissionGate(session, opts.grants)
-  session._pending = session.permissions.pending
+  session.pending = session.permissions.pending
   session.elicitations = ElicitationGate(session)
   session.prompts = PromptQueue(session)
   session.queue = session.prompts.items
   session.watch = Watch(session)
   session.config = SessionConfig(session)
   session.subagents = Subagents(session)
+  session.background = BackgroundAgents(session)
   session.attribution = EditAttribution(session)
   session.audit = TurnAudit(session, opts.modified)
   session.children = session.subagents.children
@@ -134,7 +136,7 @@ function Session:subscribe(fn)
   end
 end
 
-function Session:_notify(event)
+function Session:notify(event)
   for _, listener in ipairs(vim.list_slice(self._listeners)) do
     local ok, err = pcall(listener.fn, event, self)
 
@@ -142,8 +144,8 @@ function Session:_notify(event)
   end
 end
 
-function Session:_emit(event)
-  if self.log:append(event) then self:_notify(self.log:last()) end
+function Session:emit(event)
+  if self.log:append(event) then self:notify(self.log:last()) end
 end
 
 function Session:_on_event(event)
@@ -154,17 +156,17 @@ function Session:_on_event(event)
       self.config:apply(event)
     end
 
-    return self:_notify(event)
+    return self:notify(event)
   end
 
   if event.kind == K.delegation then return end
   if self._cancelling then return end
   if event.kind == K.user and event.text then event.text = editor_context.strip_echoed(event.text) end
 
-  self:_handle(event)
+  self:handle(event)
 end
 
-function Session:_handle(event)
+function Session:handle(event)
   if events.TOOL[event.kind] and event.id then self.attribution:settle_soon() end
 
   if event.kind == K.tool_call then
@@ -183,10 +185,12 @@ function Session:_handle(event)
     self._turn.text[#self._turn.text + 1] = event.text
   end
 
-  self:_emit(event)
+  self:emit(event)
+
+  if events.TOOL[event.kind] then self.background:scan(event) end
 end
 
-function Session:_record_permission(tool, allowed)
+function Session:record_permission(tool, allowed)
   if self._turn then self._turn.permissions[#self._turn.permissions + 1] = { tool = tool, allowed = allowed } end
 end
 
@@ -196,7 +200,7 @@ function Session:_on_close(reason)
   if self.state == Session.STATE.lost then return end
 
   if self.on_lost and self.state ~= Session.STATE.closed then
-    self:_to(Session.STATE.lost)
+    self:transition(Session.STATE.lost)
     self.permissions:cancel_all()
     self.elicitations:cancel_all()
     self.on_lost(self, reason)
@@ -204,10 +208,10 @@ function Session:_on_close(reason)
     return
   end
 
-  self:_to(Session.STATE.closed)
+  self:transition(Session.STATE.closed)
   self.elicitations:cancel_all()
 
-  if not running then self:_emit(events.error(reason)) end
+  if not running then self:emit(events.error(reason)) end
 end
 
 function Session:prompt(text, context, opts)
@@ -220,10 +224,10 @@ function Session:prompt(text, context, opts)
 
   self.watch:prompted(opts)
 
-  self:_to(Session.STATE.running)
+  self:transition(Session.STATE.running)
   self._turn = { text = {}, permissions = {} }
   if not (opts and opts.shown) then
-    self:_emit(events.prompt(text, { selections = content.labels(context, { skip_inline = true }) }))
+    self:emit(events.prompt(text, { selections = content.labels(context, { skip_inline = true }) }))
   end
 
   local system = self:_system()
@@ -244,7 +248,7 @@ function Session:prompt(text, context, opts)
     self._cancelling = nil
     self:steering():settle()
 
-    if self:running() then self:_to(Session.STATE.idle) end
+    if self:running() then self:transition(Session.STATE.idle) end
 
     if cancelling then
       self:_resume_cancelled()
@@ -258,8 +262,8 @@ function Session:prompt(text, context, opts)
 
     if err then
       self.turn_ended = Timer.now()
-      self:_emit(events.error(tostring(err)))
-      self:_emit(events.stop('error'))
+      self:emit(events.error(tostring(err)))
+      self:emit(events.stop('error'))
       self.watch:turn_ended('error')
       self:_return_queued(Session.RETURNED.failed)
 
@@ -268,7 +272,7 @@ function Session:prompt(text, context, opts)
 
     self.attribution:settle(true)
     self.turn_ended = Timer.now()
-    self:_emit(events.stop(reason))
+    self:emit(events.stop(reason))
     self.watch:turn_ended(reason)
     self:_look_up_title()
     self:_note_unasked()
@@ -286,7 +290,7 @@ end
 function Session:adopt_title(title)
   if self.title or type(title) ~= 'string' or title == '' then return false end
 
-  self:_handle(events.new({ kind = K.title, title = title }))
+  self:handle(events.new({ kind = K.title, title = title }))
 
   return true
 end
@@ -339,7 +343,7 @@ function Session:can(name)
   return type(connection) == 'table' and connection.capabilities ~= nil and connection:capabilities()[name] == true
 end
 
-function Session:_to(state)
+function Session:transition(state)
   if state == self.state then return self end
 
   if not Session.TRANSITIONS[self.state][state] then
@@ -368,7 +372,7 @@ function Session:reattach(connection)
 
   self.connection = connection
 
-  self:_to(Session.STATE.idle)
+  self:transition(Session.STATE.idle)
   self:attach()
   self.subagents:reattach()
 
@@ -378,10 +382,10 @@ end
 function Session:close_lost(note)
   if self.state == Session.STATE.closed then return end
 
-  self:_to(Session.STATE.closed)
+  self:transition(Session.STATE.closed)
   self.elicitations:cancel_all()
 
-  if note then self:_emit(events.error(note)) end
+  if note then self:emit(events.error(note)) end
 
   return self
 end
@@ -400,7 +404,7 @@ function Session:_note_unasked()
   if self.auto_edits or #self.audit:unasked_edits() == 0 then return end
 
   self.auto_edits = true
-  self:_notify({ kind = events.NOTICE.config })
+  self:notify({ kind = events.NOTICE.config })
 end
 
 function Session:record_edit(diff)
@@ -479,29 +483,29 @@ function Session:usage()
 end
 
 function Session:begin_load()
-  self:_to(Session.STATE.loading)
+  self:transition(Session.STATE.loading)
 end
 
 function Session:end_load()
   if self.state ~= Session.STATE.loading then return end
 
-  self:_to(Session.STATE.idle)
-  self:_notify({ kind = events.NOTICE.loaded })
+  self:transition(Session.STATE.idle)
+  self:notify({ kind = events.NOTICE.loaded })
 
   if self.prompts:size() > 0 then self.prompts:drain() end
 end
 
 function Session:begin_replay()
   self.log:begin_replay()
-  self:_to(Session.STATE.reloading)
+  self:transition(Session.STATE.reloading)
 end
 
 function Session:end_replay(ok)
   local notice = self.log:end_replay(ok)
 
-  if self.state == Session.STATE.reloading then self:_to(Session.STATE.idle) end
+  if self.state == Session.STATE.reloading then self:transition(Session.STATE.idle) end
 
-  if notice then self:_notify({ kind = notice }) end
+  if notice then self:notify({ kind = notice }) end
   if self.prompts:size() > 0 then self.prompts:drain() end
 
   return notice ~= nil
@@ -544,7 +548,7 @@ Session.RETURNED = dataclass.enum({ 'interrupted', 'failed' })
 function Session:_return_queued(reason)
   local returned = self.prompts:take_all()
 
-  if #returned > 0 then self:_notify({ kind = events.NOTICE.returned, texts = returned, reason = reason }) end
+  if #returned > 0 then self:notify({ kind = events.NOTICE.returned, texts = returned, reason = reason }) end
 
   return returned
 end
@@ -584,10 +588,10 @@ function Session:cancel()
 
   if not self:running() then return returned end
 
-  self:_to(Session.STATE.idle)
+  self:transition(Session.STATE.idle)
   self.attribution:settle(true)
   self.turn_ended = Timer.now()
-  self:_emit(events.stop(events.STOP_REASON.cancelled))
+  self:emit(events.stop(events.STOP_REASON.cancelled))
   self.watch:turn_ended(events.STOP_REASON.cancelled)
   self:_look_up_title()
   self:_note_unasked()
@@ -603,9 +607,10 @@ function Session:shutdown()
   if self.state == Session.STATE.closed then return self end
 
   self.subagents:detach_all()
+  self.background:stop()
   self.watch:clear()
   self:cancel()
-  self:_to(Session.STATE.closed)
+  self:transition(Session.STATE.closed)
 
   return self
 end

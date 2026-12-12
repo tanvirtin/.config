@@ -18,16 +18,16 @@ function fake.session(opts)
     approve = opts.approve,
   }
 
-  function session:_notify(event)
+  function session:notify(event)
     self.notified[#self.notified + 1] = event.kind
   end
 
-  function session:_emit(event)
+  function session:emit(event)
     self.emitted[#self.emitted + 1] = event
     self.history[#self.history + 1] = event
   end
 
-  function session:_record_permission() end
+  function session:record_permission() end
 
   function session:idle()
     return self.state == 'idle'

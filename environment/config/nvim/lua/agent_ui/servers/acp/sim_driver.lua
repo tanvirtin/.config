@@ -1,5 +1,5 @@
+local jsonrpc = require('acp.jsonrpc')
 local async = require('agent_ui.async')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
 local Connection = require('agent_ui.servers.acp.Connection')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 

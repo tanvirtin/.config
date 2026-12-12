@@ -145,7 +145,7 @@ function commands.activate(view)
     local first = view.document.blocks[at.index + 1]
 
     if first and first.parent == at.id and first.sibling == 1 and window:fold_level(first.start + 1) > 0 then
-      view:_toggle_at(window, first.start + 1, row)
+      commands.toggle_at(view, window, first.start + 1, row)
 
       return true
     end
@@ -160,7 +160,7 @@ function commands.activate(view)
     return true
   end
 
-  if links.open(view:_target_at(window), { owner = view.session.key, anchor = window }) then return true end
+  if links.open(commands.target_at(view, window), { owner = view.session.key, anchor = window }) then return true end
 
   if thought then
     view:toggle_reveal(head)
@@ -170,7 +170,7 @@ function commands.activate(view)
   end
 
   if head and head.folds and head.folds[1] and row == head.start + 1 then
-    view:_toggle_at(window, head.start + head.folds[1][1] + 1, row)
+    commands.toggle_at(view, window, head.start + head.folds[1][1] + 1, row)
     return true
   end
 
@@ -184,7 +184,7 @@ function commands.activate(view)
   local block = view.document:block_at(row - 1)
 
   if block and block.grouped then
-    view:_toggle_at(window, block.finish + 1, row)
+    commands.toggle_at(view, window, block.finish + 1, row)
     return true
   end
 
@@ -195,7 +195,7 @@ function commands.activate(view)
   end
 
   if block and block.folds and block.folds[1] then
-    view:_toggle_at(window, block.start + block.folds[1][1] + 1, row)
+    commands.toggle_at(view, window, block.start + block.folds[1][1] + 1, row)
     return true
   end
 
@@ -205,7 +205,7 @@ end
 function commands.open_target(view)
   local window = Window.get_current()
 
-  return links.open(view:_target_at(window), { owner = view.session.key, anchor = window }) or false
+  return links.open(commands.target_at(view, window), { owner = view.session.key, anchor = window }) or false
 end
 
 function commands.run_block_action(view, key)
@@ -216,7 +216,7 @@ function commands.run_block_action(view, key)
 end
 
 function commands.path_at(view)
-  local target = view:_target_at(Window.get_current())
+  local target = commands.target_at(view, Window.get_current())
 
   return target and target.path or nil
 end
@@ -340,7 +340,7 @@ function commands.pick_model(view)
   console.select(option.choices, {
     prompt = option.name or 'Model',
     format_item = function(choice)
-      return view:_describe_choice(choice, option.current)
+      return commands.describe_choice(view, choice, option.current)
     end,
   }, function(choice)
     if choice then session:set_option(option.id, choice.value) end

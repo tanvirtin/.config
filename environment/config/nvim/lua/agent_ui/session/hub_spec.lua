@@ -1,7 +1,7 @@
 local async = require('agent_ui.async')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 local hub = require('agent_ui.session.hub')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
+local jsonrpc = require('acp.jsonrpc')
 
 local eq = assert.are.same
 

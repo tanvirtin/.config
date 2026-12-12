@@ -3,7 +3,7 @@ local agent = require('agent_ui.agent')
 local async = require('agent_ui.async')
 local events = require('agent_ui.types.events')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
+local jsonrpc = require('acp.jsonrpc')
 
 local eq = assert.are.same
 
@@ -354,8 +354,8 @@ describe('agent_ui.session.Workspace:', function()
     it('keeps what only this editor knows, such as turn endings, when another program adds a turn', function()
       local ws, session, fake = loaded()
 
-      session:_emit({ kind = 'stop', reason = 'end_turn' })
-      session:_emit({ kind = 'permission', tool = 'Bash', allowed = false })
+      session:emit({ kind = 'stop', reason = 'end_turn' })
+      session:emit({ kind = 'permission', tool = 'Bash', allowed = false })
       table.insert(
         fake.histories.old,
         { sessionUpdate = 'user_message_chunk', content = { type = 'text', text = 'more' } }
@@ -413,9 +413,9 @@ describe('agent_ui.session.Workspace:', function()
     it('never rewrites a turn this editor ran itself', function()
       local ws, session = loaded()
 
-      session:_emit({ kind = 'prompt', text = 'mine' })
-      session:_emit({ kind = 'message', text = 'my reply' })
-      session:_emit({ kind = 'stop', reason = 'end_turn' })
+      session:emit({ kind = 'prompt', text = 'mine' })
+      session:emit({ kind = 'message', text = 'my reply' })
+      session:emit({ kind = 'stop', reason = 'end_turn' })
 
       local before = vim.deepcopy(session.history)
 
@@ -450,7 +450,7 @@ describe('agent_ui.session.Workspace:', function()
     it('matches its own prompts against the replay, ignoring the editor context sent with them', function()
       local ws, session, fake = loaded()
 
-      session:_emit({ kind = 'prompt', text = 'mine' })
+      session:emit({ kind = 'prompt', text = 'mine' })
       table.insert(fake.histories.old, {
         sessionUpdate = 'user_message_chunk',
         content = { type = 'text', text = '<editor-context>at a.lua</editor-context>\n\nmine' },

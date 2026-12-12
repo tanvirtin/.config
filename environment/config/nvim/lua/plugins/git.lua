@@ -2,7 +2,7 @@ return {
   {
     'tanvirtin/vgit.nvim',
     dir = '~/workspace/vgit.nvim',
-    dependencies = { 'nvim-lua/plenary.nvim', 'nvim-tree/nvim-web-devicons' },
+    dependencies = { 'nvim-tree/nvim-web-devicons' },
     event = 'VimEnter',
     config = function()
       require('vgit').setup({

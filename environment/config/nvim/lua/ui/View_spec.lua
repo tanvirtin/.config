@@ -171,10 +171,10 @@ describe('View:', function()
     end)
   end)
 
-  describe('_render', function()
+  describe('render', function()
     it('should render a single TestComponent with real floating window', function()
       local root = TestComponent({ name = 'root' })
-      view:_render({
+      view:render({
         component = root,
         mode = 'popup',
         width = 40,
@@ -195,7 +195,7 @@ describe('View:', function()
       end
 
       local wrapper = WrapperComponent({ name = 'wrapper' })
-      view:_render({
+      view:render({
         component = wrapper,
         mode = 'popup',
         width = 40,
@@ -209,7 +209,7 @@ describe('View:', function()
   describe('destroy', function()
     it('should unmount all components and close windows', function()
       local root = TestComponent({ name = 'root' })
-      view:_render({
+      view:render({
         component = root,
         mode = 'popup',
         width = 40,
@@ -225,7 +225,7 @@ describe('View:', function()
 
     it('should be idempotent', function()
       local root = TestComponent({ name = 'root' })
-      view:_render({
+      view:render({
         component = root,
         mode = 'popup',
         width = 40,
@@ -239,7 +239,7 @@ describe('View:', function()
     end)
   end)
 
-  describe('_render (screen mode)', function()
+  describe('render (screen mode)', function()
     local initial_tab_count
 
     before_each(function()
@@ -256,26 +256,26 @@ describe('View:', function()
     end)
 
     it('should open a new tab', function()
-      view:_render({ component = TestComponent(), mode = 'screen' })
+      view:render({ component = TestComponent(), mode = 'screen' })
       assert.are.equal(initial_tab_count + 1, vim.fn.tabpagenr('$'))
     end)
 
     it('should close the new tab on destroy', function()
-      view:_render({ component = TestComponent(), mode = 'screen' })
+      view:render({ component = TestComponent(), mode = 'screen' })
       view:destroy()
       assert.are.equal(initial_tab_count, vim.fn.tabpagenr('$'))
     end)
 
     it('should preserve the original window after destroy', function()
       local original_win = vim.api.nvim_get_current_win()
-      view:_render({ component = TestComponent(), mode = 'screen' })
+      view:render({ component = TestComponent(), mode = 'screen' })
       view:destroy()
       assert.is_true(vim.api.nvim_win_is_valid(original_win))
     end)
 
     it('should not leave orphaned scratch buffers after render', function()
       local buf_count_before = #vim.api.nvim_list_bufs()
-      view:_render({ component = TestComponent(), mode = 'screen' })
+      view:render({ component = TestComponent(), mode = 'screen' })
 
       assert.are.equal(buf_count_before + 1, #vim.api.nvim_list_bufs())
       view:destroy()

@@ -133,7 +133,7 @@ describe('agent_ui.ui.PermissionsView:', function()
     local view = surfaces.add(PermissionsView(session)):open()
 
     session.permissions.state:grant('mcp__nvim__ex')
-    session:_notify({ kind = require('agent_ui.types.events').NOTICE.permissions })
+    session:notify({ kind = require('agent_ui.types.events').NOTICE.permissions })
 
     local shown = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n')
 

@@ -95,7 +95,7 @@ function View:_resolve_layout_spec(layout_spec)
 end
 
 function View:_prepare_layout(layout_config)
-  if not layout_config then error('View:_render() requires layout_config') end
+  if not layout_config then error('View:render() requires layout_config') end
 
   local mode, spec
 
@@ -108,7 +108,7 @@ function View:_prepare_layout(layout_config)
     self._layout_spec = layout_config
     spec = layout_config
   else
-    error('View:_render() requires a layout spec or { component = ... }')
+    error('View:render() requires a layout spec or { component = ... }')
   end
 
   local default_width, default_height
@@ -284,8 +284,8 @@ function View:_register_lifecycle_events()
   end
 end
 
-function View:_render(layout_config)
-  if self._context then error('View:_render() called twice on the same View instance') end
+function View:render(layout_config)
+  if self._context then error('View:render() called twice on the same View instance') end
   self:_prepare_layout(layout_config)
   local scratch_buffer
   if self._context:is_screen_mode() then

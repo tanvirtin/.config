@@ -7,7 +7,7 @@ local FleetMember = lazy('agent_ui.transcript.model.FleetMember')
 
 local chrome = {}
 
-function chrome:_draw_input()
+function chrome:draw_input()
   local body = self._body
 
   if not body or not body.elements.input then return end

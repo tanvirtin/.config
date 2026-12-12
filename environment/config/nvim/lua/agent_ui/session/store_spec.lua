@@ -37,9 +37,9 @@ describe('agent_ui.session.store:', function()
 
     local s = session_store.add(session('h1'))
 
-    s:_emit({ kind = 'message', text = 'hi' })
+    s:emit({ kind = 'message', text = 'hi' })
     session_store.remove('h1')
-    s:_emit({ kind = 'message', text = 'after' })
+    s:emit({ kind = 'message', text = 'after' })
 
     eq({ { 'start', 'h1' }, { 'event', 'h1', 'message' }, { 'close', 'h1' } }, seen)
     eq(nil, session_store.get('h1'))
@@ -68,7 +68,7 @@ describe('agent_ui.session.store:', function()
       end,
     })
 
-    session_store.add(session('h1')):_emit({ kind = 'message', text = 'hi' })
+    session_store.add(session('h1')):emit({ kind = 'message', text = 'hi' })
     vim.api.nvim_del_autocmd(id)
 
     eq({ session = 'h1', kind = 'message' }, data)

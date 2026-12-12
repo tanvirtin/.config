@@ -49,7 +49,7 @@ function EditAttribution:_attach(id, diffs, incoming)
 
   if #merged == #diffs then return false end
 
-  self.session:_emit(events.new({ kind = events.KIND.tool_update, id = id, diffs = merged }))
+  self.session:emit(events.new({ kind = events.KIND.tool_update, id = id, diffs = merged }))
 
   return true
 end
@@ -73,7 +73,7 @@ function EditAttribution:_own_entry(loose)
 
   local id = EditAttribution.PREFIX .. self.seq
 
-  self.session:_emit(events.new({
+  self.session:emit(events.new({
     kind = events.KIND.tool_call,
     id = id,
     name = 'editor edits',

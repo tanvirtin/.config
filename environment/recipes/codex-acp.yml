@@ -1,0 +1,19 @@
+name: codex-acp
+description: Install the pinned Codex ACP adapter (Node runtime required)
+
+steps:
+  - name: Install Node (macOS)
+    install: node
+    if: os == 'darwin'
+
+  - name: Install codex-acp adapter
+    run: |
+      set -e
+      VERSION="2.14.0"
+      PREFIX="$HOME/.local/share/tin/codex-acp"
+      mkdir -p "$PREFIX" "$HOME/.local/bin"
+      npm install --prefix "$PREFIX" "@agentclientprotocol/codex-acp@$VERSION"
+      ln -sf "$PREFIX/node_modules/.bin/codex-acp" "$HOME/.local/bin/codex-acp"
+      ln -sf "$PREFIX/node_modules/.bin/codex" "$HOME/.local/bin/codex"
+      echo "  codex-acp $VERSION -> $HOME/.local/bin/codex-acp"
+      echo "  codex $(node "$PREFIX/node_modules/@openai/codex/bin/codex.js" --version 2>/dev/null || echo cli) -> $HOME/.local/bin/codex"

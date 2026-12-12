@@ -116,7 +116,7 @@ describe('agent_ui.picker.preview:', function()
     local session = hub.start({ dir = '/w' }):wait()
 
     talk(session)
-    session:_to('running')
+    session:transition('running')
 
     local picker = open()
 
@@ -154,7 +154,7 @@ describe('agent_ui.picker.preview:', function()
 
     assert.is_true(scrolled < bottom)
 
-    session:_emit({ kind = EVENT.message, text = 'streamed while scrolled' })
+    session:emit({ kind = EVENT.message, text = 'streamed while scrolled' })
     picker:_draw_detail()
 
     assert.is_truthy(table.concat(element:get_lines(), '\n'):find('streamed while scrolled', 1, true))
@@ -189,7 +189,7 @@ describe('agent_ui.picker.preview:', function()
 
     local element = picker._body.elements.preview
 
-    session:_emit({ kind = EVENT.message, text = 'one more line' })
+    session:emit({ kind = EVENT.message, text = 'one more line' })
     picker:_draw_detail()
 
     assert.is_truthy(table.concat(element:get_lines(), '\n'):find('one more line', 1, true))
@@ -224,7 +224,7 @@ describe('agent_ui.picker.preview:', function()
 
     local element = picker._body.elements.preview
 
-    second:_emit({ kind = EVENT.message, text = 'a fresh chunk' })
+    second:emit({ kind = EVENT.message, text = 'a fresh chunk' })
     picker:_draw_detail()
 
     assert.is_truthy(table.concat(element:get_lines(), '\n'):find('a fresh chunk', 1, true))

@@ -23,7 +23,7 @@ function PromptQueue:constructor(session)
 end
 
 function PromptQueue:_changed()
-  self.session:_notify({ kind = events.NOTICE.queue })
+  self.session:notify({ kind = events.NOTICE.queue })
 end
 
 function PromptQueue:queued()
@@ -100,7 +100,7 @@ function PromptQueue:steer(text, context)
     return nil
   end
 
-  session:_emit(events.prompt(text, { steered = true, selections = content.labels(context) }))
+  session:emit(events.prompt(text, { steered = true, selections = content.labels(context) }))
 
   return session:steering():steer(text, context, session.history[#session.history])
 end
@@ -110,7 +110,7 @@ function PromptQueue:unsteer(event, text, context)
 
   if event then event.steered = nil end
   if session.log then session.log:reindex() end
-  session:_notify({ kind = events.NOTICE.reset })
+  session:notify({ kind = events.NOTICE.reset })
 
   if session:running() then
     self.items[#self.items + 1] = self:_item(text, context, { shown = true })

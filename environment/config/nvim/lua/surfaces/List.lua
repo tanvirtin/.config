@@ -71,7 +71,7 @@ function List:open()
   self._origin = Window.get_current().win_id
   self._body = LinesComponent({ lines = lines, highlights = highlights, filetype = 'surface_list' })
   self._view = View()
-  self._view:_render({
+  self._view:render({
     component = self._body,
     mode = 'split',
     split_height = self._height or math.min(#lines, 15),

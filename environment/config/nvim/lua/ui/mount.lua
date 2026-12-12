@@ -25,7 +25,7 @@ M.TestComponent = TestComponent
 
 function M.mount(config)
   local view = View()
-  view:_render(config)
+  view:render(config)
   return view
 end
 

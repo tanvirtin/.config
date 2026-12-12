@@ -116,7 +116,10 @@ function translate.permission_request(params)
   end
 
   return permission.Request({
-    tool = updates.tool_name(call) or (type(call.title) == 'string' and call.title) or '',
+    tool = updates.tool_name(call)
+      or (type(call.name) == 'string' and call.name)
+      or (type(call.title) == 'string' and call.title)
+      or '',
     id = type(call.toolCallId) == 'string' and call.toolCallId or nil,
     title = type(call.title) == 'string' and call.title or nil,
     input = type(call.rawInput) == 'table' and next(call.rawInput) ~= nil and call.rawInput or nil,

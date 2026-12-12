@@ -220,6 +220,10 @@ function TranscriptView.active_subagents(session)
     if child.tool and states[child.state] then active[child.tool] = true end
   end
 
+  for tool in pairs(session.background and session.background:tools() or {}) do
+    active[tool] = true
+  end
+
   return active
 end
 
@@ -765,16 +769,8 @@ function TranscriptView:fold_text(first, last)
   return self.folds:text(first, last)
 end
 
-function TranscriptView:_target_at(window)
-  return commands.target_at(self, window)
-end
-
 function TranscriptView:jump(direction)
   return commands.jump(self, direction)
-end
-
-function TranscriptView:_toggle_at(window, fold_row, row)
-  return commands.toggle_at(self, window, fold_row, row)
 end
 
 function TranscriptView:activate()
@@ -815,10 +811,6 @@ end
 
 function TranscriptView:yank(name)
   return commands.yank(self, name)
-end
-
-function TranscriptView:_describe_choice(choice, current)
-  return commands.describe_choice(self, choice, current)
 end
 
 function TranscriptView:pick_model()

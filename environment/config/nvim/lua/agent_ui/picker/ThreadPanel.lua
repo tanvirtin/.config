@@ -119,6 +119,10 @@ function ThreadPanel:target_at(lnum)
   end
 end
 
+function ThreadPanel:get_bufnr()
+  return self._body:get_bufnr()
+end
+
 function ThreadPanel:jump(lnum)
   local key = self:target_at(lnum or self._body:get_lnum())
   local session = key and client.session(key)

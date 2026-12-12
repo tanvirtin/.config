@@ -11,7 +11,7 @@ describe('agent_ui.transcript.view.edits:', function()
   local vgit, saved_show, shown, keymaps, a_path, b_path, session, buf
 
   local function edit(id, path, old, new)
-    session:_emit({
+    session:emit({
       kind = 'tool_call',
       id = id,
       name = 'Edit',
@@ -45,13 +45,13 @@ describe('agent_ui.transcript.view.edits:', function()
     vim.fn.writefile({ 'local y = 2' }, b_path)
 
     session = Session({ key = 'h' .. math.random(1e6), id = 's1', connection = Connection(fake_agent.new()) })
-    session:_emit(events.prompt('first'))
+    session:emit(events.prompt('first'))
     edit('e1', a_path, 'local x = 1', 'local x = 2')
-    session:_emit(events.stop('end_turn'))
-    session:_emit(events.prompt('second'))
+    session:emit(events.stop('end_turn'))
+    session:emit(events.prompt('second'))
     edit('e2', a_path, 'local x = 2', 'local x = 3')
     edit('e3', b_path, 'local y = 1', 'local y = 2')
-    session:_emit(events.stop('end_turn'))
+    session:emit(events.stop('end_turn'))
     buf = transcript.open(session)
   end)
 

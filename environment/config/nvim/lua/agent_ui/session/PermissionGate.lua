@@ -34,7 +34,7 @@ function PermissionGate:request(request)
     if answer.done then return end
 
     self.pending[pending] = nil
-    session:_notify({ kind = events.NOTICE.waiting })
+    session:notify({ kind = events.NOTICE.waiting })
 
     local decision = permission.decision(value)
     local allowed = permission.allows(decision)
@@ -45,14 +45,14 @@ function PermissionGate:request(request)
       title = pending.title,
       label = self:_label_of(request.choices, decision),
     })
-    session:_notify({ kind = events.NOTICE.permissions })
-    session:_record_permission(tool, allowed)
-    session:_emit(events.permission(tool, allowed, { id = pending.id }))
+    session:notify({ kind = events.NOTICE.permissions })
+    session:record_permission(tool, allowed)
+    session:emit(events.permission(tool, allowed, { id = pending.id }))
     answer:set_result(decision)
   end
 
   self.pending[pending] = true
-  session:_notify({ kind = events.NOTICE.waiting })
+  session:notify({ kind = events.NOTICE.waiting })
 
   local ok, decision = pcall(session.approve, {
     tool = tool,
@@ -93,7 +93,7 @@ function PermissionGate:cancel_all()
     self.pending[pending] = nil
     if pending.dismiss then pcall(pending.dismiss) end
     self.state:record({ tool = pending.tool, kind = DECISION.cancelled, title = pending.title })
-    self.session:_emit(events.permission(pending.tool, false, { id = pending.id, cancelled = true }))
+    self.session:emit(events.permission(pending.tool, false, { id = pending.id, cancelled = true }))
     pending.answer:set_result(permission.decision(DECISION.cancelled))
   end
 
@@ -107,7 +107,7 @@ end
 function PermissionGate:revoke(tool)
   local revoked = self.state:revoke(tool)
 
-  if revoked then self.session:_notify({ kind = events.NOTICE.permissions }) end
+  if revoked then self.session:notify({ kind = events.NOTICE.permissions }) end
 
   return revoked
 end

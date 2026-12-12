@@ -7,7 +7,7 @@ local Session = require('agent_ui.session.Session')
 local BlockBuilder = require('agent_ui.transcript.model.BlockBuilder')
 local display = require('agent_ui.ui.display')
 local events = require('agent_ui.servers.acp.updates')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
+local jsonrpc = require('acp.jsonrpc')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 
 local TURNS = tonumber(os.getenv('TURNS') or 30)

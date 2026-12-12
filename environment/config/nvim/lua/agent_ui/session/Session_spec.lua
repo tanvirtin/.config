@@ -3,7 +3,7 @@ local Session = require('agent_ui.session.Session')
 local acp_config = require('agent_ui.servers.acp.config')
 local async = require('agent_ui.async')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
+local jsonrpc = require('acp.jsonrpc')
 local builtin = require('agent_ui.transcript.model.content.builtin')
 
 local eq = assert.are.same
@@ -49,18 +49,18 @@ describe('agent_ui.session.Session:', function()
     local function running_with(tools)
       local session = session_with()
 
-      session:_to('running')
-      session:_emit(events.new({ kind = K.prompt, text = 'go' }))
+      session:transition('running')
+      session:emit(events.new({ kind = K.prompt, text = 'go' }))
 
       for _, tool in ipairs(tools) do
-        session:_emit(events.new(vim.tbl_extend('force', { kind = K.tool_call }, tool)))
+        session:emit(events.new(vim.tbl_extend('force', { kind = K.tool_call }, tool)))
       end
 
       return session
     end
 
     local function edits(session)
-      session:_emit(events.new({ kind = K.tool_update, id = 't1', status = 'completed' }))
+      session:emit(events.new({ kind = K.tool_update, id = 't1', status = 'completed' }))
 
       return vim.tbl_map(function(tool)
         return vim.tbl_map(function(diff)
@@ -120,7 +120,7 @@ describe('agent_ui.session.Session:', function()
         { id = 't2', status = 'in_progress', diffs = { { path = 'b.rs', old = 'c', new = 'd' } } },
       })
 
-      session:_emit(events.permission('edit', true, { id = 't2' }))
+      session:emit(events.permission('edit', true, { id = 't2' }))
 
       eq({ 't1' }, session.audit:unasked_edits())
       session:_note_unasked()
@@ -132,7 +132,7 @@ describe('agent_ui.session.Session:', function()
         { id = 't1', status = 'completed', diffs = { { path = 'a.rs', old = 'a', new = 'b' } } },
       })
 
-      session:_emit(events.permission('edit', true, { id = 't1' }))
+      session:emit(events.permission('edit', true, { id = 't1' }))
       session:_note_unasked()
       eq(nil, session.auto_edits)
     end)
@@ -189,13 +189,13 @@ describe('agent_ui.session.Session:', function()
     session:end_replay(true)
     eq({ 'idle', false }, { session.state, session:loading() })
 
-    local ok, err = pcall(session.begin_replay, session:_to('running'))
+    local ok, err = pcall(session.begin_replay, session:transition('running'))
 
     eq(false, ok)
     assert.is_truthy(tostring(err):find('cannot go from running to reloading', 1, true))
 
-    session:_to('closed')
-    eq(false, pcall(session._to, session, 'idle'))
+    session:transition('closed')
+    eq(false, pcall(session.transition, session, 'idle'))
   end)
 
   it('gives an agent with no system prompt its instructions with the first prompt that lands, once', function()
@@ -804,7 +804,7 @@ describe('agent_ui.session.Session:', function()
 
       session:prompt('edit it')
       vim.wait(500, function()
-        return prompt_id ~= nil and next(session._pending) ~= nil
+        return prompt_id ~= nil and next(session.pending) ~= nil
       end)
       session:cancel()
 
@@ -824,7 +824,7 @@ describe('agent_ui.session.Session:', function()
         { kind = 'permission', tool = 'Edit', allowed = false, id = 't1', cancelled = true },
         session.history[#session.history]
       )
-      eq(nil, next(session._pending))
+      eq(nil, next(session.pending))
     end)
 
     it('lists the permission requests it is waiting on, announcing when that changes', function()
@@ -1226,7 +1226,7 @@ describe('agent_ui.session.Session:', function()
         return session._steered
       end
 
-      if state ~= 'idle' then session:_to(state) end
+      if state ~= 'idle' then session:transition(state) end
 
       return session, calls
     end
@@ -1288,8 +1288,8 @@ describe('agent_ui.session.Session:', function()
   it('reports the latest usage event of the session itself', function()
     local session = session_with()
 
-    session:_emit({ kind = 'usage', used = 1, size = 100 })
-    session:_emit({ kind = 'usage', used = 2, size = 100 })
+    session:emit({ kind = 'usage', used = 1, size = 100 })
+    session:emit({ kind = 'usage', used = 2, size = 100 })
 
     eq(2, session:usage().used)
   end)
@@ -1297,7 +1297,7 @@ describe('agent_ui.session.Session:', function()
   it('skips usage events that came from a sub-agent', function()
     local session = session_with()
 
-    session:_emit({ kind = 'usage', used = 1, size = 100 })
+    session:emit({ kind = 'usage', used = 1, size = 100 })
     session.history[#session.history + 1] = { kind = 'usage', used = 9, size = 100, parent = 's1' }
 
     eq(1, session:usage().used)

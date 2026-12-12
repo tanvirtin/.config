@@ -6,7 +6,7 @@ local async = require('agent_ui.async')
 local graphics = require('core.editor.graphics')
 local clock = require('ui.clock')
 local indicators = require('ui.pixel.indicators')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
+local jsonrpc = require('acp.jsonrpc')
 local SessionPicker = require('agent_ui.picker.SessionPicker')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 
@@ -146,7 +146,7 @@ describe('agent_ui.picker.SessionPicker:', function()
 
       lead.subagents.children.t1 = { id = 't1', title = 'grep the rows', state = 'running', tool = 't1' }
       lead.subagents.seen.t1 = 1
-      scout:_to('running')
+      scout:transition('running')
 
       return lead, scout, loner
     end
@@ -177,7 +177,7 @@ describe('agent_ui.picker.SessionPicker:', function()
 
       local before = order()
 
-      loner:_to('running')
+      loner:transition('running')
       lead.subagents.children.t2 = { id = 't2', title = 'read the spec', state = 'running', tool = 't2' }
       lead.subagents.seen.t2 = 2
       picker:refresh()
@@ -185,7 +185,7 @@ describe('agent_ui.picker.SessionPicker:', function()
       local after = order()
 
       lead.subagents.seen.t1 = 9
-      scout:_to('idle')
+      scout:transition('idle')
       picker:refresh()
 
       eq({ 'new', lead.key, scout.key, 't1', 't2', loner.key }, vim.list_slice(after, 1, 6))
@@ -251,7 +251,7 @@ describe('agent_ui.picker.SessionPicker:', function()
       local idle = hub.start({ dir = '/w' }):wait()
       local busy = hub.start({ dir = '/w' }):wait()
 
-      busy:_to('running')
+      busy:transition('running')
 
       local picker = open()
 
@@ -395,14 +395,14 @@ describe('agent_ui.picker.SessionPicker:', function()
       local picker = open()
 
       pick(picker, session)
-      session:_emit({ kind = EVENT.message, text = 'streamed ' })
+      session:emit({ kind = EVENT.message, text = 'streamed ' })
       assert.is_true(vim.wait(500, function()
         return preview_text(picker):find('streamed', 1, true) ~= nil
       end, 5))
 
       local count = #session.history
 
-      session:_emit({ kind = EVENT.message, text = 'and merged' })
+      session:emit({ kind = EVENT.message, text = 'and merged' })
 
       eq(count, #session.history)
       assert.is_true(vim.wait(500, function()
@@ -430,7 +430,7 @@ describe('agent_ui.picker.SessionPicker:', function()
 
       assert.is_not_nil(cached)
 
-      session:_emit({ kind = EVENT.message, text = 'streaming more' })
+      session:emit({ kind = EVENT.message, text = 'streaming more' })
       picker:_draw_detail()
 
       eq(cached, picker._preview_cache[starts[#starts - 1]])

@@ -1,7 +1,7 @@
 local async = require('agent_ui.async')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 local hub = require('agent_ui.session.hub')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
+local jsonrpc = require('acp.jsonrpc')
 local permissions = require('agent_ui.permissions')
 local tools = require('nvim_mcp.tools')
 local acp_config = require('agent_ui.servers.acp.config')
@@ -40,6 +40,7 @@ describe('agent_ui.tools:', function()
       return fake
     end
     require('agent_ui.tools').register()
+    require('agent_ui.tools').on_show(require('agent_ui.transcript.view').opener)
     require('agent_ui.ui.actions')
     vim.cmd('silent! tabonly!')
   end)
@@ -105,6 +106,7 @@ describe('agent_ui.tools:', function()
     local child = hub.session(started.session)
 
     eq(me.key, child.parent)
+    eq('tin', child.agent.name)
     eq(1, child.depth)
     eq('/w', child.dir)
     settle(function()
@@ -122,6 +124,27 @@ describe('agent_ui.tools:', function()
     local again = run('session_read', { session = child.key, since = read.next }, me.key)
 
     eq('', again.transcript)
+  end)
+
+  it('can show a new child transcript without taking focus', function()
+    local parent = hub.start({ dir = '/w' }):wait()
+    local original = vim.api.nvim_get_current_win()
+    local started = run('session_new', { show = true, prompt = 'stream this' }, parent.key)
+    local transcript = require('agent_ui.transcript.view')
+    local child, view
+
+    settle(function()
+      child = hub.session(started.session)
+      view = child and transcript.view_of(child)
+
+      return view and #vim.fn.win_findbuf(view.bufnr) > 0 and #child.history >= 3
+    end)
+
+    local windows = vim.fn.win_findbuf(assert(view).bufnr)
+
+    eq(1, #windows)
+    eq(original, vim.api.nvim_get_current_win())
+    vim.api.nvim_win_close(windows[1], true)
   end)
 
   it('refuses to nest deeper than max_depth', function()
@@ -189,7 +212,7 @@ describe('agent_ui.tools:', function()
     end)
     eq({ me.key, 'take the picker' }, { mail.parse(idle.history[1].text) })
 
-    busy:_to('running')
+    busy:transition('running')
 
     eq(
       { session = busy.key, sent = 'steered' },
@@ -229,7 +252,7 @@ describe('agent_ui.tools:', function()
     local me = hub.start({ dir = '/w' }):wait()
     local busy = hub.start({ dir = '/w' }):wait()
 
-    busy:_to('running')
+    busy:transition('running')
 
     eq({ _retry_ms = 500 }, run('session_wait', { sessions = { busy.key } }, me.key, 0))
   end)
@@ -240,7 +263,7 @@ describe('agent_ui.tools:', function()
     local queued = hub.start({ dir = '/w' }):wait()
 
     hub.config.max_running = 1
-    busy:_to('running')
+    busy:transition('running')
     hub.send(queued, 'go')
 
     eq({ _retry_ms = 500 }, run('session_wait', { sessions = { queued.key } }, me.key, 0))
@@ -252,7 +275,7 @@ describe('agent_ui.tools:', function()
     local member = hub.start({ dir = '/w', parent = me.key }):wait()
 
     hub.config.max_running = 1
-    me:_to('running')
+    me:transition('running')
     hub.send(member, 'go')
 
     eq({ _retry_ms = 500 }, run('session_wait', { sessions = { member.key } }, me.key, 0))
@@ -272,12 +295,12 @@ describe('agent_ui.tools:', function()
     local broken = hub.start({ dir = '/w' }):wait()
     local reply = string.rep('word ', 40)
 
-    long:_emit({ kind = 'prompt', text = 'go' })
-    long:_emit({ kind = 'message', text = reply })
-    long:_emit({ kind = 'stop', reason = 'end_turn' })
-    broken:_emit({ kind = 'prompt', text = 'go' })
-    broken:_emit({ kind = 'error', message = 'usage limit reached' })
-    broken:_emit({ kind = 'stop', reason = 'error' })
+    long:emit({ kind = 'prompt', text = 'go' })
+    long:emit({ kind = 'message', text = reply })
+    long:emit({ kind = 'stop', reason = 'end_turn' })
+    broken:emit({ kind = 'prompt', text = 'go' })
+    broken:emit({ kind = 'error', message = 'usage limit reached' })
+    broken:emit({ kind = 'stop', reason = 'error' })
 
     local waited = run('session_wait', { sessions = { long.key, broken.key } }, me.key, 0)
 
@@ -290,12 +313,12 @@ describe('agent_ui.tools:', function()
     local me = hub.start({ dir = '/w' }):wait()
     local member = hub.start({ dir = '/w' }):wait()
 
-    member:_emit({ kind = 'prompt', text = 'review' })
-    member:_emit({ kind = 'message', text = 'the review' })
-    member:_emit({ kind = 'stop', reason = 'end_turn' })
-    member:_emit({ kind = 'prompt', text = 'late steer' })
-    member:_emit({ kind = 'message', text = 'the steer answer' })
-    member:_emit({ kind = 'stop', reason = 'end_turn' })
+    member:emit({ kind = 'prompt', text = 'review' })
+    member:emit({ kind = 'message', text = 'the review' })
+    member:emit({ kind = 'stop', reason = 'end_turn' })
+    member:emit({ kind = 'prompt', text = 'late steer' })
+    member:emit({ kind = 'message', text = 'the steer answer' })
+    member:emit({ kind = 'stop', reason = 'end_turn' })
 
     eq(
       'the review' .. require('agent_ui.tools').TURN_BREAK .. 'the steer answer',
@@ -303,9 +326,9 @@ describe('agent_ui.tools:', function()
     )
     eq('the steer answer', run('session_wait', { sessions = { member.key } }, me.key, 0).sessions[1].result)
 
-    member:_emit({ kind = 'prompt', text = 'again' })
-    member:_emit({ kind = 'message', text = 'third' })
-    member:_emit({ kind = 'stop', reason = 'end_turn' })
+    member:emit({ kind = 'prompt', text = 'again' })
+    member:emit({ kind = 'message', text = 'third' })
+    member:emit({ kind = 'stop', reason = 'end_turn' })
 
     eq('third', run('session_wait', { sessions = { member.key } }, me.key, 0).sessions[1].result)
   end)
@@ -340,7 +363,7 @@ describe('agent_ui.tools:', function()
         options = { { value = 'haiku', name = 'Haiku' } },
       },
     }))
-    done:_emit({ kind = 'usage', used = 1, size = 100, cost = 0.25 })
+    done:emit({ kind = 'usage', used = 1, size = 100, cost = 0.25 })
     hub.prompt(done, 'go'):wait()
 
     local waited = run('session_wait', { sessions = { done.key } }, me.key, 0)
@@ -354,7 +377,7 @@ describe('agent_ui.tools:', function()
     local busy = hub.start({ dir = '/w' }):wait()
     local idle = hub.start({ dir = '/w' }):wait()
 
-    busy:_to('running')
+    busy:transition('running')
 
     local waited = run('session_wait', { sessions = { busy.key, idle.key }, until_any = true }, me.key, 0)
 
@@ -367,7 +390,7 @@ describe('agent_ui.tools:', function()
     local me = hub.start({ dir = '/w' }):wait()
     local busy = hub.start({ dir = '/w' }):wait()
 
-    busy:_to('running')
+    busy:transition('running')
 
     local waited = run('session_wait', { sessions = { busy.key }, timeout_ms = 1000 }, me.key, 1000)
 
@@ -448,7 +471,7 @@ describe('agent_ui.tools:', function()
         options = { { value = 'haiku', name = 'Haiku' } },
       },
     }))
-    other:_emit({ kind = 'usage', used = 1, size = 100, cost = 0.5 })
+    other:emit({ kind = 'usage', used = 1, size = 100, cost = 0.5 })
 
     local listed = run('session_list', {}, me.key)
 
@@ -469,8 +492,8 @@ describe('agent_ui.tools:', function()
       return files[name]
     end
 
-    other:_emit({ kind = 'prompt', text = 'go' })
-    other:_emit({
+    other:emit({ kind = 'prompt', text = 'go' })
+    other:emit({
       kind = 'tool_call',
       id = 't1',
       name = 'Edit',
@@ -478,11 +501,11 @@ describe('agent_ui.tools:', function()
       status = 'completed',
       diffs = { { path = path, old = 'a1', new = 'a2' } },
     })
-    other:_emit({ kind = 'tool_update', id = 't1', status = 'completed', diffs = {} })
-    other:_emit({ kind = 'tool_call', id = 't2', name = 'Bash', category = 'execute', status = 'completed', diffs = {} })
-    other:_emit({ kind = 'tool_update', id = 't2', status = 'completed', diffs = {} })
-    other:_emit({ kind = 'message', text = 'done' })
-    other:_emit({ kind = 'stop', reason = 'end_turn' })
+    other:emit({ kind = 'tool_update', id = 't1', status = 'completed', diffs = {} })
+    other:emit({ kind = 'tool_call', id = 't2', name = 'Bash', category = 'execute', status = 'completed', diffs = {} })
+    other:emit({ kind = 'tool_update', id = 't2', status = 'completed', diffs = {} })
+    other:emit({ kind = 'message', text = 'done' })
+    other:emit({ kind = 'stop', reason = 'end_turn' })
 
     local summary = run('session_summary', { session = other.key }, me.key)
 

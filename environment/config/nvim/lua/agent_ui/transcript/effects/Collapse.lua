@@ -46,7 +46,7 @@ function Collapse:step(now)
   local running = view.buffer:is_valid() and closing ~= nil and now - closing.started < status_line.closing_ms()
 
   if not running and closing and view.document.state.closing == closing then view.document.state.closing = nil end
-  if view.buffer:is_valid() then view.document:_status() end
+  if view.buffer:is_valid() then view.document:refresh_status() end
 
   return running
 end

@@ -4,6 +4,7 @@ servers.DEFAULT = 'acp'
 
 servers.MODULES = {
   acp = 'agent_ui.servers.acp',
+  tin = 'agent_ui.servers.tin',
 }
 
 servers.SIMULATORS = {

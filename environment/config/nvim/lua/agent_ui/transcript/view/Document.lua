@@ -380,7 +380,7 @@ function Document:write(list, state)
   self.deferred = deferred
   self:_draw(self:visible_ranges())
   self:_restyle(restyle)
-  self:_status()
+  self:refresh_status()
 end
 
 function Document:_restyle(blocks)
@@ -633,10 +633,10 @@ function Document:tick(state)
     if self:_live(block) then self:_decorate(block, ctx) end
   end
 
-  self:_status()
+  self:refresh_status()
 end
 
-function Document:_status()
+function Document:refresh_status()
   local buffer = self.buffer
   local shown = self.status
   local lines = status_line.lines(self.state, Timer.now())

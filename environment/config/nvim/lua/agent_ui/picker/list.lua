@@ -213,9 +213,9 @@ function list:_draw_list()
 
   local row = math.min(line_of[self._selected] or 1, #lines)
 
-  body._drawing = true
+  body.drawing = true
   list:set_cursor({ row, 0 })
-  body._drawing = false
+  body.drawing = false
 
   self:_ease_selection(window, row)
 end

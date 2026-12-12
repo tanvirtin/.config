@@ -4,7 +4,30 @@ local EVENT = require('agent_ui.types.events').KIND
 local TurnIndex = Object:extend()
 
 function TurnIndex:constructor()
-  return { starts = { 1 }, updates = {}, homes = {}, late = {}, count = 0, epoch = 0 }
+  return { starts = { 1 }, updates = {}, homes = {}, kids = {}, late = {}, count = 0, epoch = 0 }
+end
+
+TurnIndex.NESTED = { [EVENT.message] = true, [EVENT.thought] = true }
+
+function TurnIndex:_home_of(event)
+  return event.parent and self.homes[event.parent] or self.starts[#self.starts]
+end
+
+function TurnIndex:_adopt(event, i)
+  local home = event.parent and self.homes[event.parent]
+
+  if not home then return end
+
+  local kids = self.kids[event.parent]
+
+  if not kids then
+    kids = {}
+    self.kids[event.parent] = kids
+  end
+
+  kids[#kids + 1] = i
+
+  if home ~= self.starts[#self.starts] then self.late[#self.late + 1] = home end
 end
 
 function TurnIndex:add(list, i)
@@ -14,7 +37,8 @@ function TurnIndex:add(list, i)
   if (kind == EVENT.prompt or kind == EVENT.user) and not event.steered and i > 1 then
     self.starts[#self.starts + 1] = i
   elseif kind == EVENT.tool_call then
-    self.homes[event.id] = self.starts[#self.starts]
+    self.homes[event.id] = self:_home_of(event)
+    self:_adopt(event, i)
   elseif kind == EVENT.tool_update then
     local updates = self.updates[event.id]
 
@@ -28,6 +52,10 @@ function TurnIndex:add(list, i)
     local home = self.homes[event.id]
 
     if home and home ~= self.starts[#self.starts] then self.late[#self.late + 1] = home end
+
+    self:_adopt(event, i)
+  elseif TurnIndex.NESTED[kind] then
+    self:_adopt(event, i)
   end
 
   self.count = i
@@ -36,7 +64,7 @@ function TurnIndex:add(list, i)
 end
 
 function TurnIndex:rebuild(list)
-  self.starts, self.updates, self.homes, self.late = { 1 }, {}, {}, {}
+  self.starts, self.updates, self.homes, self.kids, self.late = { 1 }, {}, {}, {}, {}
   self.epoch = self.epoch + 1
 
   for i = 1, #list do

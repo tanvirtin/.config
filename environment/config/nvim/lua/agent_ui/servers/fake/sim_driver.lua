@@ -31,7 +31,7 @@ function SimDriver.new()
 end
 
 function SimDriver:say(text)
-  self.connection:_deliver(self.id, events.new({ kind = events.KIND.message, text = text }))
+  self.connection:deliver(self.id, events.new({ kind = events.KIND.message, text = text }))
   async.drain()
 end
 

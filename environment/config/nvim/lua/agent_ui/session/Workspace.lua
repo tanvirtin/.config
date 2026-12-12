@@ -108,8 +108,8 @@ function Workspace:_recovered(session, how, generation)
 
   local text = 'agent restarted; session ' .. how
 
-  session:_notify({ kind = events.NOTICE.restarted, text = text })
-  session:_emit(events.note('restarted', text))
+  session:notify({ kind = events.NOTICE.restarted, text = text })
+  session:emit(events.note('restarted', text))
   session:inform_parent(text)
 
   if session.prompts:size() > 0 then session.prompts:drain() end
@@ -161,8 +161,8 @@ function Workspace:_recover(session, reason)
   local delay = base * 2 ^ (#times - 1)
   local text = reason .. '; restarting'
 
-  session:_notify({ kind = events.NOTICE.restarting, text = text, reason = reason })
-  session:_emit(events.note('restarting', text))
+  session:notify({ kind = events.NOTICE.restarting, text = text, reason = reason })
+  session:emit(events.note('restarting', text))
   session:inform_parent(text)
 
   async.run(function()

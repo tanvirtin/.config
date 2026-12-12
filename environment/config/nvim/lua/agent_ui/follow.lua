@@ -35,7 +35,7 @@ function follow.reload(session)
 
     if changed then
       session.external = Timer.now()
-      session:_notify({ kind = events.NOTICE.external })
+      session:notify({ kind = events.NOTICE.external })
     end
   end)
   async.drain()

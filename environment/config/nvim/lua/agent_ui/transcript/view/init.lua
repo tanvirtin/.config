@@ -4,6 +4,7 @@ local asks = lazy('agent_ui.asks')
 local core_text = lazy('core.text')
 local Fold = lazy('core.editor.Fold')
 local glyph = lazy('ui.design.glyph')
+local Window = lazy('core.editor.Window')
 local display = lazy('agent_ui.ui.display')
 local Permission = lazy('agent_ui.asks.Permission')
 local Elicitation = lazy('agent_ui.asks.Elicitation')
@@ -30,6 +31,25 @@ transcript.report = TranscriptView.report
 
 function transcript.render(history, title)
   return require('agent_ui.transcript.model.text_renderer').render(history, title)
+end
+
+function transcript.opener()
+  local source = Window.get_current()
+
+  return function(session)
+    transcript.open(session, { background = true })
+
+    local view = transcript.view_of(session)
+    local window = view:windows()[1]
+
+    if not window then
+      local ok, opened = pcall(source.open_split, source, view.buffer, 'right')
+
+      window = ok and opened or nil
+    end
+
+    if window then view:show_in(window) end
+  end
 end
 
 function transcript.announce_waiting(session)

@@ -25,7 +25,7 @@ function keys:_mail_key()
   return keymaps:get('sessions').mail
 end
 
-function keys:_bind(body)
+function keys:bind_keys(body)
   local input, list = body.elements.input, body.elements.list
 
   local function choose()
@@ -166,7 +166,7 @@ function keys:_bind(body)
   })
 
   list:on('CursorMoved', function()
-    if body._drawing or not list:is_valid() then return end
+    if body.drawing or not list:is_valid() then return end
 
     local cursor = list:get_cursor()
 

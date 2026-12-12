@@ -50,7 +50,7 @@ function Connection:_new()
   return id
 end
 
-function Connection:_deliver(id, event)
+function Connection:deliver(id, event)
   local stored = self.stored[id]
 
   if stored then stored.events[#stored.events + 1] = event end
@@ -113,7 +113,7 @@ function Connection:prompt(id, prompt)
   self.prompts[#self.prompts + 1] = prompt
 
   for _, event in ipairs(self.reply(prompt) or {}) do
-    self:_deliver(id, event)
+    self:deliver(id, event)
   end
 
   async.drain()

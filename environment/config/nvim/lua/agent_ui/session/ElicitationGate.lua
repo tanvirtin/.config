@@ -27,8 +27,8 @@ function ElicitationGate:request(request)
       self.accepted[request.id] = request
     end
 
-    session:_notify({ kind = events.NOTICE.waiting })
-    session:_emit(events.elicitation(request, result, opts))
+    session:notify({ kind = events.NOTICE.waiting })
+    session:emit(events.elicitation(request, result, opts))
     answer:set_result(result)
   end
 
@@ -38,7 +38,7 @@ function ElicitationGate:request(request)
   end
 
   self.pending[pending] = true
-  session:_notify({ kind = events.NOTICE.waiting })
+  session:notify({ kind = events.NOTICE.waiting })
 
   if not session.elicit then
     pending.settle(elicitation.decline())
@@ -82,7 +82,7 @@ function ElicitationGate:complete(id)
   if not request then return end
 
   self.accepted[id] = nil
-  self.session:_emit(events.elicitation(request, elicitation.accept(), { completed = true }))
+  self.session:emit(events.elicitation(request, elicitation.accept(), { completed = true }))
 end
 
 function ElicitationGate:waiting()

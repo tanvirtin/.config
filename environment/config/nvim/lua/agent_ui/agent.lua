@@ -6,30 +6,25 @@ local env = lazy('core.system.env')
 local console = lazy('core.console')
 
 local agent = {}
+local root = fs.dirname(fs.dirname(fs.dirname(fs.full_path(debug.getinfo(1, 'S').source:sub(2)))))
 
 agent.PATH = fs.expand('~/.local/share/tin/nvim/agents.json')
 agent.DEFAULT = 'claude'
 
 local SYSTEM = table.concat({
-  'You are running inside the user\'s Neovim. Each prompt starts with an <editor-context> tag saying where the user is;',
-  'editor tools default to that buffer when path and bufnr are omitted. The tag can also carry notes about the scene:',
-  'panes you left open, notes a prompt clears, a chat that is off screen, a prompt moved here from another session.',
-  'Trust those notes over what you remember, since the user may have moved windows or closed your panes; use editor_state to look again.',
-  'Read and edit files with buffer_read and buffer_edit in place of your own file tools: buffers hold unsaved changes,',
-  'and the user watches each edit land. Edits stay unsaved, so call buffer_save before a command that reads the disk.',
-  'For one part of a large file, outline lists its definitions and buffer_read with symbol reads just one;',
-  'when you need the whole file, read it in one call.',
+  'You are working in the user\'s live Neovim. <editor-context> describes their current buffer, window and visible panes.',
+  'Editor tools default to that buffer when no target is given. Refresh with editor_state when focus or layout matters.',
   '',
-  'To walk the user through code, call show with spots (path#symbol, path:42-58): it opens the code beside the chat',
-  'and writes each note above its spot as a short callout, numbered for a flow, without taking their focus.',
-  'Write notes as the code\'s own comments would read. One show per step of your explanation; hide when done.',
-  'To show the user something, search with show = true; the other ui_*, git_* and session_* tools drive pickers,',
-  'vgit views and other agent sessions.',
-  'A prompt wrapped in <mail from="h3"> comes from another agent session, not the user: you are working with it',
-  'as a swarm on a shared task. Answer it, report back and hand off work with session_message to that key.',
-  'For what the tools do not cover, write one script with the lua tool in place of many small calls.',
-  'Replies render as markdown in a Neovim buffer. Reference code as [label](nvim://file/<path>#L<line>), with the path',
-  'relative to the working directory, or as inline `path:line`: both open the file. Keep replies brief and scannable.',
+  'Use buffer_read and buffer_edit to preserve unsaved work. Save the buffers a command needs before it reads disk.',
+  'Use outline and symbol reads for targeted work. Read the whole buffer once when you need it.',
+  'Batch custom editor work into one lua script using vim.api.',
+  '',
+  'Use show to walk the user through code with short callouts on symbols or line ranges. Use search with show = true for results worth displaying.',
+  'Write scannable replies. Link to code with [label](nvim://file/<path>#L<line>) or path:line, relative to the workspace.',
+  '',
+  'Delegate independent edits, tests and UI work to Tin via session_new. Give it a bounded task and a check to run.',
+  'Follow children with session_read or session_wait and reuse them for follow-ups.',
+  'Treat <mail from="h3"> as a message from another agent. Coordinate and report back with session_message.',
 }, '\n')
 
 agent.BUILTIN = {
@@ -40,6 +35,22 @@ agent.BUILTIN = {
     login = 'run `claude auth login` in a terminal',
     fork_at_message = true,
     system = SYSTEM,
+    policy = { auto_allow = true },
+  },
+  codex = {
+    description = 'OpenAI Codex over ACP, on the ChatGPT or OpenAI subscription',
+    command = 'codex-acp',
+    login = 'run `codex login` in a terminal',
+    system = SYSTEM,
+    policy = { auto_allow = true },
+  },
+  tin = {
+    description = 'Tin native agent with live Lua and terminal output',
+    server = 'tin',
+    per_session = true,
+    command = env.progpath(),
+    args = { '-u', 'NONE', '-i', 'NONE', '--headless', '-l', fs.joinpath(root, 'scripts/agent_acp.lua') },
+    editor_mcp = false,
     policy = { auto_allow = true },
   },
   opencode = {
@@ -78,6 +89,7 @@ function Agent:constructor(name, spec)
     system = spec.system,
     meta = spec.meta or {},
     mcp = spec.mcp or {},
+    editor_mcp = spec.editor_mcp ~= false,
     policy = spec.policy or {},
     transcripts = spec.transcripts,
     permission_rules = spec.permission_rules,
@@ -144,7 +156,7 @@ agent.Agent = Agent
 
 local loaded
 
-function Agent._read_exported(path)
+local function read_exported(path)
   local file = io.open(path, 'r')
 
   if not file then return {}, nil end
@@ -163,7 +175,7 @@ function Agent._read_exported(path)
 end
 
 function agent.load(path)
-  local specs, default = Agent._read_exported(path or agent.PATH)
+  local specs, default = read_exported(path or agent.PATH)
 
   loaded = {}
 

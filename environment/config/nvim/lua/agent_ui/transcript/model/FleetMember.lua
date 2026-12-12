@@ -1,6 +1,7 @@
 local compact = require('compact')
 local dataclass = require('core.dataclass')
 local events = require('agent_ui.types.events')
+local terminals = require('agent_ui.transcript.model.terminals')
 local tool_label = require('agent_ui.transcript.model.tool_label')
 
 local K = events.KIND
@@ -16,6 +17,7 @@ local FleetMember = dataclass.define('FleetMember', {
   agent = STRING,
   model = STRING,
   tool = STRING,
+  preview = STRING,
   result = STRING,
   reply = STRING,
   error = STRING,
@@ -66,6 +68,11 @@ local function scan(history)
         end
 
         if event.input then state.input = vim.tbl_extend('keep', state.input, event.input) end
+
+        if event.terminals then
+          state.terminal_updates = state.terminal_updates or {}
+          state.terminal_updates[#state.terminal_updates + 1] = event.terminals
+        end
       end
     end
   end
@@ -73,14 +80,35 @@ local function scan(history)
   return found
 end
 
-local function open_tool(found, dir)
+local function terminal_preview(history, id, groups)
+  if not groups then return nil end
+
+  local updates = {}
+
+  for i = #groups, 1, -1 do
+    vim.list_extend(updates, groups[i])
+  end
+
+  local terminal = terminals.of(history, id, updates)
+  local lines = terminal:render()
+
+  for i = #(lines or {}), 1, -1 do
+    local line = vim.trim(lines[i])
+
+    if line ~= '' then return compact.line(line, FleetMember.RESULT_WIDTH) end
+  end
+end
+
+local function open_tool(found, history, dir)
   for i = #found.order, 1, -1 do
-    local state = found.tools[found.order[i]]
+    local id = found.order[i]
+    local state = found.tools[id]
 
     if not events.TOOL_FINISHED[state.status] then
-      local name, argument = tool_label.label(state, found.order[i], dir)
+      local name, argument = tool_label.label(state, id, dir)
+      local label = argument and (name .. ' ' .. argument) or name
 
-      return argument and (name .. ' ' .. argument) or name
+      return label, terminal_preview(history, id, state.terminal_updates)
     end
   end
 end
@@ -142,12 +170,21 @@ function FleetMember.of(session)
   local waiting = state == STATE.waiting and session:waiting()[1] or nil
   local reply = settled and reply_of(session, found) or nil
 
+  local tool, preview
+
+  if not settled then
+    tool, preview = open_tool(found, history, session.dir)
+
+    if not tool and state == STATE.working then preview = result_of(reply_of(session, found)) end
+  end
+
   local member = {
     key = session.key,
     state = state,
     agent = session.agent and session.agent.name or nil,
     model = model_of(session),
-    tool = not settled and open_tool(found, session.dir) or nil,
+    tool = tool,
+    preview = preview,
     result = result_of(reply),
     reply = reply,
     error = state == STATE.failed and error_of(session, found) or nil,
@@ -160,6 +197,7 @@ function FleetMember.of(session)
   member.digest = table.concat({
     member.state,
     tostring(member.tool),
+    tostring(member.preview),
     tostring(member.result),
     tostring(member.error),
     tostring(member.ask),

@@ -1,4 +1,4 @@
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
+local jsonrpc = require('acp.jsonrpc')
 
 local fake_agent = {}
 

@@ -83,7 +83,7 @@ function Subagents:_on_event(child, event)
 
   if event.kind == events.KIND.delegation then
     child.tool = event.message or child.tool
-    return session:_notify({ kind = events.KIND.subagent })
+    return session:notify({ kind = events.KIND.subagent })
   end
 
   if event.kind == events.KIND.message then child.summary = event.text end
@@ -93,7 +93,7 @@ function Subagents:_on_event(child, event)
   event.parent = event.parent or child.tool
   child.tool = child.tool or event.parent
 
-  session:_handle(event)
+  session:handle(event)
 end
 
 function Subagents:summary(now)

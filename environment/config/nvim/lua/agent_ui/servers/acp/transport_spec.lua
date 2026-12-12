@@ -42,6 +42,61 @@ describe('agent_ui.servers.acp.transport:', function()
     eq({ 1, 2, 3 }, received({ '{"id":1}\n\n{"id":2}\nnot json\n{"id":3}\n' }))
   end)
 
+  it('coalesces a stream burst without moving text across tool updates or the prompt reply', function()
+    local messages = {}
+    local proc = transport.process({ 'agent' })
+    proc:on_message(function(message)
+      messages[#messages + 1] = message
+    end)
+
+    local function frame(method, params, id)
+      return vim.json.encode({ jsonrpc = '2.0', method = method, params = params, id = id }) .. '\n'
+    end
+
+    local function chunk(session, id, text, kind, meta)
+      return frame('session/update', {
+        sessionId = session,
+        update = {
+          sessionUpdate = kind or 'agent_message_chunk',
+          messageId = id,
+          content = { type = 'text', text = text },
+          _meta = meta,
+        },
+      })
+    end
+
+    local parts = {}
+    for i = 1, 1000 do
+      local piece = tostring(i) .. ' '
+      parts[i] = piece
+      stdout(nil, chunk('s1', 'm1', piece))
+    end
+    assert.is_true(vim.wait(500, function()
+      return #messages > 0
+    end, 5))
+    eq(1, #messages)
+    eq(table.concat(parts), messages[1].params.update.content.text)
+
+    stdout(nil, chunk('s1', 'm1', 'a') .. chunk('s1', 'm1', 'b'))
+    stdout(nil, frame('session/update', { sessionId = 's1', update = { sessionUpdate = 'tool_call' } }))
+    stdout(nil, chunk('s1', 'm1', 'c') .. chunk('s1', 'm2', 'd'))
+    stdout(nil, chunk('s2', 'm2', 'e') .. chunk('s2', 'm2', 'thought', 'agent_thought_chunk'))
+    stdout(nil, chunk('s2', 'm2', 'other thought', 'agent_thought_chunk', { source = 'subagent' }))
+    stdout(nil, '{"jsonrpc":"2.0","id":7,"result":{"stopReason":"end_turn"}}\n')
+
+    assert.is_true(vim.wait(500, function()
+      return messages[#messages].id == 7
+    end, 5))
+    local order = {}
+    for i = 2, #messages do
+      local message = messages[i]
+      local update = message.params and message.params.update
+      order[#order + 1] = update and (update.content and update.content.text or update.sessionUpdate) or message.id
+    end
+    eq({ 'ab', 'tool_call', 'c', 'd', 'e', 'thought', 'other thought', 7 }, order)
+    eq({ source = 'subagent' }, messages[#messages - 1].params.update._meta)
+  end)
+
   it('joins a message split across chunks and keeps a partial line for the next', function()
     eq({ 1, 2 }, received({ '{"i', 'd":1}\n{"id"', ':2}', '\n{"id":3' }))
   end)

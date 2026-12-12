@@ -29,19 +29,19 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
         return file
       end,
     })
-    session:_emit(events.prompt('edit it'))
-    session:_emit(events.new({
+    session:emit(events.prompt('edit it'))
+    session:emit(events.new({
       kind = events.KIND.tool_call,
       id = 'e',
       name = 'Edit',
       status = 'completed',
       diffs = { { path = '/a.lua', old = 'local x = 1', new = 'local x = 2' } },
     }))
-    session:_emit(events.stop('end_turn'))
-    session:_emit(events.prompt('after'))
+    session:emit(events.stop('end_turn'))
+    session:emit(events.prompt('after'))
 
     for i = 1, 30 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -77,23 +77,23 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     local view
 
     local function tool(id, name, status)
-      session:_emit(events.new({ kind = events.KIND.tool_call, id = id, name = name, status = status }))
+      session:emit(events.new({ kind = events.KIND.tool_call, id = id, name = name, status = status }))
     end
 
     before_each(function()
-      session:_emit(events.prompt('first'))
+      session:emit(events.prompt('first'))
       tool('a', 'Read', 'completed')
-      session:_emit(events.new({
+      session:emit(events.new({
         kind = events.KIND.tool_call,
         id = 'b',
         name = 'Bash',
         status = 'failed',
         output = table.concat(vim.tbl_map(tostring, vim.fn.range(1, 80)), '\n'),
       }))
-      session:_emit(events.stop('end_turn'))
-      session:_emit(events.prompt('second'))
+      session:emit(events.stop('end_turn'))
+      session:emit(events.prompt('second'))
       tool('c', 'Read', 'completed')
-      session:_emit(events.stop('end_turn'))
+      session:emit(events.stop('end_turn'))
 
       view = TranscriptView(session):mount()
       view:show_in(require('core.editor.Window').get_current())
@@ -148,7 +148,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     describe('while following the stream', function()
       local function stream(from, to, lines)
         for i = from, to do
-          session:_emit(events.new({
+          session:emit(events.new({
             kind = events.KIND.tool_call,
             id = 's' .. i,
             name = 'Bash',
@@ -176,10 +176,10 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
         end
 
         local function running(fn)
-          session:_to('running')
+          session:transition('running')
           fn()
           vim.wait(400)
-          session:_to('idle')
+          session:transition('idle')
         end
 
         local function small(from, to)
@@ -235,16 +235,16 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
           local placed = row()
 
           running(function()
-            session:_emit(events.new({ kind = events.KIND.thought, text = 'thinking it over' }))
+            session:emit(events.new({ kind = events.KIND.thought, text = 'thinking it over' }))
             vim.wait(60)
-            session:_emit(events.new({ kind = events.KIND.message, text = 'a reply' }))
+            session:emit(events.new({ kind = events.KIND.message, text = 'a reply' }))
             vim.wait(60)
-            session:_emit(events.new({
+            session:emit(events.new({
               kind = events.KIND.plan,
               entries = { { content = 'one', status = 'pending' } },
             }))
             vim.wait(60)
-            session:_emit(events.new({ kind = events.KIND.tool_update, id = 's1', status = 'completed' }))
+            session:emit(events.new({ kind = events.KIND.tool_update, id = 's1', status = 'completed' }))
           end)
 
           eq(placed, row())
@@ -330,7 +330,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
       end)
 
       it('keeps the end in view when the plan panel is shown and hidden', function()
-        session:_emit(events.new({
+        session:emit(events.new({
           kind = events.KIND.plan,
           entries = { { content = 'one', status = 'pending' }, { content = 'two', status = 'pending' } },
         }))
@@ -419,8 +419,8 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
     it('draws the rows a sync brings into view before the next redraw', function()
       for i = 1, 80 do
-        session:_emit(events.prompt('ask ' .. i))
-        session:_emit(events.new({ kind = events.KIND.message, text = 'reply **' .. i .. '**' }))
+        session:emit(events.prompt('ask ' .. i))
+        session:emit(events.new({ kind = events.KIND.message, text = 'reply **' .. i .. '**' }))
       end
 
       local view = TranscriptView(session):mount()
@@ -447,7 +447,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
       local output = table.concat(vim.tbl_map(tostring, vim.fn.range(1, 12)), '\n')
 
       local function child(i)
-        session:_emit(events.new({
+        session:emit(events.new({
           kind = events.KIND.tool_call,
           id = 'c' .. i,
           parent = 't',
@@ -457,8 +457,8 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
         }))
       end
 
-      session:_emit(events.prompt('go'))
-      session:_emit(events.new({ kind = events.KIND.tool_call, id = 't', name = 'Agent', status = 'completed' }))
+      session:emit(events.prompt('go'))
+      session:emit(events.new({ kind = events.KIND.tool_call, id = 't', name = 'Agent', status = 'completed' }))
 
       for i = 1, 5 do
         child(i)
@@ -523,7 +523,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
   end)
 
   it('creates a listed, unmodifiable agent_ui buffer that renders on mount', function()
-    session:_emit(events.prompt('hi'))
+    session:emit(events.prompt('hi'))
 
     local view = TranscriptView(session):mount()
 
@@ -550,7 +550,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('opens empty rows under the newest line only once the stream reaches the bottom of the window', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -573,7 +573,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     assert.is_true(initial >= margin)
 
     for i = 1, 20 do
-      session:_emit(events.new({ kind = events.KIND.message, text = 'line ' .. i .. '\n\n' }))
+      session:emit(events.new({ kind = events.KIND.message, text = 'line ' .. i .. '\n\n' }))
     end
 
     view:render()
@@ -582,7 +582,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
     local top = vim.fn.line('w0', win)
 
-    session:_emit(events.new({ kind = events.KIND.message, text = 'one more\n\n' }))
+    session:emit(events.new({ kind = events.KIND.message, text = 'one more\n\n' }))
     view:render()
     assert.is_true(room() >= 0)
     assert.is_true(room() >= margin - 3 or vim.fn.line('w0', win) == top)
@@ -591,7 +591,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('lands on the end when shown, decorating only around there', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -617,9 +617,9 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('shows a finished session from the end', function()
     for i = 1, 40 do
-      session:_emit(events.prompt('turn ' .. i))
-      session:_emit(events.new({ kind = 'message', text = 'answer ' .. i .. '\n\nmore ' .. i }))
-      session:_emit(events.new({ kind = 'stop', reason = 'end_turn' }))
+      session:emit(events.prompt('turn ' .. i))
+      session:emit(events.new({ kind = 'message', text = 'answer ' .. i .. '\n\nmore ' .. i }))
+      session:emit(events.new({ kind = 'stop', reason = 'end_turn' }))
     end
 
     local view = TranscriptView(session):mount()
@@ -633,8 +633,8 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('lands on the end again when a stored session finishes loading', function()
     for i = 1, 40 do
-      session:_emit(events.prompt('turn ' .. i))
-      session:_emit(events.new({ kind = 'message', text = 'answer ' .. i .. '\n\nmore ' .. i }))
+      session:emit(events.prompt('turn ' .. i))
+      session:emit(events.new({ kind = 'message', text = 'answer ' .. i .. '\n\nmore ' .. i }))
     end
 
     local view = TranscriptView(session):mount()
@@ -642,7 +642,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
     view:show_in(require('core.editor.Window').get_current())
     vim.cmd('normal! gg')
-    session:_notify({ kind = events.NOTICE.loaded })
+    session:notify({ kind = events.NOTICE.loaded })
     view:render()
     eq(vim.api.nvim_buf_line_count(view.bufnr), vim.api.nvim_win_get_cursor(win)[1])
     view:dispose()
@@ -650,7 +650,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('follows a prompt sent from here to the end, then keeps the reply in view', function()
     for i = 1, 30 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -663,13 +663,13 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
     eq(vim.api.nvim_buf_line_count(view.bufnr), vim.api.nvim_win_get_cursor(win)[1])
 
-    session:_emit(events.prompt('next'))
+    session:emit(events.prompt('next'))
     view:render()
 
     eq(vim.api.nvim_buf_line_count(view.bufnr), vim.api.nvim_win_get_cursor(win)[1])
     assert.is_true(sticky_bottom.at_end(Window(win)))
 
-    session:_emit(events.new({ kind = 'message', text = 'one\n\ntwo\n\nthree' }))
+    session:emit(events.new({ kind = 'message', text = 'one\n\ntwo\n\nthree' }))
     view:render()
 
     eq(vim.api.nvim_buf_line_count(view.bufnr), vim.api.nvim_win_get_cursor(win)[1])
@@ -679,7 +679,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('keeps the window still while a thought streams into its hidden body', function()
     for i = 1, 30 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -690,7 +690,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     view:show_in(w)
     session.state = 'running'
 
-    session:_emit(events.new({ kind = 'thought', text = 'one\ntwo\nthree\nfour' }))
+    session:emit(events.new({ kind = 'thought', text = 'one\ntwo\nthree\nfour' }))
     view:render()
 
     local top = vim.fn.line('w0', win)
@@ -701,7 +701,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     local shown = height()
 
     for i = 1, 20 do
-      session:_emit(events.new({ kind = 'thought', text = string.rep('\n\nmore thinking ' .. i, 2) }))
+      session:emit(events.new({ kind = 'thought', text = string.rep('\n\nmore thinking ' .. i, 2) }))
       view:render()
       eq(top, vim.fn.line('w0', win))
     end
@@ -712,7 +712,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('expands a thought from any of its rows, and collapses it back to the header', function()
     for i = 1, 10 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -720,7 +720,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     local Window = require('core.editor.Window')
 
     view:show_in(Window(win))
-    session:_emit(events.new({ kind = 'thought', text = 'one\ntwo\nthree\nfour\nfive' }))
+    session:emit(events.new({ kind = 'thought', text = 'one\ntwo\nthree\nfour\nfive' }))
     view:render()
 
     local thought
@@ -743,7 +743,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('scrolls the reply up as it grows past the window, keeping the end in view', function()
     for i = 1, 30 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -752,13 +752,13 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     local sticky_bottom = require('agent_ui.transcript.view.sticky_bottom')
 
     view:show_in(Window.get_current())
-    session:_emit(events.prompt('next'))
+    session:emit(events.prompt('next'))
     view:render()
 
     local top = vim.fn.line('w0', win)
     local height = vim.api.nvim_win_get_height(win)
 
-    session:_emit(events.new({ kind = 'message', text = string.rep('\n\nmore', height) }))
+    session:emit(events.new({ kind = 'message', text = string.rep('\n\nmore', height) }))
     view:render()
 
     assert.is_true(vim.fn.line('w0', win) > top)
@@ -769,7 +769,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('leaves a scrolled-up window alone when a prompt arrives, and follows again when it lands', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -778,14 +778,14 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
     view:show_in(Window.get_current())
     vim.cmd('normal! gg')
-    session:_emit(events.prompt('next'))
-    session:_emit(events.new({ kind = 'message', text = 'reply' }))
+    session:emit(events.prompt('next'))
+    session:emit(events.new({ kind = 'message', text = 'reply' }))
     view:render()
     eq(1, vim.fn.line('w0', win))
     eq(1, vim.api.nvim_win_get_cursor(win)[1])
 
     view:land(Window.get_current())
-    session:_emit(events.new({ kind = 'message', text = string.rep('\n\nmore', vim.api.nvim_win_get_height(win)) }))
+    session:emit(events.new({ kind = 'message', text = string.rep('\n\nmore', vim.api.nvim_win_get_height(win)) }))
     view:render()
     eq(true, require('agent_ui.transcript.view.sticky_bottom').at_end(Window(win)))
     view:dispose()
@@ -793,7 +793,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('follows the stream that ran while hidden when it was left at the end', function()
     for i = 1, 30 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -801,7 +801,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
     view:show_in(require('core.editor.Window').get_current())
     vim.cmd('enew')
-    session:_emit(events.new({ kind = 'message', text = string.rep('\n\nmore', 80) }))
+    session:emit(events.new({ kind = 'message', text = string.rep('\n\nmore', 80) }))
     view:render()
     vim.api.nvim_win_set_buf(win, view.bufnr)
     eq(vim.api.nvim_buf_line_count(view.bufnr), vim.api.nvim_win_get_cursor(win)[1])
@@ -811,7 +811,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('leaves a window alone when it was left scrolled away from the end', function()
     for i = 1, 30 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -820,7 +820,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     view:show_in(require('core.editor.Window').get_current())
     vim.cmd('normal! gg')
     vim.cmd('enew')
-    session:_emit(events.new({ kind = 'message', text = 'later' }))
+    session:emit(events.new({ kind = 'message', text = 'later' }))
     view:render()
     vim.api.nvim_win_set_buf(win, view.bufnr)
     eq(1, vim.api.nvim_win_get_cursor(win)[1])
@@ -829,7 +829,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('does not pull a window back down once it has scrolled away from the end', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -844,7 +844,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
     local top = vim.fn.line('w0', win)
 
-    session:_emit(events.new({ kind = 'message', text = 'more' }))
+    session:emit(events.new({ kind = 'message', text = 'more' }))
     view:render()
     eq(top, vim.fn.line('w0', win))
     view:dispose()
@@ -852,7 +852,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('does not move a window when no text arrives', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -877,7 +877,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('takes the stream back up when the end is scrolled back into view', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -893,7 +893,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     vim.cmd('normal! G')
     vim.cmd('normal! ' .. (sticky_bottom.margin(Window(win)) + 1) .. '\5')
 
-    session:_emit(events.new({ kind = 'message', text = 'more' }))
+    session:emit(events.new({ kind = 'message', text = 'more' }))
     view:render()
 
     eq(true, view.following:follows(Window(win)))
@@ -903,7 +903,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('takes the stream back up when the end is scrolled back to the bottom', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -918,7 +918,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
     vim.cmd('normal! G')
 
-    session:_emit(events.new({ kind = 'message', text = 'more' }))
+    session:emit(events.new({ kind = 'message', text = 'more' }))
     view:render()
 
     eq(true, view.following:follows(Window(win)))
@@ -928,7 +928,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('leaves a window scrolled up alone while the newest line is still in view', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -944,7 +944,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
     eq(true, sticky_bottom.at_end(Window(win)))
 
-    session:_emit(events.new({ kind = 'message', text = 'more' }))
+    session:emit(events.new({ kind = 'message', text = 'more' }))
     view:render()
 
     eq(scrolled, vim.fn.line('w0', win))
@@ -954,7 +954,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('notices the window being scrolled, without waiting for an event', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -971,7 +971,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
       return not view.following:follows(Window(win))
     end))
 
-    session:_emit(events.new({ kind = 'message', text = 'more' }))
+    session:emit(events.new({ kind = 'message', text = 'more' }))
     view:render()
 
     eq(top, vim.fn.line('w0', win))
@@ -980,7 +980,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('places the end again after decorating it on landing, so nothing shifts afterwards', function()
     for i = 1, 100 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -1028,7 +1028,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     local before = vim.api.nvim_buf_line_count(view.bufnr)
 
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     view:render()
@@ -1036,7 +1036,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     eq(1, vim.fn.line('w0', win))
 
     session.state = 'idle'
-    session:_notify({ kind = events.NOTICE.loaded })
+    session:notify({ kind = events.NOTICE.loaded })
     view:render()
     assert.is_true(vim.api.nvim_buf_line_count(view.bufnr) > before)
     eq(vim.api.nvim_buf_line_count(view.bufnr), vim.api.nvim_win_get_cursor(win)[1])
@@ -1045,7 +1045,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('lands on the end in a window that has never shown it', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -1063,7 +1063,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('follows the stream in a second window that came to show it without BufWinEnter', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -1095,7 +1095,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
     local top = top_text()
 
-    session:_emit(events.new({ kind = 'message', text = string.rep('more rows\n\n', 30) }))
+    session:emit(events.new({ kind = 'message', text = string.rep('more rows\n\n', 30) }))
     view:render()
 
     eq(top, top_text())
@@ -1105,7 +1105,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('puts the end back in view when rows grow under a window that follows it', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -1130,7 +1130,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('keeps the end in view when the window shrinks', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -1147,7 +1147,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('opens a split below into the empty rows without moving the text', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local composer = require('agent_ui.composer')
@@ -1187,7 +1187,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('moves the text by only the rows a taller split takes beyond the empty ones', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local composer = require('agent_ui.composer')
@@ -1231,7 +1231,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
     composer:set('height', 4)
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -1259,7 +1259,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('shows that a stored session is reloading, without redrawing what is already there', function()
     for i = 1, 10 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -1288,7 +1288,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('leaves a window alone that was scrolled away when it was left, however it was left', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -1308,7 +1308,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
 
   it('does not put the end back for a window the user scrolled away', function()
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -1359,7 +1359,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     settings:set('live_turns', 2)
 
     for i = 1, 5 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = TranscriptView(session):mount()
@@ -1384,7 +1384,7 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
     end
 
     for i = 1, 5 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     eq(true, view.scheduled)
@@ -1407,13 +1407,13 @@ describe('agent_ui.transcript.view.TranscriptView:', function()
       return render(...)
     end
 
-    session:_emit(events.prompt('one'))
+    session:emit(events.prompt('one'))
     view:render()
     vim.wait(50)
 
     eq(1, renders)
 
-    session:_emit(events.prompt('two'))
+    session:emit(events.prompt('two'))
     view:dispose()
     vim.wait(50)
 

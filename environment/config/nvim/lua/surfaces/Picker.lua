@@ -164,7 +164,7 @@ function Picker:open()
   })
 
   self._view = View()
-  self._view:_render({ component = self._search, mode = 'popup' })
+  self._view:render({ component = self._search, mode = 'popup' })
 
   if not self._opts.on_select then
     for key, how in pairs({ ['<C-v>'] = 'vsplit', ['<C-s>'] = 'split', ['<C-t>'] = 'tab' }) do

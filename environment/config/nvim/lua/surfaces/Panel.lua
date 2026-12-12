@@ -37,7 +37,7 @@ function Panel:open()
     win_options = { conceallevel = 2, concealcursor = 'nc', linebreak = true },
   })
   self._view = View()
-  self._view:_render({
+  self._view:render({
     component = self._body,
     mode = 'popup',
     width = self._width,

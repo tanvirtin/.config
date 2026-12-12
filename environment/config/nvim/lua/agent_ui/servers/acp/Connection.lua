@@ -1,10 +1,10 @@
 local Timer = require('core.Timer')
 local Object = require('core.Object')
+local jsonrpc = require('acp.jsonrpc')
 local async = require('agent_ui.async')
 local console = require('core.console')
 local wire = require('acp.terminal.wire')
 local files = require('agent_ui.servers.acp.files')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
 local updates = require('agent_ui.servers.acp.updates')
 local permission = require('agent_ui.types.permission')
 local acp_config = require('agent_ui.servers.acp.config')
@@ -26,7 +26,7 @@ Connection.CANCEL_GRACE_MS = 10000
 
 function Connection:constructor(transport, dir)
   local conn = {
-    _transport = transport,
+    transport = transport,
     dir = dir,
     _next_id = 0,
     _pending = {},
@@ -87,7 +87,7 @@ end
 
 function Connection:_closed(out)
   local reason = Connection.exit_reason(out)
-  local stderr = vim.trim(table.concat(self._transport.stderr or {}))
+  local stderr = vim.trim(table.concat(self.transport.stderr or {}))
 
   if stderr ~= '' then reason = reason .. ': ' .. stderr:sub(-500) end
 
@@ -145,7 +145,7 @@ function Connection:request(method, params)
   self._pending[id] = future
   self._methods[id] = method
   if type(params) == 'table' and params.sessionId then self._scopes[id] = params.sessionId end
-  self._transport:send(jsonrpc.request(id, method, params))
+  self.transport:send(jsonrpc.request(id, method, params))
 
   if method ~= 'session/prompt' then
     local why = string.format('the agent did not answer %s within %d ms', method, self.REQUEST_TIMEOUT_MS)
@@ -156,7 +156,7 @@ function Connection:request(method, params)
 end
 
 function Connection:notify(method, params)
-  if not self.closed then self._transport:send(jsonrpc.notification(method, params)) end
+  if not self.closed then self.transport:send(jsonrpc.notification(method, params)) end
 end
 
 Connection.PERMISSION_METHOD = 'session/request_permission'
@@ -278,9 +278,9 @@ function Connection:_reply(message, ok, result)
   if self.closed then return end
 
   if ok then
-    self._transport:send(jsonrpc.result(message.id, result))
+    self.transport:send(jsonrpc.result(message.id, result))
   else
-    self._transport:send(jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, tostring(result)))
+    self.transport:send(jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, tostring(result)))
   end
 end
 
@@ -289,7 +289,7 @@ function Connection:_refuse(message)
     return self:_reply(message, true, self:_elicitation_reply(elicitation.decline()))
   end
 
-  self._transport:send(
+  self.transport:send(
     jsonrpc.error(message.id, jsonrpc.METHOD_NOT_FOUND, 'not supported by the Neovim client: ' .. message.method)
   )
 end
@@ -308,41 +308,55 @@ function Connection:_settle(message, ok, value, shape)
 end
 
 local CLIENT_REQUESTS = {
-  ['fs/read_text_file'] = function(conn, params)
-    return files.read(params, conn.dir)
-  end,
-  ['fs/write_text_file'] = function(conn, params)
-    return files.write(params, conn.dir)
-  end,
-  ['terminal/create'] = function(conn, params, session_id)
-    local id = conn._terminal_manager:create(params, function(terminal_id, change)
-      change.id = terminal_id
-      conn:_notify_terminal(session_id, change)
-    end)
-
-    conn:_notify_terminal(session_id, conn._terminal_manager:info(id))
-
-    return { terminalId = id }
-  end,
-  ['terminal/output'] = function(conn, params)
-    return conn._terminal_manager:output(params.terminalId)
-  end,
-  ['terminal/wait_for_exit'] = function(conn, params)
-    return conn._terminal_manager:wait(params.terminalId)
-  end,
-  ['terminal/kill'] = function(conn, params)
-    return conn._terminal_manager:kill(params.terminalId)
-  end,
-  ['terminal/release'] = function(conn, params)
-    return conn._terminal_manager:release(params.terminalId)
-  end,
+  ['fs/read_text_file'] = '_read_text_file',
+  ['fs/write_text_file'] = '_write_text_file',
+  ['terminal/create'] = '_terminal_create',
+  ['terminal/output'] = '_terminal_output',
+  ['terminal/wait_for_exit'] = '_terminal_wait',
+  ['terminal/kill'] = '_terminal_kill',
+  ['terminal/release'] = '_terminal_release',
 }
+
+function Connection:_read_text_file(params)
+  return files.read(params, self.dir)
+end
+
+function Connection:_write_text_file(params)
+  return files.write(params, self.dir)
+end
+
+function Connection:_terminal_create(params, session_id)
+  local id = self._terminal_manager:create(params, function(terminal_id, change)
+    change.id = terminal_id
+    self:_notify_terminal(session_id, change)
+  end)
+
+  self:_notify_terminal(session_id, self._terminal_manager:info(id))
+
+  return { terminalId = id }
+end
+
+function Connection:_terminal_output(params)
+  return self._terminal_manager:output(params.terminalId)
+end
+
+function Connection:_terminal_wait(params)
+  return self._terminal_manager:wait(params.terminalId)
+end
+
+function Connection:_terminal_kill(params)
+  return self._terminal_manager:kill(params.terminalId)
+end
+
+function Connection:_terminal_release(params)
+  return self._terminal_manager:release(params.terminalId)
+end
 
 function Connection:_on_request(message)
   local params = message.params or {}
   local session_id = params.sessionId or self._scopes[params.requestId]
   local listener = session_id and self._listeners[session_id]
-  local client_request = CLIENT_REQUESTS[message.method]
+  local client_request = CLIENT_REQUESTS[message.method] and self[CLIENT_REQUESTS[message.method]]
 
   if client_request then
     local ok, result = pcall(client_request, self, params, session_id)
@@ -579,7 +593,7 @@ function Connection:resume_session(session_id, opts)
 end
 
 function Connection:list_sessions(cwd)
-  local sessions, cursor, seen = {}, nil, {}
+  local sessions, cursor, seen_cursors, seen_sessions = {}, nil, {}, {}
 
   repeat
     local result, err = async.await(self:request('session/list', { cwd = cwd, cursor = cursor }))
@@ -590,15 +604,18 @@ function Connection:list_sessions(cwd)
     local page = result.sessions or {}
 
     for _, entry in ipairs(page) do
-      if type(entry) == 'table' and type(entry.sessionId) == 'string' then
+      local id = type(entry) == 'table' and entry.sessionId
+
+      if type(id) == 'string' and not seen_sessions[id] then
+        seen_sessions[id] = true
         sessions[#sessions + 1] = acp_config.stored(entry)
       end
     end
 
-    seen[cursor or ''] = true
+    seen_cursors[cursor or ''] = true
     cursor = result.nextCursor
 
-    if #page == 0 or (cursor and seen[cursor]) then cursor = nil end
+    if #page == 0 or (cursor and seen_cursors[cursor]) then cursor = nil end
   until not cursor
 
   return sessions
@@ -738,7 +755,7 @@ end
 function Connection:close()
   self.closed = true
   self._terminal_manager:close()
-  self._transport:close()
+  self.transport:close()
 end
 
 return Connection

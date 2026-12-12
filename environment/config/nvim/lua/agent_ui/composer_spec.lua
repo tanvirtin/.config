@@ -4,7 +4,7 @@ local actions = require('agent_ui.ui.actions')
 local ComposerView = require('agent_ui.composer.View')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 local hub = require('agent_ui.session.hub')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
+local jsonrpc = require('acp.jsonrpc')
 local transcript = require('agent_ui.transcript.view')
 local display = require('agent_ui.ui.display')
 
@@ -401,7 +401,7 @@ describe('agent_ui.composer:', function()
     local events = require('agent_ui.types.events')
 
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local view = transcript.view_of(session)
@@ -432,8 +432,8 @@ describe('agent_ui.composer:', function()
 
       settings:assign({ hints = hint })
       for i = 1, 60 do
-        session:_emit(events.prompt('turn ' .. i))
-        session:_emit(events.new({ kind = events.KIND.message, text = 'reply ' .. i }))
+        session:emit(events.prompt('turn ' .. i))
+        session:emit(events.new({ kind = events.KIND.message, text = 'reply ' .. i }))
       end
 
       local view = transcript.view_of(session)
@@ -454,7 +454,7 @@ describe('agent_ui.composer:', function()
       vim.wait(300)
 
       for i = 1, 40 do
-        session:_emit(events.new({ kind = events.KIND.message, text = 'streamed line ' .. i .. '\n\n' }))
+        session:emit(events.new({ kind = events.KIND.message, text = 'streamed line ' .. i .. '\n\n' }))
         vim.wait(40)
       end
       vim.wait(300)
@@ -471,8 +471,8 @@ describe('agent_ui.composer:', function()
     local events = require('agent_ui.types.events')
 
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
-      session:_emit(events.new({ kind = events.KIND.message, text = 'reply ' .. i }))
+      session:emit(events.prompt('turn ' .. i))
+      session:emit(events.new({ kind = events.KIND.message, text = 'reply ' .. i }))
     end
 
     local view = transcript.view_of(session)
@@ -492,7 +492,7 @@ describe('agent_ui.composer:', function()
     vim.wait(300)
 
     for i = 1, 40 do
-      session:_emit(events.new({ kind = events.KIND.message, text = 'streamed line ' .. i .. '\n\n' }))
+      session:emit(events.new({ kind = events.KIND.message, text = 'streamed line ' .. i .. '\n\n' }))
       vim.wait(40)
     end
     vim.wait(300)
@@ -507,8 +507,8 @@ describe('agent_ui.composer:', function()
     local events = require('agent_ui.types.events')
 
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
-      session:_emit(events.new({ kind = events.KIND.message, text = 'reply ' .. i }))
+      session:emit(events.prompt('turn ' .. i))
+      session:emit(events.new({ kind = events.KIND.message, text = 'reply ' .. i }))
     end
 
     local view = transcript.view_of(session)
@@ -519,7 +519,7 @@ describe('agent_ui.composer:', function()
     vim.wait(100)
 
     local function tool(i)
-      session:_emit(events.new({
+      session:emit(events.new({
         kind = events.KIND.tool_call,
         id = 't' .. i,
         name = 'Bash',
@@ -550,14 +550,14 @@ describe('agent_ui.composer:', function()
 
     local function reply_lines()
       for i = 1, 60 do
-        session:_emit(events.prompt('turn ' .. i))
-        session:_emit(events.new({ kind = events.KIND.message, text = 'reply ' .. i }))
+        session:emit(events.prompt('turn ' .. i))
+        session:emit(events.new({ kind = events.KIND.message, text = 'reply ' .. i }))
       end
     end
 
     local function stream(from, to)
       for i = from, to do
-        session:_emit(events.new({ kind = events.KIND.message, text = 'streamed ' .. i .. '\n\n' }))
+        session:emit(events.new({ kind = events.KIND.message, text = 'streamed ' .. i .. '\n\n' }))
         vim.wait(30)
       end
     end
@@ -645,8 +645,8 @@ describe('agent_ui.composer:', function()
 
     it('keeps following the reply when the composer closes over a wrapped, folded transcript', function()
       for i = 1, 40 do
-        session:_emit(events.prompt('turn ' .. i))
-        session:_emit(events.new({ kind = events.KIND.message, text = string.rep('word ', 60) }))
+        session:emit(events.prompt('turn ' .. i))
+        session:emit(events.new({ kind = events.KIND.message, text = string.rep('word ', 60) }))
       end
 
       local view = transcript.view_of(session)
@@ -657,7 +657,7 @@ describe('agent_ui.composer:', function()
       send('go', 1)
 
       for i = 1, 6 do
-        session:_emit(events.new({
+        session:emit(events.new({
           kind = events.KIND.tool_call,
           id = 'w' .. i,
           name = 'Bash',

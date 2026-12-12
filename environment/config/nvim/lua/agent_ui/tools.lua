@@ -21,6 +21,7 @@ session_tools.WAIT = { default_ms = 120000, max_ms = 600000, retry_ms = 500, hol
 session_tools.TURN_BREAK = '\n\n---\n\n'
 
 local prompting = {}
+local show_opener
 
 local function fail(message)
   error(message, 0)
@@ -105,14 +106,18 @@ local function session_new(args, ctx)
 
   local task = hub.start({ dir = scope(ctx), agent = args.agent, model = args.model, parent = ctx.caller })
 
+  local show = args.show and show_opener and show_opener() or nil
+
   if args.prompt then prompting[task.key] = true end
 
   task:on_complete(function(err, session)
     prompting[task.key] = nil
 
-    if err or not args.prompt then return end
+    if err or not session then return end
 
-    pcall(prompt, session, args.prompt)
+    if show then show(session) end
+
+    if args.prompt then pcall(prompt, session, args.prompt) end
   end)
 
   return { session = task.key, state = 'starting' }
@@ -227,7 +232,7 @@ local function settled(key, ctx, waiting)
   if member.state == FleetMember.STATE.working or member.state == FleetMember.STATE.queued then return nil end
 
   return {
-    _session = session,
+    session_object = session,
     session = key,
     state = member.state,
     model = member.model,
@@ -271,8 +276,8 @@ local function session_wait(args, ctx)
   if caller then caller.awaiting_until = nil end
 
   for _, done in ipairs(ready) do
-    mark_read(done._session, ctx.caller)
-    done._session = nil
+    mark_read(done.session_object, ctx.caller)
+    done.session_object = nil
   end
 
   return {
@@ -309,12 +314,15 @@ session_tools.TOOLS = {
   {
     name = 'session_new',
     risk = 'exec',
-    summary = 'Start another agent session in this directory, as your child, optionally with a first prompt. It runs in the background, in a buffer of its own the user can open from the session selector; returns its key at once. Follow it with session_read.',
+    summary = 'Start a child in this directory and return its key immediately. Optionally send a first prompt or use show = true to open its live transcript beside the current window. Follow it with session_read.',
     params = {
       { name = 'prompt', type = schema.str(), optional = true },
+      { name = 'show', type = schema.bool(), optional = true },
       {
         name = 'agent',
-        type = schema.str({ description = 'Agent name (default: the configured one).' }),
+        type = schema.str({
+          description = 'Agent name. Child sessions default to Tin. Set an agent explicitly when the task needs another worker.',
+        }),
         optional = true,
       },
       {
@@ -395,6 +403,10 @@ session_tools.TOOLS = {
     fn = session_close,
   },
 }
+
+function session_tools.on_show(opener)
+  show_opener = opener
+end
 
 function session_tools.register(anchor)
   tools.register('session', session_tools.TOOLS)

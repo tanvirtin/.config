@@ -257,7 +257,7 @@ function Canvas:_show()
     focus = false,
   })
   self._view = View()
-  self._view:_render({ component = self._body, mode = 'popup', width = width, height = height })
+  self._view:render({ component = self._body, mode = 'popup', width = width, height = height })
 
   for _, key in ipairs({ 'q', '<Esc>' }) do
     self._body:set_keymap('n', key, function()

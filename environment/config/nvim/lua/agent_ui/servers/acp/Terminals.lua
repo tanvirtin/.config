@@ -102,6 +102,7 @@ function Terminals:create(params, notify)
   local job, why = pty.start(command, {
     cwd = params.cwd,
     env = next(env) and env or nil,
+    clear_env = params.clearEnv,
     on_output = function(chunk)
       terminal:append(chunk)
       if terminal.notify then pcall(terminal.notify, id, { chunk = chunk }) end
@@ -174,7 +175,7 @@ function Terminals:wait(id)
     end
   end
 
-  function waiter:_finish(result)
+  function waiter:finish(result)
     if self.done then return end
 
     self.done = true
@@ -189,11 +190,11 @@ function Terminals:wait(id)
   end
 
   function waiter:cancel()
-    self:_finish(vim.empty_dict())
+    self:finish(vim.empty_dict())
   end
 
   terminal.waiters[#terminal.waiters + 1] = function(status)
-    waiter:_finish(status)
+    waiter:finish(status)
   end
 
   return waiter

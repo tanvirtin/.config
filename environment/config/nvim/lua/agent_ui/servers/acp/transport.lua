@@ -1,13 +1,43 @@
 local Timer = require('core.Timer')
+local jsonrpc = require('acp.jsonrpc')
 local console = require('core.console')
 local process = require('core.system.process')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
 
 local transport = {}
 
 transport.CLOSE_TIMEOUT_MS = 1000
 transport.MAX_FRAME_BYTES = 16 * 1024 * 1024
 transport.STDERR_KEEP_BYTES = 8 * 1024
+local TEXT_FRAME_MS = 16
+
+local function text_content(message)
+  if message.id ~= nil or message.method ~= 'session/update' then return nil end
+
+  local params = message.params
+  local update = type(params) == 'table' and params.update
+  if type(update) ~= 'table' then return nil end
+  if update.sessionUpdate ~= 'agent_message_chunk' and update.sessionUpdate ~= 'agent_thought_chunk' then return nil end
+
+  local content = update.content
+  if type(content) == 'table' and content.type == 'text' and type(content.text) == 'string' then return content end
+end
+
+local function same_fields(left, right, except)
+  for key, value in pairs(left) do
+    if key ~= except and not vim.deep_equal(value, right[key]) then return false end
+  end
+  for key in pairs(right) do
+    if key ~= except and left[key] == nil then return false end
+  end
+  return true
+end
+
+local function same_stream(left, right)
+  return same_fields(left, right, 'params')
+    and same_fields(left.params, right.params, 'update')
+    and same_fields(left.params.update, right.params.update, 'content')
+    and same_fields(left.params.update.content, right.params.update.content, 'text')
+end
 
 function transport.process(cmd, opts)
   opts = opts or {}
@@ -16,6 +46,47 @@ function transport.process(cmd, opts)
   local pending, held = {}, 0
   local stderr_held = 0
   local on_message, on_close
+  local messages, timer, scheduled = {}, nil, false
+
+  local function drain()
+    scheduled = false
+    if timer then
+      timer:close()
+      timer = nil
+    end
+
+    local batch = messages
+    messages = {}
+    if not on_message then return end
+
+    for _, entry in ipairs(batch) do
+      if entry.parts then entry.content.text = table.concat(entry.parts) end
+      local ok, err = pcall(on_message, entry.message)
+      if not ok then console.warn('Agent: failed to deliver an ACP message: ' .. tostring(err)) end
+    end
+  end
+
+  local function enqueue(message)
+    local content = text_content(message)
+    local last = messages[#messages]
+    if content and last and last.parts and same_stream(last.message, message) then
+      last.parts[#last.parts + 1] = content.text
+    else
+      messages[#messages + 1] = { message = message, content = content, parts = content and { content.text } }
+    end
+
+    if scheduled then return end
+    if not content then
+      scheduled = true
+      Timer.schedule(drain)
+    elseif not timer then
+      local handle = Timer()
+      timer = handle
+      handle:after(TEXT_FRAME_MS, function()
+        if timer == handle and not scheduled then drain() end
+      end)
+    end
+  end
 
   local function consume(chunk)
     pending[#pending + 1] = chunk
@@ -45,9 +116,7 @@ function transport.process(cmd, opts)
         local ok, message = pcall(jsonrpc.decode, line)
 
         if ok and type(message) == 'table' then
-          Timer.schedule(function()
-            if on_message then on_message(message) end
-          end)
+          enqueue(message)
         else
           console.debug.warn('Agent: dropped a malformed agent frame: ' .. line:sub(1, 200))
         end
@@ -84,6 +153,7 @@ function transport.process(cmd, opts)
     end,
   }, function(out)
     Timer.schedule(function()
+      drain()
       if on_close then on_close(out) end
     end)
   end)

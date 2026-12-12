@@ -52,6 +52,36 @@ describe('agent_ui.transcript.model.FleetMember:', function()
     }
   end
 
+  it('previews the current terminal line and invalidates the fleet row after a redraw', function()
+    if not require('core.system.vt').available() then return pending('libghostty-vt is unavailable') end
+
+    local history = { PROMPT, tool_call('shell', 'in_progress', { command = 'demo' }) }
+
+    history[3] = { kind = 'tool_update', id = 'shell', terminals = { { chunk = 'loading' } } }
+    local first = of({ running = running, history = history })
+
+    eq('loading', first.preview)
+
+    history[4] = { kind = 'tool_update', id = 'shell', terminals = { { chunk = '\rfinished' } } }
+    local next = of({ running = running, history = history })
+
+    eq('finished', next.preview)
+    assert.are_not.same(first.digest, next.digest)
+  end)
+
+  it('previews an arriving reply while a child is working', function()
+    local history = { PROMPT, message('Checking the transcript') }
+    local first = of({ running = running, history = history })
+
+    eq('Checking the transcript', first.preview)
+
+    history[2] = message('Checking the transcript layout')
+    local next = of({ running = running, history = history })
+
+    eq('Checking the transcript layout', next.preview)
+    assert.are_not.same(first.digest, next.digest)
+  end)
+
   it('keeps the session key', function()
     eq('h2', of({}).key)
     eq('h7', of({ key = 'h7' }).key)

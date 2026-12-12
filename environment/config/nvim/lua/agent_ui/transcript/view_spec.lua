@@ -3,7 +3,7 @@ local Connection = require('agent_ui.servers.acp.Connection')
 local Session = require('agent_ui.session.Session')
 local events = require('agent_ui.types.events')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
+local jsonrpc = require('acp.jsonrpc')
 local transcript = require('agent_ui.transcript.view')
 local blocks_preview = require('agent_ui.settings.transcript'):get('preview_lines')
 
@@ -177,7 +177,7 @@ describe('agent_ui.transcript.view:', function()
       eq(session, transcript.view(buf).session)
       eq(transcript.view(buf), transcript.last())
 
-      session:_emit(events.prompt('hi'))
+      session:emit(events.prompt('hi'))
       vim.wait(1000, function()
         return lines(buf)[3] == '> hi'
       end)
@@ -187,7 +187,7 @@ describe('agent_ui.transcript.view:', function()
 
     it('opens on the end of the transcript', function()
       for i = 1, 30 do
-        session:_emit(events.prompt('earlier ' .. i))
+        session:emit(events.prompt('earlier ' .. i))
       end
 
       local buf = transcript.open(session)
@@ -197,13 +197,13 @@ describe('agent_ui.transcript.view:', function()
 
     it('follows the end once the cursor is there', function()
       for i = 1, 30 do
-        session:_emit(events.prompt('earlier ' .. i))
+        session:emit(events.prompt('earlier ' .. i))
       end
 
       local buf = transcript.open(session)
 
       vim.cmd('normal! G')
-      session:_emit({ kind = 'message', text = 'streaming\nmore\nlines' })
+      session:emit({ kind = 'message', text = 'streaming\nmore\nlines' })
       vim.wait(1000, function()
         return lines(buf)[#lines(buf)] == 'lines'
       end)
@@ -213,13 +213,13 @@ describe('agent_ui.transcript.view:', function()
 
     it('leaves the cursor alone when the user has scrolled up to read', function()
       for i = 1, 30 do
-        session:_emit(events.prompt('earlier ' .. i))
+        session:emit(events.prompt('earlier ' .. i))
       end
 
       local buf = transcript.open(session)
 
       vim.api.nvim_win_set_cursor(0, { 5, 0 })
-      session:_emit({ kind = 'message', text = 'new text' })
+      session:emit({ kind = 'message', text = 'new text' })
       vim.wait(1000, function()
         return lines(buf)[#lines(buf)] == 'new text'
       end)
@@ -249,9 +249,9 @@ describe('agent_ui.transcript.view:', function()
 
       assert.is_truthy(vim.api.nvim_buf_get_name(buf):find('agent://' .. session.key .. ' untitled', 1, true))
 
-      session:_emit({ kind = 'title', title = 'Fix the picker' })
+      session:emit({ kind = 'title', title = 'Fix the picker' })
       session.title = 'Fix the picker'
-      session:_emit({ kind = 'title', title = 'Fix the picker' })
+      session:emit({ kind = 'title', title = 'Fix the picker' })
 
       assert.is_truthy(vim.api.nvim_buf_get_name(buf):find('Fix the picker', 1, true))
     end)
@@ -277,7 +277,7 @@ describe('agent_ui.transcript.view:', function()
     end)
 
     it('rebuilds the buffer from history when it is shown again', function()
-      session:_emit(events.prompt('earlier'))
+      session:emit(events.prompt('earlier'))
 
       local buf = transcript.open(session)
 
@@ -305,7 +305,7 @@ describe('agent_ui.transcript.view:', function()
     end)
 
     it('comes back working after :bdelete, which strips buffer keymaps', function()
-      session:_emit(events.prompt('before the delete'))
+      session:emit(events.prompt('before the delete'))
 
       local buf = transcript.open(session)
 
@@ -325,7 +325,7 @@ describe('agent_ui.transcript.view:', function()
 
     it('shows the session state, context use and cost in the winbar', function()
       transcript.open(session)
-      session:_emit({ kind = 'usage', used = 250, size = 1000, cost = 1.5 })
+      session:emit({ kind = 'usage', used = 250, size = 1000, cost = 1.5 })
       vim.wait(1000, function()
         return vim.wo.winbar:find('ctx', 1, true) ~= nil
       end)
@@ -341,10 +341,10 @@ describe('agent_ui.transcript.view:', function()
       vim.fn.mkdir(dir, 'p')
       vim.fn.writefile({ 'a', 'b', 'c' }, dir .. '/x.lua')
       session.dir = dir
-      session:_emit(events.prompt('first'))
-      session:_emit({ kind = 'message', text = 'see `x.lua:2`' })
-      session:_emit(events.stop('end_turn'))
-      session:_emit(events.prompt('second'))
+      session:emit(events.prompt('first'))
+      session:emit({ kind = 'message', text = 'see `x.lua:2`' })
+      session:emit(events.stop('end_turn'))
+      session:emit(events.prompt('second'))
 
       local buf = transcript.open(session)
       local row
@@ -374,8 +374,8 @@ describe('agent_ui.transcript.view:', function()
       local output = table.concat(vim.tbl_map(tostring, vim.fn.range(1, 20)), '\n')
       local buf = transcript.open(session)
 
-      session:_emit({ kind = 'tool_call', id = 't1', name = 'Grep', category = 'search', diffs = {} })
-      session:_emit({ kind = 'tool_update', id = 't1', status = 'completed', output = output, diffs = {} })
+      session:emit({ kind = 'tool_call', id = 't1', name = 'Grep', category = 'search', diffs = {} })
+      session:emit({ kind = 'tool_update', id = 't1', status = 'completed', output = output, diffs = {} })
 
       local function fold_start()
         vim.wait(1000, function()
@@ -390,7 +390,7 @@ describe('agent_ui.transcript.view:', function()
       eq(tostring(blocks_preview + 1), fold_start())
 
       session.title = 'Renamed'
-      session:_emit({ kind = 'title', title = 'Renamed' })
+      session:emit({ kind = 'title', title = 'Renamed' })
       vim.wait(1000, function()
         return lines(buf)[1] == '# Renamed'
       end)
@@ -413,8 +413,8 @@ describe('agent_ui.transcript.view:', function()
       end
 
       session.state = 'running'
-      session:_emit(events.prompt('go'))
-      session:_emit({ kind = 'tool_call', id = 't1', name = 'Bash', status = 'pending', diffs = {} })
+      session:emit(events.prompt('go'))
+      session:emit({ kind = 'tool_call', id = 't1', name = 'Bash', status = 'pending', diffs = {} })
 
       local ok, err = pcall(vim.wait, require('ui.clock').STEP_MS * 4, function()
         return false
@@ -424,7 +424,7 @@ describe('agent_ui.transcript.view:', function()
       eq(1, status())
 
       session.state = 'idle'
-      session:_emit(events.stop('end_turn'))
+      session:emit(events.stop('end_turn'))
       vim.wait(require('ui.clock').STEP_MS * 3, function()
         return status() == 0
       end)
@@ -435,9 +435,9 @@ describe('agent_ui.transcript.view:', function()
     end)
 
     it('yanks the code block under the cursor without its fences, or else the whole block', function()
-      session:_emit(events.prompt('show me'))
-      session:_emit({ kind = 'message', text = 'Here:\n\n```lua\nlocal x = 1\nreturn x\n```\n\nDone.' })
-      session:_emit(events.stop('end_turn'))
+      session:emit(events.prompt('show me'))
+      session:emit({ kind = 'message', text = 'Here:\n\n```lua\nlocal x = 1\nreturn x\n```\n\nDone.' })
+      session:emit(events.stop('end_turn'))
 
       local buf = transcript.open(session)
       local rows = {}
@@ -472,9 +472,9 @@ describe('agent_ui.transcript.view:', function()
       vim.fn.mkdir(dir, 'p')
       vim.fn.writefile({ 'one', 'two', 'three' }, dir .. '/a.lua')
       session.dir = dir
-      session:_emit(events.prompt('where?'))
-      session:_emit({ kind = 'message', text = 'It is at [a.lua:2](nvim://file/a.lua#L2), see `[x](y)`.' })
-      session:_emit(events.stop('end_turn'))
+      session:emit(events.prompt('where?'))
+      session:emit({ kind = 'message', text = 'It is at [a.lua:2](nvim://file/a.lua#L2), see `[x](y)`.' })
+      session:emit(events.stop('end_turn'))
 
       local buf = transcript.open(session)
       local row
@@ -488,7 +488,8 @@ describe('agent_ui.transcript.view:', function()
       vim.api.nvim_win_set_cursor(0, { row, 10 })
 
       local view = transcript.view(buf)
-      local target = view:_target_at(require('core.editor.Window').get_current())
+      local target =
+        require('agent_ui.transcript.view.commands').target_at(view, require('core.editor.Window').get_current())
 
       eq({ vim.fs.normalize(dir .. '/a.lua'), 2 }, { vim.fs.normalize(target.path), target.line })
 
@@ -511,7 +512,7 @@ describe('agent_ui.transcript.view:', function()
       transcript.open(session)
       follow.start(session)
       session.external = vim.uv.now()
-      session:_notify({ kind = 'external' })
+      session:notify({ kind = 'external' })
       vim.wait(500, function()
         return vim.wo.winbar:find('external', 1, true) ~= nil
       end)
@@ -531,7 +532,7 @@ describe('agent_ui.transcript.view:', function()
 
       local buf = transcript.open(session)
 
-      session._pending[{ tool = 'Edit', id = 't1', title = 'Edit a.lua' }] = true
+      session.pending[{ tool = 'Edit', id = 't1', title = 'Edit a.lua' }] = true
       transcript.announce_waiting(session, buf)
       eq({}, shown)
 
@@ -543,7 +544,7 @@ describe('agent_ui.transcript.view:', function()
       eq('warn', shown[1].level)
       eq('Agent', shown[1].opts.title)
       eq(session.key .. ': waiting for permission: Edit a.lua', shown[1].message)
-      session._pending = {}
+      session.pending = {}
     end)
 
     it('shows the mode and model in the winbar, and cycles the mode with <S-Tab>', function()
@@ -1054,9 +1055,9 @@ describe('agent_ui.transcript.view:', function()
       local session = Session({ key = 'h' .. math.random(1e6), id = 's1', connection = Connection(fake_agent.new()) })
       local output = table.concat(vim.tbl_map(tostring, vim.fn.range(1, 12)), '\n')
 
-      session:_emit(events.prompt('go'))
-      session:_emit({ kind = 'tool_call', id = 'task', name = 'Task', category = 'other', diffs = {} })
-      session:_emit({
+      session:emit(events.prompt('go'))
+      session:emit({ kind = 'tool_call', id = 'task', name = 'Task', category = 'other', diffs = {} })
+      session:emit({
         kind = 'tool_call',
         id = 'kid',
         parent = 'task',
@@ -1065,7 +1066,7 @@ describe('agent_ui.transcript.view:', function()
         input = { command = 'ls' },
         diffs = {},
       })
-      session:_emit({
+      session:emit({
         kind = 'tool_update',
         id = 'kid',
         parent = 'task',
@@ -1073,7 +1074,7 @@ describe('agent_ui.transcript.view:', function()
         output = output,
         diffs = {},
       })
-      session:_emit({ kind = 'tool_update', id = 'task', status = 'completed', diffs = {} })
+      session:emit({ kind = 'tool_update', id = 'task', status = 'completed', diffs = {} })
 
       transcript.open(session)
       vim.cmd('redraw')
@@ -1114,8 +1115,8 @@ describe('agent_ui.transcript.view:', function()
       local session = Session({ key = 'h' .. math.random(1e6), id = 's1', connection = Connection(fake_agent.new()) })
       local output = table.concat(vim.tbl_map(tostring, vim.fn.range(1, 12)), '\n')
 
-      session:_emit(events.prompt('go'))
-      session:_emit({
+      session:emit(events.prompt('go'))
+      session:emit({
         kind = 'tool_call',
         id = 'a',
         name = 'Bash',
@@ -1123,7 +1124,7 @@ describe('agent_ui.transcript.view:', function()
         input = { command = 'ls' },
         diffs = {},
       })
-      session:_emit({ kind = 'tool_update', id = 'a', status = 'completed', output = output, diffs = {} })
+      session:emit({ kind = 'tool_update', id = 'a', status = 'completed', output = output, diffs = {} })
       transcript.open(session)
       vim.cmd('redraw')
 
@@ -1166,11 +1167,11 @@ describe('agent_ui.transcript.view:', function()
       function()
         local session = Session({ key = 'h' .. math.random(1e6), id = 's1', connection = Connection(fake_agent.new()) })
 
-        session:_emit(events.prompt('look'))
+        session:emit(events.prompt('look'))
 
         for _, id in ipairs({ 'a', 'b' }) do
-          session:_emit({ kind = 'tool_call', id = id, name = 'Read', category = 'read', diffs = {} })
-          session:_emit({ kind = 'tool_update', id = id, status = 'completed', output = 'x', diffs = {} })
+          session:emit({ kind = 'tool_call', id = id, name = 'Read', category = 'read', diffs = {} })
+          session:emit({ kind = 'tool_update', id = id, status = 'completed', output = 'x', diffs = {} })
         end
 
         transcript.open(session)
@@ -1199,10 +1200,10 @@ describe('agent_ui.transcript.view:', function()
     it('sums up a folded sub-agent by its tools and replies', function()
       local session = Session({ key = 'h' .. math.random(1e6), id = 's1', connection = Connection(fake_agent.new()) })
 
-      session:_emit(events.prompt('delegate'))
-      session:_emit({ kind = 'tool_call', id = 'A', name = 'Agent', diffs = {} })
-      session:_emit({ kind = 'tool_call', id = 'r', name = 'Bash', parent = 'A', diffs = {} })
-      session:_emit({ kind = 'message', text = 'found it', parent = 'A' })
+      session:emit(events.prompt('delegate'))
+      session:emit({ kind = 'tool_call', id = 'A', name = 'Agent', diffs = {} })
+      session:emit({ kind = 'tool_call', id = 'r', name = 'Bash', parent = 'A', diffs = {} })
+      session:emit({ kind = 'message', text = 'found it', parent = 'A' })
       transcript.open(session)
 
       local blocks = transcript.view().document.blocks
@@ -1239,12 +1240,12 @@ describe('agent_ui.transcript.view:', function()
 
       agent = fake_agent.new()
       session = Session({ key = 'h' .. math.random(1e6), id = 's1', connection = Connection(agent) })
-      session:_emit(events.prompt('show me'))
-      session:_emit({
+      session:emit(events.prompt('show me'))
+      session:emit({
         kind = 'message',
         text = 'First:\n```lua\nlocal one = 1\n```\nSecond:\n```lua\nlocal two = 2\nreturn two\n```',
       })
-      session:_emit(events.stop('end_turn'))
+      session:emit(events.stop('end_turn'))
       buf = transcript.open(session, { source_win = vim.api.nvim_get_current_win(), source_buf = src })
     end)
 
@@ -1309,10 +1310,10 @@ describe('agent_ui.transcript.view:', function()
 
       local session = Session({ key = 'h' .. math.random(1e6), id = 's1', connection = Connection(fake_agent.new()) })
 
-      session:_emit(events.prompt('one'))
-      session:_emit({ kind = 'message', text = 'first', message_id = 'm1' })
-      session:_emit(events.prompt('two'))
-      session:_emit({ kind = 'message', text = 'second', message_id = 'm2' })
+      session:emit(events.prompt('one'))
+      session:emit({ kind = 'message', text = 'first', message_id = 'm1' })
+      session:emit(events.prompt('two'))
+      session:emit({ kind = 'message', text = 'second', message_id = 'm2' })
       transcript.open(session)
 
       local view = transcript.view()
@@ -1341,8 +1342,8 @@ describe('agent_ui.transcript.view:', function()
       path = vim.fn.tempname() .. '.lua'
       vim.fn.writefile({ 'local z = 2' }, path)
       session = Session({ key = 'h' .. math.random(1e6), id = 's1', connection = Connection(fake_agent.new()) })
-      session:_emit(events.prompt('edit'))
-      session:_emit({
+      session:emit(events.prompt('edit'))
+      session:emit({
         kind = 'tool_call',
         id = 't1',
         name = 'Edit',

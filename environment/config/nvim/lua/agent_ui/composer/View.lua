@@ -751,7 +751,8 @@ function ComposerView:_listen()
   element:attach_to_changes({
     on_lines = function()
       Timer.schedule(function()
-        self:_keep():_decorate()
+        self:_keep()
+        self:_decorate()
       end)
     end,
   })
@@ -868,10 +869,13 @@ function ComposerView:mount(insert)
   element:focus()
   element:set_cursor({ element:get_line_count(), #(element:get_lines()[element:get_line_count()] or '') })
 
-  self:_bind(settings.keymaps:get('composer')):_listen():_decorate()
+  self:_bind(settings.keymaps:get('composer'))
+  self:_listen()
+  self:_decorate()
 
   if place then
-    self:_header():_hold_inline()
+    self:_header()
+    self:_hold_inline()
   else
     self:_contain(view and view.bufnr)
   end

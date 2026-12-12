@@ -49,7 +49,7 @@ function composer:compose()
   end
 
   self._compose = { session = row.session, draft = '' }
-  self:_draw_input()
+  self:draw_input()
   self:_draw_footer()
   self:_focus_input()
 
@@ -58,7 +58,7 @@ end
 
 function composer:_end_compose()
   self._compose = nil
-  self:_draw_input()
+  self:draw_input()
   self:_draw_footer()
   self:_focus_input()
 

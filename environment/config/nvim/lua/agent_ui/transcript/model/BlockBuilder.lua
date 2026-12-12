@@ -302,7 +302,8 @@ function BlockBuilder:run(history, title)
     if cached and cached.to == to and not last_turn then
       turn = cached.blocks
     else
-      local range = { from = from, to = to, last_turn = last_turn, updates = updates }
+      local range =
+        { from = from, to = to, last_turn = last_turn, updates = updates, kids = index.kids, homes = index.homes }
 
       turn = BlockBuilder.nest(TurnBuilder(history, range, opts):build(), opts.times or {})
       turn = fleet.gather(turn)

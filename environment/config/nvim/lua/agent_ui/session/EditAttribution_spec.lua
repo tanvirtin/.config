@@ -23,9 +23,9 @@ describe('agent_ui.session.EditAttribution:', function()
       connection = Connection(fake_agent.new()),
     }):attach()
 
-    session:_to('running')
-    session:_emit(events.new({ kind = events.KIND.prompt, text = 'go' }))
-    session:_emit(events.new({
+    session:transition('running')
+    session:emit(events.new({ kind = events.KIND.prompt, text = 'go' }))
+    session:emit(events.new({
       kind = events.KIND.tool_call,
       id = 't1',
       name = 'buffer_edit',

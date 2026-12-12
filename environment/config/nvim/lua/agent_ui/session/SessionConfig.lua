@@ -14,7 +14,7 @@ function SessionConfig:constructor(session)
 end
 
 function SessionConfig:_changed()
-  self.session:_notify({ kind = events.NOTICE.config })
+  self.session:notify({ kind = events.NOTICE.config })
 end
 
 function SessionConfig:apply(event)

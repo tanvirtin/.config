@@ -5,6 +5,8 @@ local NativeSteering = lazy('agent_ui.session.NativeSteering')
 
 local steering = {}
 
+local strategies = setmetatable({}, { __mode = 'k' })
+
 function steering.native(connection)
   return type(connection) == 'table'
     and type(connection.capabilities) == 'function'
@@ -12,14 +14,14 @@ function steering.native(connection)
 end
 
 function steering.of(session)
-  local current = session._steering
+  local current = strategies[session]
 
   if current and current.connection == session.connection then return current end
   if current then current:settle() end
 
-  session._steering = steering.native(session.connection) and NativeSteering(session) or ToolSteering(session)
+  strategies[session] = steering.native(session.connection) and NativeSteering(session) or ToolSteering(session)
 
-  return session._steering
+  return strategies[session]
 end
 
 return steering

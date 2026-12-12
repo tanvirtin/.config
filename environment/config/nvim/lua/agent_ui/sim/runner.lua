@@ -143,9 +143,9 @@ local function start(Driver)
     end,
   }):attach()
 
-  local to = run.session._to
+  local to = run.session.transition
 
-  run.session._to = function(session, state)
+  run.session.transition = function(session, state)
     run.transitions[#run.transitions + 1] = { from = session.state, to = state }
 
     return to(session, state)

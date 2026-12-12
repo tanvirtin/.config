@@ -32,7 +32,7 @@ function ToolSteering:_redraw()
   local log = self.session.log
 
   if log then log:reindex() end
-  self.session:_notify({ kind = events.NOTICE.reset })
+  self.session:notify({ kind = events.NOTICE.reset })
 end
 
 function ToolSteering:take()

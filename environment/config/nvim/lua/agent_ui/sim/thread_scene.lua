@@ -1,8 +1,8 @@
+local jsonrpc = require('acp.jsonrpc')
 local async = require('agent_ui.async')
 local hub = require('agent_ui.session.hub')
 local mail = require('agent_ui.types.mail')
 local Scene = require('agent_ui.sim.scene')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
 local ThreadPanel = require('agent_ui.picker.ThreadPanel')
 
 local ThreadScene = {}
@@ -20,15 +20,15 @@ local function find(id)
 end
 
 local function finish(session)
-  local agent = session.connection and session.connection._transport
+  local agent = session.connection and session.connection.transport
 
   if not agent then return end
 
   for i = #agent.sent, 1, -1 do
     local message = agent.sent[i]
 
-    if message.method == 'session/prompt' and message.id ~= nil and not message._sim_answered then
-      message._sim_answered = true
+    if message.method == 'session/prompt' and message.id ~= nil and not message.sim_answered then
+      message.sim_answered = true
 
       agent:push(jsonrpc.result(message.id, { stopReason = 'end_turn' }))
       async.drain()
@@ -95,7 +95,7 @@ end
 
 function ThreadScene.rect()
   local panel = assert(state.panel, 'no panel is open')
-  local bufnr = panel._body:get_bufnr()
+  local bufnr = panel:get_bufnr()
   local win = vim.fn.bufwinid(bufnr)
 
   if win == nil or win < 0 then return nil end

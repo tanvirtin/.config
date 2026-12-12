@@ -83,6 +83,7 @@ end
 
 local function register_modules()
   tools.register(anchor)
+  tools.on_show(transcript.opener)
   instructions.register('agent_ui', instructions.AGENT)
   router.setup()
 end

@@ -50,7 +50,7 @@ describe('agent_ui.ui.display:', function()
     local events = require('agent_ui.types.events')
 
     for i = 1, 60 do
-      session:_emit(events.prompt('turn ' .. i))
+      session:emit(events.prompt('turn ' .. i))
     end
 
     local buf = display.open(session)

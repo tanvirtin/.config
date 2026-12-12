@@ -1,7 +1,7 @@
 local Connection = require('agent_ui.servers.acp.Connection')
 local async = require('agent_ui.async')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
-local jsonrpc = require('agent_ui.servers.acp.jsonrpc')
+local jsonrpc = require('acp.jsonrpc')
 local permission = require('agent_ui.types.permission')
 local elicitation = require('agent_ui.types.elicitation')
 
@@ -126,6 +126,26 @@ describe('agent_ui.servers.acp.Connection:', function()
 
     eq({ { id = 'a' }, { id = 'b' } }, sessions)
     eq(2, pages)
+  end)
+
+  it('lists each session ID once, including duplicates within and across pages', function()
+    local first = { sessionId = 'a', title = 'Context' }
+    local duplicate = { sessionId = 'a', title = 'Old context' }
+    local other = { sessionId = 'b', title = 'Context' }
+    local conn = connected({
+      ['session/list'] = function(message)
+        local page = message.params.cursor and { sessions = { duplicate, other } }
+          or { sessions = { first, duplicate }, nextCursor = 'next' }
+
+        return { jsonrpc.result(message.id, page) }
+      end,
+    })
+
+    local sessions = run(function()
+      return conn:list_sessions('/w')
+    end)
+
+    eq({ { id = 'a', title = 'Context' }, { id = 'b', title = 'Context' } }, sessions)
   end)
 
   it('keeps listing past 200 sessions', function()

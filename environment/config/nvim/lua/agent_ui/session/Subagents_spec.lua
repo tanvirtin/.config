@@ -22,7 +22,7 @@ describe('agent_ui.session.Subagents:', function()
     session.is_state_event = function()
       return false
     end
-    function session:_handle(event)
+    function session:handle(event)
       handled[#handled + 1] = event
     end
     subagents = Subagents(session)
