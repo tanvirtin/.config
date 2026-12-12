@@ -11,7 +11,7 @@ function vt.available()
 end
 
 function vt._reset(library)
-  ghostty._reset(library)
+  ghostty.reset(library)
 end
 
 function vt.open(opts)

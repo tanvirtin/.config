@@ -114,6 +114,26 @@ function fs.read_file(filepath)
   return vim.fn.readfile(filepath), nil
 end
 
+function fs.read_from(filepath, offset)
+  offset = offset or 0
+
+  local fd = io.open(filepath, 'rb')
+
+  if not fd then return nil, offset end
+
+  local size = fd:seek('end')
+
+  if size < offset then offset = 0 end
+
+  fd:seek('set', offset)
+
+  local chunk = fd:read(size - offset) or ''
+
+  fd:close()
+
+  return chunk, offset + #chunk
+end
+
 function fs.write_file(filepath, lines)
   local fd = io.open(filepath, 'wb')
   if not fd then return nil, { 'no file descriptor found' } end
@@ -128,6 +148,36 @@ end
 
 function fs.remove_file(filepath)
   return os.remove(filepath)
+end
+
+function fs.remove_dir(filepath)
+  return vim.fn.delete(filepath, 'rf') == 0
+end
+
+function fs.make_dir(filepath)
+  return vim.fn.mkdir(filepath, 'p') == 1
+end
+
+function fs.list_dir(filepath)
+  local out, handle = {}, vim.uv.fs_scandir(filepath)
+
+  if not handle then return out end
+
+  while true do
+    local name = vim.uv.fs_scandir_next(handle)
+
+    if not name then break end
+
+    out[#out + 1] = name
+  end
+
+  table.sort(out)
+
+  return out
+end
+
+function fs.state_dir()
+  return vim.fn.stdpath('state')
 end
 
 function fs.exists(filepath)

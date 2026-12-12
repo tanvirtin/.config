@@ -174,6 +174,15 @@ function schema.format_errors(errors)
   )
 end
 
+local EMPTY =
+  { type = 'object', properties = vim.empty_dict(), required = vim.empty_dict(), additionalProperties = false }
+
+function schema.parameters(fields)
+  if fields == nil or #fields == 0 then return EMPTY end
+
+  return schema.json_schema(schema.model(fields))
+end
+
 local JSON_TYPES = { bool = 'boolean', int = 'integer', float = 'number', str = 'string' }
 
 function schema.json_schema(t)

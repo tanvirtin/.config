@@ -73,7 +73,7 @@ function Terminal.open(opts)
   terminal.pipe:read_start(function(err, data)
     if err or not data then return end
 
-    terminal:_receive(data)
+    terminal:receive(data)
   end)
 
   terminal:call(
@@ -84,7 +84,7 @@ function Terminal.open(opts)
   return terminal
 end
 
-function Terminal:_receive(data)
+function Terminal:receive(data)
   local at = 1
 
   while at <= #data do

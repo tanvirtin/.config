@@ -34,6 +34,10 @@ function env.get(key)
   return state[key]
 end
 
+function env.global(name)
+  return vim.g[name]
+end
+
 function env.server_address()
   return (vim.v.servername ~= '' and vim.v.servername) or vim.fn.serverstart()
 end

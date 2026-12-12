@@ -64,7 +64,7 @@ function ghostty.load()
   return lib
 end
 
-function ghostty._reset(library)
+function ghostty.reset(library)
   lib, loaded, palette = library or nil, library ~= nil, nil
 end
 

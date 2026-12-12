@@ -56,6 +56,10 @@ function Timer.now()
   return vim.uv.now()
 end
 
+function Timer.hrtime()
+  return vim.uv.hrtime()
+end
+
 function Timer.defer(ms, callback)
   vim.defer_fn(callback, ms)
 end

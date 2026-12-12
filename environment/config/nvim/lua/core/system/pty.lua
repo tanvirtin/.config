@@ -12,6 +12,7 @@ function pty.start(command, opts)
   local job = vim.fn.jobstart(command, {
     cwd = opts.cwd,
     env = opts.env,
+    clear_env = opts.clear_env,
     pty = true,
     width = opts.width or pty.DEFAULT_WIDTH,
     height = opts.height or pty.DEFAULT_HEIGHT,
@@ -33,7 +34,36 @@ function pty.start(command, opts)
 end
 
 function pty.kill(job)
-  if type(job) == 'number' and job > 0 then pcall(vim.fn.jobstop, job) end
+  if type(job) ~= 'number' or job <= 0 then return end
+
+  local valid, pid = pcall(vim.fn.jobpid, job)
+  local processes = vim.system({ 'ps', '-A', '-o', 'pid=', '-o', 'ppid=' }, { text = true }):wait()
+  local children = {}
+
+  for line in (type(processes.stdout) == 'string' and processes.stdout or ''):gmatch('[^\n]+') do
+    local child, parent = line:match('%s*(%d+)%s+(%d+)')
+
+    child, parent = tonumber(child), tonumber(parent)
+
+    if child and parent then
+      children[parent] = children[parent] or {}
+      children[parent][#children[parent] + 1] = child
+    end
+  end
+
+  local function kill_tree(parent)
+    for _, child in ipairs(children[parent] or {}) do
+      kill_tree(child)
+      pcall(vim.uv.kill, child, 'sigterm')
+    end
+  end
+
+  if valid and type(pid) == 'number' and pid > 0 then
+    kill_tree(pid)
+    pcall(vim.uv.kill, pid, 'sigterm')
+  end
+
+  pcall(vim.fn.jobstop, job)
 end
 
 return pty

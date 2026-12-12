@@ -413,4 +413,32 @@ describe('fs:', function()
       eq(vim.fn.exepath('nvim'), fs.exepath('nvim'))
     end)
   end)
+
+  describe('read_from', function()
+    it('reads only the bytes after the offset and returns the new offset', function()
+      fs.write_file(filename, { 'abc', 'def' })
+
+      local first, offset = fs.read_from(filename, 0)
+
+      eq({ 'abc\ndef\n', 8 }, { first, offset })
+
+      local fd = io.open(filename, 'ab')
+
+      fd:write('ghi')
+      fd:close()
+
+      eq({ 'ghi', 11 }, { fs.read_from(filename, offset) })
+      eq({ '', 11 }, { fs.read_from(filename, 11) })
+    end)
+
+    it('starts over when the file shrank below the offset', function()
+      fs.write_file(filename, { 'ab' })
+
+      eq({ 'ab\n', 3 }, { fs.read_from(filename, 50) })
+    end)
+
+    it('reports a missing file as nil', function()
+      eq({ nil, 4 }, { fs.read_from('/tmp/definitely_missing_read_from', 4) })
+    end)
+  end)
 end)

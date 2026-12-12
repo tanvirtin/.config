@@ -20,11 +20,11 @@ function VirtualClock.install(start)
   end
 
   Timer.defer = function(ms, callback)
-    clock:_arm({}, ms, 0, callback)
+    clock:arm({}, ms, 0, callback)
   end
 
   Timer.start = function(self, ms, repeat_ms, callback)
-    clock:_arm(self, ms, repeat_ms or 0, callback)
+    clock:arm(self, ms, repeat_ms or 0, callback)
 
     return self
   end
@@ -38,7 +38,7 @@ function VirtualClock.install(start)
   end
 
   Timer.stop = function(self)
-    clock:_disarm(self)
+    clock:disarm(self)
 
     return self
   end
@@ -46,7 +46,7 @@ function VirtualClock.install(start)
   Timer.close = Timer.stop
 
   Timer.is_active = function(self)
-    return clock:_find(self) ~= nil
+    return clock:find(self) ~= nil
   end
 
   return clock
@@ -60,20 +60,20 @@ function VirtualClock:uninstall()
   self.timers = {}
 end
 
-function VirtualClock:_find(owner)
+function VirtualClock:find(owner)
   for _, timer in ipairs(self.timers) do
     if timer.owner == owner then return timer end
   end
 end
 
-function VirtualClock:_disarm(owner)
+function VirtualClock:disarm(owner)
   for index = #self.timers, 1, -1 do
     if self.timers[index].owner == owner then table.remove(self.timers, index) end
   end
 end
 
-function VirtualClock:_arm(owner, ms, repeat_ms, callback)
-  self:_disarm(owner)
+function VirtualClock:arm(owner, ms, repeat_ms, callback)
+  self:disarm(owner)
   self.serial = self.serial + 1
   self.timers[#self.timers + 1] =
     { owner = owner, due = self.time + ms, every = repeat_ms, callback = callback, order = self.serial }
@@ -114,7 +114,7 @@ function VirtualClock:advance(ms)
       self.serial = self.serial + 1
       timer.order = self.serial
     else
-      self:_disarm(timer.owner)
+      self:disarm(timer.owner)
     end
 
     fired = fired + 1
