@@ -1,0 +1,529 @@
+local env = require('agent.testing.env')
+local Tool = require('agent.tools.Tool')
+local Agent = require('agent.Agent')
+local async = require('core.async')
+local testing = require('agent.testing')
+local FakeModel = require('agent.models.FakeModel')
+local VirtualScheduler = require('agent.testing.VirtualScheduler')
+
+local eq = assert.are.same
+
+local function play(scenario)
+  return testing.play(scenario, env.frozen())
+end
+
+local function text_turn(text)
+  return { blocks = { { text = text } } }
+end
+
+local function call_turn(...)
+  local blocks = {}
+
+  for _, spec in ipairs({ ... }) do
+    blocks[#blocks + 1] = { tool_call = { name = spec[1], args = spec[2] or {}, id = spec[3] } }
+  end
+
+  return { blocks = blocks }
+end
+
+local function scenario(overrides)
+  return vim.tbl_deep_extend('force', {
+    agent = { output = { mode = 'text' }, parallel = 'parallel' },
+    tools = {},
+    model = { turns = { text_turn('done') } },
+    runs = { { prompt = 'hi' } },
+  }, overrides or {})
+end
+
+local function kinds(run)
+  local out = {}
+
+  for index, message in ipairs(run.messages) do
+    out[index] = message.kind .. ':' .. (message.state or '')
+  end
+
+  return out
+end
+
+local function returns(request)
+  local out = {}
+
+  for _, block in ipairs(request.blocks) do
+    out[#out + 1] = block.block_kind == 'tool-return' and (block.tool_call_id .. '=' .. block.outcome)
+      or block.block_kind
+  end
+
+  return out
+end
+
+describe('Run:', function()
+  it('cancels a timed tool still running after its parallel sibling returns', function()
+    local scheduler = VirtualScheduler()
+    local started, finished = false, false
+    local returned = {}
+    local agent = Agent({
+      scheduler = scheduler,
+      model = FakeModel({
+        name = 'fake',
+        script = { requests = 0 },
+        leader = true,
+        turns = { call_turn({ 'fast', {}, 'a' }, { 'slow', {}, 'b' }), text_turn('done') },
+      }),
+      tools = {
+        Tool({
+          name = 'fast',
+          run = function()
+            return 'finished'
+          end,
+        }),
+        Tool({
+          name = 'slow',
+          timeout = 10,
+          run = function()
+            started = true
+            scheduler:sleep(5)
+            finished = true
+          end,
+        }),
+      },
+    })
+    local task = async.task(function()
+      return agent:run('hi', {
+        on_event = function(event)
+          if event.event_kind == 'function_tool_result' then returned[#returned + 1] = event.block.tool_call_id end
+        end,
+      })
+    end)
+
+    while not started or #returned == 0 do
+      assert.is_true(scheduler:advance())
+    end
+    task:close()
+
+    assert.is_true(task:completed())
+    assert.is_false(scheduler:advance())
+    eq({ 'a' }, returned)
+    assert.is_false(finished)
+  end)
+
+  describe('streaming', function()
+    it('keeps only the first chunk when the request input exceeds its limit', function()
+      local turn = text_turn('some text')
+      turn.stream = { split = { 4 } }
+      local run = play(scenario({
+        model = { turns = { turn } },
+        runs = { { prompt = 'hi', entry = 'stream', usage_limits = { per_request_input_tokens_limit = 49 } } },
+      }))[1]
+
+      eq('LimitExceeded', run.error.type)
+      eq({ 'request:complete', 'response:interrupted' }, kinds(run))
+      eq('some', run.messages[2].blocks[1].content)
+      eq({}, run.events)
+    end)
+
+    it('reports the skipped output call without validating it after an early winner', function()
+      local turn = call_turn({ 'final_result', { x = 7 }, 'first' }, { 'final_result', { x = 9 }, 'second' })
+      local run = play(scenario({
+        agent = { output = { mode = 'tool' }, end_strategy = 'early' },
+        model = { turns = { turn } },
+        runs = { { prompt = 'hi', entry = 'stream' } },
+      }))[1]
+
+      eq(7, run.output.value.x)
+      local events = run.events
+      local call, result = events[#events - 1], events[#events]
+      eq('output_tool_call', call.event_kind)
+      eq('second', call.block.tool_call_id)
+      eq(nil, call.args_valid)
+      eq('output_tool_result', result.event_kind)
+      eq(run.messages[3].blocks[2], result.block)
+    end)
+  end)
+
+  describe('a plain answer', function()
+    it('ends with the text and counts one request', function()
+      local run = play(scenario())[1]
+
+      eq({ kind = 'text', value = 'done' }, run.output)
+      eq(1, run.usage.requests)
+      eq(nil, run.error)
+      eq({ 'request:complete', 'response:complete' }, kinds(run))
+    end)
+
+    it('puts the system prompt only on the first request and instructions on every one', function()
+      local run = play(scenario({
+        agent = { system_prompt = 'sys', instructions = 'ins' },
+        runs = { { prompt = 'one' }, { prompt = 'two', history = 'previous' } },
+      }))
+
+      eq('system-prompt', run[1].messages[1].blocks[1].block_kind)
+      eq('ins', run[1].messages[1].instructions)
+      eq('prompt', run[2].messages[3].blocks[1].block_kind)
+      eq('ins', run[2].messages[3].instructions)
+    end)
+
+    it('resumes a trailing request without adding a prompt', function()
+      local run = play(scenario({ runs = { { history = { { user = 'pending' } } } } }))[1]
+
+      eq('pending', run.messages[1].blocks[1].content)
+      eq('run-1', run.messages[1].run_id)
+    end)
+  end)
+
+  describe('output retries', function()
+    it('asks again when the reply holds only thinking, then gives up past the budget', function()
+      local run = play(scenario({
+        agent = { retries = { output = 1 } },
+        model = { turns = { { blocks = { { thinking = 'hm' } } } } },
+      }))[1]
+
+      eq('ModelMisbehavior', run.error.type)
+      eq('Exceeded maximum output retries (1)', run.error.message)
+      eq('no_output', run.messages[3].blocks[1].retry.cause)
+      eq('Please return text.', run.messages[3].blocks[1].content)
+    end)
+
+    it('retries when the output validator asks, with the attempt counted', function()
+      local run = play(scenario({
+        agent = { validator = { { retry = 'be nicer' }, 'accept' }, retries = { output = 2 } },
+        model = { turns = { text_turn('a'), text_turn('b') } },
+      }))[1]
+
+      eq({ kind = 'text', value = 'b' }, run.output)
+      eq('be nicer', run.messages[3].blocks[1].content)
+      eq(1, run.messages[3].blocks[1].retry.attempt)
+      eq('model_retry', run.messages[3].blocks[1].retry.cause)
+    end)
+
+    it('ends a run whose validator raises', function()
+      local run = play(scenario({ agent = { validator = { { raise = 'bad' } } } }))[1]
+
+      eq({ type = 'ToolRaised', message = 'bad' }, run.error)
+    end)
+  end)
+
+  describe('finish reasons', function()
+    it('refuses a filtered or truncated empty reply', function()
+      local filtered = play(scenario({ model = { turns = { { blocks = {}, finish_reason = 'content_filter' } } } }))[1]
+      local cut = play(scenario({ model = { turns = { { blocks = {}, finish_reason = 'length' } } } }))[1]
+
+      eq('ContentFiltered', filtered.error.type)
+      eq('OutputTruncated', cut.error.type)
+    end)
+
+    it('accepts an empty reply when the output allows none', function()
+      local run =
+        play(scenario({ agent = { output = { allows_none = true } }, model = { turns = { { blocks = {} } } } }))[1]
+
+      eq({ kind = 'none' }, run.output)
+    end)
+  end)
+
+  describe('tools', function()
+    local function tool(overrides)
+      return vim.tbl_extend('force', { name = 't', schema = {}, calls = { { ['return'] = 'ok' } } }, overrides or {})
+    end
+
+    it('answers every call in call order and continues', function()
+      local run = play(scenario({
+        tools = { tool({ ticks = { 3, 1 } }) },
+        model = { turns = { call_turn({ 't', {}, 'a' }, { 't', {}, 'b' }), text_turn('fin') } },
+      }))[1]
+
+      eq({ 'a=success', 'b=success' }, returns(run.messages[3]))
+      eq(2, run.usage.tool_calls)
+      eq(2, run.usage.requests)
+    end)
+
+    it('refuses duplicate call ids and keeps an empty interrupted request', function()
+      local run = play(scenario({
+        tools = { tool() },
+        model = { turns = { call_turn({ 't', {}, 'a' }, { 't', {}, 'a' }) } },
+      }))[1]
+
+      eq('ModelMisbehavior', run.error.type)
+      eq('request:interrupted', kinds(run)[3])
+      eq(0, #run.messages[3].blocks)
+    end)
+
+    it('keeps the returns that finished before a sibling raised', function()
+      local run = play(scenario({
+        tools = {
+          tool({ name = 'quick', ticks = { 1 } }),
+          tool({ name = 'boom', ticks = { 2 }, calls = { { raise = 'boom' } } }),
+          tool({ name = 'slow', ticks = { 5 } }),
+        },
+        model = { turns = { call_turn({ 'quick', {}, 'a' }, { 'boom', {}, 'b' }, { 'slow', {}, 'c' }) } },
+      }))[1]
+
+      eq({ type = 'ToolRaised', message = 'boom' }, run.error)
+      eq({ 'a=success' }, returns(run.messages[3]))
+    end)
+
+    it('waits for every call in ordered mode before failing the first', function()
+      local run = play(scenario({
+        agent = { parallel = 'ordered' },
+        tools = {
+          tool({ name = 'boom', ticks = { 1 }, calls = { { raise = 'boom' } } }),
+          tool({ name = 'slow', ticks = { 5 } }),
+        },
+        model = { turns = { call_turn({ 'boom', {}, 'a' }, { 'slow', {}, 'b' }) } },
+      }))[1]
+
+      eq({ type = 'ToolRaised', message = 'boom' }, run.error)
+      eq({ 'b=success' }, returns(run.messages[3]))
+    end)
+
+    it('runs a sequential tool as a barrier between parallel ones', function()
+      local run = play(scenario({
+        tools = {
+          tool({ name = 'a', ticks = { 3 } }),
+          tool({ name = 'gate', sequential = true, calls = { { ['return'] = 'g' } } }),
+          tool({ name = 'z', ticks = { 1 }, calls = { { raise = 'late' } } }),
+        },
+        model = { turns = { call_turn({ 'a', {}, '1' }, { 'gate', {}, '2' }, { 'z', {}, '3' }) } },
+      }))[1]
+
+      eq('ToolRaised', run.error.type)
+      eq({ '1=success', '2=success' }, returns(run.messages[3]))
+    end)
+
+    it('counts a retry against the tool budget and reports the attempt', function()
+      local run = play(scenario({
+        tools = { tool({ calls = { { retry = 'again' } } }) },
+        model = { turns = { call_turn({ 't', {}, 'a' }, { 't', {}, 'b' }), call_turn({ 't', {}, 'c' }) } },
+      }))[1]
+
+      eq({ 'a=retried', 'b=retried' }, returns(run.messages[3]))
+      eq(1, run.messages[3].blocks[1].retry.attempt)
+      eq('Tool \'t\' exceeded max retries count of 1.', run.error.message)
+    end)
+
+    it('times a slow call out as a retry', function()
+      local run = play(scenario({
+        agent = { tool_timeout = 0.5 },
+        tools = { tool({ ticks = { 1 } }) },
+        model = { turns = { call_turn({ 't', {}, 'a' }), text_turn('fin') } },
+      }))[1]
+
+      eq('Timed out after 0.5 seconds.', run.messages[3].blocks[1].content)
+      eq(0, run.usage.tool_calls)
+    end)
+
+    it('refuses a truncated call instead of retrying it', function()
+      local run = play(scenario({
+        tools = { tool() },
+        model = {
+          turns = {
+            { blocks = { { tool_call = { name = 't', args = '{"a": 1, "b', id = 'a' } } }, finish_reason = 'length' },
+          },
+        },
+      }))[1]
+
+      eq('ToolCallTruncated', run.error.type)
+    end)
+  end)
+
+  describe('limits', function()
+    it('stops before a request past the request limit', function()
+      local run = play(scenario({
+        tools = { { name = 't', schema = {}, calls = { { ['return'] = 'ok' } } } },
+        model = { turns = { call_turn({ 't', {}, 'a' }) } },
+        runs = { { prompt = 'hi', usage_limits = { request_limit = 1 } } },
+      }))[1]
+
+      eq('LimitExceeded', run.error.type)
+      eq('The next request would exceed the request_limit of 1.', run.error.message)
+    end)
+
+    it('stops before running more tool calls than allowed', function()
+      local run = play(scenario({
+        tools = { { name = 't', schema = {}, calls = { { ['return'] = 'ok' } } } },
+        model = { turns = { call_turn({ 't', {}, 'a' }, { 't', {}, 'b' }) } },
+        runs = { { prompt = 'hi', usage_limits = { tool_calls_limit = 1 } } },
+      }))[1]
+
+      eq('The next tool call(s) would exceed the tool_calls_limit of 1 (tool_calls=2).', run.error.message)
+    end)
+
+    it('marks a response that crossed a token limit as interrupted', function()
+      local run = play(scenario({ runs = { { prompt = 'hi', usage_limits = { output_tokens_limit = 0 } } } }))[1]
+
+      eq('LimitExceeded', run.error.type)
+      eq('interrupted', run.messages[2].state)
+    end)
+  end)
+
+  describe('fallback', function()
+    it('answers from the next model and records the failure on the response', function()
+      local run = play(scenario({
+        model = {
+          turns = { { raise = { kind = 'http', status = 500, body = 'x' } } },
+          fallback = { { turns = { text_turn('from fallback') } } },
+        },
+      }))[1]
+
+      eq('from fallback', run.output.value)
+      eq('model-1', run.messages[2].model_name)
+      eq(1, #run.messages[2].failed_attempts)
+    end)
+
+    it('surfaces a single model failure as its own error', function()
+      local run = play(scenario({ model = { turns = { { raise = { kind = 'http', status = 503, body = 'x' } } } } }))[1]
+
+      eq({ type = 'ProviderHttpError', message = 'status_code: 503, model_name: model-0' }, run.error)
+    end)
+  end)
+end)
+
+describe('Run outputs:', function()
+  local function out_scenario(mode, turns, extra)
+    return scenario(vim.tbl_deep_extend('force', {
+      agent = { output = { mode = mode }, retries = { tools = 1, output = 1 } },
+      tools = { { name = 'f1', schema = { a = 'int' }, calls = { { ['return'] = 'ok' } } } },
+      model = { turns = turns },
+    }, extra or {}))
+  end
+
+  local function final(args, id)
+    return { tool_call = { name = 'final_result', args = args, id = id or 'o1' } }
+  end
+
+  it('ends on an output tool call and records the status return', function()
+    local run = play(out_scenario('tool', { { blocks = { final({ x = 1 }) } } }))[1]
+
+    eq({ kind = 'object', name = 'Answer', value = { x = 1 } }, run.output)
+    eq('output', run.messages[2].blocks[1].tool_kind)
+    eq('Final result processed.', run.messages[3].blocks[1].content)
+  end)
+
+  it('retries an invalid output tool call with validation details', function()
+    local run =
+      play(out_scenario('tool', { { blocks = { final({ x = 'one' }) } }, { blocks = { final({ x = 2 }, 'o2') } } }))[1]
+
+    eq('int_parsing', run.messages[3].blocks[1].content[1].type)
+    eq({ kind = 'object', name = 'Answer', value = { x = 2 } }, run.output)
+  end)
+
+  it('runs the function of a function output and retries on its signal', function()
+    local run =
+      play(out_scenario('function', { { blocks = { final({ x = 13 }) } }, { blocks = { final({ x = 7 }, 'o2') } } }))[1]
+
+    eq('unlucky number', run.messages[3].blocks[1].content)
+    eq({ kind = 'text', value = 'got 7' }, run.output)
+  end)
+
+  it('parses structured text output for native mode', function()
+    local run = play(out_scenario('native', { text_turn('{"x":4}') }))[1]
+
+    eq({ kind = 'object', name = 'Answer', value = { x = 4 } }, run.output)
+  end)
+
+  it('names the output tools after their types when none is allowed too', function()
+    local run = play(
+      out_scenario(
+        'tool',
+        { { blocks = { final({ x = 1 }) } }, text_turn('x') },
+        { agent = { output = { allows_none = true } } }
+      )
+    )[1]
+
+    eq('final_result', run.messages[3].blocks[1].tool_name)
+    eq(
+      'Unknown tool name: \'final_result\'. Available tools: \'f1\', \'final_result_Answer\', \'final_result_None\'',
+      run.messages[3].blocks[1].content
+    )
+  end)
+
+  it('skips function calls once an early output succeeds', function()
+    local run = play(out_scenario('tool', {
+      { blocks = { final({ x = 1 }), { tool_call = { name = 'f1', args = { a = 1 }, id = 'f' } } } },
+    }, { agent = { end_strategy = 'early' } }))[1]
+
+    eq('Tool not executed - a final result was already processed.', run.messages[3].blocks[2].content)
+    eq(0, run.usage.tool_calls)
+  end)
+
+  it('lets a function retry cancel an otherwise valid output', function()
+    local run = play(out_scenario('tool', {
+      { blocks = { { tool_call = { name = 'f1', args = { a = 1 }, id = 'f' } }, final({ x = 1 }) } },
+      { blocks = { final({ x = 1 }, 'o2') } },
+    }, { tools = { { name = 'f1', schema = { a = 'int' }, calls = { { retry = 'again' } } } } }))[1]
+
+    eq(
+      'Output not used as the final result - addressing tool retries from this round first.',
+      run.messages[3].blocks[2].content
+    )
+    eq({ kind = 'object', name = 'Answer', value = { x = 1 } }, run.output)
+  end)
+
+  it('accepts an image reply', function()
+    local run = play(
+      out_scenario(
+        'image',
+        { { blocks = { { image = { data = vim.base64.encode('png'), media_type = 'image/png' } } } } }
+      )
+    )[1]
+
+    eq('image', run.output.kind)
+    eq('image/png', run.output.media_type)
+  end)
+end)
+
+describe('Run deferred tools:', function()
+  local function deferred(extra)
+    return scenario(vim.tbl_deep_extend('force', {
+      agent = { output = { mode = 'text', deferred = true } },
+      tools = {
+        { name = 'ap', schema = { a = 'int' }, requires_approval = true, calls = { { ['return'] = 'approved' } } },
+        { name = 'dx', schema = { a = 'int' }, calls = { { defer = { kind = 'external' } }, { ['return'] = 'done' } } },
+      },
+      model = { turns = { call_turn({ 'ap', { a = 1 }, 'a1' }, { 'dx', { a = 2 }, 'd1' }), text_turn('resumed') } },
+    }, extra or {}))
+  end
+
+  it('ends on the pending calls and records a pause request for answered ones', function()
+    local run = play(deferred())[1]
+
+    eq('deferred', run.output.kind)
+    eq(1, #run.output.approvals)
+    eq(1, #run.output.calls)
+    eq(2, #run.messages)
+  end)
+
+  it('resumes with approvals and external results', function()
+    local runs = play(deferred({
+      runs = {
+        { prompt = 'go' },
+        { history = 'previous', deferred_results = { approvals = { a1 = true }, calls = { d1 = 'external' } } },
+      },
+    }))
+
+    eq({ kind = 'text', value = 'resumed' }, runs[2].output)
+    eq('approved', runs[2].messages[3].blocks[1].content)
+    eq('external', runs[2].messages[3].blocks[2].content)
+  end)
+
+  it('turns a denial into a denied return', function()
+    local runs = play(deferred({
+      runs = {
+        { prompt = 'go' },
+        { history = 'previous', deferred_results = { approvals = { a1 = { deny = 'no' } }, calls = { d1 = 'x' } } },
+      },
+    }))
+
+    eq('denied', runs[2].messages[3].blocks[1].outcome)
+    eq('no', runs[2].messages[3].blocks[1].content)
+  end)
+
+  it('asks for a result of every waiting call', function()
+    local runs = play(deferred({
+      runs = {
+        { prompt = 'go' },
+        { history = 'previous', deferred_results = { approvals = { a1 = true }, calls = {} } },
+      },
+    }))
+
+    eq('UserError', runs[2].error.type)
+  end)
+end)

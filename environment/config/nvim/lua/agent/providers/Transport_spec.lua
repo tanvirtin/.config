@@ -1,0 +1,85 @@
+local async = require('core.async')
+local Timer = require('core.Timer')
+local process = require('core.system.process')
+local Transport = require('agent.providers.Transport')
+
+local eq = assert.are.same
+
+describe('providers.Transport:', function()
+  local transport = Transport()
+
+  it('writes a curl config with the body, headers and dump path', function()
+    local text = transport:config({
+      url = 'https://example.com/v1',
+      body = '{}',
+      headers = { Authorization = 'Bearer k', ['Content-Type'] = 'application/json' },
+    }, '/tmp/body', '/tmp/headers')
+
+    assert.truthy(text:find('url = "https://example.com/v1"', 1, true))
+    assert.truthy(text:find('data-binary = "@/tmp/body"', 1, true))
+    assert.truthy(text:find('dump-header = "/tmp/headers"', 1, true))
+    assert.truthy(text:find('header = "Authorization: Bearer k"', 1, true))
+    assert.truthy(text:find('no-buffer', 1, true))
+  end)
+
+  it('leaves curl in GET mode for a bodyless request', function()
+    local config = transport:config({ url = 'http://localhost:1234/v1/models' }, '/tmp/body', '/tmp/headers')
+
+    assert.truthy(config:find('url = "http://localhost:1234/v1/models"', 1, true))
+    eq(nil, config:find('data-binary', 1, true))
+  end)
+
+  it('takes retry headers from the final HTTP response', function()
+    local headers = transport:headers({
+      'HTTP/1.1 100 Continue',
+      'Retry-After: 5',
+      'HTTP/2 429',
+      'Retry-After-Ms: 2500',
+      'X-Should-Retry: false',
+    })
+
+    eq({ ['retry-after-ms'] = '2500', ['x-should-retry'] = 'false' }, headers)
+  end)
+
+  it('reads the status of the last response', function()
+    eq(200, transport:status({ 'HTTP/1.1 100 Continue', 'HTTP/2 200' }))
+    eq(401, transport:status({ 'HTTP/1.1 401 Unauthorized' }))
+    eq(nil, transport:status(nil))
+  end)
+
+  it('splits a stream into lines and keeps the remainder', function()
+    local rest, lines = transport:chunks('', 'data: one\r\ndata: two\npartial')
+
+    eq('partial', rest)
+    eq({ 'data: one', 'data: two' }, lines)
+  end)
+
+  it('delivers subprocess chunks outside fast events and propagates handler errors', function()
+    local shell_transport = Transport({
+      process = {
+        system = function(_, options, on_exit)
+          return process.system({ 'sh', '-c', [[printf 'data: first\ndata: second\n']] }, options, on_exit)
+        end,
+      },
+    })
+    local seen = {}
+    local task = async.task(function()
+      return pcall(shell_transport.stream, shell_transport, { url = 'https://example.com', body = '{}' }, function(line)
+        seen[#seen + 1] = { line, Timer.fast() }
+        error('consumer stopped', 0)
+      end)
+    end)
+    local completed, ok, err = task:pwait(1000)
+    eq(true, completed)
+    eq(false, ok)
+    eq('consumer stopped', err)
+    eq({ { 'first', false } }, seen)
+  end)
+
+  it('reads only data payloads', function()
+    eq('{"a":1}', transport:data('data: {"a":1}'))
+    eq(nil, transport:data('data: [DONE]'))
+    eq(nil, transport:data('data: '))
+    eq(nil, transport:data(': keepalive'))
+  end)
+end)

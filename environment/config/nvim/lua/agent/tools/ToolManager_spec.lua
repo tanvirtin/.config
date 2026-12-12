@@ -1,0 +1,178 @@
+local async = require('core.async')
+local env = require('agent.testing.env')
+local Tool = require('agent.tools.Tool')
+local errors = require('agent.errors')
+local Usage = require('agent.Usage')
+local ToolReturn = require('agent.tools.ToolReturn')
+local ToolManager = require('agent.tools.ToolManager')
+local VirtualScheduler = require('agent.testing.VirtualScheduler')
+
+local eq = assert.are.same
+local tools_scheduler
+
+local function manager(tools, options)
+  local scheduler = VirtualScheduler()
+
+  options = options or {}
+
+  return ToolManager({
+    tools = tools,
+    default_max_retries = options.retries or 1,
+    tool_timeout = options.timeout,
+    scheduler = scheduler,
+    usage = Usage(),
+    env = env.frozen(),
+  }),
+    scheduler
+end
+
+local function call(name, args, id)
+  return { tool_name = name, args = args, tool_call_id = id or 'c1' }
+end
+
+local function execute(tools, validated, scheduler)
+  local task = async.run(function()
+    return { tools:call(validated) }
+  end)
+
+  scheduler:drive(task)
+
+  local _, result = task:pwait(0)
+
+  return result[1], result[2]
+end
+
+describe('ToolManager:', function()
+  it('answers an unknown tool with a retry that lists the available tools', function()
+    local tools = manager({ Tool({ name = 'b', run = function() end }), Tool({ name = 'a', run = function() end }) })
+    local validated = tools:validate(call('ghost', '{}'))
+    local block = validated.failure
+
+    eq('Unknown tool name: \'ghost\'. Available tools: \'a\', \'b\'', block.content)
+    eq('unknown_tool', block.retry.cause)
+    eq(1, block.retry.attempt)
+  end)
+
+  it('names an agent without tools', function()
+    local tools = manager({})
+
+    eq('Unknown tool name: \'x\'. No tools available.', tools:validate(call('x', '{}')).failure.content)
+  end)
+
+  it('turns malformed arguments into a validation retry', function()
+    local tools = manager({ Tool({ name = 't', run = function() end }) })
+    local block = tools:validate(call('t', '{"a": 1, "b')).failure
+
+    eq('validation_error', block.retry.cause)
+    eq('json_invalid', block.content[1].type)
+  end)
+
+  it('ends the run once the retry budget is spent, and counts a step later', function()
+    local tools = manager({ Tool({ name = 't', run = function() end }) }, { retries = 1 })
+
+    tools:validate(call('t', 'nope'))
+
+    local ok = pcall(tools.validate, tools, call('t', 'nope', 'c2'))
+
+    eq(true, ok)
+
+    tools:advance()
+
+    local failed, raised = pcall(tools.validate, tools, call('t', 'nope', 'c3'))
+
+    eq(false, failed)
+    eq('Tool \'t\' exceeded max retries count of 1.', raised.message)
+  end)
+
+  it('resets the retries of a tool that succeeded', function()
+    local flaky = Tool({
+      name = 't',
+      run = function()
+        return 1
+      end,
+    })
+    local tools, scheduler = manager({ flaky })
+
+    tools:validate(call('t', 'nope'))
+    tools:advance()
+    execute(tools, tools:validate(call('t', '{}')), scheduler)
+    tools:advance()
+
+    local block = tools:validate(call('t', 'nope')).failure
+
+    eq(1, block.retry.attempt)
+  end)
+
+  it('returns the value, metadata and user content of a tool', function()
+    local tool = Tool({
+      name = 't',
+      run = function()
+        return ToolReturn({ value = 5, content = 'more', metadata = { k = 1 } })
+      end,
+    })
+    local tools, scheduler = manager({ tool })
+    local parts, user = execute(tools, tools:validate(call('t', '{}')), scheduler)
+
+    eq(5, parts[1].content)
+    eq({ k = 1 }, parts[1].metadata)
+    eq('more', user.content)
+    eq(1, tools.usage.tool_calls)
+  end)
+
+  it('maps retry and failure signals to outcomes', function()
+    local tool = Tool({
+      name = 't',
+      run = function(args)
+        if args.fail then errors.raise('ToolFailed', 'broke') end
+
+        errors.raise('ModelRetry', 'again')
+      end,
+    })
+    local tools, scheduler = manager({ tool })
+    local failed = execute(tools, tools:validate(call('t', '{"fail":true}')), scheduler)
+    local retried = execute(tools, tools:validate(call('t', '{}')), scheduler)
+
+    eq('failed', failed[1].outcome)
+    eq('retried', retried[1].outcome)
+    eq('model_retry', retried[1].retry.cause)
+  end)
+
+  it('turns a timeout into a retry', function()
+    local sleeper = Tool({
+      name = 't',
+      timeout = 0.5,
+      run = function()
+        tools_scheduler:sleep(2)
+      end,
+    })
+    local tools, scheduler = manager({ sleeper })
+
+    tools_scheduler = scheduler
+
+    local parts = execute(tools, tools:validate(call('t', '{}')), scheduler)
+
+    eq('Timed out after 0.5 seconds.', parts[1].content)
+    eq(0, tools.usage.tool_calls)
+  end)
+
+  it('lets an unexpected error escape as a raised tool error', function()
+    local tools, scheduler =
+      manager({ Tool({
+        name = 't',
+        run = function()
+          error('kaput', 0)
+        end,
+      }) })
+    local task = async.run(function()
+      return pcall(tools.call, tools, tools:validate(call('t', '{}')))
+    end)
+
+    scheduler:drive(task)
+
+    local _, ok, err = task:pwait(0)
+
+    eq(false, ok)
+    eq('ToolRaised', err.type)
+    eq('kaput', err.message)
+  end)
+end)

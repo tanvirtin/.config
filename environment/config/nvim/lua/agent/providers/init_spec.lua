@@ -1,0 +1,161 @@
+local providers = require('agent.providers')
+
+local eq = assert.are.same
+
+describe('providers:', function()
+  it('knows the providers it ships with', function()
+    eq('https://api.openai.com/v1', providers.get('openai').base_url)
+    eq('https://generativelanguage.googleapis.com/v1beta/openai', providers.get('google').base_url)
+    eq(nil, providers.get('nope'))
+  end)
+
+  it('lists providers by id', function()
+    local ids = vim.tbl_map(function(entry)
+      return entry.id
+    end, providers.list())
+
+    eq(true, vim.tbl_contains(ids, 'google'))
+    eq(true, vim.tbl_contains(ids, 'gateway'))
+  end)
+
+  it('splits a provider from a model name', function()
+    eq({ 'google', 'gemini-2.5-flash' }, { providers.split('google/gemini-2.5-flash') })
+    eq({ nil, 'gemini-2.5-flash' }, { providers.split('gemini-2.5-flash') })
+  end)
+
+  it('resolves a provider and model into a request target', function()
+    local resolved = providers.resolve({ model = 'google/gemini-2.5-flash', api_key = 'key' })
+
+    eq('google', resolved.id)
+    eq('gemini-2.5-flash', resolved.model)
+    eq('key', resolved.api_key)
+    eq('chat-completions', resolved.protocol)
+    eq('https://generativelanguage.googleapis.com/v1beta/openai', resolved.base_url)
+  end)
+
+  it('lets an explicit base url win', function()
+    local resolved =
+      providers.resolve({ provider = 'openai', model = 'm', api_key = 'k', base_url = 'http://localhost:9' })
+
+    eq('http://localhost:9', resolved.base_url)
+  end)
+
+  it('uses the OpenCode credential store only for the official Go endpoint', function()
+    local env = require('core.system.env')
+    local original = env.var
+    local data_home = vim.fn.tempname()
+    local directory = vim.fs.joinpath(data_home, 'opencode')
+
+    vim.fn.mkdir(directory, 'p')
+    vim.fn.writefile({ '{"opencode":{"type":"api","key":"fixture"}}' }, vim.fs.joinpath(directory, 'auth.json'))
+
+    env.var = function(name)
+      if name == 'XDG_DATA_HOME' then return data_home end
+    end
+
+    local ok, resolved = pcall(providers.resolve, { model = 'opencode-go/deepseek-v4.1-flash' })
+    local override_ok, override = pcall(providers.resolve, {
+      model = 'opencode-go/deepseek-v4.1-flash',
+      base_url = 'http://localhost:9/v1',
+    })
+
+    env.var = original
+    vim.fn.delete(data_home, 'rf')
+
+    assert.is_true(ok)
+    eq('fixture', resolved.api_key)
+    assert.is_true(override_ok)
+    assert.is_nil(override)
+  end)
+
+  it('refuses an unknown provider', function()
+    local resolved, err = providers.resolve({ provider = 'nope', model = 'm' })
+
+    eq(nil, resolved)
+    eq('unknown provider: nope', err)
+  end)
+
+  it('refuses a missing model', function()
+    local resolved, err = providers.resolve({ provider = 'openai', api_key = 'k' })
+
+    eq(nil, resolved)
+    eq('OpenAI needs a model: pass provider/model or set DEFAULT_MODEL', err)
+  end)
+
+  it('refuses a missing key', function()
+    local resolved, err = providers.resolve({ provider = 'google', model = 'm' })
+
+    eq(nil, resolved)
+    eq('Google AI Studio needs GOOGLE_GENERATIVE_AI_API_KEY or GEMINI_API_KEY', err)
+  end)
+
+  it('resolves a keyless provider without a key', function()
+    local resolved = providers.resolve({ provider = 'ollama', model = 'qwen3' })
+
+    eq('http://127.0.0.1:11434/v1', resolved.base_url)
+  end)
+
+  it('resolves a model from the configured provider', function()
+    local previous = { vim.g.agent_model, vim.g.agent_api_key, vim.g.agent_url }
+
+    vim.g.agent_model = 'openai/gpt-5.2'
+    vim.g.agent_api_key = 'secret'
+    vim.g.agent_url = 'http://localhost:1/v1'
+
+    local model = providers.model({})
+
+    eq('openai/gpt-5.2', model.name)
+    eq('http://localhost:1/v1/chat/completions', model:url())
+
+    vim.g.agent_model, vim.g.agent_api_key, vim.g.agent_url = previous[1], previous[2], previous[3]
+  end)
+
+  it('resolves local model IDs with namespaces and keeps the endpoint keyless', function()
+    local model = providers.model({ model = 'vllm/Qwen/Qwen3-8B', base_url = 'http://localhost:9000/v1/' })
+
+    eq('vllm', model.provider)
+    eq('Qwen/Qwen3-8B', model.model)
+    eq('http://localhost:9000/v1/chat/completions', model:url())
+    eq(nil, model:request_headers().Authorization)
+  end)
+
+  it('discovers local model IDs with a bodyless request and returns selectable IDs', function()
+    local request
+    local transport = {
+      stream = function(_, target, on_line)
+        request = target
+        eq(nil, on_line)
+        return { status = 200, code = 0, body = '{"data":[{"id":"org/z"},{"id":"a"},{"id":"a"},{"id":""}]}' }
+      end,
+    }
+
+    eq(
+      { 'a', 'org/z' },
+      providers.models({
+        provider = 'lm-studio',
+        base_url = 'http://localhost:1234/v1/',
+        transport = transport,
+      })
+    )
+    eq({ url = 'http://localhost:1234/v1/models', headers = { Accept = 'application/json' } }, request)
+  end)
+
+  it('requires a workspace URL for DashScope instead of guessing the key region', function()
+    local model, err = providers.resolve({ provider = 'dashscope', model = 'qwen', api_key = 'fixture' })
+    eq(nil, model)
+    eq('Alibaba Cloud Model Studio needs a base URL', err)
+  end)
+
+  it('reports an unsupported protocol before constructing a model', function()
+    local model, err = providers.model({ model = 'ollama/local', protocol = 'unsupported' })
+    eq(nil, model)
+    eq('unknown protocol: unsupported', err)
+  end)
+
+  it('returns the reason a model cannot be resolved', function()
+    local model, err = providers.model({ provider = 'nope', model = 'x' })
+
+    eq(nil, model)
+    eq('unknown provider: nope', err)
+  end)
+end)

@@ -1,0 +1,23 @@
+local Schema = require('agent.output.Schema')
+local NoneProcessor = require('agent.output.NoneProcessor')
+local TextProcessor = require('agent.output.TextProcessor')
+
+local output = {}
+
+function output.build(spec)
+  spec.none = NoneProcessor()
+
+  return Schema(spec)
+end
+
+function output.text(options)
+  options = options or {}
+
+  return output.build({
+    text = TextProcessor(),
+    allows_none = options.allows_none,
+    allows_deferred = options.allows_deferred,
+  })
+end
+
+return output

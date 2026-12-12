@@ -1,0 +1,221 @@
+local env = require('agent.testing.env')
+local async = require('core.async')
+local Agent = require('agent.Agent')
+local ChatModel = require('agent.models.ChatModel')
+local providers = require('agent.providers')
+
+local eq = assert.are.same
+
+local HISTORY = {
+  { kind = 'request', blocks = { { block_kind = 'prompt', content = 'hello' } } },
+}
+
+local function answer(payloads, result)
+  local seen
+
+  local transport = {
+    stream = function(_, request, on_line)
+      seen = request
+      for _, payload in ipairs(payloads) do
+        on_line(payload)
+      end
+      return result or { status = 200, code = 0, body = '' }
+    end,
+  }
+
+  return ChatModel({
+    name = 'google/gemini-2.5-flash',
+    model = 'gemini-2.5-flash',
+    provider = 'google',
+    base_url = 'https://generativelanguage.googleapis.com/v1beta/openai',
+    api_key = 'secret',
+    env = env.frozen(),
+    transport = transport,
+  }),
+    function()
+      return seen
+    end
+end
+
+describe('models.ChatModel:', function()
+  it('posts a streaming request to the provider', function()
+    local model, sent = answer({})
+
+    model:request(HISTORY, {})
+
+    local request = sent()
+
+    eq('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', request.url)
+    eq('Bearer secret', request.headers.Authorization)
+    eq('gemini-2.5-flash', vim.json.decode(request.body).model)
+  end)
+
+  it('identifies Tin and keeps the OpenCode Go session header stable across turns', function()
+    local model, sent = answer({})
+    model =
+      providers.model({ model = 'opencode-go/deepseek-v4.1-flash', api_key = 'fixture', transport = model.transport })
+    local history = vim.deepcopy(HISTORY)
+    history[1].conversation_id = 'session-a'
+    model:request(history, {})
+
+    local headers = sent().headers
+
+    eq('tin/1.0', headers['User-Agent'])
+    assert.is_string(headers['x-opencode-session'])
+
+    history[2] = { kind = 'request', conversation_id = 'session-a', blocks = {} }
+    model:request(history, {})
+    eq(headers['x-opencode-session'], sent().headers['x-opencode-session'])
+
+    history[2].conversation_id = 'session-b'
+    model:request(history, {})
+    assert.are_not.same(headers['x-opencode-session'], sent().headers['x-opencode-session'])
+  end)
+
+  it('uses the DeepSeek wire profile on the OpenCode Go route', function()
+    local fixture, sent = answer({
+      '{"choices":[{"delta":{"reasoning_content":"considering the tool"}}]}',
+      '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-1","function":{"name":"lookup","arguments":"{}"}}]}}]}',
+    })
+    local model = providers.model({
+      model = 'opencode-go/deepseek-v4.1-flash',
+      api_key = 'fixture',
+      transport = fixture.transport,
+    })
+    local response = model:request(HISTORY)
+    model:request({
+      HISTORY[1],
+      response,
+      { kind = 'request', blocks = { { block_kind = 'tool-return', tool_call_id = 'call-1', content = 'result' } } },
+    })
+
+    local body = vim.json.decode(sent().body)
+    eq('deepseek-v4.1-flash', body.model)
+    eq('considering the tool', body.messages[2].reasoning_content)
+    eq('call-1', body.messages[2].tool_calls[1].id)
+    eq('call-1', body.messages[3].tool_call_id)
+  end)
+
+  it('collects text, thinking and tool calls from the stream', function()
+    local model = answer({
+      '{"choices":[{"delta":{"reasoning_content":"hmm"}}]}',
+      '{"choices":[{"delta":{"content":"Hel"}}]}',
+      '{"choices":[{"delta":{"content":"lo"}}]}',
+      '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"buffer_read","arguments":"{\\"bufnr\\""}}]}}]}',
+      '{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":":1}"}}]}}]}',
+      '{"choices":[{"finish_reason":"tool_calls"}]}',
+      '{"usage":{"prompt_tokens":12,"completion_tokens":5}}',
+    })
+
+    local response = model:request(HISTORY, {})
+    local blocks = response.blocks
+
+    eq('thinking', blocks[1].block_kind)
+    eq('hmm', blocks[1].content)
+    eq('text', blocks[2].block_kind)
+    eq('Hello', blocks[2].content)
+    eq('tool-call', blocks[3].block_kind)
+    eq('buffer_read', blocks[3].tool_name)
+    eq('{"bufnr":1}', blocks[3].args)
+    eq('c1', blocks[3].tool_call_id)
+    eq('tool_call', response.finish_reason)
+    eq(12, response.usage.input_tokens)
+    eq(5, response.usage.output_tokens)
+  end)
+
+  it('streams text to the caller as it arrives', function()
+    local chunks = {}
+
+    answer({ '{"choices":[{"delta":{"content":"a"}}]}', '{"choices":[{"delta":{"content":"b"}}]}' }):request(HISTORY, {
+      on_delta = function(text)
+        chunks[#chunks + 1] = text
+      end,
+    })
+
+    eq({ 'a', 'b' }, chunks)
+  end)
+
+  it('emits interleaved blocks before the provider finishes', function()
+    local model = answer({})
+    local events = {}
+    local function send(on_line, delta)
+      on_line(vim.json.encode({ choices = { { delta = delta } } }))
+    end
+
+    model.transport.stream = function(_, _, on_line)
+      send(on_line, { reasoning_content = 'think' })
+      send(on_line, { content = 'answer' })
+      send(on_line, {
+        tool_calls = {
+          { index = 0, id = 'a', ['function'] = { name = 'first', arguments = '{' } },
+          { index = 1, id = 'b', ['function'] = { name = 'second', arguments = '{}' } },
+        },
+      })
+      send(on_line, {
+        reasoning_content = 'ing',
+        tool_calls = { { index = 0, ['function'] = { arguments = '}' } } },
+      })
+      eq({
+        'block_start:0',
+        'block_start:1',
+        'block_start:2',
+        'block_start:3',
+        'block_delta:0',
+        'block_delta:2',
+      }, events)
+      return { status = 200, code = 0 }
+    end
+
+    local task = async.task(function()
+      return Agent({ model = model }):run('hi', {
+        usage_limits = { request_limit = 1 },
+        on_event = function(event)
+          if event.index ~= nil then events[#events + 1] = event.event_kind .. ':' .. event.index end
+        end,
+      })
+    end)
+    local ok, result = task:pwait(1000)
+    assert.is_true(ok, tostring(result))
+    local blocks = result.messages[2].blocks
+    eq('thinking', blocks[1].content)
+    eq('answer', blocks[2].content)
+    eq('{}', blocks[3].args)
+    eq('{}', blocks[4].args)
+    eq({ 'block_end:0', 'block_end:1', 'block_end:2', 'block_end:3' }, vim.list_slice(events, 7))
+  end)
+
+  it('estimates usage when the provider sends none', function()
+    local model = answer({ '{"choices":[{"delta":{"content":"hi"}}]}' })
+    local response = model:request(HISTORY, {})
+
+    eq(true, response.usage.input_tokens > 0)
+  end)
+
+  it('reports an http failure as a provider error', function()
+    local model = answer({}, { status = 401, code = 0, body = '{"error":{"message":"bad key"}}' })
+
+    local ok, err = pcall(model.request, model, HISTORY, {})
+
+    eq(false, ok)
+    eq('ProviderHttpError', err.type)
+    eq(true, err.provider)
+  end)
+
+  it('reports a rate limit as a provider error', function()
+    local model = answer({}, { status = 429, code = 0, body = 'slow down' })
+
+    local ok, err = pcall(model.request, model, HISTORY, {})
+
+    eq(false, ok)
+    eq('ProviderRateLimit', err.type)
+  end)
+
+  it('reports a dead connection as a provider error', function()
+    local model = answer({}, { code = 7, status = nil, stderr = 'could not connect' })
+
+    local ok, err = pcall(model.request, model, HISTORY, {})
+
+    eq(false, ok)
+    eq('ProviderConnection', err.type)
+  end)
+end)

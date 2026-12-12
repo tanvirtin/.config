@@ -1,0 +1,131 @@
+local ChatCompletions = require('agent.protocols.ChatCompletions')
+
+local eq = assert.are.same
+
+local HISTORY = {
+  {
+    kind = 'request',
+    blocks = {
+      { block_kind = 'system-prompt', content = 'be brief' },
+      { block_kind = 'prompt', content = 'hello' },
+    },
+  },
+  {
+    kind = 'response',
+    blocks = {
+      { block_kind = 'text', content = 'looking' },
+      { block_kind = 'tool-call', tool_name = 'buffer_read', args = '{"bufnr":1}', tool_call_id = 'c1' },
+    },
+  },
+  {
+    kind = 'request',
+    blocks = {
+      { block_kind = 'tool-return', tool_name = 'buffer_read', content = 'file text', tool_call_id = 'c1' },
+    },
+  },
+}
+
+describe('protocols.ChatCompletions:', function()
+  it('replays reasoning with the assistant tool call only when the route enables it', function()
+    local history = {
+      {
+        kind = 'response',
+        blocks = {
+          { block_kind = 'thinking', content = 'reasoning' },
+          { block_kind = 'tool-call', tool_name = 'read', args = '{}', tool_call_id = 'call-1' },
+        },
+      },
+      {
+        kind = 'request',
+        blocks = {
+          { block_kind = 'tool-return', tool_call_id = 'call-1', content = 'result' },
+        },
+      },
+    }
+    local configured =
+      ChatCompletions({ replay_reasoning = true, include_usage = false }):body(history, { model = 'm' })
+    local default = ChatCompletions():body(history, { model = 'm' })
+
+    eq('reasoning', configured.messages[1].reasoning_content)
+    eq('call-1', configured.messages[1].tool_calls[1].id)
+    eq('call-1', configured.messages[2].tool_call_id)
+    eq(nil, configured.stream_options)
+    eq(nil, default.messages[1].reasoning_content)
+    eq({ include_usage = true }, default.stream_options)
+  end)
+  local protocol = ChatCompletions({ provider = 'google' })
+
+  it('turns a history into chat messages', function()
+    local messages = protocol:messages(HISTORY)
+
+    eq({ role = 'system', content = 'be brief' }, messages[1])
+    eq({ role = 'user', content = 'hello' }, messages[2])
+    eq('assistant', messages[3].role)
+    eq('looking', messages[3].content)
+    eq(
+      { id = 'c1', type = 'function', ['function'] = { name = 'buffer_read', arguments = '{"bufnr":1}' } },
+      messages[3].tool_calls[1]
+    )
+    eq({ role = 'tool', tool_call_id = 'c1', content = 'file text' }, messages[4])
+  end)
+
+  it('builds a streaming body with tools and settings', function()
+    local body = protocol:body(HISTORY, {
+      model = 'gemini-2.5-flash',
+      tools = { { name = 'buffer_read', description = 'read', parameters = { type = 'object' } } },
+      settings = { temperature = 0.2, max_tokens = 64, on_delta = function() end },
+    })
+
+    eq('gemini-2.5-flash', body.model)
+    eq(true, body.stream)
+    eq({ include_usage = true }, body.stream_options)
+    eq('buffer_read', body.tools[1]['function'].name)
+    eq(0.2, body.temperature)
+    eq(64, body.max_tokens)
+    eq(nil, body.on_delta)
+  end)
+
+  it('reads a text delta', function()
+    local delta = protocol:delta({
+      choices = { { delta = { content = 'he' }, finish_reason = nil } },
+    })
+
+    eq('he', delta.text)
+    eq(nil, delta.thinking)
+    eq(0, #delta.calls)
+  end)
+
+  it('reads reasoning and tool call deltas', function()
+    local delta = protocol:delta({
+      choices = {
+        {
+          delta = {
+            reasoning_content = 'think',
+            tool_calls = { { index = 0, id = 'c1', ['function'] = { name = 'read', arguments = '{"a"' } } },
+          },
+          finish_reason = 'tool_calls',
+        },
+      },
+      usage = { prompt_tokens = 9, completion_tokens = 4, completion_tokens_details = { reasoning_tokens = 2 } },
+    })
+
+    eq('think', delta.thinking)
+    eq('tool_calls', delta.finish_reason)
+    eq({ index = 0, id = 'c1', name = 'read', arguments = '{"a"' }, delta.calls[1])
+    eq(9, delta.usage.input_tokens)
+    eq(4, delta.usage.output_tokens)
+    eq(2, delta.usage.output_reasoning_tokens)
+  end)
+
+  it('maps a finish reason', function()
+    eq('tool_call', protocol:finish('stop', 1))
+    eq('length', protocol:finish('length', 0))
+    eq('content_filter', protocol:finish('content_filter', 0))
+    eq('stop', protocol:finish('stop', 0))
+    eq('stop', protocol:finish(nil, 0))
+  end)
+
+  it('ignores a payload that is not json', function()
+    eq(nil, protocol:event('data: nope'))
+  end)
+end)

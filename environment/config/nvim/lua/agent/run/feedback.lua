@@ -1,0 +1,78 @@
+local render = require('agent.messages.render')
+
+local FRAMING =
+  'Your previous response failed the application\'s validation (this is automated feedback, not a message from the user):'
+
+local SLOTS = {
+  { 'return text' },
+  { 'include your response in a tool call', 'call a tool' },
+  { 'return an image' },
+}
+
+local feedback = {}
+
+local DETAIL_KEYS = { 'type', 'loc', 'msg', 'input' }
+
+local function is_details(value)
+  return type(value) == 'table'
+    and value[1] ~= nil
+    and type(value[1]) == 'table'
+    and value[1].loc ~= nil
+    and value[1].msg ~= nil
+end
+
+function feedback.json(value)
+  if not is_details(value) then return render.json(value) end
+
+  local items = {}
+
+  for index, detail in ipairs(value) do
+    local fields = {}
+
+    for _, key in ipairs(DETAIL_KEYS) do
+      if detail[key] ~= nil then fields[#fields + 1] = vim.json.encode(key) .. ':' .. render.json(detail[key]) end
+    end
+
+    items[index] = '{' .. table.concat(fields, ',') .. '}'
+  end
+
+  return '[' .. table.concat(items, ',') .. ']'
+end
+local harness_texts = {}
+
+function feedback.no_output_text(alternatives)
+  return 'Please ' .. table.concat(alternatives, ' or ') .. '.'
+end
+
+local function walk(slot, chosen)
+  if slot > #SLOTS then
+    harness_texts[feedback.no_output_text(chosen)] = true
+
+    return
+  end
+
+  walk(slot + 1, chosen)
+
+  for _, alternative in ipairs(SLOTS[slot]) do
+    local extended = { unpack(chosen) }
+
+    extended[#extended + 1] = alternative
+    walk(slot + 1, extended)
+  end
+end
+
+walk(1, {})
+
+function feedback.text(block)
+  local content = block.content
+
+  if type(content) ~= 'string' then content = feedback.json(content) end
+
+  if block.retry.cause == 'no_output' and harness_texts[content] then return content end
+
+  local tag = block.retry.cause == 'validation_error' and 'agent:validation_errors' or 'agent:retry_feedback'
+
+  return string.format('%s\n<%s>\n%s\n</%s>', FRAMING, tag, content, tag)
+end
+
+return feedback

@@ -1,0 +1,54 @@
+local outputs = require('agent.output')
+local scripted = require('agent.testing.scripted')
+local TextProcessor = require('agent.output.TextProcessor')
+local ObjectProcessor = require('agent.output.ObjectProcessor')
+
+local registry = {}
+
+local function answer(env, fn)
+  return ObjectProcessor({
+    name = 'Answer',
+    model = scripted.model({ x = 'int' }),
+    env = env,
+    fn = fn and scripted.describe_x or nil,
+    fn_name = fn and 'describe_x' or nil,
+  })
+end
+
+local function choice(env)
+  return ObjectProcessor({ name = 'Choice', model = scripted.model({ label = 'str' }), env = env })
+end
+
+function registry.build(config, env)
+  local mode = config.mode
+  local spec = {
+    allows_none = config.allows_none,
+    allows_deferred = config.deferred,
+    tools = {},
+  }
+
+  if mode == 'text' then
+    return outputs.text({ allows_none = config.allows_none, allows_deferred = config.deferred })
+  end
+
+  if mode == 'tool' then spec.tools = { { processor = answer(env) } } end
+
+  if mode == 'tool_or_text' then
+    spec.tools = { { processor = answer(env) } }
+    spec.text = TextProcessor()
+  end
+
+  if mode == 'tools2' then
+    spec.tools = { { name = 'answer', processor = answer(env) }, { name = 'choice', processor = choice(env) } }
+  end
+
+  if mode == 'function' then spec.tools = { { processor = answer(env, true) } } end
+
+  if mode == 'native' or mode == 'prompted' then spec.text = answer(env) end
+
+  if mode == 'image' then spec.allows_image = true end
+
+  return outputs.build(spec)
+end
+
+return registry

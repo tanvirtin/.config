@@ -1,0 +1,91 @@
+local Model = require('agent.models.Model')
+local errors = require('agent.errors')
+local types = require('agent.schema.types')
+local attempt = require('agent.messages.attempt')
+local deadline = require('agent.run.deadline')
+local Scheduler = require('agent.Scheduler')
+local default_env = require('agent.schema.env')
+
+---@class agent.models.RetryModel : agent.models.Model
+---@field model agent.models.Model
+---@field max_attempts integer
+---@field initial_delay number
+---@field max_delay number
+---@field scheduler agent.Scheduler
+---@field env? table
+local RetryModel = Model:extend()
+
+function RetryModel:constructor(model, options)
+  options = options or {}
+  local max_attempts = options.max_attempts or 3
+  local initial_delay = options.initial_delay or 1
+  local max_delay = options.max_delay or 30
+  assert(max_attempts >= 1 and max_attempts % 1 == 0, 'max_attempts must be a positive integer')
+  assert(initial_delay >= 0 and max_delay >= 0, 'retry delays must be nonnegative')
+
+  return {
+    name = model.name,
+    model = model,
+    max_attempts = max_attempts,
+    initial_delay = initial_delay,
+    max_delay = max_delay,
+    scheduler = options.scheduler or Scheduler(),
+    env = options.env or default_env,
+  }
+end
+
+function RetryModel:begin()
+  self.model:begin()
+end
+
+function RetryModel:_delay(failure, index)
+  if not errors.is_transient(failure) or failure.should_retry == false then return nil end
+  if failure.retry_after then
+    if failure.retry_after > self.max_delay then return nil end
+    return failure.retry_after
+  end
+
+  return math.min(self.max_delay, self.initial_delay * 2 ^ (index - 1))
+end
+
+function RetryModel:request(messages, settings, options)
+  local failures = {}
+  local stream = options and options.stream
+  local context = deadline.context(deadline.current())
+  local response
+
+  for index = 1, self.max_attempts do
+    local ok, outcome = pcall(self.model.request, self.model, messages, settings, options)
+    if ok then
+      response = outcome
+      break
+    end
+
+    local partial = stream and #stream.response.blocks > 0
+    local delay = not partial and index < self.max_attempts and self:_delay(outcome, index) or nil
+    local remaining = context.remaining_time()
+    if delay == nil or (remaining and delay >= remaining) then
+      if #failures > 0 and errors.is_provider(outcome) then
+        outcome = vim.tbl_extend('force', outcome, {
+          failed_attempts = vim.list_extend(failures, outcome.failed_attempts or {}),
+        })
+      end
+      error(outcome, 0)
+    end
+
+    failures[#failures + 1] = attempt.ModelRequestAttempt({
+      model_name = self.model.name,
+      kind = 'retry',
+      outcome = 'error',
+      error = errors.describe(outcome),
+      timestamp = types.now(self.env),
+      retry_after = outcome.retry_after,
+    }, self.env)
+    self.scheduler:sleep(delay)
+  end
+
+  if #failures > 0 then response.failed_attempts = vim.list_extend(failures, response.failed_attempts or {}) end
+  return response
+end
+
+return RetryModel
