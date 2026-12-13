@@ -76,6 +76,30 @@ describe('providers.Transport:', function()
     eq({ { 'first', false } }, seen)
   end)
 
+  it('reports the terminal SSE marker and stops delivering payloads after it', function()
+    local shell_transport = Transport({
+      process = {
+        system = function(_, options, on_exit)
+          return process.system(
+            { 'sh', '-c', [[printf 'data: first\ndata: [DONE]\ndata: ignored\n']] },
+            options,
+            on_exit
+          )
+        end,
+      },
+    })
+    local seen = {}
+    local task = async.task(function()
+      return shell_transport:stream({ url = 'https://example.com' }, function(line)
+        seen[#seen + 1] = line
+      end)
+    end)
+    local ok, response = task:pwait(1000)
+    assert.is_true(ok, tostring(response))
+    eq({ 'first' }, seen)
+    eq(true, response.done_marker)
+  end)
+
   it('reads only data payloads', function()
     eq('{"a":1}', transport:parse_data('data: {"a":1}'))
     eq(nil, transport:parse_data('data: [DONE]'))

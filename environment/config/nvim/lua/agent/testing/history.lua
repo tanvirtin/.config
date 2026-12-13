@@ -32,15 +32,15 @@ local BUILDERS = {
 }
 
 function history.build(items, env)
-  local messages = {}
+  local history = {}
 
   for index, item in ipairs(items) do
     for key, builder in pairs(BUILDERS) do
-      if item[key] ~= nil then messages[index] = builder(item[key], env) end
+      if item[key] ~= nil then history[index] = builder(item[key], env) end
     end
   end
 
-  return messages
+  return history
 end
 
 return history

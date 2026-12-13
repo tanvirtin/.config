@@ -77,7 +77,7 @@ describe('ToolManager:', function()
 
     eq(true, ok)
 
-    tools:advance()
+    tools:advance_tool_retry_state()
 
     local failed, raised = pcall(tools.validate, tools, call('t', 'nope', 'c3'))
 
@@ -95,9 +95,9 @@ describe('ToolManager:', function()
     local tools, scheduler = build_manager({ flaky })
 
     tools:validate(call('t', 'nope'))
-    tools:advance()
+    tools:advance_tool_retry_state()
     execute(tools, tools:validate(call('t', '{}')), scheduler)
-    tools:advance()
+    tools:advance_tool_retry_state()
 
     local block = tools:validate(call('t', 'nope')).failure
 

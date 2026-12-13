@@ -17,13 +17,14 @@ local function build_fake_model()
   })
 end
 
-local function start_server(model)
+local function start_server(model, tools)
   local sent = {}
   local acp = Acp({
     send = function(message)
       sent[#sent + 1] = message
     end,
     model = model or build_fake_model,
+    tools = tools,
   })
   local counter = 0
 
@@ -100,17 +101,17 @@ describe('agent.acp.Server sessions:', function()
     local burst = table.concat(pieces)
     local model = build_fake_model()
     model.turns[1].blocks[1].text = burst .. 'tail'
-    local request = model.request
-
-    function model:request(messages, settings, options)
+    function model:request(_, _, options)
+      local stream = options.stream
+      stream:start(require('agent.messages.TextBlock')({ content = '' }))
       for _, piece in ipairs(pieces) do
-        settings.on_delta(piece)
+        stream:apply_delta({ content_delta = piece })
       end
       suspend.wait(function(done)
         release = done
       end)
-      settings.on_delta('tail')
-      return request(self, messages, settings, options)
+      stream:apply_delta({ content_delta = 'tail' })
+      return stream.response
     end
 
     local acp, sent, call = start_server(function()
@@ -141,17 +142,190 @@ describe('agent.acp.Server sessions:', function()
     eq('tail', streamed[2].content.text)
   end)
 
+  it('reopens with the same ordered reasoning, tool updates and text the client received live', function()
+    local Tool = require('agent.tools.Tool')
+    local executed = {}
+    local acp, sent, call = start_server(function()
+      return FakeModel({
+        name = 'fake',
+        turns = {
+          {
+            stream = 'per_char',
+            blocks = {
+              { thinking = 'check both' },
+              { tool_call = { name = 'probe', id = 'allow-call', args = { name = 'first' } } },
+              { tool_call = { name = 'probe', id = 'deny-call', args = { name = 'second' } } },
+            },
+          },
+          { stream = 'per_char', blocks = { { text = 'Finished.' } } },
+        },
+        script = { requests = 0 },
+        leader = true,
+        env = env.freeze(),
+      })
+    end, function()
+      local tool = Tool({
+        name = 'probe',
+        run = function(args, _, context)
+          assert.is_table(context)
+          executed[#executed + 1] = args.name
+          return { value = args.name }
+        end,
+      })
+      tool.build_permission_request = function()
+        return { title = 'Run probe' }
+      end
+      return { tool }
+    end)
+    local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
+    acp:receive({
+      jsonrpc = '2.0',
+      id = 'parity',
+      method = 'session/prompt',
+      params = { sessionId = session, prompt = { { type = 'text', text = 'check' } } },
+    })
+
+    local last_permission
+    for _, option in ipairs({ 'allow', 'reject' }) do
+      local permission
+      assert.is_true(vim.wait(500, function()
+        for _, message in ipairs(sent) do
+          if message.method == 'session/request_permission' and message.id ~= last_permission then
+            permission = message
+          end
+        end
+        return permission ~= nil
+      end, 5))
+      last_permission = permission.id
+      acp:receive({
+        jsonrpc = '2.0',
+        id = permission.id,
+        result = { outcome = { outcome = 'selected', optionId = option } },
+      })
+    end
+
+    assert.is_true(vim.wait(500, function()
+      return sent[#sent].id == 'parity'
+    end, 5))
+    eq('end_turn', sent[#sent].result.stopReason)
+    eq({ 'first' }, executed)
+
+    local _, hydrated, load = start_server()
+    assert.is_table(load('session/load', { sessionId = session, cwd = cwd }).result)
+    local function collect_updates(frames)
+      local updates = {}
+      for _, frame in ipairs(frames) do
+        local update = frame.method == 'session/update' and frame.params.update
+        if update then
+          local last = updates[#updates]
+          local kind = update.sessionUpdate
+          local is_chunk = kind == 'agent_message_chunk' or kind == 'agent_thought_chunk'
+          if is_chunk and last and last.sessionUpdate == kind then
+            last.content.text = last.content.text .. update.content.text
+          else
+            updates[#updates + 1] = vim.deepcopy(update)
+          end
+        end
+      end
+      return updates
+    end
+
+    local live = collect_updates(sent)
+    local transcript = { { sessionUpdate = 'user_message_chunk', content = { type = 'text', text = 'check' } } }
+    vim.list_extend(transcript, live)
+    eq(collect_updates(hydrated), transcript)
+    eq(
+      {
+        'agent_thought_chunk',
+        'tool_call',
+        'tool_call',
+        'tool_call_update',
+        'tool_call_update',
+        'agent_message_chunk',
+      },
+      vim.tbl_map(function(update)
+        return update.sessionUpdate
+      end, live)
+    )
+    eq('completed', live[4].status)
+    eq('failed', live[5].status)
+    local history = assert(store.read_history(session))
+    eq('denied', history[3].blocks[2].outcome)
+  end)
+
+  it('replays the same partial answer after cancellation', function()
+    local release
+    local model = build_fake_model()
+
+    function model:request(_, _, options)
+      local stream = options.stream
+      stream:start(require('agent.messages.TextBlock')({ content = 'partial answer' }))
+      suspend.wait(function(done)
+        release = done
+      end)
+      return stream.response
+    end
+
+    local acp, sent, call = start_server(function()
+      return model
+    end)
+    local session = call('session/new', { cwd = cwd }).result.sessionId
+    acp:receive({
+      jsonrpc = '2.0',
+      id = 'partial',
+      method = 'session/prompt',
+      params = { sessionId = session, prompt = { { type = 'text', text = 'start' } } },
+    })
+    assert.is_true(vim.wait(500, function()
+      return release ~= nil
+    end, 5))
+
+    acp:receive({ jsonrpc = '2.0', method = 'session/cancel', params = { sessionId = session } })
+    assert.is_true(vim.wait(500, function()
+      return sent[#sent].id == 'partial'
+    end, 5))
+    eq('cancelled', sent[#sent].result.stopReason)
+
+    local _, hydrated, load = start_server()
+    assert.is_table(load('session/load', { sessionId = session, cwd = cwd }).result)
+    local live = filter_updates(sent, 'agent_message_chunk')
+    eq({ { sessionUpdate = 'agent_message_chunk', content = { type = 'text', text = 'partial answer' } } }, live)
+    eq(live, filter_updates(hydrated, 'agent_message_chunk'))
+    eq('interrupted', assert(store.read_history(session))[2].state)
+  end)
+
+  it('keeps pagination stable when a session is inserted after the first page', function()
+    local _, _, call = start_server()
+    for index = 1, store.PAGE + 1 do
+      assert.is_true(store.create_session('session-' .. index, { cwd = cwd, updated_at = index }))
+    end
+    local first = call('session/list', { cwd = cwd }).result
+    eq(store.PAGE, #first.sessions)
+    assert.is_string(first.nextCursor)
+
+    assert.is_true(store.create_session('newest', { cwd = cwd, updated_at = 10000 }))
+    local next_page = call('session/list', { cwd = cwd, cursor = first.nextCursor }).result
+    eq(
+      { 'session-1' },
+      vim.tbl_map(function(entry)
+        return entry.sessionId
+      end, next_page.sessions)
+    )
+    eq(nil, next_page.nextCursor)
+    eq('newest', call('session/list', { cwd = cwd }).result.sessions[1].sessionId)
+  end)
+
   it('stores a session once it has a turn, titled by its first prompt', function()
     local _, _, call = start_server()
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
 
-    eq({}, store.find_conversations(cwd))
+    eq({}, store.find_sessions(cwd))
     eq(
       'end_turn',
       call('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'hello agent' } } }).result.stopReason
     )
 
-    local entries = store.find_conversations(cwd)
+    local entries = store.find_sessions(cwd)
 
     eq(1, #entries)
     eq(session, entries[1].id)
@@ -212,7 +386,7 @@ describe('agent.acp.Server sessions:', function()
     call('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'hi' } } })
     eq({}, call('session/delete', { sessionId = session }).result)
     eq({}, call('session/delete', { sessionId = unused }).result)
-    eq({}, store.find_conversations(cwd))
+    eq({}, store.find_sessions(cwd))
     assert.truthy(call('session/delete', { sessionId = 'tin-nope' }).error)
   end)
 
@@ -261,7 +435,7 @@ describe('agent.acp.Server sessions:', function()
     end)
 
     vim.wait(200, function()
-      return #sent >= 2
+      return #sent >= 1
     end, 5)
 
     local request = vim.tbl_filter(function(message)

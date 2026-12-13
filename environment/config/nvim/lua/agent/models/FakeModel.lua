@@ -152,7 +152,7 @@ function FakeModel:_stream(turn, stream)
   return response
 end
 
-function FakeModel:request(messages, settings, params)
+function FakeModel:request(history, settings, params)
   local turn = self:_get_turn()
 
   if turn.raise then error(errors.build_provider_error(turn.raise, self.name), 0) end
@@ -178,7 +178,7 @@ function FakeModel:request(messages, settings, params)
     response.usage =
       RequestUsage({ input_tokens = explicit.input or 0, output_tokens = explicit.output or 0 }, self.env)
   else
-    response.usage = tokens.estimate(messages, response)
+    response.usage = tokens.estimate(history, response)
   end
 
   return response

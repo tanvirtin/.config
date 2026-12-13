@@ -123,5 +123,12 @@ describe('FakeModel:', function()
     eq(false, ok)
     eq('AllModelsFailed', err.type)
     eq('all models failed (2)', err.message)
+    eq(
+      { 'model-0', 'model-1' },
+      vim.tbl_map(function(attempt)
+        return attempt.model_name
+      end, err.failed_attempts)
+    )
+    eq('ProviderConnection: connection lost', err.failed_attempts[2].error)
   end)
 end)

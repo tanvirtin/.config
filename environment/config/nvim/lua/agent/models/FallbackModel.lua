@@ -28,11 +28,11 @@ function FallbackModel:_build_failed_attempt(model, err)
   }, self.env)
 end
 
-function FallbackModel:request(messages, settings, params)
+function FallbackModel:request(history, settings, params)
   local failures = {}
 
   for _, model in ipairs(self.models) do
-    local ok, response = pcall(model.request, model, messages, settings, params)
+    local ok, response = pcall(model.request, model, history, settings, params)
 
     if ok then
       if #failures > 0 then response.failed_attempts = vim.list_extend(failures, response.failed_attempts or {}) end
@@ -52,7 +52,7 @@ function FallbackModel:request(messages, settings, params)
     failures[#failures + 1] = self:_build_failed_attempt(model, response)
   end
 
-  errors.raise('AllModelsFailed', string.format('all models failed (%d)', #self.models))
+  errors.raise('AllModelsFailed', string.format('all models failed (%d)', #self.models), { failed_attempts = failures })
 end
 
 return FallbackModel

@@ -53,6 +53,43 @@ describe('protocols.ChatCompletions:', function()
     eq(nil, default.messages[1].reasoning_content)
     eq({ include_usage = true }, default.stream_options)
   end)
+  it('keeps a reasoning-only turn on a route configured to replay reasoning', function()
+    local history = { { kind = 'response', blocks = { { block_kind = 'thinking', content = 'plan' } } } }
+    eq(
+      { { role = 'assistant', content = '', reasoning_content = 'plan' } },
+      ChatCompletions({ replay_reasoning = true }):convert_messages(history)
+    )
+    eq({}, ChatCompletions():convert_messages(history))
+  end)
+
+  it('sends only answered tool calls from interrupted history', function()
+    local history = {
+      {
+        kind = 'response',
+        state = 'interrupted',
+        blocks = {
+          { block_kind = 'text', content = 'Checking' },
+          { block_kind = 'tool-call', tool_name = 'probe', tool_call_id = 'answered', args = '{}' },
+          { block_kind = 'tool-call', tool_name = 'probe', tool_call_id = 'cancelled', args = '{}' },
+        },
+      },
+      {
+        kind = 'request',
+        blocks = {
+          { block_kind = 'tool-return', tool_name = 'probe', tool_call_id = 'answered', content = 'result' },
+          { block_kind = 'prompt', content = 'continue' },
+        },
+      },
+    }
+    local converted = ChatCompletions():convert_messages(history)
+    eq('Checking', converted[1].content)
+    eq(1, #converted[1].tool_calls)
+    eq('answered', converted[1].tool_calls[1].id)
+    eq('answered', converted[2].tool_call_id)
+    eq('continue', converted[3].content)
+    eq('cancelled', history[1].blocks[3].tool_call_id)
+  end)
+
   local protocol = ChatCompletions({ provider = 'google' })
 
   it('turns a history into chat messages', function()

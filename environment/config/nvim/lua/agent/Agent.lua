@@ -19,6 +19,7 @@ local default_env = require('agent.schema.env')
 ---@field scheduler agent.Scheduler
 ---@field settings? table
 ---@field env table
+---@field _continuations table<table, table>
 local Agent = Object:extend()
 
 function Agent:constructor(options)
@@ -38,6 +39,7 @@ function Agent:constructor(options)
     scheduler = options.scheduler or Scheduler(),
     settings = options.settings,
     env = options.env or default_env,
+    _continuations = setmetatable({}, { __mode = 'k' }),
   }
 end
 
@@ -51,10 +53,46 @@ function Agent:collect_declarations()
   return out
 end
 
-function Agent:run(prompt, options)
-  local settings = vim.tbl_extend('force', {}, options or {}, { prompt = prompt })
+function Agent:_execute_run(options)
+  local run = Run(self, options)
+  local result = run:execute()
 
-  return Run(self, settings):execute()
+  if result.status == 'awaiting_tool_resolutions' then
+    self._continuations[result] = run:capture_continuation(result.pending)
+  end
+
+  return result
+end
+
+function Agent:run(prompt, options)
+  local settings = vim.tbl_extend('force', {}, options or {})
+  settings.prompt = prompt
+  settings.continuation = nil
+  settings.tool_resolutions = nil
+
+  return self:_execute_run(settings)
+end
+
+---@param paused agent.run.AwaitingToolResolutions
+---@param resolutions table<string, agent.run.ToolResolution>
+---@return agent.run.Result
+function Agent:resume(paused, resolutions, options)
+  local continuation = self._continuations[paused]
+  if not continuation or continuation.consumed then
+    return {
+      status = 'failed',
+      history = {},
+      error = { type = 'UserError', message = 'Expected an active pause from this agent.' },
+    }
+  end
+
+  local settings = vim.tbl_extend('force', {}, options or {}, {
+    continuation = continuation,
+    tool_resolutions = resolutions or {},
+    history = continuation.history,
+    conversation_id = continuation.conversation_id,
+  })
+  return self:_execute_run(settings)
 end
 
 function Agent:start(prompt, options, callback)

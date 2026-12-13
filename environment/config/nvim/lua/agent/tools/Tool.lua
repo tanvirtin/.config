@@ -29,7 +29,7 @@ function Tool:constructor(spec)
   }
 end
 
-function Tool:get_kind()
+function Tool:get_execution_kind()
   if self.external then return 'external' end
 
   if self.requires_approval then return 'unapproved' end

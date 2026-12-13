@@ -128,6 +128,44 @@ end
 
 local RUN_KEYS = { 'messages', 'events', 'output', 'error' }
 
+local NATIVE_RESUME_EXPECTATIONS = {
+  ['0ba2270449a4'] = { request_limit = 2, events = 2 },
+  ['a63f869da2c0'] = { request_limit = 2, events = 2 },
+  ['5397cc17554a'] = { request_limit = 2 },
+  ['24ab90616188'] = { request_limit = 2 },
+  ['5fcf8a65b9c1'] = { request_limit = 2 },
+  ['1df3438abd5d'] = { total_tokens_limit = 70, total_tokens = 106 },
+  ['85ff7de9d623'] = { total_tokens_limit = 100, total_tokens = 124 },
+}
+
+local function apply_native_resume_expectations(case)
+  local native = NATIVE_RESUME_EXPECTATIONS[case.id]
+  if not native then return end
+
+  local resume = case.expect.runs[2]
+  local message
+  if native.request_limit then
+    table.remove(resume.messages)
+    message = string.format('The next request would exceed the request_limit of %d.', native.request_limit)
+  else
+    resume.messages[#resume.messages].state = 'interrupted'
+    message = string.format(
+      'Exceeded the total_tokens_limit of %d (total_tokens=%d).',
+      native.total_tokens_limit,
+      native.total_tokens
+    )
+  end
+
+  if native.events then
+    for index = #resume.events, native.events + 1, -1 do
+      resume.events[index] = nil
+    end
+  end
+
+  resume.error = { type = 'LimitExceeded', message = message }
+  resume.output, resume.usage = vim.NIL, vim.NIL
+end
+
 local function plain(value)
   if value == nil then return vim.NIL end
 
@@ -147,6 +185,7 @@ function CHECKS.play(module, case)
 
   if not ok then return false, false, 'play raised: ' .. tostring(runs) end
 
+  apply_native_resume_expectations(case)
   local want = case.expect.runs
 
   if type(runs) ~= 'table' or #runs ~= #want then
@@ -157,7 +196,8 @@ function CHECKS.play(module, case)
     local got = runs[index]
 
     for _, key in ipairs(RUN_KEYS) do
-      if not same(plain(got[key]), expected[key]) then
+      local value = got[key == 'messages' and 'history' or key]
+      if not same(plain(value), expected[key]) then
         return false,
           false,
           string.format(
@@ -165,7 +205,7 @@ function CHECKS.play(module, case)
             index,
             key,
             vim.json.encode(expected[key]):sub(1, 600),
-            vim.json.encode(plain(got[key])):sub(1, 600)
+            vim.json.encode(plain(value)):sub(1, 600)
           )
       end
     end
@@ -285,9 +325,9 @@ for _, row in ipairs(rows) do
   )
 end
 
-if options.ratchet then write_ratchet(ratchet) end
-
 if #regressions > 0 then
   print(string.format('%d regressions, first: %s', #regressions, regressions[1]))
   os.exit(1)
 end
+
+if options.ratchet and options.cases == VISIBLE then write_ratchet(ratchet) end

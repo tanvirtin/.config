@@ -10,7 +10,7 @@ local VirtualScheduler = require('agent.testing.VirtualScheduler')
 
 local testing = { validate_function_args = true }
 
-local function build_model(spec, env)
+function testing._build_model(spec, env)
   local script = { requests = 0 }
   local primary = FakeModel({ name = 'model-0', turns = spec.turns, script = script, leader = true, env = env })
 
@@ -25,7 +25,7 @@ local function build_model(spec, env)
   return FallbackModel(chain, env)
 end
 
-local function build_agent(scenario, env, scheduler)
+function testing._build_agent(scenario, env, scheduler)
   local options = { scheduler = scheduler, env = env, validate = testing.validate_function_args }
   local config = scenario.agent
   local tools = {}
@@ -39,7 +39,7 @@ local function build_agent(scenario, env, scheduler)
   if config.validator then validators[1] = scripted.build_validator(config.validator) end
 
   return Agent({
-    model = build_model(scenario.model, env),
+    model = testing._build_model(scenario.model, env),
     tools = tools,
     output = registry.build(config.output, env),
     output_validators = validators,
@@ -54,17 +54,16 @@ local function build_agent(scenario, env, scheduler)
   })
 end
 
-local function run_options(spec, index, previous, env)
+function testing._run_options(spec, index, previous, env)
   local options = {
     run_id = 'run-' .. index,
     conversation_id = 'conv-1',
     usage = spec.usage,
     usage_limits = spec.usage_limits,
-    deferred_results = spec.deferred_results,
   }
 
   if spec.history == 'previous' then
-    options.history = previous or {}
+    options.history = previous and previous.history or {}
   elseif spec.history then
     options.history = history.build(spec.history, env)
   end
@@ -72,18 +71,54 @@ local function run_options(spec, index, previous, env)
   return options
 end
 
+function testing._convert_resolutions(deferred_results, pending)
+  local resolutions, requirements = {}, {}
+
+  for _, item in ipairs(pending) do
+    requirements[item.tool_call_id] = item.requires
+  end
+
+  for id, value in pairs(deferred_results.approvals or {}) do
+    if value == true then
+      resolutions[id] = { decision = 'approve' }
+    elseif value == false then
+      resolutions[id] = { decision = 'deny' }
+    elseif value.deny ~= nil then
+      resolutions[id] = { decision = 'deny', reason = value.deny }
+    elseif value.approve then
+      resolutions[id] = { decision = 'approve', arguments = value.approve.override_args }
+    end
+  end
+
+  for id, value in pairs(deferred_results.calls or {}) do
+    if type(value) == 'table' and value.retry ~= nil then
+      resolutions[id] = { retry = value.retry }
+    elseif type(value) == 'table' and value.fail ~= nil then
+      resolutions[id] = { failure = value.fail }
+    elseif requirements[id] == 'user_answer' then
+      resolutions[id] = { answer = value }
+    else
+      resolutions[id] = { result = value }
+    end
+  end
+
+  return resolutions
+end
+
 function testing.play(scenario, env)
   local scheduler = VirtualScheduler()
-  local agent = build_agent(scenario, env, scheduler)
+  local agent = testing._build_agent(scenario, env, scheduler)
   local runs, previous = {}, nil
+  local paused_records = {}
 
   for index, spec in ipairs(scenario.runs) do
-    local options = run_options(spec, index, previous, env)
+    local options = testing._run_options(spec, index, previous, env)
     local events
+    local calls_by_id = {}
     if spec.entry == 'stream' then
       events = {}
       options.on_event = function(event)
-        events[#events + 1] = observe.dump_event(event)
+        events[#events + 1] = observe.dump_event(event, calls_by_id)
       end
     end
     local task = async.run(function()
@@ -91,6 +126,10 @@ function testing.play(scenario, env)
 
       if prompt == vim.NIL then prompt = nil end
 
+      if spec.deferred_results and previous and previous.pending then
+        options.prompt = prompt
+        return agent:resume(previous, testing._convert_resolutions(spec.deferred_results, previous.pending), options)
+      end
       return agent:run(prompt, options)
     end)
 
@@ -100,8 +139,9 @@ function testing.play(scenario, env)
 
     if not ok then error(result, 0) end
 
-    runs[index] = observe.run(result, events)
-    previous = result.messages
+    local preceding_usage = spec.deferred_results and previous and previous.pending and previous.usage
+    runs[index] = observe.run(result, events, paused_records, preceding_usage, spec.usage)
+    previous = result
 
     if result.error then break end
   end

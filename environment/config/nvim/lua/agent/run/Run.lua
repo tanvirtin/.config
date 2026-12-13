@@ -26,48 +26,93 @@ local CUT_OFF = 'Model token limit (provider default) exceeded while generating 
 local CUT_OFF_OUTPUT = 'Model token limit (provider default) exceeded while generating structured output, resulting in incomplete JSON. '
   .. 'Increase the `max_tokens` model setting, or simplify the prompt to result in a shorter response that will fit within the limit.'
 
-local PAUSE = { ['__agent__'] = { deferred_pause = true } }
-
 ---@enum agent.run.StateKind
 local STATE = {
   MODEL_REQUEST = 'model_request',
   MODEL_RESPONSE = 'model_response',
   TOOL_ROUND = 'tool_round',
   FINAL_OUTPUT = 'final_output',
+  AWAITING_TOOL_RESOLUTIONS = 'awaiting_tool_resolutions',
 }
+
+---@class agent.run.PendingToolCall
+---@field tool_call_id string
+---@field tool_name string
+---@field requires 'approval'|'external_result'|'user_answer'
+---@field arguments table
+---@field details? any
+
+---@alias agent.run.ToolResolution { decision: 'approve', arguments?: table }|{ decision: 'deny', reason?: string }|{ result: any }|{ answer: any }|{ retry: string }|{ failure: string }
+
+---@class agent.run.Completed
+---@field status 'completed'
+---@field history agent.messages.Message[]
+---@field output table
+---@field usage table
+
+---@class agent.run.AwaitingToolResolutions
+---@field status 'awaiting_tool_resolutions'
+---@field history agent.messages.Message[]
+---@field pending agent.run.PendingToolCall[]
+---@field usage table
+
+---@class agent.run.Failed
+---@field status 'failed'
+---@field history agent.messages.Message[]
+---@field error { type: string, message: string, failed_attempts?: agent.messages.ModelRequestAttempt[] }
+---@field usage? table
+
+---@alias agent.run.Result agent.run.Completed|agent.run.AwaitingToolResolutions|agent.run.Failed
+
+---@class agent.run.Continuation
+---@field history agent.messages.Message[]
+---@field pending agent.run.PendingToolCall[]
+---@field conversation_id string
+---@field limits agent.UsageLimits
+---@field manager agent.tools.ToolManager
+---@field output_retries_used integer
+---@field remaining_timeout? number
+---@field consumed? boolean
 
 ---@class agent.run.Run : core.Object
 ---@field agent agent.Agent
 ---@field env table
----@field messages table[]
+---@field history table[]
 ---@field usage agent.Usage
 ---@field limits agent.UsageLimits
 ---@field manager agent.tools.ToolManager
 ---@field on_event? fun(event: table)
+---@field on_message? fun(message: agent.messages.ModelRequest|agent.messages.ModelResponse)
+---@field on_stream? fun(stream: agent.run.Stream)
 ---@field step integer
 ---@field timeout? number
 ---@field prompt? string
----@field deferred_results? table
+---@field continuation? agent.run.Continuation
+---@field tool_resolutions? table
 ---@field run_id string
 ---@field conversation_id string
 ---@field output_retries_used integer
 local Run = Object:extend()
 
 function Run:constructor(agent, options)
-  local usage = Usage(options.usage)
-  local messages = {}
+  local continuation = options.continuation
+  local usage = continuation and continuation.manager.usage or Usage(options.usage)
+  local timeout = options.timeout
+  if continuation then timeout = continuation.remaining_timeout end
+
+  local history = {}
 
   for index, message in ipairs(options.history or {}) do
-    messages[index] = message
+    history[index] = message
   end
 
   return {
     agent = agent,
     env = agent.env,
-    messages = messages,
+    history = history,
     usage = usage,
-    limits = UsageLimits(options.usage_limits),
-    manager = ToolManager({
+    limits = continuation and continuation.limits or UsageLimits(options.usage_limits),
+    manager = continuation and continuation.manager or ToolManager({
       tools = agent.tools,
       schema = agent.output,
       default_max_retries = agent.retries.tools,
@@ -79,12 +124,28 @@ function Run:constructor(agent, options)
     }),
     prompt = options.prompt,
     on_event = options.on_event,
-    timeout = options.timeout,
+    on_message = options.on_message,
+    on_stream = options.on_stream,
+    timeout = timeout,
     step = 0,
-    deferred_results = options.deferred_results,
+    continuation = options.continuation,
+    tool_resolutions = options.tool_resolutions,
     run_id = options.run_id or ('run-' .. tostring(agent.env.generate_id())),
     conversation_id = options.conversation_id or ('conv-' .. tostring(agent.env.generate_id())),
-    output_retries_used = 0,
+    output_retries_used = continuation and continuation.output_retries_used or 0,
+  }
+end
+
+---@return agent.run.Continuation
+function Run:capture_continuation(pending)
+  return {
+    history = vim.deepcopy(self.history),
+    pending = vim.deepcopy(pending),
+    conversation_id = self.conversation_id,
+    limits = self.limits,
+    manager = self.manager,
+    output_retries_used = self.output_retries_used,
+    remaining_timeout = self.timeout,
   }
 end
 
@@ -94,20 +155,25 @@ function Run:emit(kind, event)
   self.on_event(event)
 end
 
-function Run:append_interrupted_request(parts)
+function Run:_append_message(message)
+  self.history[#self.history + 1] = message
+  if self.on_message then self.on_message(message) end
+end
+
+function Run:append_interrupted_request(blocks)
   local request = ModelRequest({
-    blocks = parts,
+    blocks = blocks,
     run_id = self.run_id,
     conversation_id = self.conversation_id,
     timestamp = types.now(self.env),
     state = 'interrupted',
   }, self.env)
 
-  self.messages[#self.messages + 1] = request
+  self:_append_message(request)
 end
 
-function Run:check_incomplete_call(call)
-  local last_response = self.messages[#self.messages]
+function Run:check_truncated_tool_call(call)
+  local last_response = self.history[#self.history]
   if not last_response or last_response.kind ~= 'response' or last_response.finish_reason ~= 'length' then return end
 
   local block = last_response.blocks[#last_response.blocks]
@@ -126,7 +192,7 @@ function Run:_build_prompt_request()
   local blocks = {}
   local agent = self.agent
 
-  if #self.messages == 0 and agent.system_prompt then
+  if #self.history == 0 and agent.system_prompt then
     blocks[#blocks + 1] =
       SystemPromptBlock({ content = agent.system_prompt, timestamp = types.now(self.env) }, self.env)
   end
@@ -139,8 +205,8 @@ function Run:_build_prompt_request()
 end
 
 function Run:_find_last_response_index()
-  for index = #self.messages, 1, -1 do
-    if self.messages[index].kind == 'response' then return index end
+  for index = #self.history, 1, -1 do
+    if self.history[index].kind == 'response' then return index end
   end
 end
 
@@ -157,8 +223,8 @@ end
 function Run:_collect_answered_tool_call_ids(index)
   local answered = {}
 
-  for position = index + 1, #self.messages do
-    for _, block in ipairs(self.messages[position].blocks) do
+  for position = index + 1, #self.history do
+    for _, block in ipairs(self.history[position].blocks) do
       if block.block_kind == 'tool-return' then answered[block.tool_call_id] = true end
     end
   end
@@ -166,123 +232,73 @@ function Run:_collect_answered_tool_call_ids(index)
   return answered
 end
 
-function Run:_parse_tool_approval(value)
-  if value == true then return { approved = true } end
-  if value == false then return { denied = 'The tool call was denied.' } end
-  if value.deny ~= nil then return { denied = value.deny } end
-  if value.approve ~= nil then return { approved = true, override_args = value.approve.override_args } end
+function Run:_parse_tool_resolution(pending, resolution)
+  if type(resolution) ~= 'table' then
+    errors.raise('UserError', 'Tool call results need to be provided for all deferred tool calls.')
+  end
 
-  errors.raise('UserError', 'Invalid approval result: expected a boolean, an approval or a denial')
+  if pending.requires == 'approval' then
+    if resolution.decision == 'approve' then return { approved = true, override_arguments = resolution.arguments } end
+    if resolution.decision == 'deny' then return { denied = resolution.reason or 'The tool call was denied.' } end
+  elseif resolution.retry ~= nil then
+    return { retry = resolution.retry }
+  elseif resolution.failure ~= nil then
+    return { fail = resolution.failure }
+  elseif pending.requires == 'user_answer' and resolution.answer ~= nil then
+    return { value = resolution.answer }
+  elseif pending.requires == 'external_result' and resolution.result ~= nil then
+    return { value = resolution.result }
+  end
+
+  errors.raise(
+    'UserError',
+    'Invalid resolution for tool call ' .. pending.tool_call_id .. ' (' .. pending.requires .. ').'
+  )
 end
 
-function Run:_parse_external_tool_result(value)
-  if type(value) == 'table' then
-    if value.retry ~= nil then return { retry = value.retry } end
-    if value.fail ~= nil then return { fail = value.fail } end
+function Run:_resume_deferred_tools()
+  local continuation = self.continuation
+  if continuation.consumed then errors.raise('UserError', 'Expected an active pause from this agent.') end
+  if type(self.tool_resolutions) ~= 'table' then
+    errors.raise('UserError', 'Expected tool resolutions keyed by call ID.')
   end
 
-  return { value = value }
-end
+  local index = self:_find_last_response_index()
+  local response = self.history[index]
+  local answered = self:_collect_answered_tool_call_ids(index)
+  local resolutions = {}
 
-function Run:_resolve_deferred_tool_results(index)
-  local response = self.messages[index]
-  local calls = self:_collect_tool_calls(response)
-
-  if #calls == 0 then
-    errors.raise(
-      'UserError',
-      'Tool call results were provided, but the message history does not contain any unprocessed tool calls.'
-    )
+  for _, pending in ipairs(continuation.pending) do
+    local id = pending.tool_call_id
+    resolutions[id] = self:_parse_tool_resolution(pending, self.tool_resolutions[id])
   end
 
-  local given = self.deferred_results
-  local resolutions, answered = {}, self:_collect_answered_tool_call_ids(index)
-
-  for id, value in pairs(given.approvals or {}) do
-    resolutions[id] = self:_parse_tool_approval(value)
-  end
-
-  for id, value in pairs(given.calls or {}) do
-    resolutions[id] = self:_parse_external_tool_result(value)
-  end
-
-  for id in pairs(answered) do
-    if resolutions[id] then
+  for id in pairs(self.tool_resolutions) do
+    if answered[id] then
       errors.raise(
         'UserError',
         string.format('Tool call %q was already executed and its result cannot be overridden.', id)
       )
     end
+    if not resolutions[id] then errors.raise('UserError', 'Tool call ' .. tostring(id) .. ' is not pending.') end
   end
 
-  for _, call in ipairs(calls) do
-    local id = call.tool_call_id
-    local requires_result = self.manager:get_tool_kind(call.tool_name) ~= 'output' and not answered[id]
-
-    if requires_result and not resolutions[id] then
-      errors.raise('UserError', 'Tool call results need to be provided for all deferred tool calls.')
-    end
-  end
-
-  return { response = response, calls = calls, resolutions = resolutions, answered = answered }
-end
-
-function Run:_find_answered_calls_in_paused_round(index)
-  if index == #self.messages then return nil end
-
-  for position = index + 1, #self.messages do
-    local message = self.messages[position]
-    local namespace = message.kind == 'request' and message.metadata and message.metadata['__agent__']
-
-    if not (namespace and namespace.deferred_pause == true) then return nil end
-  end
-
-  local answered = self:_collect_answered_tool_call_ids(index)
-
-  for _, call in ipairs(self:_collect_tool_calls(self.messages[index])) do
-    if not answered[call.tool_call_id] then return answered end
-  end
-end
-
-function Run:_resume_deferred_tools()
-  local index = self:_find_last_response_index()
-
-  if not index then
-    errors.raise(
-      'UserError',
-      'Tool call results were provided, but the message history does not contain a `ModelResponse`.'
-    )
-  end
-
-  local resolved = self:_resolve_deferred_tool_results(index)
+  continuation.consumed = true
 
   return {
     kind = STATE.TOOL_ROUND,
-    calls = resolved.calls,
-    response = resolved.response,
-    options = resolved,
+    calls = self:_collect_tool_calls(response),
+    response = response,
+    options = { resolutions_by_call_id = resolutions, answered_call_ids = answered },
     prompt = self.prompt,
   }
 end
 
 function Run:_continue_from_history()
-  local last = self.messages[#self.messages]
-  local index = self:_find_last_response_index()
-  local answered = index and self:_find_answered_calls_in_paused_round(index)
-
-  if answered then
-    local response = self.messages[index]
-
-    return {
-      kind = STATE.TOOL_ROUND,
-      calls = self:_collect_tool_calls(response),
-      response = response,
-      options = { answered = answered },
-    }
-  end
+  local last = self.history[#self.history]
 
   if last and last.kind == 'request' then
-    table.remove(self.messages)
+    table.remove(self.history)
 
     return {
       kind = STATE.MODEL_REQUEST,
@@ -308,7 +324,7 @@ function Run:_accept_model_response(response)
 
   self.usage:add_response(response.usage)
   self.usage.requests = self.usage.requests + 1
-  self.messages[#self.messages + 1] = response
+  self:_append_message(response)
 
   local ok, err = pcall(function()
     self.limits:check_tokens(self.usage)
@@ -329,17 +345,19 @@ function Run:_send_model_request(request)
   request.timestamp = types.now(self.env)
   request.run_id = request.run_id or self.run_id
   request.conversation_id = request.conversation_id or self.conversation_id
-  self.messages[#self.messages + 1] = request
-  self.manager:advance()
   request.instructions = agent.instructions
+  self:_append_message(request)
+  self.manager:advance_tool_retry_state()
   self.limits:check_before_request(self.usage)
   agent.model:begin()
 
-  local history = { unpack(self.messages) }
+  local history = { unpack(self.history) }
   local tools = agent:collect_declarations()
   self.step = self.step + 1
 
   local stream = self.on_event and Stream(self) or nil
+  if stream and self.on_stream then self.on_stream(stream) end
+
   local ok, response = pcall(agent.model.request, agent.model, history, agent.settings, {
     tools = tools,
     stream = stream,
@@ -359,7 +377,7 @@ function Run:_send_model_request(request)
 
     if partial then
       partial.state = 'interrupted'
-      self.messages[#self.messages + 1] = partial
+      self:_append_message(partial)
     end
     error(response, 0)
   end
@@ -385,7 +403,7 @@ function Run:_has_actionable_content(response)
   return false
 end
 
-function Run:_collect_response_parts(response)
+function Run:_collect_response_content(response)
   local text, calls, files = {}, {}, {}
 
   for _, block in ipairs(response.blocks) do
@@ -398,10 +416,10 @@ function Run:_collect_response_parts(response)
     end
   end
 
-  return { text = table.concat(text), calls = calls, files = files }
+  return { text = table.concat(text), tool_calls = calls, files = files }
 end
 
-function Run:apply_validators(output)
+function Run:apply_output_validators(output)
   for _, validator in ipairs(self.agent.output_validators) do
     local ok, result = pcall(validator, output.value)
 
@@ -430,14 +448,14 @@ function Run:_request_output_retry(content, cause)
   end
   self:emit(
     'model_response_rejected',
-    { response = self.messages[#self.messages], reason = block, run_step = self.step, attempt = 1 }
+    { response = self.history[#self.history], reason = block, run_step = self.step, attempt = 1 }
   )
   if exceeded then errors.raise('ModelMisbehavior', string.format('Exceeded maximum output retries (%d)', budget)) end
   return { kind = STATE.MODEL_REQUEST, request = ModelRequest({ blocks = { block } }, self.env) }
 end
 
 function Run:_validate_final_output(output)
-  local ok, result = pcall(self.apply_validators, self, output)
+  local ok, result = pcall(self.apply_output_validators, self, output)
 
   if ok then return { kind = STATE.FINAL_OUTPUT, output = result } end
 
@@ -498,7 +516,7 @@ function Run:_finish_response_without_tools(response, text, files)
 end
 
 function Run:_validate_early_output(output)
-  local ok, result = pcall(self.apply_validators, self, output)
+  local ok, result = pcall(self.apply_output_validators, self, output)
 
   if ok then return { output = result } end
 
@@ -523,30 +541,31 @@ function Run:_find_early_output_candidate(text, files)
   end
 end
 
-function Run:_finish_tool_round(final, parts)
-  if #parts > 0 then
+function Run:_finish_tool_round(round)
+  if #round.request_blocks > 0 then
     local request = ModelRequest({
-      blocks = parts,
+      blocks = round.request_blocks,
       run_id = self.run_id,
       conversation_id = self.conversation_id,
       timestamp = types.now(self.env),
-      metadata = final.output.kind == 'deferred' and vim.deepcopy(PAUSE) or nil,
     }, self.env)
 
-    self.messages[#self.messages + 1] = request
+    self:_append_message(request)
   end
 
-  return { kind = STATE.FINAL_OUTPUT, output = final.output }
+  if round.pending then return { kind = STATE.AWAITING_TOOL_RESOLUTIONS, pending = round.pending } end
+
+  return { kind = STATE.FINAL_OUTPUT, output = round.selected_output.output }
 end
 
 function Run:_run_tools(response, calls, options, prompt)
   options = options or {}
 
-  if self.agent.end_strategy == 'early' and not options.resolutions and not options.final then
+  if self.agent.end_strategy == 'early' and not options.resolutions_by_call_id and not options.selected_output then
     local only_function_calls = true
 
     for _, call in ipairs(calls) do
-      local kind = self.manager:get_tool_kind(call.tool_name)
+      local kind = self.manager:get_tool_execution_kind(call.tool_name)
       if kind ~= 'function' and kind ~= 'unknown' then
         only_function_calls = false
         break
@@ -554,16 +573,16 @@ function Run:_run_tools(response, calls, options, prompt)
     end
 
     if only_function_calls then
-      local parts = self:_collect_response_parts(response)
-      options.final = self:_find_early_output_candidate(parts.text, parts.files)
+      local response_content = self:_collect_response_content(response)
+      options.selected_output = self:_find_early_output_candidate(response_content.text, response_content.files)
     end
   end
 
   local result = ToolRound(self, calls, options):execute()
 
-  if result.final then return self:_finish_tool_round(result.final, result.parts) end
+  if result.selected_output or result.pending then return self:_finish_tool_round(result) end
 
-  local blocks = result.parts
+  local blocks = result.request_blocks
 
   if prompt ~= nil then
     blocks[#blocks + 1] = PromptBlock({ content = prompt, timestamp = types.now(self.env) }, self.env)
@@ -583,17 +602,17 @@ function Run:_process_model_response(response)
     if schema.allows_none then return self:_validate_final_output({ kind = 'none' }) end
   end
 
-  local parts = self:_collect_response_parts(response)
+  local response_content = self:_collect_response_content(response)
 
-  if #parts.calls > 0 then return self:_run_tools(response, parts.calls) end
+  if #response_content.tool_calls > 0 then return self:_run_tools(response, response_content.tool_calls) end
 
-  return self:_finish_response_without_tools(response, parts.text, parts.files)
+  return self:_finish_response_without_tools(response, response_content.text, response_content.files)
 end
 
 function Run:_run_loop()
   local state
 
-  if self.deferred_results ~= nil then
+  if self.continuation then
     state = self:_resume_deferred_tools()
   elseif self.prompt == nil then
     state = self:_continue_from_history()
@@ -608,8 +627,8 @@ function Run:_run_loop()
       state = self:_process_model_response(state.response)
     elseif state.kind == STATE.TOOL_ROUND then
       state = self:_run_tools(state.response, state.calls, state.options, state.prompt)
-    elseif state.kind == STATE.FINAL_OUTPUT then
-      return state.output
+    elseif state.kind == STATE.FINAL_OUTPUT or state.kind == STATE.AWAITING_TOOL_RESOLUTIONS then
+      return state
     else
       error('unknown run state: ' .. tostring(state.kind), 0)
     end
@@ -619,7 +638,7 @@ end
 function Run:_run_with_timeout(scheduler, timeout, expires_at)
   local scope = { scheduler = scheduler, at = expires_at }
   local expired = false
-  local ok, output = suspend.wait(function(done)
+  local ok, terminal_state = suspend.wait(function(done)
     local task
     local cancel = scheduler:schedule_after(timeout, function()
       expired = true
@@ -645,16 +664,16 @@ function Run:_run_with_timeout(scheduler, timeout, expires_at)
   end)
 
   if expired then errors.raise('RunTimedOut', 'The agent run timed out.') end
-  if not ok then error(output, 0) end
-  return output
+  if not ok then error(terminal_state, 0) end
+  return terminal_state
 end
 
 function Run:_run_with_deadline()
   local parent = deadline.get_current()
   if self.timeout == nil and not (parent and parent.at) then
-    local ok, output = deadline.call(parent or {}, self._run_loop, self)
-    if not ok then error(output, 0) end
-    return output
+    local ok, terminal_state = deadline.call(parent or {}, self._run_loop, self)
+    if not ok then error(terminal_state, 0) end
+    return terminal_state
   end
 
   local scheduler = parent and parent.scheduler or self.agent.scheduler
@@ -667,22 +686,42 @@ function Run:_run_with_deadline()
   return self:_run_with_timeout(scheduler, timeout, now + timeout)
 end
 
+---@return agent.run.Result
 function Run:execute()
-  local ok, output = pcall(self._run_with_deadline, self)
+  local start, scheduler
+  if self.timeout then
+    local parent = deadline.get_current()
+    scheduler = parent and parent.scheduler or self.agent.scheduler
+    start = scheduler:get_time()
+  end
 
-  if ok then return { messages = self.messages, output = output, usage = self.usage:snapshot() } end
+  local ok, outcome = pcall(self._run_with_deadline, self)
 
-  if not errors.is(output) then error(output, 0) end
-  if output.type == 'RunTimedOut' and deadline.get_current() then error(output, 0) end
+  if ok then
+    local result = { history = self.history, usage = self.usage:snapshot() }
+    if outcome.kind == STATE.AWAITING_TOOL_RESOLUTIONS then
+      if start then self.timeout = math.max(0, self.timeout - (scheduler:get_time() - start)) end
+      result.status = 'awaiting_tool_resolutions'
+      result.pending = outcome.pending
+    else
+      result.status = 'completed'
+      result.output = outcome.output
+    end
+    return result
+  end
+
+  if not errors.is(outcome) then error(outcome, 0) end
+  if outcome.type == 'RunTimedOut' and deadline.get_current() then error(outcome, 0) end
 
   return {
-    messages = self.messages,
+    status = 'failed',
+    history = self.history,
     error = {
-      type = output.type,
-      message = output.message:match('^[^\n]*'),
-      failed_attempts = output.failed_attempts,
+      type = outcome.type,
+      message = outcome.message:match('^[^\n]*'),
+      failed_attempts = outcome.failed_attempts,
     },
-    usage = output.type == 'RunTimedOut' and self.usage:snapshot() or nil,
+    usage = outcome.type == 'RunTimedOut' and self.usage:snapshot() or nil,
   }
 end
 

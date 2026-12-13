@@ -9,25 +9,74 @@ store.PAGE = 50
 
 store.TITLE_LONG = 60
 
-local function get_dir(id)
+function store.get_root()
+  return fs.joinpath(fs.state_dir(), store.DIR)
+end
+
+function store._is_valid_id(id)
+  return type(id) == 'string' and id:match('^[%w_-]+$') ~= nil
+end
+
+function store._get_dir(id)
   return fs.joinpath(store.get_root(), id)
 end
 
-local function get_meta_path(id)
-  return fs.joinpath(get_dir(id), 'meta.json')
+function store._get_meta_path(id)
+  return fs.joinpath(store._get_dir(id), 'meta.json')
 end
 
-local function get_history_path(id)
-  return fs.joinpath(get_dir(id), 'history.jsonl')
+function store._get_history_path(id)
+  return fs.joinpath(store._get_dir(id), 'history.jsonl')
 end
 
-local function read_text(path)
+function store._read_text(path)
   local lines = fs.read_file(path)
 
   return lines and table.concat(lines, '\n') or nil
 end
 
-local function put(path, text)
+function store._load_record(text)
+  local ok, document = pcall(vim.json.decode, text)
+  if not ok or not vim.islist(document) then return nil end
+
+  for _, message in ipairs(document) do
+    if type(message) ~= 'table' or not vim.islist(message.blocks) then return nil end
+
+    for _, block in ipairs(message.blocks) do
+      if type(block) ~= 'table' then return nil end
+
+      if block.block_kind == 'tool-call' or block.block_kind == 'tool-return' then
+        if type(block.tool_call_id) ~= 'string' or block.tool_call_id == '' then return nil end
+      end
+    end
+  end
+
+  return messages.load(document)
+end
+
+function store._validate_tool_references(history, from)
+  local first = math.max(from or 0, 1)
+  while first > 1 and history[first].kind ~= 'response' do
+    first = first - 1
+  end
+
+  local pending = {}
+  for index = first, #history do
+    local message = history[index]
+    for _, block in ipairs(message.blocks) do
+      if block.block_kind == 'tool-call' then
+        pending[block.tool_call_id] = block.tool_name
+      elseif block.block_kind == 'tool-return' then
+        if pending[block.tool_call_id] ~= block.tool_name then return nil, block.tool_call_id end
+        pending[block.tool_call_id] = nil
+      end
+    end
+  end
+
+  return true
+end
+
+function store._put(path, text)
   local directory = fs.dirname(path)
 
   if not fs.is_dir(directory) then fs.make_dir(directory) end
@@ -37,8 +86,14 @@ local function put(path, text)
 
   if not fd then return nil, 'could not write ' .. temporary end
 
-  fd:write(text)
-  fd:close()
+  local written = fd:write(text)
+  local closed = fd:close()
+
+  if not written or not closed then
+    os.remove(temporary)
+
+    return nil, 'could not write ' .. temporary
+  end
 
   if not os.rename(temporary, path) then
     os.remove(temporary)
@@ -49,7 +104,7 @@ local function put(path, text)
   return true
 end
 
-local function append(path, text)
+function store._append(path, text)
   local directory = fs.dirname(path)
 
   if not fs.is_dir(directory) then fs.make_dir(directory) end
@@ -58,14 +113,12 @@ local function append(path, text)
 
   if not fd then return nil, 'could not append to ' .. path end
 
-  fd:write(text)
-  fd:close()
+  local written = fd:write(text)
+  local closed = fd:close()
+
+  if not written or not closed then return nil, 'could not append to ' .. path end
 
   return true
-end
-
-function store.get_root()
-  return fs.joinpath(fs.state_dir(), store.DIR)
 end
 
 function store.make_title(text)
@@ -85,7 +138,7 @@ function store.make_title(text)
   return text
 end
 
-local function find_prompt_title(blocks)
+function store._find_prompt_title(blocks)
   for _, block in ipairs(type(blocks) == 'table' and blocks or {}) do
     if type(block) == 'table' and block.block_kind == 'prompt' and type(block.content) == 'string' then
       return store.make_title(block.content)
@@ -93,48 +146,51 @@ local function find_prompt_title(blocks)
   end
 end
 
-function store.has_conversation(id)
-  return type(id) == 'string' and fs.is_dir(get_dir(id))
+function store.has_session(id)
+  return store._is_valid_id(id) and fs.is_dir(store._get_dir(id))
 end
 
-function store.is_taken(id)
-  return store.has_conversation(id)
-end
+function store.read_session_meta(id)
+  if not store._is_valid_id(id) then return nil, 'invalid session ID' end
 
-function store.read_meta(id)
-  local text = read_text(get_meta_path(id))
+  local text = store._read_text(store._get_meta_path(id))
 
   if not text then return nil end
 
   local ok, meta = pcall(vim.json.decode, text)
 
   if not ok or type(meta) ~= 'table' then return nil end
+  if meta.schema ~= nil and meta.schema ~= 1 then return nil, 'unsupported session schema' end
 
   return meta
 end
 
-function store.write_meta(id, meta)
+function store.write_session_meta(id, meta)
+  if not store._is_valid_id(id) then return nil, 'invalid session ID' end
+
   local ok, text = pcall(vim.json.encode, meta)
 
   if not ok then return nil, 'could not encode the session' end
 
-  return put(get_meta_path(id), text)
+  return store._put(store._get_meta_path(id), text)
 end
 
-function store.create(id, meta)
-  if store.has_conversation(id) then return nil, 'the session already exists' end
+function store.create_session(id, meta)
+  if not store._is_valid_id(id) then return nil, 'invalid session ID' end
 
-  if not fs.make_dir(get_dir(id)) then return nil, 'could not create ' .. get_dir(id) end
+  if store.has_session(id) then return nil, 'the session already exists' end
 
-  local ok, err = store.write_meta(id, meta)
+  if not fs.make_dir(store._get_dir(id)) then return nil, 'could not create ' .. store._get_dir(id) end
+
+  local ok, err = store.write_session_meta(id, meta)
 
   if not ok then return nil, err end
 
   return true
 end
 
-function store.touch(id, changes)
-  local meta = store.read_meta(id)
+function store.update_session_meta(id, changes)
+  local meta = store.read_session_meta(id)
 
   if not meta then return nil, 'no stored session ' .. tostring(id) end
 
@@ -142,10 +198,12 @@ function store.touch(id, changes)
     meta[key] = value
   end
 
-  return store.write_meta(id, meta)
+  return store.write_session_meta(id, meta)
 end
 
-function store.append(id, history, from)
+function store.append_history(id, history, from)
+  if not store._is_valid_id(id) then return nil, 'invalid session ID' end
+
   from = from or 0
 
   if type(history) ~= 'table' or #history <= from then return true end
@@ -159,36 +217,46 @@ function store.append(id, history, from)
   local ok, text = pcall(messages.dump_json, kept)
 
   if not ok then return nil, 'could not encode the history' end
+  if not store._load_record(text) then return nil, 'history does not match the session schema' end
 
-  return append(get_history_path(id), text .. '\n')
+  local valid, tool_call_id = store._validate_tool_references(history, from)
+  if not valid then return nil, 'unmatched tool return ' .. tool_call_id .. ' for ' .. id end
+
+  return store._append(store._get_history_path(id), text .. '\n')
 end
 
 function store.read_history(id)
-  local text = read_text(get_history_path(id))
+  if not store._is_valid_id(id) then return nil, 'invalid session ID' end
+
+  local text = store._read_text(store._get_history_path(id))
 
   if not text then return nil, 'no history for ' .. tostring(id) end
 
   local history = {}
 
-  for line in text:gmatch('[^\n]+') do
-    local ok, parsed = pcall(messages.load_json, line)
+  local record = 0
 
-    if ok and parsed then
-      for _, message in ipairs(parsed) do
-        history[#history + 1] = message
-      end
-    end
+  for line in (text .. '\n'):gmatch('(.-)\n') do
+    record = record + 1
+    local parsed = store._load_record(line)
+
+    if not parsed then return nil, string.format('invalid history record %d for %s', record, id) end
+
+    vim.list_extend(history, parsed)
   end
 
   if #history == 0 then return nil, 'unreadable history for ' .. tostring(id) end
 
+  local valid, tool_call_id = store._validate_tool_references(history)
+  if not valid then return nil, 'unmatched tool return ' .. tool_call_id .. ' for ' .. id end
+
   return history
 end
 
-function store.load(id, cwd)
-  local meta = store.read_meta(id)
+function store.load_session(id, cwd)
+  local meta, metadata_error = store.read_session_meta(id)
 
-  if not meta then return nil, 'no stored session ' .. tostring(id) end
+  if not meta then return nil, metadata_error or ('no stored session ' .. tostring(id)) end
 
   if cwd and meta.cwd ~= cwd then return nil, 'the session belongs to another directory' end
 
@@ -199,18 +267,15 @@ function store.load(id, cwd)
   return meta, history
 end
 
-local function get_sort_key(entry)
+function store._get_sort_key(entry)
   return tonumber(entry.updated_at) or 0
 end
 
-function store.find_conversations(cwd, cursor, page)
-  page = page or store.PAGE
-  cursor = math.max(tonumber(cursor) or 0, 0)
-
+function store.collect_sessions(cwd)
   local entries = {}
 
   for _, id in ipairs(fs.list_dir(store.get_root())) do
-    local meta = store.read_meta(id)
+    local meta = store.read_session_meta(id)
 
     if meta and (cwd == nil or meta.cwd == cwd) then
       meta.id = id
@@ -219,13 +284,19 @@ function store.find_conversations(cwd, cursor, page)
   end
 
   table.sort(entries, function(a, b)
-    local left, right = get_sort_key(a), get_sort_key(b)
+    local left, right = store._get_sort_key(a), store._get_sort_key(b)
 
     if left ~= right then return left > right end
 
     return a.id > b.id
   end)
 
+  return entries
+end
+
+function store.slice_sessions(entries, cursor, page)
+  page = page or store.PAGE
+  cursor = math.floor(math.max(tonumber(cursor) or 0, 0))
   local out = {}
 
   for index = cursor + 1, math.min(cursor + page, #entries) do
@@ -235,17 +306,21 @@ function store.find_conversations(cwd, cursor, page)
   return out, cursor + page < #entries and (cursor + page) or nil
 end
 
-function store.delete(id)
-  if not store.has_conversation(id) then return nil, 'no stored session ' .. tostring(id) end
+function store.find_sessions(cwd, cursor, page)
+  return store.slice_sessions(store.collect_sessions(cwd), cursor, page)
+end
 
-  if not fs.remove_dir(get_dir(id)) then return nil, 'could not remove ' .. get_dir(id) end
+function store.delete_session(id)
+  if not store.has_session(id) then return nil, 'no stored session ' .. tostring(id) end
+
+  if not fs.remove_dir(store._get_dir(id)) then return nil, 'could not remove ' .. store._get_dir(id) end
 
   return true
 end
 
 function store.find_title(history)
   for _, message in ipairs(type(history) == 'table' and history or {}) do
-    local title = message and find_prompt_title(message.blocks)
+    local title = message and store._find_prompt_title(message.blocks)
 
     if title then return title end
   end

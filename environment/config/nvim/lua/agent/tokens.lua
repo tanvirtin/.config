@@ -72,7 +72,7 @@ local REQUEST = {
   end,
 }
 
-local function call_tokens(block)
+function tokens._call_tokens(block)
   return 1 + tokens.count_text(tokens.format_args(block.args))
 end
 
@@ -83,8 +83,8 @@ local RESPONSE = {
   thinking = function(block)
     return tokens.count_text(block.content)
   end,
-  ['tool-call'] = call_tokens,
-  ['native-tool-call'] = call_tokens,
+  ['tool-call'] = tokens._call_tokens,
+  ['native-tool-call'] = tokens._call_tokens,
   ['native-tool-return'] = function(block)
     return tokens.count_text(tokens.return_text(block))
   end,
@@ -93,10 +93,10 @@ local RESPONSE = {
   end,
 }
 
-function tokens.estimate(messages, response)
+function tokens.estimate(history, response)
   local input, output = OVERHEAD, 0
 
-  for _, message in ipairs(messages) do
+  for _, message in ipairs(history) do
     if message.kind == 'request' then
       for _, block in ipairs(message.blocks) do
         local count = REQUEST[block.block_kind]

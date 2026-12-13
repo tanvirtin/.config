@@ -107,6 +107,7 @@ end
 function Transport:stream(request, on_line)
   local body_path, headers_path, config_path = os.tmpname(), os.tmpname(), os.tmpname()
   local stderr, raw, buffer, code = {}, {}, '', nil
+  local done_marker = false
 
   local function write(path, lines)
     local fd = io.open(path, 'wb')
@@ -124,20 +125,27 @@ function Transport:stream(request, on_line)
   if request.body ~= nil then write(body_path, { request.body }) end
   write(config_path, { self:build_config(request, body_path, headers_path) })
 
+  local function consume_line(line)
+    if done_marker then return end
+    if line:match('^data:%s*%[DONE%]%s*$') then
+      done_marker = true
+      return
+    end
+
+    local payload = self:parse_data(line)
+    if payload and on_line then on_line(payload) end
+  end
+
   local function consume(data)
     if data == nil or data == '' then return end
 
     raw[#raw + 1] = data
-    if not on_line then return end
-
     local rest, lines = self:split_lines(buffer, data)
 
     buffer = rest
 
     for _, line in ipairs(lines) do
-      local payload = self:parse_data(line)
-
-      if payload then on_line(payload) end
+      consume_line(line)
     end
   end
 
@@ -199,8 +207,7 @@ function Transport:stream(request, on_line)
       }
     end)
     if failure ~= nil then error(failure, 0) end
-    local tail = self:parse_data(buffer:gsub('\r$', ''))
-    if tail and on_line then on_line(tail) end
+    consume_line(buffer:gsub('\r$', ''))
   end)
 
   local response_headers = read_lines(headers_path)
@@ -215,6 +222,7 @@ function Transport:stream(request, on_line)
     status = self:parse_status(response_headers),
     headers = self:parse_headers(response_headers),
     code = code,
+    done_marker = done_marker,
     body = table.concat(raw),
     stderr = table.concat(stderr),
   }

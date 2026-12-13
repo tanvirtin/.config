@@ -53,14 +53,14 @@ function ToolManager:has_tools()
   return next(self.tools) ~= nil
 end
 
-function ToolManager:get_tool_kind(name)
+function ToolManager:get_tool_execution_kind(name)
   if self.schema.tools[name] then return 'output' end
 
   local tool = self.tools[name]
 
   if not tool then return 'unknown' end
 
-  return tool:get_kind()
+  return tool:get_execution_kind()
 end
 
 function ToolManager:is_sequential(name)
@@ -69,7 +69,7 @@ function ToolManager:is_sequential(name)
   return tool ~= nil and tool.sequential
 end
 
-function ToolManager:advance()
+function ToolManager:advance_tool_retry_state()
   local carried = {}
 
   for name, count in pairs(self.retries) do
@@ -83,12 +83,13 @@ function ToolManager:advance()
   self.retries, self.failed, self.succeeded = carried, {}, {}
 end
 
-function ToolManager:_build_block(call, outcome, content, extra)
+function ToolManager:_build_tool_return(call, outcome, content, extra)
   local block = {
     tool_name = call.tool_name,
     content = content,
     tool_call_id = call.tool_call_id,
     tool_kind = call.tool_kind,
+    ui_visibility = call.ui_visibility,
     outcome = outcome,
     timestamp = types.now(self.env),
   }
@@ -100,7 +101,7 @@ function ToolManager:_build_block(call, outcome, content, extra)
   return ToolReturnBlock(block, self.env)
 end
 
-function ToolManager:_get_budget(call)
+function ToolManager:_get_retry_limit(call)
   if self.schema.tools[call.tool_name] then return self.output_retries end
 
   local tool = self.tools[call.tool_name]
@@ -109,7 +110,7 @@ function ToolManager:_get_budget(call)
 end
 
 function ToolManager:_handle_retry(call, content, cause)
-  local name, budget = call.tool_name, self:_get_budget(call)
+  local name, budget = call.tool_name, self:_get_retry_limit(call)
   local used = self.retries[name] or 0
 
   if used >= budget then
@@ -120,7 +121,7 @@ function ToolManager:_handle_retry(call, content, cause)
 
   local retry = ToolRetryInfo({ cause = cause, attempt = used + 1, max_retries = budget }, self.env)
 
-  return self:_build_block(call, 'retried', content, { retry = retry })
+  return self:_build_tool_return(call, 'retried', content, { retry = retry })
 end
 
 function ToolManager:_collect_available()
@@ -175,12 +176,12 @@ function ToolManager:validate(call, options)
     return { call = call, failure = self:_handle_retry(call, self:_reject_unknown(call), 'unknown_tool') }
   end
 
-  local raw = options.args
+  local raw = options.override_arguments
   local args, details = self:_decode(tool, raw == nil and call.args or raw)
 
   if not args then return { call = call, failure = self:_handle_retry(call, details, 'validation_error') } end
 
-  local validated = { call = call, tool = tool, args = args }
+  local validated = { call = call, tool = tool, arguments = args }
 
   if tool.check then
     local ok, err = pcall(tool.check, args)
@@ -221,7 +222,7 @@ end
 function ToolManager:execute_output(validated, run)
   local call = validated.call
   local ok, result = pcall(function()
-    return run:apply_validators(validated.entry.processor:execute(validated.value))
+    return run:apply_output_validators(validated.entry.processor:execute(validated.value))
   end)
 
   if ok then
@@ -239,7 +240,7 @@ end
 
 function ToolManager:_call_protected(tool, validated, scope)
   scope = scope or deadline.get_current()
-  local ok, value = deadline.call(scope, tool.run, validated.args, validated.call, deadline.build_context(scope))
+  local ok, value = deadline.call(scope, tool.run, validated.arguments, validated.call, deadline.build_context(scope))
 
   return { ok = ok, value = value }
 end
@@ -300,17 +301,17 @@ function ToolManager:_execute(tool, validated)
 end
 
 function ToolManager:_apply_resolution(call, resolution)
-  if resolution.denied then return { self:_build_block(call, 'denied', resolution.denied) }, nil end
+  if resolution.denied then return { self:_build_tool_return(call, 'denied', resolution.denied) }, nil end
 
-  if resolution.fail then return { self:_build_block(call, 'failed', resolution.fail) }, nil end
+  if resolution.fail then return { self:_build_tool_return(call, 'failed', resolution.fail) }, nil end
 
   if resolution.retry then
     local retry = ToolRetryInfo({ cause = 'model_retry' }, self.env)
 
-    return { self:_build_block(call, 'retried', resolution.retry, { retry = retry }) }, nil
+    return { self:_build_tool_return(call, 'retried', resolution.retry, { retry = retry }) }, nil
   end
 
-  return { self:_build_block(call, 'success', resolution.value) }, nil
+  return { self:_build_tool_return(call, 'success', resolution.value) }, nil
 end
 
 function ToolManager:_mark_succeeded(call, value)
@@ -318,7 +319,7 @@ function ToolManager:_mark_succeeded(call, value)
   self.succeeded[call.tool_name] = true
 
   if type(value) == 'table' and getmetatable(value) == ToolReturn then
-    local block = self:_build_block(call, 'success', value.value, { metadata = value.metadata })
+    local block = self:_build_tool_return(call, 'success', value.value, { metadata = value.metadata })
     local user
 
     if value.content and value.content ~= '' then
@@ -328,7 +329,7 @@ function ToolManager:_mark_succeeded(call, value)
     return { block }, user
   end
 
-  return { self:_build_block(call, 'success', value) }, nil
+  return { self:_build_tool_return(call, 'success', value) }, nil
 end
 
 function ToolManager:call(validated, stop, resolution)
@@ -357,13 +358,17 @@ function ToolManager:call(validated, stop, resolution)
       return { self:_handle_retry(call, err.message, 'model_retry') }, nil
     end
 
+    if errors.is(err) and err.type == 'ToolDenied' then
+      return { self:_build_tool_return(call, 'denied', err.message) }, nil
+    end
+
     if errors.is(err) and err.type == 'ToolFailed' then
-      return { self:_build_block(call, 'failed', err.message) }, nil
+      return { self:_build_tool_return(call, 'failed', err.message) }, nil
     end
 
     if errors.is(err) and err.type == 'RunTimedOut' then
       local message = 'The sub-agent run was cancelled: ' .. err.message
-      return { self:_build_block(call, 'failed', message) }, nil
+      return { self:_build_tool_return(call, 'failed', message) }, nil
     end
 
     error(errors.wrap(err), 0)

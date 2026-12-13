@@ -48,14 +48,14 @@ function RetryModel:_calculate_delay(failure, index)
   return math.min(self.max_delay, self.initial_delay * 2 ^ (index - 1))
 end
 
-function RetryModel:request(messages, settings, options)
+function RetryModel:request(history, settings, options)
   local failures = {}
   local stream = options and options.stream
   local context = deadline.build_context(deadline.get_current())
   local response
 
   for index = 1, self.max_attempts do
-    local ok, outcome = pcall(self.model.request, self.model, messages, settings, options)
+    local ok, outcome = pcall(self.model.request, self.model, history, settings, options)
     if ok then
       response = outcome
       break

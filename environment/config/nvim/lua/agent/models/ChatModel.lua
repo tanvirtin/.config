@@ -85,10 +85,10 @@ function ChatModel:_detect_failure(result, partial_response)
   end
 end
 
-function ChatModel:request(messages, settings, options)
+function ChatModel:request(history, settings, options)
   settings = settings or {}
 
-  local body = self.protocol:build_body(messages, {
+  local body = self.protocol:build_body(history, {
     model = self.model,
     tools = options and options.tools,
     settings = settings,
@@ -102,21 +102,35 @@ function ChatModel:request(messages, settings, options)
   response.timestamp = types.now(self.env)
 
   local content, slots, calls = {}, {}, {}
-  local usage, finish
+  local active_content
+  local usage, finish, stream_error
   local published_text = false
 
   local function publish(entry, block)
     entry.block = block
-    if stream then entry.index = stream:start(block, true) end
+    if stream then
+      entry.index = stream:start(block, true)
+    else
+      response.blocks[#response.blocks + 1] = block
+    end
+  end
+
+  local function close_content(next_kind)
+    if not active_content then return end
+    if stream then stream:close_block(active_content.index, next_kind) end
+    active_content = nil
   end
 
   local function append_content(kind, constructor, piece)
     if piece == nil or piece == '' then return end
 
-    local entry = content[kind]
+    if active_content and active_content.block.block_kind ~= kind then close_content(kind) end
+
+    local entry = active_content
     if not entry then
       entry = { fragments = not stream and { piece } or nil }
-      content[kind] = entry
+      active_content = entry
+      content[#content + 1] = entry
       publish(entry, constructor({ content = piece, provider_name = self.provider }, self.env))
     elseif stream then
       stream:apply_delta({ block_delta_kind = kind, content_delta = piece }, entry.index)
@@ -126,6 +140,7 @@ function ChatModel:request(messages, settings, options)
   end
 
   local function start_call(entry)
+    close_content('tool-call')
     publish(
       entry,
       ToolCallBlock({
@@ -167,14 +182,17 @@ function ChatModel:request(messages, settings, options)
 
   local result = self.transport:stream({
     url = self:build_url(),
-    headers = self:request_headers(messages[#messages] and messages[#messages].conversation_id),
+    headers = self:request_headers(history[#history] and history[#history].conversation_id),
     body = render.format_json(body),
   }, function(payload)
     local event = self.protocol:decode_event(payload)
-    if not event then return end
+    if not event or stream_error then return end
 
     local delta = self.protocol:parse_delta(event)
-    if delta.error ~= nil then return end
+    if delta.error ~= nil and delta.error ~= vim.NIL then
+      stream_error = delta.error
+      return
+    end
 
     if delta.usage then
       usage = RequestUsage(delta.usage, self.env)
@@ -195,23 +213,31 @@ function ChatModel:request(messages, settings, options)
   end)
 
   if not stream then
-    for _, kind in ipairs({ 'thinking', 'text' }) do
-      local entry = content[kind]
-      if entry then
-        entry.block.content = table.concat(entry.fragments)
-        response.blocks[#response.blocks + 1] = entry.block
-      end
+    for _, entry in ipairs(content) do
+      entry.block.content = table.concat(entry.fragments)
     end
   end
-  self:_detect_failure(result, published_text and not stream and response or nil)
+  local partial = #response.blocks > 0 and (stream or published_text) and response or nil
+  self:_detect_failure(result, partial)
+
+  local missing_finish = finish == nil and result.done_marker == false
+  if stream_error or finish == 'error' or missing_finish then
+    if partial then partial.state = 'interrupted' end
+    local detail = type(stream_error) == 'table' and stream_error.message or stream_error
+    local message = missing_finish and not stream_error and 'The provider stream ended without a finish reason.'
+      or 'The provider aborted the response.'
+    errors.raise('ProviderResponseError', type(detail) == 'string' and detail or message, {
+      provider = true,
+      partial_response = partial,
+    })
+  end
 
   for _, entry in ipairs(calls) do
     if not entry.block then start_call(entry) end
-    if not stream then response.blocks[#response.blocks + 1] = entry.block end
   end
 
   response.finish_reason = self.protocol:finish(finish, #calls)
-  response.usage = usage or tokens.estimate(messages, response)
+  response.usage = usage or tokens.estimate(history, response)
   return response
 end
 

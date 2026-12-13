@@ -158,12 +158,15 @@ describe('models.ChatModel:', function()
         reasoning_content = 'ing',
         tool_calls = { { index = 0, ['function'] = { arguments = '}' } } },
       })
+      if #events == 0 then return { status = 200, code = 0 } end
       eq({
         'block_start:0',
+        'block_end:0',
         'block_start:1',
+        'block_end:1',
         'block_start:2',
         'block_start:3',
-        'block_delta:0',
+        'block_start:4',
         'block_delta:2',
       }, events)
       return { status = 200, code = 0 }
@@ -179,12 +182,58 @@ describe('models.ChatModel:', function()
     end)
     local ok, result = task:pwait(1000)
     assert.is_true(ok, tostring(result))
-    local blocks = result.messages[2].blocks
-    eq('thinking', blocks[1].content)
+    local blocks = result.history[2].blocks
+    eq('think', blocks[1].content)
     eq('answer', blocks[2].content)
     eq('{}', blocks[3].args)
     eq('{}', blocks[4].args)
-    eq({ 'block_end:0', 'block_end:1', 'block_end:2', 'block_end:3' }, vim.list_slice(events, 7))
+    eq('ing', blocks[5].content)
+    eq({ 'block_end:2', 'block_end:3', 'block_end:4' }, vim.list_slice(events, 9))
+
+    events = {}
+    local direct = model:request(HISTORY)
+    eq(blocks, direct.blocks)
+  end)
+
+  it('returns an interrupted partial response when HTTP 200 carries a provider error', function()
+    local chunks = {}
+    local model = answer({
+      '{"choices":[{"delta":{"content":"partial"}}]}',
+      '{"error":{"message":"provider aborted"}}',
+      '{"choices":[{"delta":{"content":"ignored"}}]}',
+    })
+    local ok, err = pcall(model.request, model, HISTORY, {
+      on_delta = function(text)
+        chunks[#chunks + 1] = text
+      end,
+    })
+
+    eq(false, ok)
+    eq('ProviderResponseError', err.type)
+    eq('provider aborted', err.message)
+    eq({ 'partial' }, chunks)
+    eq('partial', err.partial_response.blocks[1].content)
+    eq('interrupted', err.partial_response.state)
+  end)
+
+  it('distinguishes an unfinished provider stream from an explicit done marker', function()
+    local frames = { '{"choices":[{"delta":{"content":"tail"}}]}' }
+    local truncated = answer(frames, { status = 200, code = 0, done_marker = false })
+    local ok, err = pcall(truncated.request, truncated, HISTORY)
+    eq(false, ok)
+    eq('ProviderResponseError', err.type)
+    eq('The provider stream ended without a finish reason.', err.message)
+
+    local completed = answer(frames, { status = 200, code = 0, done_marker = true })
+    eq('tail', completed:request(HISTORY).blocks[1].content)
+  end)
+
+  it('keeps an explicit length finish even when a tool call was started', function()
+    local model = answer({
+      '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"probe","arguments":"{"}}]}}]}',
+      '{"choices":[{"finish_reason":"length"}]}',
+    })
+    eq('length', model:request(HISTORY).finish_reason)
   end)
 
   it('estimates usage when the provider sends none', function()

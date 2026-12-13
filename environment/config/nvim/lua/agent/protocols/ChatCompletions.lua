@@ -77,20 +77,20 @@ local function request(message, out)
   end
 end
 
-local function convert_response(message, out, replay_reasoning)
+local function convert_response(message, out, replay_reasoning, returned_calls)
   local parts, calls, thinking = {}, {}, {}
 
   for _, block in ipairs(message.blocks) do
     if block.block_kind == 'text' and block.content ~= '' then
       parts[#parts + 1] = block.content
-    elseif block.block_kind == 'tool-call' then
+    elseif block.block_kind == 'tool-call' and (not returned_calls or returned_calls[block.tool_call_id]) then
       calls[#calls + 1] = call(block)
     elseif replay_reasoning and block.block_kind == 'thinking' then
       thinking[#thinking + 1] = block.content
     end
   end
 
-  if #parts == 0 and #calls == 0 then return end
+  if #parts == 0 and #calls == 0 and #thinking == 0 then return end
 
   out[#out + 1] = {
     role = 'assistant',
@@ -127,14 +127,32 @@ function ChatCompletions:constructor(options)
   }
 end
 
+function ChatCompletions:_collect_returned_calls(history, index)
+  local following = history[index + 1]
+  local tool_round_interrupted = following and following.kind == 'request' and following.state == 'interrupted'
+  if history[index].state ~= 'interrupted' and not tool_round_interrupted then return nil end
+
+  local returned = {}
+  for position = index + 1, #history do
+    local message = history[position]
+    if message.kind ~= 'request' then break end
+
+    for _, block in ipairs(message.blocks) do
+      if block.block_kind == 'tool-return' then returned[block.tool_call_id] = true end
+    end
+  end
+
+  return returned
+end
+
 function ChatCompletions:convert_messages(history)
   local out = {}
 
-  for _, message in ipairs(history) do
+  for index, message in ipairs(history) do
     if message.kind == 'request' then
       request(message, out)
     elseif message.kind == 'response' then
-      convert_response(message, out, self.replay_reasoning)
+      convert_response(message, out, self.replay_reasoning, self:_collect_returned_calls(history, index))
     end
   end
 
@@ -188,13 +206,13 @@ function ChatCompletions:parse_usage(raw)
 end
 
 function ChatCompletions:finish(reason, calls)
-  if calls and calls > 0 then return 'tool_call' end
-
   if reason == 'length' then return 'length' end
 
   if reason == 'content_filter' then return 'content_filter' end
 
   if reason == 'error' then return 'error' end
+
+  if reason == 'tool_calls' or reason == 'function_call' or (calls and calls > 0) then return 'tool_call' end
 
   return 'stop'
 end

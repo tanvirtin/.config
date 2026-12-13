@@ -1,5 +1,5 @@
 local messages = require('agent.messages')
-local replay = require('agent.acp.replay')
+local SessionUpdateEncoder = require('agent.acp.SessionUpdateEncoder')
 
 local eq = assert.are.same
 
@@ -7,9 +7,9 @@ local function load_history(doc)
   return assert(messages.load_json(vim.json.encode(doc)))
 end
 
-describe('agent.acp.replay:', function()
+describe('agent.acp.SessionUpdateEncoder:', function()
   it('turns a conversation into the updates a client replays', function()
-    local updates = replay.build_updates(load_history({
+    local updates = SessionUpdateEncoder():encode_history(load_history({
       { kind = 'request', blocks = { { block_kind = 'prompt', content = 'list files' } } },
       {
         kind = 'response',
@@ -38,7 +38,7 @@ describe('agent.acp.replay:', function()
   end)
 
   it('marks a failed tool return and skips blocks it cannot show', function()
-    local updates = replay.build_updates(load_history({
+    local updates = SessionUpdateEncoder():encode_history(load_history({
       {
         kind = 'request',
         blocks = {
@@ -59,8 +59,53 @@ describe('agent.acp.replay:', function()
     eq('{"a":1}', updates[1].content[1].content.text)
   end)
 
+  it('omits private calls and returns and withholds redacted payloads', function()
+    local updates = SessionUpdateEncoder():encode_history(load_history({
+      {
+        kind = 'response',
+        blocks = {
+          {
+            block_kind = 'tool-call',
+            tool_name = 'probe',
+            tool_call_id = 'a',
+            args = '{"x":1}',
+            ui_visibility = 'private',
+          },
+          {
+            block_kind = 'tool-call',
+            tool_name = 'probe',
+            tool_call_id = 'b',
+            args = '{"x":2}',
+            ui_visibility = 'redacted',
+          },
+        },
+      },
+      {
+        kind = 'request',
+        blocks = {
+          {
+            block_kind = 'tool-return',
+            tool_name = 'probe',
+            tool_call_id = 'a',
+            content = 'one',
+          },
+          {
+            block_kind = 'tool-return',
+            tool_name = 'probe',
+            tool_call_id = 'b',
+            content = 'two',
+          },
+        },
+      },
+    }))
+    eq({
+      { sessionUpdate = 'tool_call', toolCallId = 'b', title = 'probe', kind = 'execute', status = 'in_progress' },
+      { sessionUpdate = 'tool_call_update', toolCallId = 'b', status = 'completed' },
+    }, updates)
+  end)
+
   it('has nothing to replay for an empty history', function()
-    eq({}, replay.build_updates(nil))
-    eq({}, replay.build_updates({}))
+    eq({}, SessionUpdateEncoder():encode_history(nil))
+    eq({}, SessionUpdateEncoder():encode_history({}))
   end)
 end)
