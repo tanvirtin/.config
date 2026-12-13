@@ -351,6 +351,22 @@ function ToolManager:_mark_succeeded(call, value)
   return { self:_build_tool_return(call, 'success', value) }, nil
 end
 
+function ToolManager:_handle_execution_error(call, err)
+  local kind = errors.is(err) and err.kind
+
+  if kind == 'RetryRequested' then return { self:_handle_retry(call, err.message, 'model_retry') }, nil end
+  if kind == 'ToolDenied' then return { self:_build_tool_return(call, 'denied', err.message) }, nil end
+  if kind == 'ToolFailed' then return { self:_build_tool_return(call, 'failed', err.message) }, nil end
+
+  if kind == 'RunTimedOut' then
+    local message = 'The sub-agent run was cancelled: ' .. err.message
+
+    return { self:_build_tool_return(call, 'failed', message) }, nil
+  end
+
+  error(errors.wrap(err), 0)
+end
+
 function ToolManager:call(validated, stop, resolution)
   if validated.failure then return { validated.failure }, nil end
 
@@ -372,28 +388,7 @@ function ToolManager:call(validated, stop, resolution)
     return { self:_handle_retry(call, message, 'model_retry') }, nil
   end
 
-  if not outcome.ok then
-    local err = outcome.value
-
-    if errors.is(err) and err.kind == 'RetryRequested' then
-      return { self:_handle_retry(call, err.message, 'model_retry') }, nil
-    end
-
-    if errors.is(err) and err.kind == 'ToolDenied' then
-      return { self:_build_tool_return(call, 'denied', err.message) }, nil
-    end
-
-    if errors.is(err) and err.kind == 'ToolFailed' then
-      return { self:_build_tool_return(call, 'failed', err.message) }, nil
-    end
-
-    if errors.is(err) and err.kind == 'RunTimedOut' then
-      local message = 'The sub-agent run was cancelled: ' .. err.message
-      return { self:_build_tool_return(call, 'failed', message) }, nil
-    end
-
-    error(errors.wrap(err), 0)
-  end
+  if not outcome.ok then return self:_handle_execution_error(call, outcome.value) end
 
   return self:_mark_succeeded(call, outcome.value)
 end

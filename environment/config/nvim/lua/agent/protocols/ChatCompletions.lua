@@ -2,104 +2,6 @@ local Object = require('core.Object')
 local render = require('agent.messages.render')
 local tokens = require('agent.tokens')
 
-local function format_text(value)
-  if value == nil or value == vim.NIL then return '' end
-
-  if type(value) == 'string' then return value end
-
-  return render.format_json(value)
-end
-
-local function extract_image(block)
-  local content = block.content
-
-  if type(content) ~= 'table' then return nil end
-
-  if content.kind == 'binary' and content.data ~= nil and content.media_type ~= nil then
-    return {
-      type = 'image_url',
-      image_url = { url = 'data:' .. content.media_type .. ';base64,' .. vim.base64.encode(content.data) },
-    }
-  end
-
-  if content.url ~= nil and (content.kind == 'image-url' or (content.media_type or ''):match('^image/')) then
-    return { type = 'image_url', image_url = { url = content.url } }
-  end
-end
-
-local function call(block)
-  local args = block.args
-
-  if type(args) ~= 'string' then args = render.format_json(args or {}) end
-
-  return {
-    id = block.tool_call_id,
-    type = 'function',
-    ['function'] = { name = block.tool_name, arguments = args },
-  }
-end
-
-local REQUESTS = {
-  ['system-prompt'] = function(block)
-    return { role = 'system', content = format_text(block.content) }
-  end,
-  prompt = function(block)
-    return { role = 'user', content = format_text(block.content) }
-  end,
-  text = function(block)
-    return { role = 'user', content = format_text(block.content) }
-  end,
-  ['retry-feedback'] = function(block)
-    return { role = 'user', content = format_text(block.content) }
-  end,
-  compaction = function(block)
-    return { role = 'user', content = format_text(block.content) }
-  end,
-  speech = function(block)
-    return { role = block.speaker == 'assistant' and 'assistant' or 'user', content = format_text(block.content) }
-  end,
-  ['tool-return'] = function(block)
-    return { role = 'tool', tool_call_id = block.tool_call_id, content = tokens.format_value(block.content) }
-  end,
-}
-
-local function request(message, out)
-  for _, block in ipairs(message.blocks) do
-    local convert = REQUESTS[block.block_kind]
-
-    if convert then
-      out[#out + 1] = convert(block)
-    elseif block.block_kind == 'file' then
-      local part = extract_image(block)
-
-      if part then out[#out + 1] = { role = 'user', content = { part } } end
-    end
-  end
-end
-
-local function convert_response(message, out, replay_reasoning, returned_calls)
-  local parts, calls, thinking = {}, {}, {}
-
-  for _, block in ipairs(message.blocks) do
-    if block.block_kind == 'text' and block.content ~= '' then
-      parts[#parts + 1] = block.content
-    elseif block.block_kind == 'tool-call' and (not returned_calls or returned_calls[block.tool_call_id]) then
-      calls[#calls + 1] = call(block)
-    elseif replay_reasoning and block.block_kind == 'thinking' then
-      thinking[#thinking + 1] = block.content
-    end
-  end
-
-  if #parts == 0 and #calls == 0 and #thinking == 0 then return end
-
-  out[#out + 1] = {
-    role = 'assistant',
-    content = table.concat(parts),
-    tool_calls = #calls > 0 and calls or nil,
-    reasoning_content = #thinking > 0 and table.concat(thinking) or nil,
-  }
-end
-
 ---@class agent.protocols.ChatCompletions : core.Object
 ---@field include_usage boolean
 ---@field replay_reasoning boolean
@@ -127,6 +29,98 @@ function ChatCompletions:constructor(options)
   }
 end
 
+function ChatCompletions:_format_text(value)
+  if value == nil or value == vim.NIL then return '' end
+
+  if type(value) == 'string' then return value end
+
+  return render.format_json(value)
+end
+
+function ChatCompletions:_extract_image(block)
+  local content = block.content
+
+  if type(content) ~= 'table' then return nil end
+
+  if content.kind == 'binary' and content.data ~= nil and content.media_type ~= nil then
+    return {
+      type = 'image_url',
+      image_url = { url = 'data:' .. content.media_type .. ';base64,' .. vim.base64.encode(content.data) },
+    }
+  end
+
+  if content.url ~= nil and (content.kind == 'image-url' or (content.media_type or ''):match('^image/')) then
+    return { type = 'image_url', image_url = { url = content.url } }
+  end
+end
+
+function ChatCompletions:_encode_tool_call(block)
+  local args = block.args
+
+  if type(args) ~= 'string' then args = render.format_json(args or {}) end
+
+  return {
+    id = block.tool_call_id,
+    type = 'function',
+    ['function'] = { name = block.tool_name, arguments = args },
+  }
+end
+
+local REQUEST_ROLES = {
+  ['system-prompt'] = 'system',
+  prompt = 'user',
+  text = 'user',
+  ['retry-feedback'] = 'user',
+  compaction = 'user',
+}
+
+function ChatCompletions:_encode_request_block(block)
+  local kind = block.block_kind
+  local role = REQUEST_ROLES[kind]
+
+  if kind == 'speech' then role = block.speaker == 'assistant' and 'assistant' or 'user' end
+  if role then return { role = role, content = self:_format_text(block.content) } end
+
+  if kind == 'tool-return' then
+    return { role = 'tool', tool_call_id = block.tool_call_id, content = tokens.format_value(block.content) }
+  end
+
+  if kind == 'file' then
+    local part = self:_extract_image(block)
+    if part then return { role = 'user', content = { part } } end
+  end
+end
+
+function ChatCompletions:_append_request_messages(message, out)
+  for _, block in ipairs(message.blocks) do
+    local encoded = self:_encode_request_block(block)
+    if encoded then out[#out + 1] = encoded end
+  end
+end
+
+function ChatCompletions:_append_response_message(message, out, returned_calls)
+  local parts, calls, thinking = {}, {}, {}
+
+  for _, block in ipairs(message.blocks) do
+    if block.block_kind == 'text' and block.content ~= '' then
+      parts[#parts + 1] = block.content
+    elseif block.block_kind == 'tool-call' and (not returned_calls or returned_calls[block.tool_call_id]) then
+      calls[#calls + 1] = self:_encode_tool_call(block)
+    elseif self.replay_reasoning and block.block_kind == 'thinking' then
+      thinking[#thinking + 1] = block.content
+    end
+  end
+
+  if #parts == 0 and #calls == 0 and #thinking == 0 then return end
+
+  out[#out + 1] = {
+    role = 'assistant',
+    content = table.concat(parts),
+    tool_calls = #calls > 0 and calls or nil,
+    reasoning_content = #thinking > 0 and table.concat(thinking) or nil,
+  }
+end
+
 function ChatCompletions:_collect_returned_calls(history, index)
   local following = history[index + 1]
   local tool_round_interrupted = following and following.kind == 'request' and following.state == 'interrupted'
@@ -150,9 +144,9 @@ function ChatCompletions:convert_messages(history)
 
   for index, message in ipairs(history) do
     if message.kind == 'request' then
-      request(message, out)
+      self:_append_request_messages(message, out)
     elseif message.kind == 'response' then
-      convert_response(message, out, self.replay_reasoning, self:_collect_returned_calls(history, index))
+      self:_append_response_message(message, out, self:_collect_returned_calls(history, index))
     end
   end
 

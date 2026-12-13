@@ -8,7 +8,6 @@ return {
   ['lua/agent/providers/init_spec.lua'] = 'env.var',
   ['lua/agent/schema/init.lua'] = 'schema.tagged',
   ['lua/agent/schema/types.lua'] = 'types.dict types.list types.literal types.nullable types.optional types.union',
-  ['lua/agent/tools/Validator.lua'] = 'COERCE.bool COERCE.float COERCE.int COERCE.str',
   ['lua/agent_ui/agent.lua'] = 'Agent:environment Agent:executable Agent:mcp_servers Agent:transcript agent.names',
   ['lua/agent_ui/asks/Elicitation.lua'] = 'Elicitation.ask Elicitation:_box Elicitation:_by_key Elicitation:_defaults Elicitation:_done Elicitation:_extras Elicitation:_length Elicitation:_options Elicitation:_shown_default Elicitation:_steps_of Elicitation:choice Elicitation:choices Elicitation:content Elicitation:current Elicitation:decline Elicitation:options Elicitation:view Elicitation:writing Elicitation:writing_label',
   ['lua/agent_ui/asks/Elicitation_spec.lua'] = 'form labels multi prompt_for result',

@@ -261,25 +261,23 @@ function ToolRound:_can_validate_output()
   return false
 end
 
-function ToolRound:_validate_function_calls(indices, validated)
+function ToolRound:_check_function_call_ids(indices)
   local duplicates = self:_find_duplicates(vim.tbl_map(function(index)
     return self.calls[index]
   end, indices))
+  if #duplicates == 0 then return end
 
-  if #duplicates > 0 then
-    local quoted = {}
+  local quoted = vim.tbl_map(vim.json.encode, duplicates)
+  errors.raise(
+    'ModelMisbehaved',
+    'Function tool calls must have unique `tool_call_id` values; duplicate `tool_call_id`s: ['
+      .. table.concat(quoted, ', ')
+      .. ']'
+  )
+end
 
-    for position, id in ipairs(duplicates) do
-      quoted[position] = vim.json.encode(id)
-    end
-
-    errors.raise(
-      'ModelMisbehaved',
-      'Function tool calls must have unique `tool_call_id` values; duplicate `tool_call_id`s: ['
-        .. table.concat(quoted, ', ')
-        .. ']'
-    )
-  end
+function ToolRound:_validate_function_calls(indices, validated)
+  self:_check_function_call_ids(indices)
 
   local run, manager = self.run, self.run.manager
 
@@ -423,9 +421,25 @@ function ToolRound:_run_segment(segment, runner, settle)
   error(err, 0)
 end
 
-function ToolRound:_process_segment(segment, runner, settle, pending, tasks)
+function ToolRound:_schedule_segment(segment, runner, pending, tasks, on_outcome)
   local scheduler = self.run.agent.scheduler
   local scope = deadline.get_current()
+
+  for _, index in ipairs(segment) do
+    pending[index] = scheduler:schedule_after(0, function()
+      pending[index] = nil
+      tasks[#tasks + 1] = async.task(function()
+        local ok, outcome = deadline.call(scope, runner, index)
+        if not ok then outcome = { error = errors.wrap(outcome) } end
+
+        if not self.stop.stopped then on_outcome(index, outcome) end
+      end)
+    end)
+  end
+end
+
+function ToolRound:_process_segment(segment, runner, settle, pending, tasks)
+  local scheduler = self.run.agent.scheduler
   local outcomes, order, waiter = {}, {}, nil
 
   local function wake()
@@ -436,22 +450,11 @@ function ToolRound:_process_segment(segment, runner, settle, pending, tasks)
     if resume then resume() end
   end
 
-  for _, index in ipairs(segment) do
-    pending[index] = scheduler:schedule_after(0, function()
-      pending[index] = nil
-      tasks[#tasks + 1] = async.task(function()
-        local ok, outcome = deadline.call(scope, runner, index)
-
-        if not ok then outcome = { error = errors.wrap(outcome) } end
-
-        if self.stop.stopped then return end
-
-        outcomes[index] = outcome
-        order[#order + 1] = index
-        scheduler:schedule_after(0, wake)
-      end)
-    end)
-  end
+  self:_schedule_segment(segment, runner, pending, tasks, function(index, outcome)
+    outcomes[index] = outcome
+    order[#order + 1] = index
+    scheduler:schedule_after(0, wake)
+  end)
 
   local function wait_for(count)
     while #order < count do
@@ -480,27 +483,13 @@ function ToolRound:_process_segment(segment, runner, settle, pending, tasks)
     end
   end
 
-  if self.run.agent.tool_execution == 'ordered' then
-    wait_for(#segment)
+  local ordered = self.run.agent.tool_execution == 'ordered'
+  if ordered then wait_for(#segment) end
 
-    for _, index in ipairs(segment) do
-      local outcome = outcomes[index]
+  for position = 1, #segment do
+    if not ordered then wait_for(position) end
 
-      if outcome.error then
-        abort()
-        error(outcome.error, 0)
-      end
-
-      settle(index, outcome)
-    end
-
-    return
-  end
-
-  for processed = 1, #segment do
-    wait_for(processed)
-
-    local index = order[processed]
+    local index = ordered and segment[position] or order[position]
     local outcome = outcomes[index]
 
     if outcome.error then
@@ -649,6 +638,22 @@ function ToolRound:_append_call(results, index)
   end
 end
 
+function ToolRound:_select_exhaustive_calls(executable, results)
+  local scheduled = {}
+  local selected = self.selected_output
+
+  for _, index in ipairs(executable) do
+    local call = self.calls[index]
+    if selected and self.call_kinds[index] == 'output' and selected.tool_call_id == call.tool_call_id then
+      results.outputs[index] = { call = call, args_valid = true, selected_output = selected }
+    else
+      scheduled[#scheduled + 1] = index
+    end
+  end
+
+  return scheduled
+end
+
 function ToolRound:_run_exhaustive()
   local validated = {}
 
@@ -659,21 +664,7 @@ function ToolRound:_run_exhaustive()
   table.sort(executable)
 
   local results = self:_create_results()
-  local scheduled = {}
-
-  for _, index in ipairs(executable) do
-    local call = self.calls[index]
-
-    if
-      self.selected_output
-      and self.call_kinds[index] == 'output'
-      and self.selected_output.tool_call_id == call.tool_call_id
-    then
-      results.outputs[index] = { call = call, args_valid = true, selected_output = self.selected_output }
-    else
-      scheduled[#scheduled + 1] = index
-    end
-  end
+  local scheduled = self:_select_exhaustive_calls(executable, results)
 
   local ok, err = pcall(function()
     for _, segment in ipairs(self:_split_segments(scheduled)) do

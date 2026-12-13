@@ -371,13 +371,7 @@ function Acp:_build_tools(session_id)
   return guarded
 end
 
-function Acp:_run_prompt(id, params, session)
-  if session.turn then return self.send(jsonrpc.error(id, -32602, 'A prompt is already running')) end
-
-  local text = self:_extract_prompt_text(params.prompt)
-
-  if not text then return self.send(jsonrpc.error(id, -32602, 'Expected text prompt blocks')) end
-
+function Acp:_create_turn(session_id)
   local turn = {
     cancelled = false,
     initial_request = true,
@@ -387,56 +381,73 @@ function Acp:_run_prompt(id, params, session)
     encoder = SessionUpdateEncoder(),
   }
   turn.text = TextBatch(function(chunk)
-    self:_send_update(params.sessionId, turn.encoder:build_text_chunk(turn.chunk_kind, chunk))
+    self:_send_update(session_id, turn.encoder:build_text_chunk(turn.chunk_kind, chunk))
   end)
-  local tools = self:_build_tools(params.sessionId)
 
+  return turn
+end
+
+function Acp:_start_turn(session_id, session, turn, text)
   local agent = Agent({
     model = session.model,
     system_prompt = self.system_prompt,
-    tools = tools,
+    tools = self:_build_tools(session_id),
   })
 
   session.turn = turn
   turn.task = async.task(function()
     return agent:run(text, {
       history = session.history,
-      conversation_id = params.sessionId,
+      conversation_id = session_id,
       on_event = function(event)
-        self:_handle_stream_event(params.sessionId, turn, event)
+        self:_handle_stream_event(session_id, turn, event)
       end,
       on_message = function(message)
-        self:_capture_message(params.sessionId, turn, message)
+        self:_capture_message(session_id, turn, message)
       end,
       on_stream = function(stream)
         turn.stream = stream
       end,
     })
   end)
+end
 
+function Acp:_finish_turn(id, session_id, session, turn, err, result)
+  turn.text:flush()
+  session.turn = nil
+
+  if not turn.discard and #turn.history > 0 and (not result or result.status ~= 'paused') then
+    local history = result and not turn.cancelled and result.history
+    session.history = history or vim.list_extend({ unpack(session.history) }, turn.history)
+    local saved, save_error = self:_persist(session_id, session)
+    if not saved then return self.send(jsonrpc.error(id, -32603, save_error)) end
+  end
+
+  if turn.cancelled then return self.send(jsonrpc.result(id, { stopReason = 'cancelled' })) end
+  if err then return self.send(jsonrpc.error(id, -32603, 'Agent run failed')) end
+
+  if result.error then
+    local kind = result.error.kind
+    local detail = kind == 'ProviderRequestFailed' and result.error.message:match('^status_code: (%d%d%d)')
+    local message = kind .. (detail and (' (HTTP ' .. detail .. ')') or '')
+
+    return self.send(jsonrpc.error(id, -32603, message))
+  end
+
+  self.send(jsonrpc.result(id, { stopReason = 'end_turn' }))
+end
+
+function Acp:_run_prompt(id, params, session)
+  if session.turn then return self.send(jsonrpc.error(id, -32602, 'A prompt is already running')) end
+
+  local text = self:_extract_prompt_text(params.prompt)
+  if not text then return self.send(jsonrpc.error(id, -32602, 'Expected text prompt blocks')) end
+
+  local session_id = params.sessionId
+  local turn = self:_create_turn(session_id)
+  self:_start_turn(session_id, session, turn, text)
   turn.task:on_complete(function(err, result)
-    turn.text:flush()
-    session.turn = nil
-
-    if not turn.discard and #turn.history > 0 and (not result or result.status ~= 'paused') then
-      local history = result and not turn.cancelled and result.history
-      session.history = history or vim.list_extend({ unpack(session.history) }, turn.history)
-      local saved, save_error = self:_persist(params.sessionId, session)
-      if not saved then return self.send(jsonrpc.error(id, -32603, save_error)) end
-    end
-
-    if turn.cancelled then return self.send(jsonrpc.result(id, { stopReason = 'cancelled' })) end
-    if err then return self.send(jsonrpc.error(id, -32603, 'Agent run failed')) end
-
-    if result.error then
-      local kind = result.error.kind
-      local detail = kind == 'ProviderRequestFailed' and result.error.message:match('^status_code: (%d%d%d)')
-      local message = kind .. (detail and (' (HTTP ' .. detail .. ')') or '')
-
-      return self.send(jsonrpc.error(id, -32603, message))
-    end
-
-    self.send(jsonrpc.result(id, { stopReason = 'end_turn' }))
+    self:_finish_turn(id, session_id, session, turn, err, result)
   end)
 end
 
@@ -465,25 +476,37 @@ function Acp:_cancel(session, discard)
   turn.task:close()
 end
 
+function Acp:_resolve_permission_response(id, result)
+  local resolve = self.permissions[id]
+  if not resolve then return end
+
+  self.permissions[id] = nil
+
+  local outcome = type(result) == 'table' and result.outcome
+  resolve(type(outcome) == 'table' and outcome.outcome == 'selected' and outcome.optionId == 'allow')
+end
+
+function Acp:_handle_prompt(id, params)
+  local session = self.sessions[params.sessionId]
+  if not session then return self.send(jsonrpc.error(id, -32602, 'Unknown session')) end
+
+  return self:_run_prompt(id, params, session)
+end
+
+local REQUEST_HANDLERS = {
+  ['session/new'] = Acp._create_session,
+  ['session/list'] = Acp._enumerate_sessions,
+  ['session/load'] = Acp._load,
+  ['session/delete'] = Acp._delete,
+  ['session/prompt'] = Acp._handle_prompt,
+}
+
 function Acp:receive(message)
   local id = message.id
   local method = message.method
   local params = message.params or {}
 
-  if method == nil then
-    local resolve = self.permissions[id]
-
-    if resolve then
-      self.permissions[id] = nil
-
-      local result = message.result
-      local outcome = type(result) == 'table' and result.outcome
-
-      resolve(type(outcome) == 'table' and outcome.outcome == 'selected' and outcome.optionId == 'allow')
-    end
-
-    return
-  end
+  if method == nil then return self:_resolve_permission_response(id, message.result) end
 
   if type(params) ~= 'table' then
     if id ~= nil then self.send(jsonrpc.error(id, -32602, 'Expected an object for params')) end
@@ -493,7 +516,6 @@ function Acp:receive(message)
 
   if method == 'session/cancel' then
     local session = self.sessions[params.sessionId]
-
     if session then self:_cancel(session) end
 
     return
@@ -502,18 +524,9 @@ function Acp:receive(message)
   if id == nil then return end
   if method == 'initialize' then return self:_initialize(id, params) end
   if not self.initialized then return self.send(jsonrpc.error(id, -32600, 'Initialize first')) end
-  if method == 'session/new' then return self:_create_session(id, params) end
-  if method == 'session/list' then return self:_enumerate_sessions(id, params) end
-  if method == 'session/load' then return self:_load(id, params) end
-  if method == 'session/delete' then return self:_delete(id, params) end
 
-  if method == 'session/prompt' then
-    local session = self.sessions[params.sessionId]
-
-    if not session then return self.send(jsonrpc.error(id, -32602, 'Unknown session')) end
-
-    return self:_run_prompt(id, params, session)
-  end
+  local handle = REQUEST_HANDLERS[method]
+  if handle then return handle(self, id, params) end
 
   self.send(jsonrpc.error(id, jsonrpc.METHOD_NOT_FOUND, 'Unknown method'))
 end

@@ -124,7 +124,7 @@ function Model:get_layout()
   return rawget(self, 'compiled') or self:_compile()
 end
 
-local function resolve_default(field, env)
+function Model:_resolve_default(field, env)
   if field.default_factory then return field.default_factory(env or default_env) end
 
   return field.default
@@ -139,12 +139,55 @@ function Model:constructor(values, env)
     local name = field.name
     local value = values and values[name]
 
-    if value == nil then value = resolve_default(field, env) end
+    if value == nil then value = self:_resolve_default(field, env) end
 
     instance[name] = value
   end
 
   return instance
+end
+
+function Model:_load_field(field, doc, path, errs)
+  local raw = doc[field.name]
+
+  if raw == nil then
+    if field.has_default then return true end
+
+    errors.add(errs, errors.build_child_path(path, field.name))
+
+    return false
+  end
+
+  if field.accepts and field.accepts(raw) then return true, raw end
+
+  if field.nullable_accepts then
+    if raw == NIL then return true end
+    if field.nullable_accepts(raw) then return true, raw end
+  end
+
+  return field.type:load(raw, errors.build_child_path(path, field.name), errs)
+end
+
+function Model:_load_fields(fields, doc, path, errs)
+  local instance, valid = {}, true
+
+  for _, field in ipairs(fields) do
+    local ok, value = self:_load_field(field, doc, path, errs)
+    if ok then
+      instance[field.name] = value
+    else
+      valid = false
+    end
+  end
+
+  if valid then return instance end
+end
+
+function Model:_apply_defaults(instance, fields, env)
+  for _, field in ipairs(fields) do
+    local name = field.name
+    if instance[name] == nil then instance[name] = self:_resolve_default(field, env) end
+  end
 end
 
 function Model:load(doc, path, errs)
@@ -155,47 +198,10 @@ function Model:load(doc, path, errs)
   end
 
   local layout = self:get_layout()
-  local fields = layout.fields
-  local instance, ok = {}, true
+  local instance = self:_load_fields(layout.fields, doc, path, errs)
+  if not instance then return false end
 
-  for index = 1, #fields do
-    local field = fields[index]
-    local name = field.name
-    local raw = doc[name]
-
-    if raw == nil then
-      if not field.has_default then
-        errors.add(errs, errors.build_child_path(path, name))
-        ok = false
-      end
-    elseif field.accepts and field.accepts(raw) then
-      instance[name] = raw
-    elseif raw == NIL and field.nullable_accepts then
-      instance[name] = nil
-    elseif field.nullable_accepts and field.nullable_accepts(raw) then
-      instance[name] = raw
-    else
-      local field_ok, value = field.type:load(raw, errors.build_child_path(path, name), errs)
-
-      if field_ok then
-        instance[name] = value
-      else
-        ok = false
-      end
-    end
-  end
-
-  if not ok then return false end
-
-  local defaulted = layout.defaulted
-
-  for index = 1, #defaulted do
-    local field = defaulted[index]
-    local name = field.name
-
-    if instance[name] == nil then instance[name] = resolve_default(field, errs.env) end
-  end
-
+  self:_apply_defaults(instance, layout.defaulted, errs.env)
   setmetatable(instance, self)
 
   local passed, up = true, 0

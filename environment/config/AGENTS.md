@@ -22,6 +22,20 @@
   When renaming a grandfathered function, remove its entry from the naming allowlist
   in the same change. Keep that list shrink-only.
 
+## Harness structure
+
+- Use one term for each concept across modules, types, fields, events, and tests.
+  Follow the existing naming and structure for equivalent responsibilities.
+  Translate protocol-specific terminology at the boundary.
+- Make entry points read in execution order. Give each function one clear
+  responsibility. When a function mixes distinct steps such as setup, execution,
+  and completion, extract those steps into private methods named for what they do.
+- Keep related state and behavior with the module or class that owns them.
+  Reuse that implementation when multiple paths perform the same work. Extract a
+  class when it owns a distinct lifecycle, and keep simple operations inline.
+- Preserve caller-visible behavior during structural refactors. Run the harness
+  tests and conformance checks in addition to the architecture suite.
+
 ## Commits and pull requests
 
 - Never add an AI agent as an author or co-author. No `Co-Authored-By:` trailers

@@ -277,6 +277,36 @@ function Run:_accept_model_response(response)
   return response
 end
 
+function Run:_interrupt_model_request(err, stream)
+  local partial = stream and stream.response
+
+  if not stream and errors.is_provider(err) then
+    partial = err.partial_response
+    if partial then
+      partial.run_id = self.run_id
+      partial.conversation_id = self.conversation_id
+    end
+  end
+
+  if partial then
+    partial.state = 'interrupted'
+    self:_append_message(partial)
+  end
+
+  error(err, 0)
+end
+
+function Run:_finish_model_stream(stream, response)
+  if response ~= stream.response then
+    stream.response.usage = response.usage
+    for _, block in ipairs(response.blocks) do
+      stream:start(block)
+    end
+  end
+
+  stream:finish()
+end
+
 function Run:_send_model_request(request)
   local agent = self.agent
 
@@ -301,34 +331,8 @@ function Run:_send_model_request(request)
     stream = stream,
   })
 
-  if not ok then
-    local partial
-    if stream then
-      partial = stream.response
-    elseif errors.is_provider(response) then
-      partial = response.partial_response
-      if partial then
-        partial.run_id = self.run_id
-        partial.conversation_id = self.conversation_id
-      end
-    end
-
-    if partial then
-      partial.state = 'interrupted'
-      self:_append_message(partial)
-    end
-    error(response, 0)
-  end
-
-  if stream then
-    if response ~= stream.response then
-      stream.response.usage = response.usage
-      for _, block in ipairs(response.blocks) do
-        stream:start(block)
-      end
-    end
-    stream:finish()
-  end
+  if not ok then self:_interrupt_model_request(response, stream) end
+  if stream then self:_finish_model_stream(stream, response) end
 
   return self:_accept_model_response(response)
 end
@@ -496,25 +500,22 @@ function Run:_finish_tool_round(round)
   return { kind = STATE.FINAL_OUTPUT, output = round.selected_output.output }
 end
 
+function Run:_select_early_output(response, calls, options)
+  if self.agent.end_strategy ~= 'early' or options.resolutions or options.selected_output then return end
+
+  for _, call in ipairs(calls) do
+    local kind = self.manager:get_tool_execution_kind(call.tool_name)
+    if kind ~= 'function' and kind ~= 'unknown' then return end
+  end
+
+  local content = self:_collect_response_content(response)
+
+  return self:_find_early_output_candidate(content.text, content.files)
+end
+
 function Run:_run_tools(response, calls, options, prompt)
   options = options or {}
-
-  if self.agent.end_strategy == 'early' and not options.resolutions and not options.selected_output then
-    local only_function_calls = true
-
-    for _, call in ipairs(calls) do
-      local kind = self.manager:get_tool_execution_kind(call.tool_name)
-      if kind ~= 'function' and kind ~= 'unknown' then
-        only_function_calls = false
-        break
-      end
-    end
-
-    if only_function_calls then
-      local response_content = self:_collect_response_content(response)
-      options.selected_output = self:_find_early_output_candidate(response_content.text, response_content.files)
-    end
-  end
+  options.selected_output = options.selected_output or self:_select_early_output(response, calls, options)
 
   local result = ToolRound(self, calls, options):execute()
 
@@ -547,16 +548,16 @@ function Run:_process_model_response(response)
   return self:_finish_response_without_tools(response, response_content.text, response_content.files)
 end
 
+function Run:_get_initial_state()
+  if self.resume then return self:_resume_paused_round() end
+
+  local continuation = self.prompt == nil and self:_continue_from_history()
+
+  return continuation or { kind = STATE.MODEL_REQUEST, request = self:_build_prompt_request() }
+end
+
 function Run:_run_loop()
-  local state
-
-  if self.resume then
-    state = self:_resume_paused_round()
-  elseif self.prompt == nil then
-    state = self:_continue_from_history()
-  end
-
-  state = state or { kind = STATE.MODEL_REQUEST, request = self:_build_prompt_request() }
+  local state = self:_get_initial_state()
 
   while true do
     if state.kind == STATE.MODEL_REQUEST then

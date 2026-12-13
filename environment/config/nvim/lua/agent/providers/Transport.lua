@@ -3,22 +3,6 @@ local Object = require('core.Object')
 local process = require('core.system.process')
 local suspend = require('agent.suspend')
 
-local function quote(value)
-  return '"' .. tostring(value):gsub('\\', '\\\\'):gsub('"', '\\"') .. '"'
-end
-
-local function read_lines(path)
-  local fd = io.open(path, 'rb')
-
-  if not fd then return nil end
-
-  local text = fd:read('*a')
-
-  fd:close()
-
-  return vim.split(text or '', '\n', { plain = true })
-end
-
 ---@class agent.providers.Transport : core.Object
 ---@field process table
 ---@field curl string
@@ -32,13 +16,29 @@ function Transport:constructor(options)
   return { process = options.process or process, curl = options.curl or 'curl' }
 end
 
+function Transport:_quote_config_value(value)
+  return '"' .. tostring(value):gsub('\\', '\\\\'):gsub('"', '\\"') .. '"'
+end
+
+function Transport:_read_header_lines(path)
+  local fd = io.open(path, 'rb')
+
+  if not fd then return nil end
+
+  local text = fd:read('*a')
+
+  fd:close()
+
+  return vim.split(text or '', '\n', { plain = true })
+end
+
 function Transport:build_config(request, body_path, headers_path)
   local lines = {
-    'url = ' .. quote(request.url),
-    'dump-header = ' .. quote(headers_path),
+    'url = ' .. self:_quote_config_value(request.url),
+    'dump-header = ' .. self:_quote_config_value(headers_path),
   }
 
-  if request.body ~= nil then lines[#lines + 1] = 'data-binary = ' .. quote('@' .. body_path) end
+  if request.body ~= nil then lines[#lines + 1] = 'data-binary = ' .. self:_quote_config_value('@' .. body_path) end
 
   for _, flag in ipairs(Transport.FLAGS) do
     lines[#lines + 1] = flag
@@ -49,7 +49,7 @@ function Transport:build_config(request, body_path, headers_path)
   table.sort(names)
 
   for _, name in ipairs(names) do
-    lines[#lines + 1] = 'header = ' .. quote(name .. ': ' .. request.headers[name])
+    lines[#lines + 1] = 'header = ' .. self:_quote_config_value(name .. ': ' .. request.headers[name])
   end
 
   return table.concat(lines, '\n')
@@ -104,6 +104,69 @@ function Transport:parse_data(line)
   return payload
 end
 
+function Transport:_run_curl(config_path, consume, stderr)
+  local code
+  local failure = suspend.wait(function(done)
+    local pending = {}
+    local on_close, consumer_error, scheduled, exited
+    local function drain()
+      scheduled = false
+      if exited then code = exited.code end
+
+      if on_close then
+        if exited then on_close() end
+        return
+      end
+
+      local data = table.concat(pending)
+      pending = {}
+      if not consumer_error then
+        local consumed, failure = pcall(consume, data)
+        if not consumed then
+          consumer_error = true
+          return done(failure)
+        end
+      end
+      if exited then done() end
+    end
+
+    local function queue_drain()
+      if scheduled then return end
+      scheduled = true
+      Timer.schedule(drain)
+    end
+
+    local job = self.process.system({ self.curl, '--config', config_path }, {
+      stdout = function(_, data)
+        if not data or data == '' or on_close or consumer_error then return end
+        pending[#pending + 1] = data
+        queue_drain()
+      end,
+      stderr = function(_, data)
+        if data then stderr[#stderr + 1] = data end
+      end,
+    }, function(result)
+      exited = result
+      queue_drain()
+    end)
+
+    return {
+      close = function(_, closed)
+        if exited then
+          consumer_error = true
+          return closed()
+        end
+
+        on_close = closed
+        job:kill(15)
+      end,
+    }
+  end)
+  if failure ~= nil then error(failure, 0) end
+
+  return code
+end
+
 function Transport:stream(request, on_line)
   local body_path, headers_path, config_path = os.tmpname(), os.tmpname(), os.tmpname()
   local stderr, raw, buffer, code = {}, {}, '', nil
@@ -150,67 +213,11 @@ function Transport:stream(request, on_line)
   end
 
   local ok, err = pcall(function()
-    local failure = suspend.wait(function(done)
-      local pending = {}
-      local on_close, consumer_error, scheduled, exited
-      local function drain()
-        scheduled = false
-        if exited then code = exited.code end
-
-        if on_close then
-          if exited then on_close() end
-          return
-        end
-
-        local data = table.concat(pending)
-        pending = {}
-        if not consumer_error then
-          local consumed, failure = pcall(consume, data)
-          if not consumed then
-            consumer_error = true
-            return done(failure)
-          end
-        end
-        if exited then done() end
-      end
-
-      local function queue_drain()
-        if scheduled then return end
-        scheduled = true
-        Timer.schedule(drain)
-      end
-
-      local job = self.process.system({ self.curl, '--config', config_path }, {
-        stdout = function(_, data)
-          if not data or data == '' or on_close or consumer_error then return end
-          pending[#pending + 1] = data
-          queue_drain()
-        end,
-        stderr = function(_, data)
-          if data then stderr[#stderr + 1] = data end
-        end,
-      }, function(result)
-        exited = result
-        queue_drain()
-      end)
-
-      return {
-        close = function(_, closed)
-          if exited then
-            consumer_error = true
-            return closed()
-          end
-
-          on_close = closed
-          job:kill(15)
-        end,
-      }
-    end)
-    if failure ~= nil then error(failure, 0) end
+    code = self:_run_curl(config_path, consume, stderr)
     consume_line(buffer:gsub('\r$', ''))
   end)
 
-  local response_headers = read_lines(headers_path)
+  local response_headers = self:_read_header_lines(headers_path)
 
   os.remove(body_path)
   os.remove(headers_path)
