@@ -57,7 +57,6 @@ local function show(args, ctx)
       files = files + 1
       pane_of[spot.buf] = layout.PANES[files]
       panes.show(owner, util.anchor(ctx.caller), pane_of[spot.buf], Buffer(spot.buf), { line = spot.from })
-      util.list(spot.buf)
     end
   end
 

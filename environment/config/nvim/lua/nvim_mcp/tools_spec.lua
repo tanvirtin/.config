@@ -165,7 +165,7 @@ describe('nvim_mcp.tools:', function()
   end)
 
   describe('buffers the agent opens', function()
-    it('leaves a file it only read out of the buffer list, and lists one it edited', function()
+    it('keeps background reads and edits unlisted while preserving unsaved text', function()
       local read_path, edit_path = vim.fn.tempname() .. '.lua', vim.fn.tempname() .. '.lua'
 
       vim.fn.writefile({ 'a' }, read_path)
@@ -174,7 +174,34 @@ describe('nvim_mcp.tools:', function()
       run('buffer_edit', { path = edit_path, old_string = 'b', new_string = 'c' })
 
       eq(false, vim.bo[vim.fn.bufnr(read_path)].buflisted)
-      eq(true, vim.bo[vim.fn.bufnr(edit_path)].buflisted)
+      local edited = vim.fn.bufnr(edit_path)
+      eq(false, vim.bo[edited].buflisted)
+      eq(true, vim.bo[edited].modified)
+      eq({ 'b' }, vim.fn.readfile(edit_path))
+      eq({ 'c' }, lines(edited))
+
+      run('buffer_save', { path = edit_path })
+
+      eq(false, vim.bo[edited].buflisted)
+      eq(false, vim.bo[edited].modified)
+      eq({ 'c' }, vim.fn.readfile(edit_path))
+    end)
+
+    it('keeps new files unlisted and preserves the listing of a buffer the user opened', function()
+      local path = vim.fn.tempname() .. '.lua'
+
+      run('buffer_write', { path = path, content = 'return 1' })
+      local created = vim.fn.bufnr(path)
+      eq(false, vim.bo[created].buflisted)
+      eq(true, vim.bo[created].modified)
+      eq({ 'return 1' }, lines(created))
+
+      vim.bo[buf].buflisted = true
+      run('buffer_edit', { bufnr = buf, old_string = 'return y', new_string = 'return x' })
+      run('buffer_write', { bufnr = buf, content = 'return 2' })
+
+      eq(true, vim.bo[buf].buflisted)
+      eq({ 'return 2' }, lines(buf))
     end)
 
     it('never reads a buffer whose name only contains the path', function()
@@ -509,6 +536,23 @@ describe('nvim_mcp.tools:', function()
       eq(2, #vim.api.nvim_tabpage_list_wins(0))
       assert.is_truthy(out:find('^1%. code .-outline%.lua:%d+%-%d+  match a symbol\n2%. code .-outline%.lua:%d+%-%d+$'))
       eq(2, #guides.list('agent'))
+    end)
+
+    it('keeps temporary code panes out of the buffer list after hiding them', function()
+      local path = vim.fn.tempname() .. '.lua'
+      vim.fn.writefile({ 'return 1' }, path)
+
+      run('show', { spots = { { at = path } } })
+
+      local shown = vim.fn.bufnr(path)
+      eq(false, vim.bo[shown].buflisted)
+      eq({ 'return 1' }, lines(shown))
+      eq(1, #vim.fn.win_findbuf(shown))
+
+      run('hide')
+
+      eq(false, vim.bo[shown].buflisted)
+      eq(0, #vim.fn.win_findbuf(shown))
     end)
 
     it('puts a second file in the peek pane and paints a third', function()

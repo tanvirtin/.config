@@ -113,10 +113,6 @@ function util.break_undo(buf)
   Buffer(buf):break_undo()
 end
 
-function util.list(buf)
-  Buffer(buf):set_listed(true)
-end
-
 function util.locations(result)
   local out = {}
 

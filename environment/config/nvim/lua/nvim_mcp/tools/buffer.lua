@@ -202,7 +202,6 @@ local function buffer_edit(args, ctx)
 
   if bottom > top or #middle > 0 then
     util.break_undo(buf)
-    util.list(buf)
     Buffer(buf):replace_lines(top, bottom, middle)
   end
 
@@ -232,7 +231,6 @@ local function buffer_write(args, ctx)
   local old = table.concat(Buffer(buf):get_lines(), '\n')
 
   util.break_undo(buf)
-  util.list(buf)
   Buffer(buf):replace_lines(0, -1, new_lines)
   report(ctx, { path = util.buf_path(buf), old = old, new = table.concat(new_lines, '\n') })
 
