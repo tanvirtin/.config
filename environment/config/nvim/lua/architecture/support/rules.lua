@@ -1,13 +1,20 @@
 local rules = {}
 
-rules.FUNCTION_NAME_EXCEPTIONS = {}
+function rules._load_allowlist(module_name)
+  local counts = {}
 
-for path, names in pairs(require('architecture.support.function_name_allowlist')) do
-  for name in names:gmatch('%S+') do
-    local key = path .. ':' .. name
-    rules.FUNCTION_NAME_EXCEPTIONS[key] = (rules.FUNCTION_NAME_EXCEPTIONS[key] or 0) + 1
+  for path, names in pairs(require(module_name)) do
+    for name in names:gmatch('%S+') do
+      local key = path .. ':' .. name
+      counts[key] = (counts[key] or 0) + 1
+    end
   end
+
+  return counts
 end
+
+rules.FUNCTION_NAME_EXCEPTIONS = rules._load_allowlist('architecture.support.function_name_allowlist')
+rules.MODULE_HELPERS = rules._load_allowlist('architecture.support.module_helper_allowlist')
 
 rules.FUNCTION_ACTIONS = {}
 

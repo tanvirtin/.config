@@ -13,7 +13,7 @@ local feedback = {}
 
 local DETAIL_KEYS = { 'type', 'loc', 'msg', 'input' }
 
-local function is_details(value)
+function feedback._is_details(value)
   return type(value) == 'table'
     and value[1] ~= nil
     and type(value[1]) == 'table'
@@ -22,7 +22,7 @@ local function is_details(value)
 end
 
 function feedback.format_json(value)
-  if not is_details(value) then return render.format_json(value) end
+  if not feedback._is_details(value) then return render.format_json(value) end
 
   local items = {}
 
@@ -46,24 +46,24 @@ function feedback.describe_missing_output(alternatives)
   return 'Please ' .. table.concat(alternatives, ' or ') .. '.'
 end
 
-local function walk(slot, chosen)
+function feedback._walk(slot, chosen)
   if slot > #SLOTS then
     harness_texts[feedback.describe_missing_output(chosen)] = true
 
     return
   end
 
-  walk(slot + 1, chosen)
+  feedback._walk(slot + 1, chosen)
 
   for _, alternative in ipairs(SLOTS[slot]) do
     local extended = { unpack(chosen) }
 
     extended[#extended + 1] = alternative
-    walk(slot + 1, extended)
+    feedback._walk(slot + 1, extended)
   end
 end
 
-walk(1, {})
+feedback._walk(1, {})
 
 function feedback.format_text(block)
   local content = block.content

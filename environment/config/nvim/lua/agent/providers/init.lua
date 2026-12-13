@@ -15,7 +15,7 @@ local PROTOCOLS = {
 }
 local process_session = string.format('tin-%d-%s', process.pid(), tostring(Timer.hrtime()))
 
-local function build_opencode_headers(conversation_id)
+function providers._build_opencode_headers(conversation_id)
   return {
     ['User-Agent'] = 'tin/1.0',
     ['x-opencode-session'] = process_session .. '/' .. conversation_id,
@@ -46,7 +46,7 @@ providers.CATALOG = {
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://opencode.ai/inference/go/openai/v1',
     env = { 'OPENCODE_GO_API_KEY', 'OPENCODE_API_KEY' },
-    extra_headers = build_opencode_headers,
+    extra_headers = providers._build_opencode_headers,
     model_protocol_options = { ['deepseek-v4.1-flash'] = { replay_reasoning = true } },
   },
   openrouter = {
@@ -178,7 +178,7 @@ function providers.split(name)
   return nil, name
 end
 
-local function read_opencode_key()
+function providers._read_opencode_key()
   local data_home = env.var('XDG_DATA_HOME') or fs.expand('~/.local/share')
   local file = io.open(fs.joinpath(data_home, 'opencode', 'auth.json'), 'r')
 
@@ -201,7 +201,7 @@ local function read_opencode_key()
   end
 end
 
-local function resolve_endpoint(provider, options)
+function providers._resolve_endpoint(provider, options)
   provider = provider or env.var('DEFAULT_PROVIDER') or providers.DEFAULT
 
   local spec = providers.get(provider)
@@ -212,7 +212,9 @@ local function resolve_endpoint(provider, options)
   local api_key = options.api_key or providers.resolve_key(spec)
   local base_url = options.base_url or spec.base_url
 
-  if not api_key and provider == 'opencode-go' and base_url == spec.base_url then api_key = read_opencode_key() end
+  if not api_key and provider == 'opencode-go' and base_url == spec.base_url then
+    api_key = providers._read_opencode_key()
+  end
 
   resolved.id = provider
   resolved.api_key = api_key
@@ -238,7 +240,7 @@ function providers.resolve(options)
     provider, model = providers.split(model)
   end
 
-  local resolved, err = resolve_endpoint(provider, options)
+  local resolved, err = providers._resolve_endpoint(provider, options)
   if not resolved then return nil, err end
 
   resolved.model = model or env.var('DEFAULT_MODEL')
@@ -251,7 +253,7 @@ end
 
 function providers.fetch_models(options)
   options = options or {}
-  local endpoint, err = resolve_endpoint(options.provider, {
+  local endpoint, err = providers._resolve_endpoint(options.provider, {
     api_key = options.api_key or env.global('agent_api_key'),
     base_url = options.base_url or env.global('agent_url'),
     protocol = options.protocol,

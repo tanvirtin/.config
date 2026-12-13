@@ -4,17 +4,17 @@ local SECONDS_PER_DAY = 86400
 local MIN_SECONDS = -62135596800
 local MAX_SECONDS = 253402300799
 
-local function is_leap_year(year)
+function datetime._is_leap_year(year)
   return year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0)
 end
 
-local function count_days_in_month(year, month)
-  local lengths = { 31, is_leap_year(year) and 29 or 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
+function datetime._count_days_in_month(year, month)
+  local lengths = { 31, datetime._is_leap_year(year) and 29 or 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
 
   return lengths[month]
 end
 
-local function count_days_from_civil(year, month, day)
+function datetime._count_days_from_civil(year, month, day)
   year = month <= 2 and year - 1 or year
 
   local era = math.floor(year / 400)
@@ -26,7 +26,7 @@ local function count_days_from_civil(year, month, day)
   return era * 146097 + day_of_era - 719468
 end
 
-local function convert_days_to_civil(days)
+function datetime._convert_days_to_civil(days)
   days = days + 719468
 
   local era = math.floor(days / 146097)
@@ -44,7 +44,7 @@ local function convert_days_to_civil(days)
   return month <= 2 and year + 1 or year, month, day
 end
 
-local function parse_offset_minutes(zone)
+function datetime._parse_offset_minutes(zone)
   if zone == 'Z' then return 0 end
 
   local sign, hours, minutes = zone:match('^([+-])(%d%d):(%d%d)$')
@@ -66,16 +66,21 @@ function datetime.parse(doc)
 
   zone = fraction and zone or rest
 
-  local offset = parse_offset_minutes(zone)
+  local offset = datetime._parse_offset_minutes(zone)
 
   year, month, day, hour, minute, second =
     tonumber(year), tonumber(month), tonumber(day), tonumber(hour), tonumber(minute), tonumber(second)
 
-  if not offset or month < 1 or month > 12 or day < 1 or day > count_days_in_month(year, month) then return nil end
+  if not offset or month < 1 or month > 12 or day < 1 or day > datetime._count_days_in_month(year, month) then
+    return nil
+  end
 
   if hour > 23 or minute > 59 or second > 59 then return nil end
 
-  local seconds = count_days_from_civil(year, month, day) * SECONDS_PER_DAY + hour * 3600 + minute * 60 + second
+  local seconds = datetime._count_days_from_civil(year, month, day) * SECONDS_PER_DAY
+    + hour * 3600
+    + minute * 60
+    + second
   seconds = seconds - offset * 60
 
   if seconds < MIN_SECONDS or seconds > MAX_SECONDS then return nil end
@@ -86,7 +91,7 @@ end
 function datetime.format(value)
   local days = math.floor(value.seconds / SECONDS_PER_DAY)
   local rest = value.seconds - days * SECONDS_PER_DAY
-  local year, month, day = convert_days_to_civil(days)
+  local year, month, day = datetime._convert_days_to_civil(days)
   local text = string.format(
     '%04d-%02d-%02dT%02d:%02d:%02d',
     year,

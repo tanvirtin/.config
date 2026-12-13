@@ -48,14 +48,14 @@ local YOUTUBE_HOSTS = {
   ['m.youtube.com'] = true,
 }
 
-local function extract_path(url)
+function media._extract_path(url)
   local rest = url:gsub('^%a[%w+.-]*:', ''):gsub('^//[^/]*', '')
 
   return (rest:gsub('[?#].*$', ''))
 end
 
 function media.guess(url)
-  local extension = extract_path(url):match('%.([%w]+)$')
+  local extension = media._extract_path(url):match('%.([%w]+)$')
 
   return extension and EXTENSIONS[extension:lower()] or nil
 end

@@ -3,8 +3,9 @@ local InstructionId = require('agent.messages.InstructionId')
 local instruction_sources = require('agent.messages.instruction_sources')
 
 local NIL = vim.NIL
+local instruction_keys = {}
 
-local function has_unknown_kind(doc)
+function instruction_keys._has_unknown_kind(doc)
   local source = schema.is_object(doc) and doc.source
 
   if not schema.is_object(source) then return false end
@@ -14,12 +15,10 @@ local function has_unknown_kind(doc)
   return kind ~= nil and kind ~= NIL and instruction_sources.classes[kind] == nil
 end
 
-local instruction_keys = {}
-
 instruction_keys.serialized = schema.descriptor('instruction-id', function(doc, path, errs)
   if type(doc) == 'string' then return true, InstructionId.parse(doc) end
 
-  if has_unknown_kind(doc) then return true, nil end
+  if instruction_keys._has_unknown_kind(doc) then return true, nil end
 
   return InstructionId:load(doc, path, errs)
 end, function(value)

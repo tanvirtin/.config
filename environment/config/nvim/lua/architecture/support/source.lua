@@ -26,6 +26,10 @@ function source.text(node, text)
   return vim.treesitter.get_node_text(node, text)
 end
 
+function source.find_returned_name(text)
+  return text:match('\nreturn%s+([%a_][%w_]*)%s*$')
+end
+
 function source.tree(text)
   local ok, parser = pcall(vim.treesitter.get_string_parser, text, 'lua')
 

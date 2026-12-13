@@ -5,13 +5,13 @@ local types = {}
 
 local NIL = vim.NIL
 
-local function fail(errs, path)
+function types._fail(errs, path)
   errors.add(errs, path)
 
   return false
 end
 
-local function keep_value(value)
+function types._keep_value(value)
   return value
 end
 
@@ -58,12 +58,12 @@ function types.build_descriptor(name, load, dump, owns)
   }
 end
 
-local function build_scalar(name, accepts)
+function types._build_scalar(name, accepts)
   local out = types.build_descriptor(name, function(doc, path, errs)
     if accepts(doc) then return true, doc end
 
-    return fail(errs, path)
-  end, keep_value, accepts)
+    return types._fail(errs, path)
+  end, types._keep_value, accepts)
 
   out.accepts = accepts
   out.plain_dump = true
@@ -71,52 +71,52 @@ local function build_scalar(name, accepts)
   return out
 end
 
-local function is_string(value)
+function types._is_string(value)
   return type(value) == 'string'
 end
 
-local function is_integer(value)
+function types._is_integer(value)
   return type(value) == 'number' and value % 1 == 0
 end
 
-local function is_number(value)
+function types._is_number(value)
   return type(value) == 'number'
 end
 
-local function is_boolean(value)
+function types._is_boolean(value)
   return type(value) == 'boolean'
 end
 
-types.str = build_scalar('str', is_string)
-types.int = build_scalar('int', is_integer)
-types.float = build_scalar('float', is_number)
-types.bool = build_scalar('bool', is_boolean)
+types.str = types._build_scalar('str', types._is_string)
+types.int = types._build_scalar('int', types._is_integer)
+types.float = types._build_scalar('float', types._is_number)
+types.bool = types._build_scalar('bool', types._is_boolean)
 
 types.any = types.build_descriptor(
   'any',
   function(doc)
     return true, doc
   end,
-  keep_value,
+  types._keep_value,
   function()
     return true
   end
 )
 
-local function build_converted(name, parse, format, owns)
+function types._build_converted(name, parse, format, owns)
   return types.build_descriptor(name, function(doc, path, errs)
     local value = parse(doc)
 
     if value ~= nil then return true, value end
 
-    return fail(errs, path)
+    return types._fail(errs, path)
   end, format, owns)
 end
 
-types.datetime = build_converted('datetime', datetime.parse, datetime.format, datetime.is_instant)
-types.duration = build_converted('duration', datetime.parse_duration, datetime.format_duration, is_number)
+types.datetime = types._build_converted('datetime', datetime.parse, datetime.format, datetime.is_instant)
+types.duration = types._build_converted('duration', datetime.parse_duration, datetime.format_duration, types._is_number)
 
-local function decode_base64(doc)
+function types._decode_base64(doc)
   if type(doc) ~= 'string' then return nil end
 
   local ok, decoded = pcall(vim.base64.decode, (doc:gsub('-', '+'):gsub('_', '/')))
@@ -124,7 +124,7 @@ local function decode_base64(doc)
   return ok and decoded or nil
 end
 
-types.bytes = build_converted('bytes', decode_base64, vim.base64.encode, is_string)
+types.bytes = types._build_converted('bytes', types._decode_base64, vim.base64.encode, types._is_string)
 
 function types.literal(...)
   local allowed = {}
@@ -140,8 +140,8 @@ function types.literal(...)
   local out = types.build_descriptor('literal', function(doc, path, errs)
     if allowed[doc] then return true, doc end
 
-    return fail(errs, path)
-  end, keep_value, is_allowed)
+    return types._fail(errs, path)
+  end, types._keep_value, is_allowed)
 
   out.accepts = is_allowed
   out.plain_dump = true
@@ -173,7 +173,7 @@ function types.optional(inner)
   return types.nullable(inner, true)
 end
 
-local function load_items(doc, path, errs, inner, pairs_of)
+function types._load_items(doc, path, errs, inner, pairs_of)
   local out, ok = {}, true
 
   for key, item in pairs_of(doc) do
@@ -189,7 +189,7 @@ local function load_items(doc, path, errs, inner, pairs_of)
   return ok, out
 end
 
-local function dump_items(value, inner, pairs_of)
+function types._dump_items(value, inner, pairs_of)
   local out = {}
 
   for key, item in pairs_of(value) do
@@ -201,21 +201,21 @@ end
 
 function types.list(inner)
   return types.build_descriptor('list', function(doc, path, errs)
-    if not types.is_array(doc) then return fail(errs, path) end
+    if not types.is_array(doc) then return types._fail(errs, path) end
 
-    return load_items(doc, path, errs, inner, ipairs)
+    return types._load_items(doc, path, errs, inner, ipairs)
   end, function(value)
-    return dump_items(value, inner, ipairs)
+    return types._dump_items(value, inner, ipairs)
   end, types.is_array)
 end
 
 function types.dict(inner)
   return types.build_descriptor('dict', function(doc, path, errs)
-    if not types.is_object(doc) then return fail(errs, path) end
+    if not types.is_object(doc) then return types._fail(errs, path) end
 
-    return load_items(doc, path, errs, inner, pairs)
+    return types._load_items(doc, path, errs, inner, pairs)
   end, function(value)
-    local out = dump_items(value, inner, pairs)
+    local out = types._dump_items(value, inner, pairs)
 
     if next(out) == nil then return vim.empty_dict() end
 
@@ -225,7 +225,7 @@ function types.dict(inner)
   end)
 end
 
-local function find_deepest(failures)
+function types._find_deepest(failures)
   local best, depth
 
   for _, arm_errors in ipairs(failures) do
@@ -258,7 +258,7 @@ function types.union(...)
       failures[#failures + 1] = arm_errors
     end
 
-    errors.merge(errs, find_deepest(failures))
+    errors.merge(errs, types._find_deepest(failures))
 
     return false
   end, function(value)

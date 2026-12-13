@@ -10,6 +10,10 @@
   Predicates (`is_ready`, `has_`) and metamethods are fine. The architecture
   suite enforces this; `FUNCTION_NAME_EXCEPTIONS` is a shrink-only baseline, so
   never add entries to it. Rename the function instead.
+- No free-standing helpers at module scope. In a class, a helper is a private
+  method (`Class:_name`). In a utility module, it is a private function on the
+  module table (`store._get_dir`). `MODULE_HELPERS` and `CLASS_HELPERS` are
+  shrink-only baselines, so never add entries to them.
 
 - Start names of Lua functions and methods with an action, such as `find_image_output`,
   `build_request`, or `is_ready`. Check the accepted actions in

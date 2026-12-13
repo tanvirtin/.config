@@ -2,7 +2,7 @@ local arguments = {}
 
 local WHITESPACE = '[ \t\r\n]'
 
-local function find_position(text, index)
+function arguments._find_position(text, index)
   local line, last = 1, 0
 
   for found in text:sub(1, index):gmatch('()\n') do
@@ -13,7 +13,7 @@ local function find_position(text, index)
   return line, index - last
 end
 
-local function fail(message, index)
+function arguments._fail(message, index)
   error({ syntax = message, index = index }, 0)
 end
 
@@ -28,7 +28,7 @@ function Scanner:skip()
 end
 
 function Scanner:fail_at_eof(message)
-  fail(message, math.max(#self.text, 1))
+  arguments._fail(message, math.max(#self.text, 1))
 end
 
 function Scanner:peek()
@@ -41,7 +41,7 @@ function Scanner:expect_literal(word)
 
     if char == '' then self:fail_at_eof('EOF while parsing a value') end
 
-    if char ~= word:sub(offset, offset) then fail('expected ident', self.pos + offset - 1) end
+    if char ~= word:sub(offset, offset) then arguments._fail('expected ident', self.pos + offset - 1) end
   end
 
   self.pos = self.pos + #word
@@ -66,11 +66,11 @@ function Scanner:parse_string()
 
       if escape == '' then self:fail_at_eof('EOF while parsing a string') end
 
-      if not escape:match('["\\/bfnrtu]') then fail('invalid escape', index + 1) end
+      if not escape:match('["\\/bfnrtu]') then arguments._fail('invalid escape', index + 1) end
 
       index = index + 2
     elseif char:byte() < 32 then
-      fail('control character (\\u0000-\\u001F) found while parsing a string', index)
+      arguments._fail('control character (\\u0000-\\u001F) found while parsing a string', index)
     else
       index = index + 1
     end
@@ -80,7 +80,7 @@ end
 function Scanner:parse_number()
   local _, finish = self.text:find('^-?%d+%.?%d*[eE]?[+-]?%d*', self.pos)
 
-  if not finish then fail('invalid number', self.pos) end
+  if not finish then arguments._fail('invalid number', self.pos) end
 
   self.pos = finish + 1
 end
@@ -111,12 +111,12 @@ function Scanner:parse_sequence(close, label, item)
       return
     end
 
-    if char ~= ',' then fail('expected `,` or `' .. close .. '`', self.pos) end
+    if char ~= ',' then arguments._fail('expected `,` or `' .. close .. '`', self.pos) end
 
     self.pos = self.pos + 1
     self:skip()
 
-    if self:peek() == close then fail('trailing comma', self.pos) end
+    if self:peek() == close then arguments._fail('trailing comma', self.pos) end
 
     if self:peek() == '' then self:fail_at_eof('EOF while parsing ' .. label) end
   end
@@ -125,7 +125,7 @@ end
 function Scanner:parse_member()
   local char = self:peek()
 
-  if char ~= '"' then fail('key must be a string', self.pos) end
+  if char ~= '"' then arguments._fail('key must be a string', self.pos) end
 
   self:parse_string()
   self:skip()
@@ -134,7 +134,7 @@ function Scanner:parse_member()
 
   if char == '' then self:fail_at_eof('EOF while parsing an object') end
 
-  if char ~= ':' then fail('expected `:`', self.pos) end
+  if char ~= ':' then arguments._fail('expected `:`', self.pos) end
 
   self.pos = self.pos + 1
   self:parse_value()
@@ -162,7 +162,7 @@ function Scanner:parse_value()
   elseif char == '-' or char:match('%d') then
     self:parse_number()
   else
-    fail('expected value', self.pos)
+    arguments._fail('expected value', self.pos)
   end
 end
 
@@ -172,14 +172,14 @@ function arguments.find_syntax_error(text)
     scanner:parse_value()
     scanner:skip()
 
-    if scanner.pos <= #text then fail('trailing characters', scanner.pos) end
+    if scanner.pos <= #text then arguments._fail('trailing characters', scanner.pos) end
   end)
 
   if ok then return nil end
 
   if type(err) ~= 'table' or not err.syntax then error(err, 0) end
 
-  local line, column = find_position(text, err.index)
+  local line, column = arguments._find_position(text, err.index)
 
   return string.format('Invalid JSON: %s at line %d column %d', err.syntax, line, column)
 end

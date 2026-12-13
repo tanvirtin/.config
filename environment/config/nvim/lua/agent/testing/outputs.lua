@@ -5,7 +5,7 @@ local ObjectProcessor = require('agent.output.ObjectProcessor')
 
 local registry = {}
 
-local function answer(env, fn)
+function registry._answer(env, fn)
   return ObjectProcessor({
     name = 'Answer',
     model = scripted.build_model({ x = 'int' }),
@@ -15,7 +15,7 @@ local function answer(env, fn)
   })
 end
 
-local function build_choice(env)
+function registry._build_choice(env)
   return ObjectProcessor({ name = 'Choice', model = scripted.build_model({ label = 'str' }), env = env })
 end
 
@@ -31,20 +31,23 @@ function registry.build(config, env)
     return outputs.build_text({ allows_none = config.allows_none, allows_deferred = config.deferred })
   end
 
-  if mode == 'tool' then spec.tools = { { processor = answer(env) } } end
+  if mode == 'tool' then spec.tools = { { processor = registry._answer(env) } } end
 
   if mode == 'tool_or_text' then
-    spec.tools = { { processor = answer(env) } }
+    spec.tools = { { processor = registry._answer(env) } }
     spec.text = TextProcessor()
   end
 
   if mode == 'tools2' then
-    spec.tools = { { name = 'answer', processor = answer(env) }, { name = 'choice', processor = build_choice(env) } }
+    spec.tools = {
+      { name = 'answer', processor = registry._answer(env) },
+      { name = 'choice', processor = registry._build_choice(env) },
+    }
   end
 
-  if mode == 'function' then spec.tools = { { processor = answer(env, true) } } end
+  if mode == 'function' then spec.tools = { { processor = registry._answer(env, true) } } end
 
-  if mode == 'native' or mode == 'prompted' then spec.text = answer(env) end
+  if mode == 'native' or mode == 'prompted' then spec.text = registry._answer(env) end
 
   if mode == 'image' then spec.allows_image = true end
 

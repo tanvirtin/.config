@@ -28,7 +28,7 @@ function render.format_number(value)
   return string.format('%.17g', value)
 end
 
-local function encode(value, out)
+function render._encode(value, out)
   local kind = type(value)
 
   if value == nil or value == NIL then
@@ -45,7 +45,7 @@ local function encode(value, out)
     for index, item in ipairs(value) do
       if index > 1 then out[#out + 1] = ',' end
 
-      encode(item, out)
+      render._encode(item, out)
     end
 
     out[#out + 1] = ']'
@@ -56,7 +56,7 @@ local function encode(value, out)
       if index > 1 then out[#out + 1] = ',' end
 
       out[#out + 1] = vim.json.encode(key) .. ':'
-      encode(value[key], out)
+      render._encode(value[key], out)
     end
 
     out[#out + 1] = '}'
@@ -66,7 +66,7 @@ end
 function render.format_json(value)
   local out = {}
 
-  encode(value, out)
+  render._encode(value, out)
 
   return table.concat(out)
 end
