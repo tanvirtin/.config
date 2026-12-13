@@ -7,7 +7,7 @@ return Config({
   fade_rows = 40,
   frame_ms = 16,
   margin_screens = 2,
-  preview_lines = 3,
+  preview_lines = 1,
   output_max = 200,
   read_output_lines = 20,
   request_preview = 80,
