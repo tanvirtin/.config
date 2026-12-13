@@ -43,7 +43,7 @@ function transport.process(cmd, opts)
   opts = opts or {}
 
   local self = { stderr = {} }
-  local pending, held = {}, 0
+  local pending, held, dropping = {}, 0, false
   local stderr_held = 0
   local on_message, on_close
   local messages, timer, scheduled = {}, nil, false
@@ -89,30 +89,26 @@ function transport.process(cmd, opts)
   end
 
   local function consume(chunk)
-    pending[#pending + 1] = chunk
-    held = held + #chunk
-
-    if not chunk:find('\n', 1, true) then
-      if held > transport.MAX_FRAME_BYTES then
-        console.debug.warn('Agent: dropped an agent frame that grew past ' .. transport.MAX_FRAME_BYTES .. ' bytes')
-        pending, held = {}, 0
-      end
-
-      return
-    end
-
-    local buffer = table.concat(pending)
-    pending, held = {}, 0
-
     local from = 1
 
-    while true do
-      local newline = buffer:find('\n', from, true)
+    while from <= #chunk do
+      local newline = chunk:find('\n', from, true)
+      local length = (newline or (#chunk + 1)) - from
 
-      if not newline then break end
+      if not dropping and held + length > transport.MAX_FRAME_BYTES then
+        console.debug.warn('Agent: dropped an agent frame that grew past ' .. transport.MAX_FRAME_BYTES .. ' bytes')
+        pending, held, dropping = {}, 0, true
+      end
 
-      if newline > from then
-        local line = buffer:sub(from, newline - 1)
+      if not dropping and length > 0 then
+        pending[#pending + 1] = chunk:sub(from, from + length - 1)
+        held = held + length
+      end
+
+      if not newline then return end
+
+      if held > 0 then
+        local line = table.concat(pending)
         local ok, message = pcall(jsonrpc.decode, line)
 
         if ok and type(message) == 'table' then
@@ -122,12 +118,8 @@ function transport.process(cmd, opts)
         end
       end
 
+      pending, held, dropping = {}, 0, false
       from = newline + 1
-    end
-
-    if from <= #buffer then
-      pending[1] = buffer:sub(from)
-      held = #buffer - from + 1
     end
   end
 

@@ -113,7 +113,7 @@ describe('agent_ui.servers.acp.transport:', function()
     end)
 
     stdout(nil, string.rep('x', 100))
-    stdout(nil, '{"id":1}\n')
+    stdout(nil, '{"id":1}\n{"id":2}\n')
 
     vim.wait(100, function()
       return false
@@ -121,7 +121,17 @@ describe('agent_ui.servers.acp.transport:', function()
 
     transport.MAX_FRAME_BYTES = cap
 
-    eq({ 1 }, messages)
+    eq({ 2 }, messages)
+  end)
+
+  it('drops a complete oversized frame and keeps the following frame in the same chunk', function()
+    local cap = transport.MAX_FRAME_BYTES
+    transport.MAX_FRAME_BYTES = 64
+    local oversized = '{"id":1,"data":"' .. string.rep('x', 100) .. '"}'
+    local messages = received({ oversized .. '\n{"id":2}\n' })
+    transport.MAX_FRAME_BYTES = cap
+
+    eq({ 2 }, messages)
   end)
 
   it('keeps only the tail of a chatty agent\'s stderr', function()
