@@ -1,13 +1,13 @@
 local env = {}
 
-function env.frozen()
+function env.freeze()
   local counter = 0
 
   return {
-    now = function()
+    get_time = function()
       return 946684800
     end,
-    next_id = function()
+    generate_id = function()
       counter = counter + 1
 
       return counter

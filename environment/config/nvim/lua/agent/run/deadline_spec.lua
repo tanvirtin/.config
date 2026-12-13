@@ -14,8 +14,8 @@ local VirtualScheduler = require('agent.testing.VirtualScheduler')
 local eq = assert.are.same
 local TIMEOUT = { type = 'RunTimedOut', message = 'The agent run timed out.' }
 
-local function fixture(model, scheduler, tools)
-  return Agent({ model = model, scheduler = scheduler, tools = tools, env = env.frozen() })
+local function build_agent(model, scheduler, tools)
+  return Agent({ model = model, scheduler = scheduler, tools = tools, env = env.freeze() })
 end
 
 local function run(agent, prompt, options)
@@ -28,18 +28,18 @@ local function run(agent, prompt, options)
   return result
 end
 
-local function delegating_agent(scheduler, delegate, tool_timeout)
+local function build_delegating_agent(scheduler, delegate, tool_timeout)
   local model = FakeModel({
     name = 'delegate-model',
     leader = true,
-    env = env.frozen(),
+    env = env.freeze(),
     script = { requests = 0 },
     turns = {
       { blocks = { { tool_call = { name = 'delegate', id = 'delegation' } } } },
       { blocks = { { text = 'parent finished' } } },
     },
   })
-  return fixture(model, scheduler, { Tool({ name = 'delegate', run = delegate, timeout = tool_timeout }) })
+  return build_agent(model, scheduler, { Tool({ name = 'delegate', run = delegate, timeout = tool_timeout }) })
 end
 
 describe('Run deadline:', function()
@@ -55,8 +55,8 @@ describe('Run deadline:', function()
           error('child ran past the parent deadline', 0)
         end
 
-        local child = fixture(child_model, child_scheduler)
-        local parent = delegating_agent(scheduler, function()
+        local child = build_agent(child_model, child_scheduler)
+        local parent = build_delegating_agent(scheduler, function()
           scheduler:sleep(1)
           local result = child:run('child prompt', { timeout = requested.timeout })
           returned = true
@@ -89,8 +89,8 @@ describe('Run deadline:', function()
         error('child ran past its own deadline', 0)
       end
 
-      local child = fixture(child_model, scheduler)
-      local parent = delegating_agent(scheduler, function()
+      local child = build_agent(child_model, scheduler)
+      local parent = build_delegating_agent(scheduler, function()
         scheduler:sleep(1)
         return child:run('child prompt', { timeout = 2 }).output.value
       end)
@@ -114,12 +114,12 @@ describe('Run deadline:', function()
       local function inspect_context(label, context)
         seen[#seen + 1] = { label = label, deadline = context.deadline, remaining = context.remaining_time() }
       end
-      local child = delegating_agent(scheduler, function(_, _, context)
+      local child = build_delegating_agent(scheduler, function(_, _, context)
         inspect_context('child', context)
         return 'observed'
       end, 20)
       vim.list_extend(child.model.turns, vim.list_slice(child.model.turns))
-      local parent = delegating_agent(scheduler, function(_, _, context)
+      local parent = build_delegating_agent(scheduler, function(_, _, context)
         inspect_context('parent', context)
         scheduler:sleep(2)
         local output = child:run('child prompt', { timeout = 30 }).output.value
@@ -146,8 +146,8 @@ describe('Run deadline:', function()
         scheduler:sleep(10)
         error('child ran past its own deadline', 0)
       end
-      local child = fixture(child_model, scheduler)
-      local parent = delegating_agent(scheduler, function()
+      local child = build_agent(child_model, scheduler)
+      local parent = build_delegating_agent(scheduler, function()
         return child:run('child prompt', { timeout = 2 }).output.value
       end)
 
@@ -168,7 +168,7 @@ describe('Run deadline:', function()
         error('model started', 0)
       end,
     }
-    local result = run(fixture(model, scheduler), 'hello', { timeout = 0 })
+    local result = run(build_agent(model, scheduler), 'hello', { timeout = 0 })
 
     eq(TIMEOUT, result.error)
     eq({}, result.messages)
@@ -183,11 +183,11 @@ describe('Run deadline:', function()
     local fallback = { name = 'fallback', begin = function() end }
     function primary:request()
       return suspend.wait(function(done)
-        local cancel = scheduler:after(10, done)
+        local cancel = scheduler:schedule_after(10, done)
         return {
           close = function(_, finished)
             cancel()
-            scheduler:after(1, function()
+            scheduler:schedule_after(1, function()
               closed = closed + 1
               finished()
             end)
@@ -200,7 +200,7 @@ describe('Run deadline:', function()
       error('fallback started', 0)
     end
 
-    local agent = fixture(FallbackModel({ primary, fallback }, env.frozen()), scheduler)
+    local agent = build_agent(FallbackModel({ primary, fallback }, env.freeze()), scheduler)
     local result = run(agent, 'hello', { timeout = 2 })
 
     eq(TIMEOUT, result.error)
@@ -232,9 +232,9 @@ describe('Run deadline:', function()
       provider = 'test',
       base_url = 'https://example.com',
       transport = transport,
-      env = env.frozen(),
+      env = env.freeze(),
     })
-    local result = run(fixture(model, scheduler), 'hello', {
+    local result = run(build_agent(model, scheduler), 'hello', {
       timeout = 2,
       on_event = function(event)
         events[#events + 1] = event
@@ -278,9 +278,9 @@ describe('Run deadline:', function()
       provider = 'test',
       base_url = 'https://example.com',
       transport = transport,
-      env = env.frozen(),
+      env = env.freeze(),
     })
-    local agent = fixture(model, scheduler)
+    local agent = build_agent(model, scheduler)
     local task = async.task(function()
       return agent:run('hello', {
         timeout = 2,
@@ -318,7 +318,7 @@ describe('Run deadline:', function()
     local model = FakeModel({
       name = 'test',
       leader = true,
-      env = env.frozen(),
+      env = env.freeze(),
       script = { requests = 0 },
       turns = {
         {
@@ -330,7 +330,7 @@ describe('Run deadline:', function()
         { blocks = { { text = 'unreachable' } } },
       },
     })
-    local agent = fixture(model, scheduler, {
+    local agent = build_agent(model, scheduler, {
       Tool({
         name = 'fast',
         run = function()
@@ -342,11 +342,11 @@ describe('Run deadline:', function()
         name = 'slow',
         run = function()
           suspend.wait(function(done)
-            local cancel = scheduler:after(5, done)
+            local cancel = scheduler:schedule_after(5, done)
             return {
               close = function(_, closed)
                 cancel()
-                scheduler:after(1, function()
+                scheduler:schedule_after(1, function()
                   slow_closed = true
                   closed()
                 end)
@@ -387,7 +387,7 @@ describe('Run deadline:', function()
     local backing = FakeModel({
       name = 'test',
       leader = true,
-      env = env.frozen(),
+      env = env.freeze(),
       script = { requests = 0 },
       turns = {
         { blocks = { { tool_call = { name = 'lookup', id = 'lookup-id' } } } },
@@ -402,7 +402,7 @@ describe('Run deadline:', function()
       scheduler:sleep(2)
       return backing:request(messages, settings, options)
     end
-    local agent = fixture(model, scheduler, {
+    local agent = build_agent(model, scheduler, {
       Tool({
         name = 'lookup',
         run = function()
@@ -434,13 +434,13 @@ describe('Run deadline:', function()
       error('request continued after cancellation', 0)
     end
 
-    local agent = fixture(model, scheduler)
+    local agent = build_agent(model, scheduler)
     local task = async.task(function()
       return agent:run('hello', { timeout = 10 })
     end)
     eq(true, entered)
 
-    local cancel = scheduler:after(1, function()
+    local cancel = scheduler:schedule_after(1, function()
       task:close()
     end)
     scheduler:drive(task)
@@ -458,11 +458,11 @@ describe('Run deadline:', function()
     local model = FakeModel({
       name = 'test',
       leader = true,
-      env = env.frozen(),
+      env = env.freeze(),
       script = { requests = 0 },
       turns = { { blocks = { { text = 'done' } } } },
     })
-    local agent = fixture(model, scheduler)
+    local agent = build_agent(model, scheduler)
 
     local result = run(agent, 'first', { timeout = 10 })
     eq(nil, result.error)

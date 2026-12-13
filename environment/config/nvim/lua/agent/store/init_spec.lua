@@ -4,7 +4,7 @@ local messages = require('agent.messages')
 
 local eq = assert.are.same
 
-local function conversation(prompt, answer)
+local function build_conversation(prompt, answer)
   return assert(messages.load_json(vim.json.encode({
     { kind = 'request', blocks = { { block_kind = 'prompt', content = prompt } } },
     { kind = 'response', blocks = { { block_kind = 'text', content = answer } } },
@@ -13,26 +13,26 @@ end
 
 describe('agent.store:', function()
   local root
-  local original = store.root
+  local original = store.get_root
 
   before_each(function()
     root = fs.tmpname()
     os.remove(root)
     fs.make_dir(root)
-    store.root = function()
+    store.get_root = function()
       return root
     end
   end)
 
   after_each(function()
     fs.remove_dir(root)
-    store.root = original
+    store.get_root = original
   end)
 
   it('creates a session once and reads its meta back', function()
     assert.is_true(store.create('a', { cwd = '/w', updated_at = 5 }))
     eq({ cwd = '/w', updated_at = 5 }, store.read_meta('a'))
-    assert.is_true(store.exists('a'))
+    assert.is_true(store.has_conversation('a'))
     assert.is_nil((store.create('a', {})))
   end)
 
@@ -44,8 +44,8 @@ describe('agent.store:', function()
   end)
 
   it('appends only the new messages and reads them all back in order', function()
-    local first = conversation('hello', 'hi')
-    local second = conversation('more', 'sure')
+    local first = build_conversation('hello', 'hi')
+    local second = build_conversation('more', 'sure')
 
     store.create('a', { cwd = '/w' })
     assert.is_true(store.append('a', first, 0))
@@ -65,13 +65,13 @@ describe('agent.store:', function()
 
   it('skips a corrupt line and keeps the rest', function()
     store.create('a', { cwd = '/w' })
-    store.append('a', conversation('hello', 'hi'), 0)
+    store.append('a', build_conversation('hello', 'hi'), 0)
 
     local file = io.open(fs.joinpath(root, 'a', 'history.jsonl'), 'ab')
 
     file:write('not json\n')
     file:close()
-    store.append('a', conversation('again', 'ok'), 0)
+    store.append('a', build_conversation('again', 'ok'), 0)
     eq(4, #store.read_history('a'))
   end)
 
@@ -83,7 +83,7 @@ describe('agent.store:', function()
 
   it('loads a session only from its own directory', function()
     store.create('a', { cwd = '/w', title = 't' })
-    store.append('a', conversation('hello', 'hi'), 0)
+    store.append('a', build_conversation('hello', 'hi'), 0)
 
     local meta, history = store.load('a', '/w')
 
@@ -99,7 +99,7 @@ describe('agent.store:', function()
     store.create('mid', { cwd = '/w', updated_at = 2 })
     store.create('far', { cwd = '/elsewhere', updated_at = 9 })
 
-    local entries = store.list('/w')
+    local entries = store.find_conversations('/w')
 
     eq(
       { 'new', 'mid', 'old' },
@@ -108,12 +108,12 @@ describe('agent.store:', function()
       end, entries)
     )
 
-    local page, cursor = store.list('/w', 0, 2)
+    local page, cursor = store.find_conversations('/w', 0, 2)
 
     eq(2, #page)
     eq(2, cursor)
 
-    local rest, last = store.list('/w', cursor, 2)
+    local rest, last = store.find_conversations('/w', cursor, 2)
 
     eq(
       { 'old' },
@@ -127,14 +127,14 @@ describe('agent.store:', function()
   it('deletes a session and says so when it is missing', function()
     store.create('a', { cwd = '/w' })
     assert.is_true(store.delete('a'))
-    assert.is_false(store.exists('a'))
+    assert.is_false(store.has_conversation('a'))
     eq('no stored session a', select(2, store.delete('a')))
   end)
 
   it('titles a session from its first prompt, shortened', function()
-    eq('hello there', store.title('  hello\n there '))
-    assert.is_nil(store.title('   '))
-    assert.is_true(#store.title(string.rep('word ', 40)) <= store.TITLE_LONG + 3)
-    eq('hello', store.title_of(conversation('hello', 'hi')))
+    eq('hello there', store.make_title('  hello\n there '))
+    assert.is_nil(store.make_title('   '))
+    assert.is_true(#store.make_title(string.rep('word ', 40)) <= store.TITLE_LONG + 3)
+    eq('hello', store.find_title(build_conversation('hello', 'hi')))
   end)
 end)

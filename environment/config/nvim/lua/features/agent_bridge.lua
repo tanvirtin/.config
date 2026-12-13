@@ -25,7 +25,7 @@ function bridge.open(channel, options)
     end,
     system_prompt = agent_tools.SYSTEM,
     model = function()
-      return providers.model(options)
+      return providers.build_model(options)
     end,
     send = function(message)
       if not connections[channel] then return end

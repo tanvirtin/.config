@@ -20,11 +20,11 @@ schema.optional = types.optional
 schema.list = types.list
 schema.dict = types.dict
 schema.union = types.union
-schema.descriptor = types.descriptor
+schema.descriptor = types.build_descriptor
 schema.is_object = types.is_object
 schema.is_array = types.is_array
 schema.tag = types.tag
-schema.empty = types.empty
+schema.empty = types.create_empty
 schema.now = types.now
 schema.ROOT = math.huge
 schema.Model = Model
@@ -40,7 +40,7 @@ function schema.load(descriptor, doc, env)
 
   if ok then return value end
 
-  return nil, errors.paths(found)
+  return nil, errors.convert_paths(found)
 end
 
 function schema.dump(descriptor, value)

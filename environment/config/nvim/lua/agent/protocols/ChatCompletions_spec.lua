@@ -43,8 +43,8 @@ describe('protocols.ChatCompletions:', function()
       },
     }
     local configured =
-      ChatCompletions({ replay_reasoning = true, include_usage = false }):body(history, { model = 'm' })
-    local default = ChatCompletions():body(history, { model = 'm' })
+      ChatCompletions({ replay_reasoning = true, include_usage = false }):build_body(history, { model = 'm' })
+    local default = ChatCompletions():build_body(history, { model = 'm' })
 
     eq('reasoning', configured.messages[1].reasoning_content)
     eq('call-1', configured.messages[1].tool_calls[1].id)
@@ -56,7 +56,7 @@ describe('protocols.ChatCompletions:', function()
   local protocol = ChatCompletions({ provider = 'google' })
 
   it('turns a history into chat messages', function()
-    local messages = protocol:messages(HISTORY)
+    local messages = protocol:convert_messages(HISTORY)
 
     eq({ role = 'system', content = 'be brief' }, messages[1])
     eq({ role = 'user', content = 'hello' }, messages[2])
@@ -70,7 +70,7 @@ describe('protocols.ChatCompletions:', function()
   end)
 
   it('builds a streaming body with tools and settings', function()
-    local body = protocol:body(HISTORY, {
+    local body = protocol:build_body(HISTORY, {
       model = 'gemini-2.5-flash',
       tools = { { name = 'buffer_read', description = 'read', parameters = { type = 'object' } } },
       settings = { temperature = 0.2, max_tokens = 64, on_delta = function() end },
@@ -86,7 +86,7 @@ describe('protocols.ChatCompletions:', function()
   end)
 
   it('reads a text delta', function()
-    local delta = protocol:delta({
+    local delta = protocol:parse_delta({
       choices = { { delta = { content = 'he' }, finish_reason = nil } },
     })
 
@@ -96,7 +96,7 @@ describe('protocols.ChatCompletions:', function()
   end)
 
   it('reads reasoning and tool call deltas', function()
-    local delta = protocol:delta({
+    local delta = protocol:parse_delta({
       choices = {
         {
           delta = {
@@ -126,6 +126,6 @@ describe('protocols.ChatCompletions:', function()
   end)
 
   it('ignores a payload that is not json', function()
-    eq(nil, protocol:event('data: nope'))
+    eq(nil, protocol:decode_event('data: nope'))
   end)
 end)

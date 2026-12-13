@@ -7,15 +7,15 @@ local VirtualScheduler = require('agent.testing.VirtualScheduler')
 
 local eq = assert.are.same
 
-local function target(scheduler, name, answers, requests)
-  return providers.model({
+local function build_target(scheduler, name, answers, requests)
+  return providers.build_model({
     provider = 'ollama',
     model = name,
-    retry = { max_attempts = 2, initial_delay = 1, max_delay = 4, scheduler = scheduler, env = env.frozen() },
+    retry = { max_attempts = 2, initial_delay = 1, max_delay = 4, scheduler = scheduler, env = env.freeze() },
     transport = {
       stream = function(_, request, on_line)
         requests[#requests + 1] = {
-          at = scheduler:time(),
+          at = scheduler:get_time(),
           model = name,
           body = vim.json.decode(request.body),
         }
@@ -28,7 +28,7 @@ local function target(scheduler, name, answers, requests)
 end
 
 local function run(scheduler, model, options, settings)
-  local agent = Agent({ model = model, scheduler = scheduler, env = env.frozen(), settings = settings })
+  local agent = Agent({ model = model, scheduler = scheduler, env = env.freeze(), settings = settings })
   local task = async.task(function()
     return agent:run('hello', options)
   end)
@@ -42,7 +42,7 @@ describe('models.RetryModel:', function()
   it('retries the same request after the server delay and records one logical request', function()
     local scheduler = VirtualScheduler()
     local requests = {}
-    local model = target(scheduler, 'primary', {
+    local model = build_target(scheduler, 'primary', {
       { status = 429, headers = { ['retry-after-ms'] = '2500' } },
       { text = 'answered' },
     }, requests)
@@ -67,10 +67,10 @@ describe('models.RetryModel:', function()
   it('keeps retry and fallback attempts in chronological order', function()
     local scheduler = VirtualScheduler()
     local requests = {}
-    local primary = target(scheduler, 'primary', { { status = 503 }, { status = 503 } }, requests)
-    local backup = target(scheduler, 'backup', { { status = 502 }, { text = 'backup answered' } }, requests)
+    local primary = build_target(scheduler, 'primary', { { status = 503 }, { status = 503 } }, requests)
+    local backup = build_target(scheduler, 'backup', { { status = 502 }, { text = 'backup answered' } }, requests)
 
-    local result = run(scheduler, FallbackModel({ primary, backup }, env.frozen()))
+    local result = run(scheduler, FallbackModel({ primary, backup }, env.freeze()))
 
     eq('backup answered', result.output.value)
     eq(1, result.usage.requests)
@@ -96,7 +96,7 @@ describe('models.RetryModel:', function()
     it('does not schedule another attempt after ' .. case.name, function()
       local scheduler = VirtualScheduler()
       local requests = {}
-      local model = target(scheduler, 'primary', { { status = case.status, headers = case.headers } }, requests)
+      local model = build_target(scheduler, 'primary', { { status = case.status, headers = case.headers } }, requests)
 
       local result = run(scheduler, model)
 
@@ -110,7 +110,7 @@ describe('models.RetryModel:', function()
   it('returns the last provider error with the exhausted retry history', function()
     local scheduler = VirtualScheduler()
     local requests = {}
-    local model = target(scheduler, 'primary', { { status = 503 }, { status = 502 } }, requests)
+    local model = build_target(scheduler, 'primary', { { status = 503 }, { status = 502 } }, requests)
 
     local result = run(scheduler, model)
 
@@ -126,7 +126,7 @@ describe('models.RetryModel:', function()
   it('returns the provider error when the next retry cannot fit before the deadline', function()
     local scheduler = VirtualScheduler()
     local requests = {}
-    local model = target(scheduler, 'primary', { { status = 503 } }, requests)
+    local model = build_target(scheduler, 'primary', { { status = 503 } }, requests)
 
     local result = run(scheduler, model, { timeout = 0.5 })
 
@@ -139,10 +139,10 @@ describe('models.RetryModel:', function()
   it('does not replay a response that already emitted blocks', function()
     local scheduler = VirtualScheduler()
     local requests, events = {}, {}
-    local primary = target(scheduler, 'primary', { { status = 503, text = 'partial' } }, requests)
-    local backup = target(scheduler, 'backup', {}, requests)
+    local primary = build_target(scheduler, 'primary', { { status = 503, text = 'partial' } }, requests)
+    local backup = build_target(scheduler, 'backup', {}, requests)
 
-    local result = run(scheduler, FallbackModel({ primary, backup }, env.frozen()), {
+    local result = run(scheduler, FallbackModel({ primary, backup }, env.freeze()), {
       on_event = function(event)
         events[#events + 1] = event.event_kind
       end,
@@ -159,10 +159,10 @@ describe('models.RetryModel:', function()
   it('does not replay a response already shown by the text callback', function()
     local scheduler = VirtualScheduler()
     local requests, chunks = {}, {}
-    local primary = target(scheduler, 'primary', { { status = 503, text = 'partial' } }, requests)
-    local backup = target(scheduler, 'backup', {}, requests)
+    local primary = build_target(scheduler, 'primary', { { status = 503, text = 'partial' } }, requests)
+    local backup = build_target(scheduler, 'backup', {}, requests)
 
-    local result = run(scheduler, FallbackModel({ primary, backup }, env.frozen()), nil, {
+    local result = run(scheduler, FallbackModel({ primary, backup }, env.freeze()), nil, {
       on_delta = function(text)
         chunks[#chunks + 1] = text
       end,

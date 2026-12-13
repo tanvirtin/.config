@@ -1,6 +1,6 @@
 local replay = {}
 
-local function text_of(content)
+local function extract_text(content)
   if type(content) == 'string' then return content end
 
   if type(content) ~= 'table' then return nil end
@@ -18,11 +18,11 @@ local function text_of(content)
   return #parts > 0 and table.concat(parts, '\n') or nil
 end
 
-local function chunk(kind, text)
+local function build_chunk(kind, text)
   return { sessionUpdate = kind, content = { type = 'text', text = text } }
 end
 
-local function raw_input(args)
+local function decode_raw_input(args)
   if type(args) ~= 'string' then return args end
 
   local ok, decoded = pcall(vim.json.decode, args)
@@ -32,15 +32,15 @@ end
 
 local HANDLERS = {
   prompt = function(block)
-    local text = text_of(block.content)
+    local text = extract_text(block.content)
 
-    return text and chunk('user_message_chunk', text)
+    return text and build_chunk('user_message_chunk', text)
   end,
   text = function(block)
-    return block.content ~= '' and chunk('agent_message_chunk', block.content) or nil
+    return block.content ~= '' and build_chunk('agent_message_chunk', block.content) or nil
   end,
   thinking = function(block)
-    return block.content ~= '' and chunk('agent_thought_chunk', block.content) or nil
+    return block.content ~= '' and build_chunk('agent_thought_chunk', block.content) or nil
   end,
   ['tool-call'] = function(block)
     return {
@@ -49,7 +49,7 @@ local HANDLERS = {
       title = block.tool_name,
       kind = 'other',
       status = 'in_progress',
-      rawInput = raw_input(block.args),
+      rawInput = decode_raw_input(block.args),
     }
   end,
   ['tool-return'] = function(block)
@@ -64,7 +64,7 @@ local HANDLERS = {
   end,
 }
 
-function replay.updates(history)
+function replay.build_updates(history)
   local updates = {}
 
   for _, message in ipairs(history or {}) do

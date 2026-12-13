@@ -12,7 +12,7 @@ describe('providers:', function()
   it('lists providers by id', function()
     local ids = vim.tbl_map(function(entry)
       return entry.id
-    end, providers.list())
+    end, providers.get_catalog())
 
     eq(true, vim.tbl_contains(ids, 'google'))
     eq(true, vim.tbl_contains(ids, 'gateway'))
@@ -102,20 +102,20 @@ describe('providers:', function()
     vim.g.agent_api_key = 'secret'
     vim.g.agent_url = 'http://localhost:1/v1'
 
-    local model = providers.model({})
+    local model = providers.build_model({})
 
     eq('openai/gpt-5.2', model.name)
-    eq('http://localhost:1/v1/chat/completions', model:url())
+    eq('http://localhost:1/v1/chat/completions', model:build_url())
 
     vim.g.agent_model, vim.g.agent_api_key, vim.g.agent_url = previous[1], previous[2], previous[3]
   end)
 
   it('resolves local model IDs with namespaces and keeps the endpoint keyless', function()
-    local model = providers.model({ model = 'vllm/Qwen/Qwen3-8B', base_url = 'http://localhost:9000/v1/' })
+    local model = providers.build_model({ model = 'vllm/Qwen/Qwen3-8B', base_url = 'http://localhost:9000/v1/' })
 
     eq('vllm', model.provider)
     eq('Qwen/Qwen3-8B', model.model)
-    eq('http://localhost:9000/v1/chat/completions', model:url())
+    eq('http://localhost:9000/v1/chat/completions', model:build_url())
     eq(nil, model:request_headers().Authorization)
   end)
 
@@ -131,7 +131,7 @@ describe('providers:', function()
 
     eq(
       { 'a', 'org/z' },
-      providers.models({
+      providers.fetch_models({
         provider = 'lm-studio',
         base_url = 'http://localhost:1234/v1/',
         transport = transport,
@@ -147,13 +147,13 @@ describe('providers:', function()
   end)
 
   it('reports an unsupported protocol before constructing a model', function()
-    local model, err = providers.model({ model = 'ollama/local', protocol = 'unsupported' })
+    local model, err = providers.build_model({ model = 'ollama/local', protocol = 'unsupported' })
     eq(nil, model)
     eq('unknown protocol: unsupported', err)
   end)
 
   it('returns the reason a model cannot be resolved', function()
-    local model, err = providers.model({ provider = 'nope', model = 'x' })
+    local model, err = providers.build_model({ provider = 'nope', model = 'x' })
 
     eq(nil, model)
     eq('unknown provider: nope', err)

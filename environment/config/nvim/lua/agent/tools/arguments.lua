@@ -2,7 +2,7 @@ local arguments = {}
 
 local WHITESPACE = '[ \t\r\n]'
 
-local function position(text, index)
+local function find_position(text, index)
   local line, last = 1, 0
 
   for found in text:sub(1, index):gmatch('()\n') do
@@ -27,7 +27,7 @@ function Scanner:skip()
   self.pos = finish + 1
 end
 
-function Scanner:eof(message)
+function Scanner:fail_at_eof(message)
   fail(message, math.max(#self.text, 1))
 end
 
@@ -35,11 +35,11 @@ function Scanner:peek()
   return self.text:sub(self.pos, self.pos)
 end
 
-function Scanner:literal(word)
+function Scanner:expect_literal(word)
   for offset = 1, #word do
     local char = self.text:sub(self.pos + offset - 1, self.pos + offset - 1)
 
-    if char == '' then self:eof('EOF while parsing a value') end
+    if char == '' then self:fail_at_eof('EOF while parsing a value') end
 
     if char ~= word:sub(offset, offset) then fail('expected ident', self.pos + offset - 1) end
   end
@@ -47,13 +47,13 @@ function Scanner:literal(word)
   self.pos = self.pos + #word
 end
 
-function Scanner:string()
+function Scanner:parse_string()
   local index = self.pos + 1
 
   while true do
     local char = self.text:sub(index, index)
 
-    if char == '' then self:eof('EOF while parsing a string') end
+    if char == '' then self:fail_at_eof('EOF while parsing a string') end
 
     if char == '"' then
       self.pos = index + 1
@@ -64,7 +64,7 @@ function Scanner:string()
     if char == '\\' then
       local escape = self.text:sub(index + 1, index + 1)
 
-      if escape == '' then self:eof('EOF while parsing a string') end
+      if escape == '' then self:fail_at_eof('EOF while parsing a string') end
 
       if not escape:match('["\\/bfnrtu]') then fail('invalid escape', index + 1) end
 
@@ -77,7 +77,7 @@ function Scanner:string()
   end
 end
 
-function Scanner:number()
+function Scanner:parse_number()
   local _, finish = self.text:find('^-?%d+%.?%d*[eE]?[+-]?%d*', self.pos)
 
   if not finish then fail('invalid number', self.pos) end
@@ -85,11 +85,11 @@ function Scanner:number()
   self.pos = finish + 1
 end
 
-function Scanner:sequence(close, label, item)
+function Scanner:parse_sequence(close, label, item)
   self.pos = self.pos + 1
   self:skip()
 
-  if self:peek() == '' then self:eof('EOF while parsing ' .. label) end
+  if self:peek() == '' then self:fail_at_eof('EOF while parsing ' .. label) end
 
   if self:peek() == close then
     self.pos = self.pos + 1
@@ -103,7 +103,7 @@ function Scanner:sequence(close, label, item)
 
     local char = self:peek()
 
-    if char == '' then self:eof('EOF while parsing ' .. label) end
+    if char == '' then self:fail_at_eof('EOF while parsing ' .. label) end
 
     if char == close then
       self.pos = self.pos + 1
@@ -118,58 +118,58 @@ function Scanner:sequence(close, label, item)
 
     if self:peek() == close then fail('trailing comma', self.pos) end
 
-    if self:peek() == '' then self:eof('EOF while parsing ' .. label) end
+    if self:peek() == '' then self:fail_at_eof('EOF while parsing ' .. label) end
   end
 end
 
-function Scanner:member()
+function Scanner:parse_member()
   local char = self:peek()
 
   if char ~= '"' then fail('key must be a string', self.pos) end
 
-  self:string()
+  self:parse_string()
   self:skip()
 
   char = self:peek()
 
-  if char == '' then self:eof('EOF while parsing an object') end
+  if char == '' then self:fail_at_eof('EOF while parsing an object') end
 
   if char ~= ':' then fail('expected `:`', self.pos) end
 
   self.pos = self.pos + 1
-  self:value()
+  self:parse_value()
 end
 
-function Scanner:value()
+function Scanner:parse_value()
   self:skip()
 
   local char = self:peek()
 
-  if char == '' then self:eof('EOF while parsing a value') end
+  if char == '' then self:fail_at_eof('EOF while parsing a value') end
 
   if char == '{' then
-    self:sequence('}', 'an object', self.member)
+    self:parse_sequence('}', 'an object', self.parse_member)
   elseif char == '[' then
-    self:sequence(']', 'a list', self.value)
+    self:parse_sequence(']', 'a list', self.parse_value)
   elseif char == '"' then
-    self:string()
+    self:parse_string()
   elseif char == 't' then
-    self:literal('true')
+    self:expect_literal('true')
   elseif char == 'f' then
-    self:literal('false')
+    self:expect_literal('false')
   elseif char == 'n' then
-    self:literal('null')
+    self:expect_literal('null')
   elseif char == '-' or char:match('%d') then
-    self:number()
+    self:parse_number()
   else
     fail('expected value', self.pos)
   end
 end
 
-function arguments.syntax_error(text)
+function arguments.find_syntax_error(text)
   local scanner = setmetatable({ text = text, pos = 1 }, Scanner)
   local ok, err = pcall(function()
-    scanner:value()
+    scanner:parse_value()
     scanner:skip()
 
     if scanner.pos <= #text then fail('trailing characters', scanner.pos) end
@@ -179,7 +179,7 @@ function arguments.syntax_error(text)
 
   if type(err) ~= 'table' or not err.syntax then error(err, 0) end
 
-  local line, column = position(text, err.index)
+  local line, column = find_position(text, err.index)
 
   return string.format('Invalid JSON: %s at line %d column %d', err.syntax, line, column)
 end
@@ -188,7 +188,7 @@ function arguments.decode(raw)
   if type(raw) == 'table' then return raw, nil end
 
   local text = (raw == nil or raw == '') and '{}' or raw
-  local message = arguments.syntax_error(text)
+  local message = arguments.find_syntax_error(text)
 
   if message then return nil, { type = 'json_invalid', loc = {}, msg = message, input = text } end
 

@@ -15,16 +15,16 @@ CapabilityRendering.fields = {
   voice = { types.literal('data', 'instruction'), default = 'data' },
   tag = optional(str),
   note = optional(str),
-  attributes = { types.list(str), default_factory = types.empty },
+  attributes = { types.list(str), default_factory = types.create_empty },
 }
 
-function CapabilityRendering:fits()
+function CapabilityRendering:is_valid()
   if self.voice == 'instruction' then return self.tag == nil and self.note == nil and #self.attributes == 0 end
 
-  if not capability_frame.valid_tag(self.tag) then return false end
+  if not capability_frame.is_valid_tag(self.tag) then return false end
 
   for _, name in ipairs(self.attributes) do
-    if not capability_frame.valid_name(name) then return false end
+    if not capability_frame.is_valid_name(name) then return false end
   end
 
   return self.note == nil or capability_frame.count(self.note, '{frame}') == 1

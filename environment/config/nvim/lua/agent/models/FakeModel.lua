@@ -34,11 +34,11 @@ function FakeModel:begin()
   if self.leader then self.script.requests = self.script.requests + 1 end
 end
 
-function FakeModel:_turn()
+function FakeModel:_get_turn()
   return self.turns[math.min(self.script.requests, #self.turns)]
 end
 
-function FakeModel:_block(spec)
+function FakeModel:_build_block(spec)
   local env = self.env
 
   if spec.text ~= nil then return TextBlock({ content = spec.text }, env) end
@@ -49,7 +49,7 @@ function FakeModel:_block(spec)
     local call = spec.tool_call
     local args = call.args
 
-    if type(args) ~= 'string' then args = render.json(args or {}) end
+    if type(args) ~= 'string' then args = render.format_json(args or {}) end
 
     return ToolCallBlock({ tool_name = call.name, args = args, tool_call_id = call.id }, env)
   end
@@ -58,7 +58,7 @@ function FakeModel:_block(spec)
     local call = spec.native_call
     local args = call.args
 
-    if type(args) ~= 'string' then args = render.json(args or {}) end
+    if type(args) ~= 'string' then args = render.format_json(args or {}) end
 
     return NativeToolCallBlock({ tool_name = call.name, args = args, tool_call_id = call.id }, env)
   end
@@ -78,7 +78,7 @@ function FakeModel:_block(spec)
   error('unknown block spec ' .. vim.inspect(spec))
 end
 
-local function pieces(text, spec)
+local function split_pieces(text, spec)
   local out, cuts = {}, {}
   if type(spec) == 'table' then
     for _, cut in ipairs(spec.split or {}) do
@@ -97,15 +97,15 @@ local function pieces(text, spec)
   return out
 end
 
-local function fragments(block, spec)
+local function split_fragments(block, spec)
   local kind = block.block_kind
-  if kind == 'tool-call' then return pieces(block.args, spec) end
-  if kind == 'thinking' or kind == 'text' then return pieces(block.content, spec) end
+  if kind == 'tool-call' then return split_pieces(block.args, spec) end
+  if kind == 'thinking' or kind == 'text' then return split_pieces(block.content, spec) end
   if kind == 'native-tool-call' then return { block.args } end
-  return { tokens.value_text(block.content) }
+  return { tokens.format_value(block.content) }
 end
 
-local function chunk(stream, block, piece, first, signature)
+local function stream_chunk(stream, block, piece, first, signature)
   local kind = block.block_kind
   local provider = signature and 'function' or nil
   if first then
@@ -116,9 +116,9 @@ local function chunk(stream, block, piece, first, signature)
     end
     stream:start(block)
   elseif kind == 'tool-call' then
-    stream:delta({ block_delta_kind = 'tool_call', args_delta = piece, tool_call_id = block.tool_call_id })
+    stream:apply_delta({ block_delta_kind = 'tool_call', args_delta = piece, tool_call_id = block.tool_call_id })
   else
-    stream:delta({
+    stream:apply_delta({
       block_delta_kind = kind,
       content_delta = piece,
       signature_delta = signature,
@@ -131,18 +131,18 @@ function FakeModel:_stream(turn, stream)
   local response = stream.response
   local count = 0
   local function interrupt()
-    error(errors.provider(turn.error or { kind = 'http', status = 500 }, self.name), 0)
+    error(errors.build_provider_error(turn.error or { kind = 'http', status = 500 }, self.name), 0)
   end
   if turn.raise_after_chunk == 0 then interrupt() end
   response.model_name = self.name
   response.usage = tokens.estimate({}, response)
   for _, spec in ipairs(turn.blocks or {}) do
-    local block = self:_block(spec)
-    local parts = fragments(block, turn.stream)
+    local block = self:_build_block(spec)
+    local parts = split_fragments(block, turn.stream)
     if spec.text ~= '' then
       for i, piece in ipairs(parts) do
-        response.usage.output_tokens = response.usage.output_tokens + tokens.of_text(piece)
-        chunk(stream, block, piece, i == 1, i == #parts and spec.signature or nil)
+        response.usage.output_tokens = response.usage.output_tokens + tokens.count_text(piece)
+        stream_chunk(stream, block, piece, i == 1, i == #parts and spec.signature or nil)
         count = count + 1
         if count == turn.raise_after_chunk then interrupt() end
       end
@@ -153,16 +153,16 @@ function FakeModel:_stream(turn, stream)
 end
 
 function FakeModel:request(messages, settings, params)
-  local turn = self:_turn()
+  local turn = self:_get_turn()
 
-  if turn.raise then error(errors.provider(turn.raise, self.name), 0) end
+  if turn.raise then error(errors.build_provider_error(turn.raise, self.name), 0) end
 
   if params and params.stream then return self:_stream(turn, params.stream) end
 
   local blocks = {}
 
   for index, spec in ipairs(turn.blocks or {}) do
-    blocks[index] = self:_block(spec)
+    blocks[index] = self:_build_block(spec)
   end
 
   local response = ModelResponse({

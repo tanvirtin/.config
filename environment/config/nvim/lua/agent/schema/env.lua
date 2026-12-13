@@ -2,11 +2,11 @@ local env = {}
 
 local seeded = false
 
-function env.now()
+function env.get_time()
   return os.time()
 end
 
-function env.next_id()
+function env.generate_id()
   if not seeded then
     math.randomseed(os.time() + math.floor(os.clock() * 1000000))
     seeded = true

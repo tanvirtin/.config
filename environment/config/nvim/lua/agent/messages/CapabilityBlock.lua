@@ -48,23 +48,23 @@ CapabilityBlock.fields = {
   data = optional(types.dict(types.any)),
 }
 
-function CapabilityBlock:_fits(registered)
+function CapabilityBlock:_is_compatible(registered)
   local rendering = self.rendering
 
   if registered and rendering.voice ~= registered.voice then return false end
 
-  if not rendering:fits() then return false end
+  if not rendering:is_valid() then return false end
 
   if rendering.voice == 'instruction' then
     if type(self.content) ~= 'string' then return false end
 
-    return registered ~= nil or capability_frame.valid_tag(capability_frame.kind_name(self.kind))
+    return registered ~= nil or capability_frame.is_valid_tag(capability_frame.get_kind_name(self.kind))
   end
 
   return self.scope ~= 'request'
 end
 
-function CapabilityBlock:_attributes_fit()
+function CapabilityBlock:_has_valid_attributes()
   for _, name in ipairs(self.rendering.attributes) do
     local value = (self.data or {})[name]
     local kind = type(value)
@@ -84,9 +84,9 @@ function CapabilityBlock:check()
 
   if registered then self.data = nil end
 
-  if not self:_fits(registered) then return false, schema.ROOT end
+  if not self:_is_compatible(registered) then return false, schema.ROOT end
 
-  return registered ~= nil or self:_attributes_fit()
+  return registered ~= nil or self:_has_valid_attributes()
 end
 
 return CapabilityBlock

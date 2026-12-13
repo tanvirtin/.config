@@ -11,7 +11,7 @@ local function request(text, frozen)
   return ModelRequest({ blocks = { PromptBlock({ content = text }, frozen) } }, frozen)
 end
 
-local function model(turns, frozen, script, name, leader)
+local function build_model(turns, frozen, script, name, leader)
   return FakeModel({
     name = name or 'model-0',
     turns = turns,
@@ -23,8 +23,8 @@ end
 
 describe('FakeModel:', function()
   it('answers the request number and repeats the last turn', function()
-    local frozen = env.frozen()
-    local fake = model({ { blocks = { { text = 'one' } } }, { blocks = { { text = 'two' } } } }, frozen)
+    local frozen = env.freeze()
+    local fake = build_model({ { blocks = { { text = 'one' } } }, { blocks = { { text = 'two' } } } }, frozen)
     local texts = {}
 
     for index = 1, 3 do
@@ -36,8 +36,8 @@ describe('FakeModel:', function()
   end)
 
   it('estimates usage from the whole history when the turn gives none', function()
-    local frozen = env.frozen()
-    local fake = model({ { blocks = { { text = 'hello world.' } } } }, frozen)
+    local frozen = env.freeze()
+    local fake = build_model({ { blocks = { { text = 'hello world.' } } } }, frozen)
 
     fake:begin()
 
@@ -48,8 +48,8 @@ describe('FakeModel:', function()
   end)
 
   it('uses the explicit usage of a turn', function()
-    local frozen = env.frozen()
-    local fake = model({ { blocks = { { text = 'x' } }, usage = { input = 7, output = 9 } } }, frozen)
+    local frozen = env.freeze()
+    local fake = build_model({ { blocks = { { text = 'x' } }, usage = { input = 7, output = 9 } } }, frozen)
 
     fake:begin()
 
@@ -59,7 +59,7 @@ describe('FakeModel:', function()
   end)
 
   it('builds tool calls with compact JSON arguments and keeps string arguments as given', function()
-    local frozen = env.frozen()
+    local frozen = env.freeze()
     local turn = {
       blocks = {
         { tool_call = { name = 't', args = { a = 1 }, id = 'c1' } },
@@ -67,7 +67,7 @@ describe('FakeModel:', function()
       },
       finish_reason = 'length',
     }
-    local fake = model({ turn }, frozen)
+    local fake = build_model({ turn }, frozen)
 
     fake:begin()
 
@@ -79,8 +79,8 @@ describe('FakeModel:', function()
   end)
 
   it('raises scripted provider errors', function()
-    local frozen = env.frozen()
-    local fake = model({ { raise = { kind = 'http', status = 503, body = 'down' } } }, frozen)
+    local frozen = env.freeze()
+    local fake = build_model({ { raise = { kind = 'http', status = 503, body = 'down' } } }, frozen)
 
     fake:begin()
 
@@ -93,10 +93,10 @@ describe('FakeModel:', function()
   end)
 
   it('falls back and records the failed attempt', function()
-    local frozen = env.frozen()
+    local frozen = env.freeze()
     local script = { requests = 0 }
-    local primary = model({ { raise = { kind = 'rate_limit', status = 429 } } }, frozen, script)
-    local second = model({ { blocks = { { text = 'ok' } } } }, frozen, script, 'model-1', false)
+    local primary = build_model({ { raise = { kind = 'rate_limit', status = 429 } } }, frozen, script)
+    local second = build_model({ { blocks = { { text = 'ok' } } } }, frozen, script, 'model-1', false)
     local chain = FallbackModel({ primary, second }, frozen)
 
     chain:begin()
@@ -108,11 +108,13 @@ describe('FakeModel:', function()
   end)
 
   it('fails with every model when none answers', function()
-    local frozen = env.frozen()
+    local frozen = env.freeze()
     local script = { requests = 0 }
     local failure = { { raise = { kind = 'connection' } } }
-    local chain =
-      FallbackModel({ model(failure, frozen, script), model(failure, frozen, script, 'model-1', false) }, frozen)
+    local chain = FallbackModel(
+      { build_model(failure, frozen, script), build_model(failure, frozen, script, 'model-1', false) },
+      frozen
+    )
 
     chain:begin()
 

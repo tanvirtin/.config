@@ -9,19 +9,19 @@ store.PAGE = 50
 
 store.TITLE_LONG = 60
 
-local function dir_of(id)
-  return fs.joinpath(store.root(), id)
+local function get_dir(id)
+  return fs.joinpath(store.get_root(), id)
 end
 
-local function meta_path(id)
-  return fs.joinpath(dir_of(id), 'meta.json')
+local function get_meta_path(id)
+  return fs.joinpath(get_dir(id), 'meta.json')
 end
 
-local function history_path(id)
-  return fs.joinpath(dir_of(id), 'history.jsonl')
+local function get_history_path(id)
+  return fs.joinpath(get_dir(id), 'history.jsonl')
 end
 
-local function text_of(path)
+local function read_text(path)
   local lines = fs.read_file(path)
 
   return lines and table.concat(lines, '\n') or nil
@@ -64,11 +64,11 @@ local function append(path, text)
   return true
 end
 
-function store.root()
+function store.get_root()
   return fs.joinpath(fs.state_dir(), store.DIR)
 end
 
-function store.title(text)
+function store.make_title(text)
   if type(text) ~= 'string' then return nil end
 
   text = vim.trim((text:gsub('%s+', ' ')))
@@ -85,24 +85,24 @@ function store.title(text)
   return text
 end
 
-local function from_blocks(blocks)
+local function find_prompt_title(blocks)
   for _, block in ipairs(type(blocks) == 'table' and blocks or {}) do
     if type(block) == 'table' and block.block_kind == 'prompt' and type(block.content) == 'string' then
-      return store.title(block.content)
+      return store.make_title(block.content)
     end
   end
 end
 
-function store.exists(id)
-  return type(id) == 'string' and fs.is_dir(dir_of(id))
+function store.has_conversation(id)
+  return type(id) == 'string' and fs.is_dir(get_dir(id))
 end
 
-function store.taken(id)
-  return store.exists(id)
+function store.is_taken(id)
+  return store.has_conversation(id)
 end
 
 function store.read_meta(id)
-  local text = text_of(meta_path(id))
+  local text = read_text(get_meta_path(id))
 
   if not text then return nil end
 
@@ -118,13 +118,13 @@ function store.write_meta(id, meta)
 
   if not ok then return nil, 'could not encode the session' end
 
-  return put(meta_path(id), text)
+  return put(get_meta_path(id), text)
 end
 
 function store.create(id, meta)
-  if store.exists(id) then return nil, 'the session already exists' end
+  if store.has_conversation(id) then return nil, 'the session already exists' end
 
-  if not fs.make_dir(dir_of(id)) then return nil, 'could not create ' .. dir_of(id) end
+  if not fs.make_dir(get_dir(id)) then return nil, 'could not create ' .. get_dir(id) end
 
   local ok, err = store.write_meta(id, meta)
 
@@ -160,11 +160,11 @@ function store.append(id, history, from)
 
   if not ok then return nil, 'could not encode the history' end
 
-  return append(history_path(id), text .. '\n')
+  return append(get_history_path(id), text .. '\n')
 end
 
 function store.read_history(id)
-  local text = text_of(history_path(id))
+  local text = read_text(get_history_path(id))
 
   if not text then return nil, 'no history for ' .. tostring(id) end
 
@@ -199,17 +199,17 @@ function store.load(id, cwd)
   return meta, history
 end
 
-local function pages(entry)
+local function get_sort_key(entry)
   return tonumber(entry.updated_at) or 0
 end
 
-function store.list(cwd, cursor, page)
+function store.find_conversations(cwd, cursor, page)
   page = page or store.PAGE
   cursor = math.max(tonumber(cursor) or 0, 0)
 
   local entries = {}
 
-  for _, id in ipairs(fs.list_dir(store.root())) do
+  for _, id in ipairs(fs.list_dir(store.get_root())) do
     local meta = store.read_meta(id)
 
     if meta and (cwd == nil or meta.cwd == cwd) then
@@ -219,7 +219,7 @@ function store.list(cwd, cursor, page)
   end
 
   table.sort(entries, function(a, b)
-    local left, right = pages(a), pages(b)
+    local left, right = get_sort_key(a), get_sort_key(b)
 
     if left ~= right then return left > right end
 
@@ -236,16 +236,16 @@ function store.list(cwd, cursor, page)
 end
 
 function store.delete(id)
-  if not store.exists(id) then return nil, 'no stored session ' .. tostring(id) end
+  if not store.has_conversation(id) then return nil, 'no stored session ' .. tostring(id) end
 
-  if not fs.remove_dir(dir_of(id)) then return nil, 'could not remove ' .. dir_of(id) end
+  if not fs.remove_dir(get_dir(id)) then return nil, 'could not remove ' .. get_dir(id) end
 
   return true
 end
 
-function store.title_of(history)
+function store.find_title(history)
   for _, message in ipairs(type(history) == 'table' and history or {}) do
-    local title = message and from_blocks(message.blocks)
+    local title = message and find_prompt_title(message.blocks)
 
     if title then return title end
   end

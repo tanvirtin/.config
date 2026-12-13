@@ -21,8 +21,8 @@ local function is_details(value)
     and value[1].msg ~= nil
 end
 
-function feedback.json(value)
-  if not is_details(value) then return render.json(value) end
+function feedback.format_json(value)
+  if not is_details(value) then return render.format_json(value) end
 
   local items = {}
 
@@ -30,7 +30,9 @@ function feedback.json(value)
     local fields = {}
 
     for _, key in ipairs(DETAIL_KEYS) do
-      if detail[key] ~= nil then fields[#fields + 1] = vim.json.encode(key) .. ':' .. render.json(detail[key]) end
+      if detail[key] ~= nil then
+        fields[#fields + 1] = vim.json.encode(key) .. ':' .. render.format_json(detail[key])
+      end
     end
 
     items[index] = '{' .. table.concat(fields, ',') .. '}'
@@ -40,13 +42,13 @@ function feedback.json(value)
 end
 local harness_texts = {}
 
-function feedback.no_output_text(alternatives)
+function feedback.describe_missing_output(alternatives)
   return 'Please ' .. table.concat(alternatives, ' or ') .. '.'
 end
 
 local function walk(slot, chosen)
   if slot > #SLOTS then
-    harness_texts[feedback.no_output_text(chosen)] = true
+    harness_texts[feedback.describe_missing_output(chosen)] = true
 
     return
   end
@@ -63,10 +65,10 @@ end
 
 walk(1, {})
 
-function feedback.text(block)
+function feedback.format_text(block)
   local content = block.content
 
-  if type(content) ~= 'string' then content = feedback.json(content) end
+  if type(content) ~= 'string' then content = feedback.format_json(content) end
 
   if block.retry.cause == 'no_output' and harness_texts[content] then return content end
 

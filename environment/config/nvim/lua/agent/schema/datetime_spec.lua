@@ -2,7 +2,7 @@ local datetime = require('agent.schema.datetime')
 
 local eq = assert.are.same
 
-local function roundtrip(text)
+local function parse_and_format(text)
   local value = datetime.parse(text)
 
   return value and datetime.format(value)
@@ -10,16 +10,16 @@ end
 
 describe('agent.schema.datetime:', function()
   it('dumps every instant in utc', function()
-    eq('2026-12-06T10:00:00Z', roundtrip('2026-12-06T10:00:00Z'))
-    eq('2026-12-06T04:30:00Z', roundtrip('2026-12-06T10:00:00+05:30'))
-    eq('2026-12-06T18:00:00Z', roundtrip('2026-12-06T10:00:00-08:00'))
-    eq('2026-12-06T10:00:00Z', roundtrip('2026-12-06T10:00:00+00:00'))
+    eq('2026-12-06T10:00:00Z', parse_and_format('2026-12-06T10:00:00Z'))
+    eq('2026-12-06T04:30:00Z', parse_and_format('2026-12-06T10:00:00+05:30'))
+    eq('2026-12-06T18:00:00Z', parse_and_format('2026-12-06T10:00:00-08:00'))
+    eq('2026-12-06T10:00:00Z', parse_and_format('2026-12-06T10:00:00+00:00'))
   end)
 
   it('writes six digit microseconds only when there is a fraction', function()
-    eq('2026-12-06T10:00:00.123456Z', roundtrip('2026-12-06T10:00:00.123456Z'))
-    eq('2026-12-06T10:00:00.500000Z', roundtrip('2026-12-06T10:00:00.5+00:00'))
-    eq('2026-12-06T10:00:00.123456Z', roundtrip('2026-12-06T10:00:00.1234567Z'))
+    eq('2026-12-06T10:00:00.123456Z', parse_and_format('2026-12-06T10:00:00.123456Z'))
+    eq('2026-12-06T10:00:00.500000Z', parse_and_format('2026-12-06T10:00:00.5+00:00'))
+    eq('2026-12-06T10:00:00.123456Z', parse_and_format('2026-12-06T10:00:00.1234567Z'))
   end)
 
   it('keeps seconds and microseconds apart', function()
@@ -61,8 +61,8 @@ describe('agent.schema.datetime:', function()
   it('reads the injected clock', function()
     eq(
       { seconds = 946684800, micro = 0 },
-      datetime.now({
-        now = function()
+      datetime.get_now({
+        get_time = function()
           return 946684800
         end,
       })

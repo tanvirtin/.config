@@ -4,7 +4,7 @@ local unions = require('agent.messages.unions')
 
 local str, optional = types.str, types.optional
 
-local function admits(block)
+local function is_admissible(block)
   if block.block_kind == 'speech' then return block.speaker == 'user' end
 
   if block.block_kind == 'compaction' then
@@ -38,7 +38,7 @@ ModelRequest.fields = {
 
 function ModelRequest:check()
   for _, block in ipairs(self.blocks) do
-    if not admits(block) then return false end
+    if not is_admissible(block) then return false end
   end
 
   return true

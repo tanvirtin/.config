@@ -12,7 +12,7 @@ local Acp = Object:extend()
 
 math.randomseed(os.time() + tonumber(tostring({}):match('0x(%x+)') or '0', 16))
 
-function Acp:_prompt_text(blocks)
+function Acp:_extract_prompt_text(blocks)
   if not vim.islist(blocks) or #blocks == 0 then return nil end
 
   local parts = {}
@@ -48,11 +48,11 @@ function Acp:_update(session_id, update)
   self.send(jsonrpc.notification('session/update', { sessionId = session_id, update = update }))
 end
 
-function Acp:_chunk(session_id, text)
+function Acp:_send_chunk(session_id, text)
   self:_update(session_id, { sessionUpdate = 'agent_message_chunk', content = { type = 'text', text = text } })
 end
 
-function Acp:_tool_status(session_id, call, status, content)
+function Acp:_send_tool_status(session_id, call, status, content)
   self:_update(session_id, {
     sessionUpdate = 'tool_call_update',
     toolCallId = call.tool_call_id,
@@ -93,7 +93,7 @@ function Acp:_approve(session_id, call, tool)
     }
   end)
 
-  self:_tool_status(session_id, call, approved and 'in_progress' or 'failed')
+  self:_send_tool_status(session_id, call, approved and 'in_progress' or 'failed')
 
   return approved
 end
@@ -113,12 +113,12 @@ function Acp:_initialize(id, params)
   }))
 end
 
-function Acp:_session_id()
+function Acp:_generate_session_id()
   local session_id
 
   repeat
     session_id = string.format('tin-%x-%06x', os.time(), math.random(0, 0xffffff))
-  until not self.sessions[session_id] and not store.taken(session_id)
+  until not self.sessions[session_id] and not store.is_taken(session_id)
 
   return session_id
 end
@@ -140,12 +140,12 @@ function Acp:_open(id, params)
   return { model = model, cwd = cwd, history = {}, stored = false }
 end
 
-function Acp:_new(id, params)
+function Acp:_create_session(id, params)
   local session = self:_open(id, params)
 
   if not session then return end
 
-  local session_id = self:_session_id()
+  local session_id = self:_generate_session_id()
 
   self.sessions[session_id] = session
   self.send(jsonrpc.result(id, { sessionId = session_id }))
@@ -164,13 +164,13 @@ function Acp:_persist(session_id, session, previous)
 
   store.append(session_id, session.history, previous)
 
-  session.title = session.title or store.title_of(session.history)
+  session.title = session.title or store.find_title(session.history)
   store.touch(session_id, { updated_at = now, title = session.title })
 end
 
-function Acp:_list(id, params)
+function Acp:_enumerate_sessions(id, params)
   local cwd = type(params.cwd) == 'string' and params.cwd or nil
-  local entries, cursor = store.list(cwd, params.cursor)
+  local entries, cursor = store.find_conversations(cwd, params.cursor)
   local sessions = {}
 
   for _, entry in ipairs(entries) do
@@ -206,7 +206,7 @@ function Acp:_load(id, params)
     self.sessions[session_id] = session
   end
 
-  for _, update in ipairs(replay.updates(session.history)) do
+  for _, update in ipairs(replay.build_updates(session.history)) do
     self:_update(session_id, update)
   end
 
@@ -236,7 +236,7 @@ function Acp:_guard(session_id, tool)
 
   tool.sequential = true
   tool.run = function(args, call)
-    local request, problem = tool.permission(args)
+    local request, problem = tool.build_permission_request(args)
 
     if not request then return problem end
 
@@ -249,7 +249,7 @@ function Acp:_guard(session_id, tool)
     local text = type(result) == 'string' and result or vim.inspect(result)
     local content = { { type = 'content', content = { type = 'text', text = text } } }
 
-    self:_tool_status(session_id, call, ok and 'completed' or 'failed', content)
+    self:_send_tool_status(session_id, call, ok and 'completed' or 'failed', content)
 
     return text
   end
@@ -257,7 +257,7 @@ function Acp:_guard(session_id, tool)
   return tool
 end
 
-function Acp:_tools(session_id)
+function Acp:_build_tools(session_id)
   local guarded = {}
 
   for _, tool in ipairs(self.tools and self.tools(session_id) or {}) do
@@ -267,10 +267,10 @@ function Acp:_tools(session_id)
   return guarded
 end
 
-function Acp:_prompt(id, params, session)
+function Acp:_run_prompt(id, params, session)
   if session.turn then return self.send(jsonrpc.error(id, -32602, 'A prompt is already running')) end
 
-  local text = self:_prompt_text(params.prompt)
+  local text = self:_extract_prompt_text(params.prompt)
 
   if not text then return self.send(jsonrpc.error(id, -32602, 'Expected text prompt blocks')) end
 
@@ -278,10 +278,10 @@ function Acp:_prompt(id, params, session)
     streamed = false,
     cancelled = false,
     text = TextBatch(function(chunk)
-      self:_chunk(params.sessionId, chunk)
+      self:_send_chunk(params.sessionId, chunk)
     end),
   }
-  local tools = self:_tools(params.sessionId)
+  local tools = self:_build_tools(params.sessionId)
 
   local agent = Agent({
     model = session.model,
@@ -325,7 +325,7 @@ function Acp:_prompt(id, params, session)
     local output = result.output
 
     if not turn.streamed and output and output.kind == 'text' and output.value ~= '' then
-      self:_chunk(params.sessionId, output.value)
+      self:_send_chunk(params.sessionId, output.value)
     end
 
     self.send(jsonrpc.result(id, { stopReason = 'end_turn' }))
@@ -379,8 +379,8 @@ function Acp:receive(message)
   if id == nil then return end
   if method == 'initialize' then return self:_initialize(id, params) end
   if not self.initialized then return self.send(jsonrpc.error(id, -32600, 'Initialize first')) end
-  if method == 'session/new' then return self:_new(id, params) end
-  if method == 'session/list' then return self:_list(id, params) end
+  if method == 'session/new' then return self:_create_session(id, params) end
+  if method == 'session/list' then return self:_enumerate_sessions(id, params) end
   if method == 'session/load' then return self:_load(id, params) end
   if method == 'session/delete' then return self:_delete(id, params) end
 
@@ -389,7 +389,7 @@ function Acp:receive(message)
 
     if not session then return self.send(jsonrpc.error(id, -32602, 'Unknown session')) end
 
-    return self:_prompt(id, params, session)
+    return self:_run_prompt(id, params, session)
   end
 
   self.send(jsonrpc.error(id, jsonrpc.METHOD_NOT_FOUND, 'Unknown method'))

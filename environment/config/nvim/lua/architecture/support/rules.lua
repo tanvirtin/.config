@@ -1,34 +1,106 @@
 local rules = {}
 
+rules.FUNCTION_NAME_EXCEPTIONS = {}
+
+for path, names in pairs(require('architecture.support.function_name_allowlist')) do
+  for name in names:gmatch('%S+') do
+    local key = path .. ':' .. name
+    rules.FUNCTION_NAME_EXCEPTIONS[key] = (rules.FUNCTION_NAME_EXCEPTIONS[key] or 0) + 1
+  end
+end
+
+rules.FUNCTION_ACTIONS = {}
+
+for action in
+  ([[
+abort accept acknowledge activate add address adjust advance aggregate align allocate allow animate
+annotate answer append apply approve archive assert assign attach await backfill batch begin bind blend
+boot broadcast build cache calculate call can cancel capture catch change check clean clear clip clone
+close coerce collect combine compare compile complete compose compress conclude configure connect
+consolidate consume continue convert copy correct count create crop cut debounce declare decode decorate
+dedupe defer define delete deliver deny describe deserialize detach detect diff disable discard
+disconnect dismiss dispatch display dispose drain draw drive drop dump edit emit enable encode enqueue
+ensure enter enumerate escape estimate evaluate execute exit expand expect export extend extract fail
+fetch fill filter finalize find finish fit flatten flush focus fold follow forget fork format forward
+freeze gather generate get guard guess handle has hash hide highlight hydrate ignore import infer
+initialize insert inspect install interrupt invert invoke is join jump keep kill land launch listen load
+log lower make mark measure merge mount move normalize notify observe omit open pack pad paint parse
+patch pause peek persist pick pin place play populate post prefer prepare prepend press print process
+prune publish pull push put queue quote raise read reap rebuild receive reconcile redirect redraw reduce
+refresh register reject release reload remove rename render reorder repair repeat replace replay reply
+request require reserve reset resolve restore resume retry return reveal reverse rewrite route run save
+scan schedule scroll search seek select send serialize set settle setup should show signal skip sleep
+slice snapshot sort spawn split start steer stop store stream strip submit subscribe substitute suspend
+swap sync take teardown throw tick toggle touch trace track trim truncate try unbind uncover undo unfold
+unhide unload unmount unpack unpin unregister unsubscribe update upload use validate verify visit wait
+wake walk warn watch wrap write yank
+]]):gmatch('%S+')
+do
+  rules.FUNCTION_ACTIONS[action] = true
+end
+
+rules.CONVENTIONAL_FUNCTION_NAMES = {
+  constructor = true,
+  new = true,
+  __add = true,
+  __call = true,
+  __concat = true,
+  __div = true,
+  __eq = true,
+  __gc = true,
+  __index = true,
+  __ipairs = true,
+  __le = true,
+  __len = true,
+  __lt = true,
+  __mod = true,
+  __mul = true,
+  __newindex = true,
+  __pairs = true,
+  __pow = true,
+  __sub = true,
+  __tostring = true,
+  __unm = true,
+}
+
+function rules.is_action_name(name)
+  if rules.CONVENTIONAL_FUNCTION_NAMES[name] then return true end
+
+  local word = name:match('^_*([%u]?%l+)')
+  return word ~= nil and (rules.FUNCTION_ACTIONS[word:lower()] == true or name:match('^_*on_') ~= nil)
+end
+
+rules.FORWARD_CALLS = require('architecture.support.forward_call_allowlist')
+
 rules.CLASS_HELPERS = {
-  ['lua/agent/messages/ModelRequest.lua:admits'] = true,
-  ['lua/agent/messages/RequestUsage.lua:counter'] = true,
-  ['lua/agent/messages/RequestUsage.lua:nonzero'] = true,
+  ['lua/agent/messages/ModelRequest.lua:is_admissible'] = true,
+  ['lua/agent/messages/RequestUsage.lua:build_counter'] = true,
+  ['lua/agent/messages/RequestUsage.lua:keep_nonzero'] = true,
   ['lua/agent/messages/citations.lua:has_text'] = true,
-  ['lua/agent/messages/content.lua:rendered'] = true,
-  ['lua/agent/messages/content.lua:stored_or'] = true,
-  ['lua/agent/models/FakeModel.lua:chunk'] = true,
-  ['lua/agent/models/FakeModel.lua:fragments'] = true,
-  ['lua/agent/models/FakeModel.lua:pieces'] = true,
-  ['lua/agent/output/Schema.lua:unique'] = true,
+  ['lua/agent/messages/content.lua:render_instance'] = true,
+  ['lua/agent/messages/content.lua:prefer_stored'] = true,
+  ['lua/agent/models/FakeModel.lua:stream_chunk'] = true,
+  ['lua/agent/models/FakeModel.lua:split_fragments'] = true,
+  ['lua/agent/models/FakeModel.lua:split_pieces'] = true,
+  ['lua/agent/output/Schema.lua:make_unique'] = true,
   ['lua/agent/protocols/ChatCompletions.lua:call'] = true,
-  ['lua/agent/protocols/ChatCompletions.lua:image'] = true,
+  ['lua/agent/protocols/ChatCompletions.lua:extract_image'] = true,
   ['lua/agent/protocols/ChatCompletions.lua:request'] = true,
-  ['lua/agent/protocols/ChatCompletions.lua:response'] = true,
-  ['lua/agent/protocols/ChatCompletions.lua:text'] = true,
+  ['lua/agent/protocols/ChatCompletions.lua:convert_response'] = true,
+  ['lua/agent/protocols/ChatCompletions.lua:format_text'] = true,
   ['lua/agent/providers/Transport.lua:quote'] = true,
   ['lua/agent/providers/Transport.lua:read_lines'] = true,
-  ['lua/agent/schema/Model.lua:default_of'] = true,
-  ['lua/agent/testing/scripted.lua:args_check'] = true,
-  ['lua/agent/testing/scripted.lua:behave'] = true,
-  ['lua/agent/testing/scripted.lua:deferral'] = true,
+  ['lua/agent/schema/Model.lua:resolve_default'] = true,
+  ['lua/agent/testing/scripted.lua:build_args_check'] = true,
+  ['lua/agent/testing/scripted.lua:apply_behavior'] = true,
+  ['lua/agent/testing/scripted.lua:raise_deferral'] = true,
   ['lua/agent/testing/scripted.lua:pick'] = true,
   ['lua/agent/tools/Validator.lua:coerce'] = true,
   ['lua/agent/tools/Validator.lua:dedupe'] = true,
-  ['lua/agent/tools/Validator.lua:detail'] = true,
-  ['lua/agent/tools/Validator.lua:path'] = true,
-  ['lua/agent/tools/Validator.lua:same'] = true,
-  ['lua/agent/tools/Validator.lua:whole'] = true,
+  ['lua/agent/tools/Validator.lua:build_detail'] = true,
+  ['lua/agent/tools/Validator.lua:build_path'] = true,
+  ['lua/agent/tools/Validator.lua:is_same'] = true,
+  ['lua/agent/tools/Validator.lua:is_whole'] = true,
   ['lua/agent_ui/agent.lua:read_exported'] = true,
   ['lua/agent_ui/async.lua:drain'] = true,
   ['lua/agent_ui/async.lua:enqueue'] = true,

@@ -2,7 +2,7 @@ local messages = require('agent.messages')
 
 local eq = assert.are.same
 
-local function round_trip(blocks_json)
+local function load_and_dump(blocks_json)
   local history = messages.load_json('[{"kind":"request","blocks":' .. blocks_json .. '}]')
 
   return history and messages.dump(history)[1].blocks
@@ -10,7 +10,7 @@ end
 
 describe('agent.messages.instruction_blocks:', function()
   it('renders an instruction id as the string it persists as', function()
-    local blocks = round_trip(
+    local blocks = load_and_dump(
       '[{"id":{"source":{"kind":"toolset","id":"weather"},"name":"limits"},"content":null,"block_kind":"instruction-delta"}]'
     )
 
@@ -29,15 +29,15 @@ describe('agent.messages.instruction_blocks:', function()
   end)
 
   it('reads an id of an unknown namespace as unaddressable', function()
-    eq(vim.NIL, round_trip('[{"id":"mystery:a","content":"x","block_kind":"instruction-delta"}]')[1].id)
+    eq(vim.NIL, load_and_dump('[{"id":"mystery:a","content":"x","block_kind":"instruction-delta"}]')[1].id)
     eq(
       vim.NIL,
-      round_trip('[{"id":{"source":{"kind":"mystery"}},"content":"x","block_kind":"instruction-delta"}]')[1].id
+      load_and_dump('[{"id":{"source":{"kind":"mystery"}},"content":"x","block_kind":"instruction-delta"}]')[1].id
     )
   end)
 
   it('keeps digests apart from full instructions inside a baseline', function()
-    local blocks = round_trip(
+    local blocks = load_and_dump(
       '[{"instructions":[{"content":"a","block_kind":"instruction"},{"content_hash":"h","block_kind":"instruction-digest"}],"block_kind":"instruction-baseline"}]'
     )
 
@@ -48,17 +48,17 @@ describe('agent.messages.instruction_blocks:', function()
   it('drops unknown settings keys and a null thinking effort', function()
     eq(
       vim.empty_dict(),
-      round_trip('[{"settings":{"thinking":null,"x":1},"block_kind":"model-settings-delta"}]')[1].settings
+      load_and_dump('[{"settings":{"thinking":null,"x":1},"block_kind":"model-settings-delta"}]')[1].settings
     )
     eq(
       { thinking = 'high' },
-      round_trip('[{"settings":{"thinking":"high"},"block_kind":"model-settings-delta"}]')[1].settings
+      load_and_dump('[{"settings":{"thinking":"high"},"block_kind":"model-settings-delta"}]')[1].settings
     )
   end)
 
   it('takes the tools of an availability delta under their own name only', function()
-    eq({ 'a' }, round_trip('[{"tools_added":["a"],"block_kind":"tool-availability-delta"}]')[1].tools_added)
-    eq({}, round_trip('[{"added":["a"],"block_kind":"tool-availability-delta"}]')[1].tools_added)
+    eq({ 'a' }, load_and_dump('[{"tools_added":["a"],"block_kind":"tool-availability-delta"}]')[1].tools_added)
+    eq({}, load_and_dump('[{"added":["a"],"block_kind":"tool-availability-delta"}]')[1].tools_added)
   end)
 
   it('requires the tag of an id source and of a baseline entry, reporting the first arm', function()
@@ -81,6 +81,6 @@ describe('agent.messages.instruction_blocks:', function()
   end)
 
   it('rejects an unknown thinking effort', function()
-    eq(nil, round_trip('[{"settings":{"thinking":"loud"},"block_kind":"model-settings-delta"}]'))
+    eq(nil, load_and_dump('[{"settings":{"thinking":"loud"},"block_kind":"model-settings-delta"}]'))
   end)
 end)

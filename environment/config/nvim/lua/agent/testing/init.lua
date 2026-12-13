@@ -31,12 +31,12 @@ local function build_agent(scenario, env, scheduler)
   local tools = {}
 
   for index, spec in ipairs(scenario.tools or {}) do
-    tools[index] = scripted.tool(spec, options)
+    tools[index] = scripted.build_tool(spec, options)
   end
 
   local validators = {}
 
-  if config.validator then validators[1] = scripted.validator(config.validator) end
+  if config.validator then validators[1] = scripted.build_validator(config.validator) end
 
   return Agent({
     model = build_model(scenario.model, env),
@@ -83,7 +83,7 @@ function testing.play(scenario, env)
     if spec.entry == 'stream' then
       events = {}
       options.on_event = function(event)
-        events[#events + 1] = observe.event(event)
+        events[#events + 1] = observe.dump_event(event)
       end
     end
     local task = async.run(function()

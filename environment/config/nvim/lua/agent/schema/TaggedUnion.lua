@@ -12,7 +12,7 @@ function TaggedUnion:constructor(key, classes, report_first)
   local union = { key = key, classes = {}, first = report_first and classes[1] or nil }
 
   for _, class in ipairs(classes or {}) do
-    local field = class:layout().by_name[key]
+    local field = class:get_layout().by_name[key]
     local tag = field and field.tag and field.default
 
     if type(tag) ~= 'string' then error(string.format('a class has no "%s" tag field', key), 2) end
@@ -39,17 +39,17 @@ function TaggedUnion:load(doc, path, errs)
   return class:load(doc, path, errs)
 end
 
-function TaggedUnion:class_of(value)
+function TaggedUnion:find_class(value)
   local class = type(value) == 'table' and self.classes[rawget(value, self.key)]
 
-  if class and class:owns(value) then return class end
+  if class and class:is_instance(value) then return class end
 end
 
-function TaggedUnion:owns(value)
-  return self:class_of(value) ~= nil
+function TaggedUnion:is_instance(value)
+  return self:find_class(value) ~= nil
 end
 
-function TaggedUnion:tags()
+function TaggedUnion:collect_tags()
   local tags = {}
 
   for tag in pairs(self.classes) do
@@ -61,7 +61,7 @@ function TaggedUnion:tags()
   return tags
 end
 
-function TaggedUnion:match(value, handlers)
+function TaggedUnion:dispatch(value, handlers)
   for tag in pairs(self.classes) do
     if not handlers[tag] then error(string.format('no handler for "%s" "%s"', self.key, tag), 2) end
   end
@@ -70,7 +70,7 @@ function TaggedUnion:match(value, handlers)
     if not self.classes[tag] then error(string.format('"%s" is not a registered "%s"', tag, self.key), 2) end
   end
 
-  local class = self:class_of(value)
+  local class = self:find_class(value)
 
   if not class then error(string.format('no "%s" class owns this value', self.key), 2) end
 
@@ -78,7 +78,7 @@ function TaggedUnion:match(value, handlers)
 end
 
 function TaggedUnion:dump(value)
-  local class = self:class_of(value)
+  local class = self:find_class(value)
 
   if not class then error(string.format('no "%s" class owns this value', self.key), 2) end
 

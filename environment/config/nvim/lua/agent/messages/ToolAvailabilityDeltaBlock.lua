@@ -11,7 +11,7 @@ local ToolAvailabilityDeltaBlock = Block:extend()
 
 ToolAvailabilityDeltaBlock.block_kind = 'tool-availability-delta'
 ToolAvailabilityDeltaBlock.fields = {
-  tools_added = { types.list(str), default_factory = types.empty },
+  tools_added = { types.list(str), default_factory = types.create_empty },
   tool_call_id = types.optional(str),
 }
 

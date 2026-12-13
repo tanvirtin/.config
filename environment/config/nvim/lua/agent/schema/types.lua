@@ -11,7 +11,7 @@ local function fail(errs, path)
   return false
 end
 
-local function identity(value)
+local function keep_value(value)
   return value
 end
 
@@ -23,7 +23,7 @@ function types.is_object(doc)
   return type(doc) == 'table' and doc ~= NIL and not types.is_array(doc)
 end
 
-function types.owned_by(value, class)
+function types.is_owned_by(value, class)
   local meta = type(value) == 'table' and getmetatable(value)
 
   while meta do
@@ -35,15 +35,15 @@ function types.owned_by(value, class)
   return false
 end
 
-types.now = datetime.now
+types.now = datetime.get_now
 
 types.tag = {}
 
-function types.empty()
+function types.create_empty()
   return {}
 end
 
-function types.descriptor(name, load, dump, owns)
+function types.build_descriptor(name, load, dump, owns)
   return {
     name = name,
     load = function(_, doc, path, errs)
@@ -52,18 +52,18 @@ function types.descriptor(name, load, dump, owns)
     dump = function(_, value)
       return dump(value)
     end,
-    owns = function(_, value)
+    is_instance = function(_, value)
       return owns(value)
     end,
   }
 end
 
-local function scalar(name, accepts)
-  local out = types.descriptor(name, function(doc, path, errs)
+local function build_scalar(name, accepts)
+  local out = types.build_descriptor(name, function(doc, path, errs)
     if accepts(doc) then return true, doc end
 
     return fail(errs, path)
-  end, identity, accepts)
+  end, keep_value, accepts)
 
   out.accepts = accepts
   out.plain_dump = true
@@ -87,24 +87,24 @@ local function is_boolean(value)
   return type(value) == 'boolean'
 end
 
-types.str = scalar('str', is_string)
-types.int = scalar('int', is_integer)
-types.float = scalar('float', is_number)
-types.bool = scalar('bool', is_boolean)
+types.str = build_scalar('str', is_string)
+types.int = build_scalar('int', is_integer)
+types.float = build_scalar('float', is_number)
+types.bool = build_scalar('bool', is_boolean)
 
-types.any = types.descriptor(
+types.any = types.build_descriptor(
   'any',
   function(doc)
     return true, doc
   end,
-  identity,
+  keep_value,
   function()
     return true
   end
 )
 
-local function converted(name, parse, format, owns)
-  return types.descriptor(name, function(doc, path, errs)
+local function build_converted(name, parse, format, owns)
+  return types.build_descriptor(name, function(doc, path, errs)
     local value = parse(doc)
 
     if value ~= nil then return true, value end
@@ -113,8 +113,8 @@ local function converted(name, parse, format, owns)
   end, format, owns)
 end
 
-types.datetime = converted('datetime', datetime.parse, datetime.format, datetime.is_instant)
-types.duration = converted('duration', datetime.parse_duration, datetime.format_duration, is_number)
+types.datetime = build_converted('datetime', datetime.parse, datetime.format, datetime.is_instant)
+types.duration = build_converted('duration', datetime.parse_duration, datetime.format_duration, is_number)
 
 local function decode_base64(doc)
   if type(doc) ~= 'string' then return nil end
@@ -124,7 +124,7 @@ local function decode_base64(doc)
   return ok and decoded or nil
 end
 
-types.bytes = converted('bytes', decode_base64, vim.base64.encode, is_string)
+types.bytes = build_converted('bytes', decode_base64, vim.base64.encode, is_string)
 
 function types.literal(...)
   local allowed = {}
@@ -133,24 +133,24 @@ function types.literal(...)
     allowed[value] = true
   end
 
-  local function accepts(value)
+  local function is_allowed(value)
     return allowed[value] == true
   end
 
-  local out = types.descriptor('literal', function(doc, path, errs)
+  local out = types.build_descriptor('literal', function(doc, path, errs)
     if allowed[doc] then return true, doc end
 
     return fail(errs, path)
-  end, identity, accepts)
+  end, keep_value, is_allowed)
 
-  out.accepts = accepts
+  out.accepts = is_allowed
   out.plain_dump = true
 
   return out
 end
 
 function types.nullable(inner, has_default)
-  local out = types.descriptor('nullable', function(doc, path, errs)
+  local out = types.build_descriptor('nullable', function(doc, path, errs)
     if doc == NIL then return true, nil end
 
     return inner:load(doc, path, errs)
@@ -159,7 +159,7 @@ function types.nullable(inner, has_default)
 
     return inner:dump(value)
   end, function(value)
-    return value == nil or inner:owns(value)
+    return value == nil or inner:is_instance(value)
   end)
 
   out.optional = has_default
@@ -177,7 +177,7 @@ local function load_items(doc, path, errs, inner, pairs_of)
   local out, ok = {}, true
 
   for key, item in pairs_of(doc) do
-    local item_ok, value = inner:load(item, errors.child(path, key), errs)
+    local item_ok, value = inner:load(item, errors.build_child_path(path, key), errs)
 
     if item_ok then
       out[key] = value == nil and NIL or value
@@ -200,7 +200,7 @@ local function dump_items(value, inner, pairs_of)
 end
 
 function types.list(inner)
-  return types.descriptor('list', function(doc, path, errs)
+  return types.build_descriptor('list', function(doc, path, errs)
     if not types.is_array(doc) then return fail(errs, path) end
 
     return load_items(doc, path, errs, inner, ipairs)
@@ -210,7 +210,7 @@ function types.list(inner)
 end
 
 function types.dict(inner)
-  return types.descriptor('dict', function(doc, path, errs)
+  return types.build_descriptor('dict', function(doc, path, errs)
     if not types.is_object(doc) then return fail(errs, path) end
 
     return load_items(doc, path, errs, inner, pairs)
@@ -225,7 +225,7 @@ function types.dict(inner)
   end)
 end
 
-local function deepest(failures)
+local function find_deepest(failures)
   local best, depth
 
   for _, arm_errors in ipairs(failures) do
@@ -246,7 +246,7 @@ end
 function types.union(...)
   local arms = { ... }
 
-  return types.descriptor('union', function(doc, path, errs)
+  return types.build_descriptor('union', function(doc, path, errs)
     local failures = {}
 
     for _, arm in ipairs(arms) do
@@ -258,18 +258,18 @@ function types.union(...)
       failures[#failures + 1] = arm_errors
     end
 
-    errors.merge(errs, deepest(failures))
+    errors.merge(errs, find_deepest(failures))
 
     return false
   end, function(value)
     for _, arm in ipairs(arms) do
-      if arm:owns(value) then return arm:dump(value) end
+      if arm:is_instance(value) then return arm:dump(value) end
     end
 
     error('no union arm owns ' .. vim.inspect(value))
   end, function(value)
     for _, arm in ipairs(arms) do
-      if arm:owns(value) then return true end
+      if arm:is_instance(value) then return true end
     end
 
     return false

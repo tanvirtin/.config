@@ -9,7 +9,7 @@ local str, optional, dict, any = types.str, types.optional, types.dict, types.an
 
 local content = {}
 
-local function stored_or(compute)
+local function prefer_stored(compute)
   return function(instance, stored)
     if stored ~= nil and stored ~= '' then return stored end
 
@@ -32,7 +32,7 @@ FileUrl.fields = {
   vendor_metadata = optional(dict(any)),
   media_type = {
     optional(str),
-    derive = stored_or(function(instance)
+    derive = prefer_stored(function(instance)
       if instance.kind == 'video-url' and media.is_youtube(instance.url) then return 'video/mp4' end
 
       return media.guess(instance.url)
@@ -40,8 +40,8 @@ FileUrl.fields = {
   },
   identifier = {
     optional(str),
-    derive = stored_or(function(instance)
-      return media.identifier(instance.url)
+    derive = prefer_stored(function(instance)
+      return media.build_identifier(instance.url)
     end),
   },
 }
@@ -85,8 +85,8 @@ BinaryContent.fields = {
   vendor_metadata = optional(dict(any)),
   identifier = {
     optional(str),
-    derive = stored_or(function(instance)
-      return media.identifier(instance.data)
+    derive = prefer_stored(function(instance)
+      return media.build_identifier(instance.data)
     end),
   },
 }
@@ -124,8 +124,8 @@ UploadedFile.fields = {
   },
   identifier = {
     optional(str),
-    derive = stored_or(function(instance)
-      return media.identifier(instance.file_id)
+    derive = prefer_stored(function(instance)
+      return media.build_identifier(instance.file_id)
     end),
   },
 }
@@ -154,13 +154,13 @@ TextContent.fields = {
 
 local FRAMING_TAGS = { system = true, tool_result = true, user = true, assistant = true }
 
-local function rendered(instance)
+local function render_instance(instance)
   local text
 
   if instance.format == 'xml' then
     text = xml.format(instance.value, instance.tag)
   else
-    text = render.json(instance.value)
+    text = render.format_json(instance.value)
 
     if instance.tag then text = string.format('<%s>%s</%s>', instance.tag, text, instance.tag) end
   end
@@ -194,7 +194,7 @@ function StructuredContent:check()
 
   if tag_name and (FRAMING_TAGS[tag_name] or not tag_name:match('^[a-z][a-z0-9]*[a-z0-9_]*$')) then return false end
 
-  local text = rendered(self)
+  local text = render_instance(self)
 
   if text == '' then return false end
 
@@ -230,7 +230,7 @@ local tool_value = schema.descriptor('tool-value', function(doc, path, errs)
 
   return true, doc
 end, function(value)
-  if content.BinaryContent:owns(value) then return content.BinaryContent:dump(value) end
+  if content.BinaryContent:is_instance(value) then return content.BinaryContent:dump(value) end
 
   if schema.is_array(value) then return items.list:dump(value) end
 

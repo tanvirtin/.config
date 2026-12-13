@@ -10,11 +10,11 @@ function VirtualScheduler:constructor()
   return { now = 0, sequence = 0, queue = {} }
 end
 
-function VirtualScheduler:time()
+function VirtualScheduler:get_time()
   return self.now
 end
 
-function VirtualScheduler:after(seconds, fn)
+function VirtualScheduler:schedule_after(seconds, fn)
   self.sequence = self.sequence + 1
 
   local entry = { at = self.now + seconds, order = self.sequence, fn = fn }

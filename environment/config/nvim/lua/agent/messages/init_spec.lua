@@ -6,18 +6,18 @@ local function request(block)
   return vim.json.encode({ { kind = 'request', blocks = { block } } })
 end
 
-local function response(block, extra)
+local function encode_response(block, extra)
   return vim.json.encode({ vim.tbl_extend('force', { kind = 'response', blocks = { block } }, extra or {}) })
 end
 
-local function env()
+local function build_env()
   local n = 0
 
   return {
-    now = function()
+    get_time = function()
       return 946684800
     end,
-    next_id = function()
+    generate_id = function()
       n = n + 1
 
       return n
@@ -25,13 +25,13 @@ local function env()
   }
 end
 
-local function block_of(text)
-  local loaded = assert(messages.load_json(text, env()))
+local function load_block(text)
+  local loaded = assert(messages.load_json(text, build_env()))
 
   return messages.dump(loaded)[1].blocks[1]
 end
 
-local function capability(overrides)
+local function build_capability(overrides)
   return vim.tbl_extend('force', {
     block_kind = 'capability',
     source = { source_kind = 'user' },
@@ -62,7 +62,7 @@ describe('agent.messages envelope:', function()
   end)
 
   it('fills the response envelope defaults, including a zeroed usage', function()
-    local dumped = messages.dump(assert(messages.load_json('[{"kind":"response","blocks":[]}]'), env()))[1]
+    local dumped = messages.dump(assert(messages.load_json('[{"kind":"response","blocks":[]}]'), build_env()))[1]
 
     eq(0, dumped.usage.input_tokens)
     eq({}, vim.tbl_keys(dumped.usage.details))
@@ -73,7 +73,7 @@ describe('agent.messages envelope:', function()
   end)
 
   it('ignores and never dumps unknown usage keys, and keeps a cost as a plain number', function()
-    local text = response(
+    local text = encode_response(
       { block_kind = 'text', content = 'a' },
       { usage = { custom = 3, total_tokens = 9, request_tokens = 4, cost = 0.25, unmeasured_requests = 2 } }
     )
@@ -85,7 +85,10 @@ describe('agent.messages envelope:', function()
   end)
 
   it('does not know the old names for provider details and response id', function()
-    local text = response({ block_kind = 'text', content = 'a' }, { vendor_details = { a = 1 }, vendor_id = 'r' })
+    local text = encode_response(
+      { block_kind = 'text', content = 'a' },
+      { vendor_details = { a = 1 }, vendor_id = 'r' }
+    )
     local dumped = messages.dump(assert(messages.load_json(text)))[1]
 
     eq({ nil, nil }, { dumped.provider_details, dumped.provider_response_id })
@@ -93,7 +96,7 @@ describe('agent.messages envelope:', function()
   end)
 
   it('reports a bad envelope field and a bad block together, each at its own path', function()
-    local text = response({ block_kind = 'text', content = 1 }, { duration = 'soon' })
+    local text = encode_response({ block_kind = 'text', content = 1 }, { duration = 'soon' })
     local _, errors = messages.load_json(text)
 
     table.sort(errors, function(a, b)
@@ -111,7 +114,7 @@ describe('agent.messages envelope:', function()
       { block_kind = 'speech', speaker = 'user' },
       { block_kind = 'tool-search-return', content = { discovered_tools = {} } },
       { block_kind = 'capability-load-return', content = vim.empty_dict() },
-      capability(),
+      build_capability(),
       { block_kind = 'compaction' },
       { block_kind = 'instruction-baseline', instructions = {} },
       { block_kind = 'instruction-delta', id = vim.NIL, content = vim.NIL },
@@ -139,11 +142,11 @@ describe('agent.messages envelope:', function()
     end
 
     for _, block in ipairs(responses) do
-      assert.is_not_nil(messages.load_json(response(block)), block.block_kind)
+      assert.is_not_nil(messages.load_json(encode_response(block)), block.block_kind)
     end
 
     for _, block in ipairs({ requests[1], requests[3], requests[8] }) do
-      assert.is_nil(messages.load_json(response(block)), block.block_kind)
+      assert.is_nil(messages.load_json(encode_response(block)), block.block_kind)
     end
 
     for _, block in ipairs({ responses[1], responses[3], responses[11] }) do
@@ -153,7 +156,7 @@ describe('agent.messages envelope:', function()
 
   it('rejects an assistant speech block in a request and a user one in a response, at the message', function()
     eq({ { 0 } }, select(2, messages.load_json(request({ block_kind = 'speech', speaker = 'assistant' }))))
-    eq({ { 0 } }, select(2, messages.load_json(response({ block_kind = 'speech', speaker = 'user' }))))
+    eq({ { 0 } }, select(2, messages.load_json(encode_response({ block_kind = 'speech', speaker = 'user' }))))
     assert.is_not_nil(messages.load_json(request({ block_kind = 'speech', speaker = 'user' })))
   end)
 
@@ -166,7 +169,7 @@ describe('agent.messages envelope:', function()
     end
 
     assert.is_not_nil(messages.load_json(request({ block_kind = 'compaction', content = 'summary' })))
-    assert.is_not_nil(messages.load_json(response({ block_kind = 'compaction', provider_name = 'p' })))
+    assert.is_not_nil(messages.load_json(encode_response({ block_kind = 'compaction', provider_name = 'p' })))
   end)
 end)
 
@@ -176,16 +179,16 @@ describe('agent.messages scalars:', function()
       { block_kind = 'prompt', content = 'a', timestamp = '2026-12-06T10:00:00+05:30' },
       { block_kind = 'system-prompt', content = 'a', timestamp = '2026-12-06T10:00:00+05:30' },
       { block_kind = 'tool-return', tool_name = 't', content = 'a', timestamp = '2026-12-06T10:00:00+05:30' },
-      capability({ timestamp = '2026-12-06T10:00:00+05:30' }),
+      build_capability({ timestamp = '2026-12-06T10:00:00+05:30' }),
     }
 
     for _, block in ipairs(blocks) do
-      eq('2026-12-06T04:30:00Z', block_of(request(block)).timestamp)
+      eq('2026-12-06T04:30:00Z', load_block(request(block)).timestamp)
     end
 
     eq(
       '2026-12-06T10:00:00.500000Z',
-      block_of(request({ block_kind = 'prompt', content = 'a', timestamp = '2026-12-06T10:00:00.5Z' })).timestamp
+      load_block(request({ block_kind = 'prompt', content = 'a', timestamp = '2026-12-06T10:00:00.5Z' })).timestamp
     )
   end)
 
@@ -198,35 +201,37 @@ describe('agent.messages scalars:', function()
   end)
 
   it('takes durations as iso text only', function()
-    local function duration(value)
-      return messages.load_json(response({ block_kind = 'text', content = 'a' }, { duration = value }))
+    local function load_duration(value)
+      return messages.load_json(encode_response({ block_kind = 'text', content = 'a' }, { duration = value }))
     end
 
-    assert.is_not_nil(duration('PT1.5S'))
-    assert.is_nil(duration(1.5))
-    assert.is_nil(duration('00:00:01'))
+    assert.is_not_nil(load_duration('PT1.5S'))
+    assert.is_nil(load_duration(1.5))
+    assert.is_nil(load_duration('00:00:01'))
   end)
 
   it('takes no lax scalars', function()
-    local function usage(counter)
+    local function load_usage(counter)
       return messages.load_json(
-        response({ block_kind = 'text', content = 'a' }, { usage = { input_tokens = counter } })
+        encode_response({ block_kind = 'text', content = 'a' }, { usage = { input_tokens = counter } })
       )
     end
 
-    assert.is_not_nil(usage(3))
-    assert.is_nil(usage('3'))
-    assert.is_nil(usage(true))
-    assert.is_nil(usage(1.5))
+    assert.is_not_nil(load_usage(3))
+    assert.is_nil(load_usage('3'))
+    assert.is_nil(load_usage(true))
+    assert.is_nil(load_usage(1.5))
   end)
 
   it('takes binary data in either base64 alphabet and dumps the padded standard one', function()
-    local function audio(data)
-      return block_of(request({ block_kind = 'speech', speaker = 'user', audio = { data = data, media_type = 'a/b' } }))
+    local function load_audio(data)
+      return load_block(
+        request({ block_kind = 'speech', speaker = 'user', audio = { data = data, media_type = 'a/b' } })
+      )
     end
 
-    eq('aGVsbG8/Pg==', audio('aGVsbG8_Pg==').audio.data)
-    eq('aGVsbG8/Pg==', audio('aGVsbG8/Pg==').audio.data)
+    eq('aGVsbG8/Pg==', load_audio('aGVsbG8_Pg==').audio.data)
+    eq('aGVsbG8/Pg==', load_audio('aGVsbG8/Pg==').audio.data)
   end)
 end)
 
@@ -238,11 +243,11 @@ describe('agent.messages blocks:', function()
 
   it('does not accept a response block in a request or the reverse', function()
     assert.is_nil(messages.load_json(request({ block_kind = 'text', content = 'a' })))
-    assert.is_nil(messages.load_json(response({ block_kind = 'prompt', content = 'a' })))
+    assert.is_nil(messages.load_json(encode_response({ block_kind = 'prompt', content = 'a' })))
   end)
 
   it('dumps a prompt with its user source and a given timestamp', function()
-    local dumped = block_of(request({ block_kind = 'prompt', content = 'hi', timestamp = '2026-12-06T10:00:00Z' }))
+    local dumped = load_block(request({ block_kind = 'prompt', content = 'hi', timestamp = '2026-12-06T10:00:00Z' }))
 
     eq(
       { block_kind = 'prompt', content = 'hi', timestamp = '2026-12-06T10:00:00Z', source = { source_kind = 'user' } },
@@ -251,7 +256,7 @@ describe('agent.messages blocks:', function()
   end)
 
   it('accepts a prompt made of mixed content and rejects an item without a kind', function()
-    local dumped = block_of(request({ block_kind = 'prompt', content = { 'a', { kind = 'cache-point' } } }))
+    local dumped = load_block(request({ block_kind = 'prompt', content = { 'a', { kind = 'cache-point' } } }))
     local _, errors = messages.load_json(request({ block_kind = 'prompt', content = { 'a', { url = 'x' } } }))
 
     eq({ 'a', { kind = 'cache-point', ttl = '5m' } }, dumped.content)
@@ -265,7 +270,7 @@ describe('agent.messages blocks:', function()
   end)
 
   it('dumps a system prompt with its scope and nothing hidden', function()
-    local dumped = block_of(request({ block_kind = 'system-prompt', content = 's' }))
+    local dumped = load_block(request({ block_kind = 'system-prompt', content = 's' }))
 
     eq({ 'conversation', '2000-01-01T00:00:00Z' }, { dumped.scope, dumped.timestamp })
     assert.is_nil(dumped.dynamic_ref)
@@ -281,8 +286,8 @@ describe('agent.messages blocks:', function()
   end)
 
   it('dumps a tool return with generated id, no digests, and its content as given', function()
-    local structured = block_of(request({ block_kind = 'tool-return', tool_name = 't', content = { a = 1 } }))
-    local empty = block_of(request({ block_kind = 'tool-return', tool_name = 't', content = vim.NIL }))
+    local structured = load_block(request({ block_kind = 'tool-return', tool_name = 't', content = { a = 1 } }))
+    local empty = load_block(request({ block_kind = 'tool-return', tool_name = 't', content = vim.NIL }))
 
     eq('call_00000000000000000000000000000001', structured.tool_call_id)
     eq({ a = 1 }, structured.content)
@@ -311,7 +316,7 @@ describe('agent.messages blocks:', function()
 
   it('requires retry feedback to carry a retry, whose cause is a feedback cause', function()
     local dumped =
-      block_of(request({ block_kind = 'retry-feedback', content = 'again', retry = { cause = 'no_output' } }))
+      load_block(request({ block_kind = 'retry-feedback', content = 'again', retry = { cause = 'no_output' } }))
 
     eq({ cause = 'no_output' }, dumped.retry)
     assert.is_nil(messages.load_json(request({ block_kind = 'retry-feedback', content = 'again' })))
@@ -323,14 +328,15 @@ describe('agent.messages blocks:', function()
   it('accepts retry feedback content as a list of error details', function()
     local detail = { type = 'missing', loc = { 0, 'a' }, msg = 'm', input = vim.NIL }
     local dumped =
-      block_of(request({ block_kind = 'retry-feedback', content = { detail }, retry = { cause = 'model_retry' } }))
+      load_block(request({ block_kind = 'retry-feedback', content = { detail }, retry = { cause = 'model_retry' } }))
 
     eq({ detail }, dumped.content)
   end)
 
   it('keeps text citations, rejecting a source without a kind and an empty citation', function()
     local source = { kind = 'web', url = 'u' }
-    local ok = block_of(response({ block_kind = 'text', content = 'a', citations = { { sources = { source } } } }))
+    local ok =
+      load_block(encode_response({ block_kind = 'text', content = 'a', citations = { { sources = { source } } } }))
 
     eq({ 'u', {} }, { ok.citations[1].sources[1].url, ok.citations[1].sources[1].excerpts })
     eq(
@@ -338,23 +344,23 @@ describe('agent.messages blocks:', function()
       select(
         2,
         messages.load_json(
-          response({ block_kind = 'text', content = 'a', citations = { { sources = { { url = 'u' } } } } })
+          encode_response({ block_kind = 'text', content = 'a', citations = { { sources = { { url = 'u' } } } } })
         )
       )
     )
     assert.is_nil(
-      messages.load_json(response({ block_kind = 'text', content = 'a', citations = { { sources = {} } } }))
+      messages.load_json(encode_response({ block_kind = 'text', content = 'a', citations = { { sources = {} } } }))
     )
   end)
 
   it('dumps thinking with its signature', function()
-    eq('sig', block_of(response({ block_kind = 'thinking', content = 't', signature = 'sig' })).signature)
+    eq('sig', load_block(encode_response({ block_kind = 'thinking', content = 't', signature = 'sig' })).signature)
   end)
 
   it('dumps a tool call with a generated id when none is given, and string or object args', function()
-    local generated = block_of(response({ block_kind = 'tool-call', tool_name = 't' }))
-    local text_args = block_of(response({ block_kind = 'tool-call', tool_name = 't', args = '{"a":1}' }))
-    local object_args = block_of(response({ block_kind = 'tool-call', tool_name = 't', args = { a = false } }))
+    local generated = load_block(encode_response({ block_kind = 'tool-call', tool_name = 't' }))
+    local text_args = load_block(encode_response({ block_kind = 'tool-call', tool_name = 't', args = '{"a":1}' }))
+    local object_args = load_block(encode_response({ block_kind = 'tool-call', tool_name = 't', args = { a = false } }))
 
     eq('call_00000000000000000000000000000001', generated.tool_call_id)
     eq({ '{"a":1}', { a = false } }, { text_args.args, object_args.args })
@@ -362,21 +368,21 @@ describe('agent.messages blocks:', function()
   end)
 
   it('rejects tool call args that are neither text nor an object', function()
-    local _, errors = messages.load_json(response({ block_kind = 'tool-call', tool_name = 't', args = 3 }))
+    local _, errors = messages.load_json(encode_response({ block_kind = 'tool-call', tool_name = 't', args = 3 }))
 
     eq({ { 0, 'blocks', 0, 'args' } }, errors)
   end)
 
   it('keeps false and null values nested in provider details', function()
     local dumped =
-      block_of(response({ block_kind = 'text', content = 'a', provider_details = { b = false, c = vim.NIL } }))
+      load_block(encode_response({ block_kind = 'text', content = 'a', provider_details = { b = false, c = vim.NIL } }))
 
     eq({ b = false, c = vim.NIL }, dumped.provider_details)
   end)
 
   it('converts binary values nested in tool return content and keeps every other value as given', function()
     local binary = { kind = 'binary', data = 'aGk=', media_type = 'text/plain' }
-    local dumped = block_of(response({
+    local dumped = load_block(encode_response({
       block_kind = 'native-tool-return',
       tool_name = 't',
       content = { list = { binary, { kind = 'document-url', url = 'u' } }, [''] = 1 },
@@ -388,8 +394,8 @@ describe('agent.messages blocks:', function()
 end)
 
 describe('agent.messages structured content:', function()
-  local function item_of(content)
-    return block_of(request({ block_kind = 'prompt', content = { content } })).content[1]
+  local function load_content_item(content)
+    return load_block(request({ block_kind = 'prompt', content = { content } })).content[1]
   end
 
   it('renders object content as compact json with the keys sorted at every depth', function()
@@ -401,7 +407,7 @@ describe('agent.messages structured content:', function()
   end)
 
   it('renders object content as xml over sorted keys, with item elements for keys that are not names', function()
-    local item = item_of({
+    local item = load_content_item({
       kind = 'structured-content',
       format = 'xml',
       tag = 's',
@@ -415,7 +421,7 @@ describe('agent.messages structured content:', function()
   end)
 
   it('keeps given content and never dumps the format', function()
-    local item = item_of({ kind = 'structured-content', format = 'xml', value = 1, content = 'kept' })
+    local item = load_content_item({ kind = 'structured-content', format = 'xml', value = 1, content = 'kept' })
 
     eq('kept', item.content)
     assert.is_nil(item.format)
@@ -423,61 +429,63 @@ describe('agent.messages structured content:', function()
 end)
 
 describe('agent.messages capability data:', function()
-  local function dumped(overrides)
-    return block_of(request(capability(overrides)))
+  local function dump_capability(overrides)
+    return load_block(request(build_capability(overrides)))
   end
 
   it('generates the record id from the injected counter and the timestamp from the injected clock', function()
-    local block = dumped()
+    local block = dump_capability()
 
     eq({ 'rec_00000000000000000000000000000001', '2000-01-01T00:00:00Z' }, { block.record_id, block.timestamp })
   end)
 
   it('keeps an unknown kind payload in data and does not flatten extra keys', function()
-    local block = dumped({ extra_one = 1, data = { deep = vim.NIL, z = 2 } })
+    local block = dump_capability({ extra_one = 1, data = { deep = vim.NIL, z = 2 } })
 
     eq({ deep = vim.NIL, z = 2 }, block.data)
     assert.is_nil(block.extra_one)
   end)
 
   it('dumps data when it was given, empty or not, and leaves it out otherwise', function()
-    eq(vim.empty_dict(), dumped({ data = vim.empty_dict() }).data)
-    assert.is_nil(dumped().data)
+    eq(vim.empty_dict(), dump_capability({ data = vim.empty_dict() }).data)
+    assert.is_nil(dump_capability().data)
   end)
 
   it('takes the attributes from data', function()
     local rendering = { voice = 'data', tag = 'thing', attributes = { 'name' } }
 
-    eq('n', dumped({ rendering = rendering, data = { name = 'n' } }).data.name)
+    eq('n', dump_capability({ rendering = rendering, data = { name = 'n' } }).data.name)
   end)
 
   it('accepts attribute names the payload does not carry, with or without a payload', function()
     local rendering = { voice = 'data', tag = 'thing', attributes = { 'name', 'other' } }
 
-    assert.is_not_nil(messages.load_json(request(capability({ rendering = rendering, data = { name = 'n' } }))))
-    assert.is_not_nil(messages.load_json(request(capability({ rendering = rendering }))))
-    assert.is_not_nil(messages.load_json(request(capability({ rendering = rendering, data = { name = vim.NIL } }))))
-    assert.is_nil(messages.load_json(request(capability({ rendering = rendering, data = { name = true } }))))
-    assert.is_nil(messages.load_json(request(capability({ rendering = rendering, data = { name = 1.5 } }))))
+    assert.is_not_nil(messages.load_json(request(build_capability({ rendering = rendering, data = { name = 'n' } }))))
+    assert.is_not_nil(messages.load_json(request(build_capability({ rendering = rendering }))))
+    assert.is_not_nil(
+      messages.load_json(request(build_capability({ rendering = rendering, data = { name = vim.NIL } })))
+    )
+    assert.is_nil(messages.load_json(request(build_capability({ rendering = rendering, data = { name = true } }))))
+    assert.is_nil(messages.load_json(request(build_capability({ rendering = rendering, data = { name = 1.5 } }))))
   end)
 
   it('loads a block without a kind as an unknown kind named by the empty string', function()
-    local block = capability()
+    local block = build_capability()
 
     block.kind = nil
-    eq('', block_of(request(block)).kind)
+    eq('', load_block(request(block)).kind)
   end)
 
   it('accepts a tagged block with empty list content, with or without a payload', function()
-    assert.is_not_nil(messages.load_json(request(capability({ content = {} }))))
-    assert.is_not_nil(messages.load_json(request(capability({ content = {}, data = { k = 1 } }))))
+    assert.is_not_nil(messages.load_json(request(build_capability({ content = {} }))))
+    assert.is_not_nil(messages.load_json(request(build_capability({ content = {}, data = { k = 1 } }))))
   end)
 
   it('accepts a capability source whatever the block capability id is', function()
     local source = { source_kind = 'capability', capability_id = 'c', authority = 'user' }
 
-    assert.is_not_nil(messages.load_json(request(capability({ source = source, capability_id = 'c' }))))
-    assert.is_not_nil(messages.load_json(request(capability({ source = source }))))
-    assert.is_not_nil(messages.load_json(request(capability({ source = source, capability_id = 'd' }))))
+    assert.is_not_nil(messages.load_json(request(build_capability({ source = source, capability_id = 'c' }))))
+    assert.is_not_nil(messages.load_json(request(build_capability({ source = source }))))
+    assert.is_not_nil(messages.load_json(request(build_capability({ source = source, capability_id = 'd' }))))
   end)
 end)

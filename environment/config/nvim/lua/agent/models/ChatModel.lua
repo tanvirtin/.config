@@ -40,7 +40,7 @@ end
 
 function ChatModel:begin() end
 
-function ChatModel:url()
+function ChatModel:build_url()
   return (self.base_url:gsub('/+$', '')) .. '/chat/completions'
 end
 
@@ -62,7 +62,7 @@ function ChatModel:request_headers(conversation_id)
   return headers
 end
 
-function ChatModel:_failed(result, partial_response)
+function ChatModel:_detect_failure(result, partial_response)
   if (result.code and result.code ~= 0) or not result.status then
     local message = result.code and result.code ~= 0 and 'connection failed' or 'no response'
     if result.stderr and result.stderr ~= '' then message = result.stderr end
@@ -70,7 +70,7 @@ function ChatModel:_failed(result, partial_response)
   end
 
   if result.status >= 400 then
-    local failure = errors.provider({
+    local failure = errors.build_provider_error({
       kind = result.status == 429 and 'rate_limit' or 'http',
       status = result.status,
       body = (result.body or ''):sub(1, 2000),
@@ -88,7 +88,7 @@ end
 function ChatModel:request(messages, settings, options)
   settings = settings or {}
 
-  local body = self.protocol:body(messages, {
+  local body = self.protocol:build_body(messages, {
     model = self.model,
     tools = options and options.tools,
     settings = settings,
@@ -119,7 +119,7 @@ function ChatModel:request(messages, settings, options)
       content[kind] = entry
       publish(entry, constructor({ content = piece, provider_name = self.provider }, self.env))
     elseif stream then
-      stream:delta({ block_delta_kind = kind, content_delta = piece }, entry.index)
+      stream:apply_delta({ block_delta_kind = kind, content_delta = piece }, entry.index)
     else
       entry.fragments[#entry.fragments + 1] = piece
     end
@@ -148,7 +148,7 @@ function ChatModel:request(messages, settings, options)
     if entry.block then
       if not delta.arguments or delta.arguments == '' then return end
       if stream then
-        stream:delta({
+        stream:apply_delta({
           block_delta_kind = 'tool_call',
           args_delta = delta.arguments,
           tool_call_id = entry.block.tool_call_id,
@@ -166,14 +166,14 @@ function ChatModel:request(messages, settings, options)
   end
 
   local result = self.transport:stream({
-    url = self:url(),
+    url = self:build_url(),
     headers = self:request_headers(messages[#messages] and messages[#messages].conversation_id),
-    body = render.json(body),
+    body = render.format_json(body),
   }, function(payload)
-    local event = self.protocol:event(payload)
+    local event = self.protocol:decode_event(payload)
     if not event then return end
 
-    local delta = self.protocol:delta(event)
+    local delta = self.protocol:parse_delta(event)
     if delta.error ~= nil then return end
 
     if delta.usage then
@@ -203,7 +203,7 @@ function ChatModel:request(messages, settings, options)
       end
     end
   end
-  self:_failed(result, published_text and not stream and response or nil)
+  self:_detect_failure(result, published_text and not stream and response or nil)
 
   for _, entry in ipairs(calls) do
     if not entry.block then start_call(entry) end

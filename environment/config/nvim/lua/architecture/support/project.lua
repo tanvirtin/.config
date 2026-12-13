@@ -21,20 +21,21 @@ function project.load(path)
   }
 end
 
-function project.scan(root)
-  if cache[root] then return cache[root] end
+function project.scan(root, include_specs)
+  local key = include_specs and root .. ':including_specs' or root
+  if cache[key] then return cache[key] end
 
   local out = {}
 
   for _, path in ipairs(vim.fn.globpath(root, '**/*.lua', false, true)) do
-    if not path:match('_spec%.lua$') then out[#out + 1] = project.load(path) end
+    if include_specs or not path:match('_spec%.lua$') then out[#out + 1] = project.load(path) end
   end
 
   table.sort(out, function(a, b)
     return a.name < b.name
   end)
 
-  cache[root] = out
+  cache[key] = out
 
   return out
 end

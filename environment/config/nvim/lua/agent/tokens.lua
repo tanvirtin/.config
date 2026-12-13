@@ -7,7 +7,7 @@ local tokens = {}
 
 local OVERHEAD = 50
 
-function tokens.of_text(text)
+function tokens.count_text(text)
   if text == nil or text == '' then return 0 end
 
   local trimmed = text:match('^%s*(.-)%s*$')
@@ -20,73 +20,73 @@ function tokens.of_text(text)
   return runs + 1
 end
 
-function tokens.value_text(value)
+function tokens.format_value(value)
   if value == nil or value == vim.NIL then return '' end
 
   if type(value) == 'string' then return value end
 
-  return feedback.json(value)
+  return feedback.format_json(value)
 end
 
 function tokens.return_text(block)
   local value = block.content
-  local response = tokens.value_text(value)
+  local response = tokens.format_value(value)
 
   if block.outcome == 'failed' or block.outcome == 'retried' then
     local shown = response
 
     if block.outcome == 'retried' and value ~= nil and type(value) ~= 'string' then shown = value end
 
-    return '{"error":' .. feedback.json(shown) .. '}'
+    return '{"error":' .. feedback.format_json(shown) .. '}'
   end
 
   return response
 end
 
-function tokens.args_text(args)
+function tokens.format_args(args)
   if args == nil or args == '' then return '{}' end
 
-  if type(args) ~= 'string' then return render.json(args) end
+  if type(args) ~= 'string' then return render.format_json(args) end
 
   local value, detail = arguments.decode(args)
 
-  if detail then return render.json({ INVALID_JSON = args }) end
+  if detail then return render.format_json({ INVALID_JSON = args }) end
 
-  return render.json(value)
+  return render.format_json(value)
 end
 
 local REQUEST = {
   prompt = function(block)
-    if type(block.content) == 'string' then return tokens.of_text(block.content) end
+    if type(block.content) == 'string' then return tokens.count_text(block.content) end
 
     return 0
   end,
   ['system-prompt'] = function(block)
-    return tokens.of_text(block.content)
+    return tokens.count_text(block.content)
   end,
   ['tool-return'] = function(block)
-    return tokens.of_text(tokens.return_text(block))
+    return tokens.count_text(tokens.return_text(block))
   end,
   ['retry-feedback'] = function(block)
-    return tokens.of_text(feedback.text(block))
+    return tokens.count_text(feedback.format_text(block))
   end,
 }
 
 local function call_tokens(block)
-  return 1 + tokens.of_text(tokens.args_text(block.args))
+  return 1 + tokens.count_text(tokens.format_args(block.args))
 end
 
 local RESPONSE = {
   text = function(block)
-    return tokens.of_text(block.content)
+    return tokens.count_text(block.content)
   end,
   thinking = function(block)
-    return tokens.of_text(block.content)
+    return tokens.count_text(block.content)
   end,
   ['tool-call'] = call_tokens,
   ['native-tool-call'] = call_tokens,
   ['native-tool-return'] = function(block)
-    return tokens.of_text(tokens.return_text(block))
+    return tokens.count_text(tokens.return_text(block))
   end,
   file = function(block)
     return #block.content.data

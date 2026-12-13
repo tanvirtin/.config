@@ -2,7 +2,7 @@ local messages = require('agent.messages')
 
 local eq = assert.are.same
 
-local function block(value)
+local function load_block(value)
   local text = vim.json.encode({ { kind = 'request', blocks = { value } } })
 
   return messages.dump(assert(messages.load_json(text)))[1].blocks[1]
@@ -10,13 +10,13 @@ end
 
 describe('agent.messages.LoadCapabilityReturnBlock:', function()
   it('defaults the tool name to load_capability', function()
-    eq('load_capability', block({ block_kind = 'capability-load-return', content = vim.empty_dict() }).tool_name)
+    eq('load_capability', load_block({ block_kind = 'capability-load-return', content = vim.empty_dict() }).tool_name)
   end)
 
   it('dumps the confirmation message and omits absent instructions', function()
     eq(
       { message = 'loaded' },
-      block({ block_kind = 'capability-load-return', content = { message = 'loaded' } }).content
+      load_block({ block_kind = 'capability-load-return', content = { message = 'loaded' } }).content
     )
   end)
 

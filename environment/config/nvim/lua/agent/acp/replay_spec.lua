@@ -3,13 +3,13 @@ local replay = require('agent.acp.replay')
 
 local eq = assert.are.same
 
-local function history(doc)
+local function load_history(doc)
   return assert(messages.load_json(vim.json.encode(doc)))
 end
 
 describe('agent.acp.replay:', function()
   it('turns a conversation into the updates a client replays', function()
-    local updates = replay.updates(history({
+    local updates = replay.build_updates(load_history({
       { kind = 'request', blocks = { { block_kind = 'prompt', content = 'list files' } } },
       {
         kind = 'response',
@@ -38,7 +38,7 @@ describe('agent.acp.replay:', function()
   end)
 
   it('marks a failed tool return and skips blocks it cannot show', function()
-    local updates = replay.updates(history({
+    local updates = replay.build_updates(load_history({
       {
         kind = 'request',
         blocks = {
@@ -60,7 +60,7 @@ describe('agent.acp.replay:', function()
   end)
 
   it('has nothing to replay for an empty history', function()
-    eq({}, replay.updates(nil))
-    eq({}, replay.updates({}))
+    eq({}, replay.build_updates(nil))
+    eq({}, replay.build_updates({}))
   end)
 end)

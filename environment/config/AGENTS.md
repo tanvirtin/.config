@@ -5,6 +5,18 @@
 - Do not add explanatory comments. Code has to be self-explanatory. The
   architecture suite rejects prose comments; only Lua annotations (`---@`) and
   tool directives (`-- luacheck:`, `-- stylua:`) are allowed.
+- Name every named function and method as an action: start with a verb such as
+  `get`, `find`, `build`, or `validate` (`_find_image_output`, not `_image`).
+  Predicates (`is_ready`, `has_`) and metamethods are fine. The architecture
+  suite enforces this; `FUNCTION_NAME_EXCEPTIONS` is a shrink-only baseline, so
+  never add entries to it. Rename the function instead.
+
+- Start names of Lua functions and methods with an action, such as `find_image_output`,
+  `build_request`, or `is_ready`. Check the accepted actions in
+  `nvim/lua/architecture/support/rules.lua`.
+- Run `make architecture` from `environment/config/nvim` after changing Lua structure.
+  When renaming a grandfathered function, remove its entry from the naming allowlist
+  in the same change. Keep that list shrink-only.
 
 ## Commits and pull requests
 

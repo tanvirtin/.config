@@ -28,6 +28,14 @@ local CUT_OFF_OUTPUT = 'Model token limit (provider default) exceeded while gene
 
 local PAUSE = { ['__agent__'] = { deferred_pause = true } }
 
+---@enum agent.run.StateKind
+local STATE = {
+  MODEL_REQUEST = 'model_request',
+  MODEL_RESPONSE = 'model_response',
+  TOOL_ROUND = 'tool_round',
+  FINAL_OUTPUT = 'final_output',
+}
+
 ---@class agent.run.Run : core.Object
 ---@field agent agent.Agent
 ---@field env table
@@ -74,8 +82,8 @@ function Run:constructor(agent, options)
     timeout = options.timeout,
     step = 0,
     deferred_results = options.deferred_results,
-    run_id = options.run_id or ('run-' .. tostring(agent.env.next_id())),
-    conversation_id = options.conversation_id or ('conv-' .. tostring(agent.env.next_id())),
+    run_id = options.run_id or ('run-' .. tostring(agent.env.generate_id())),
+    conversation_id = options.conversation_id or ('conv-' .. tostring(agent.env.generate_id())),
     output_retries_used = 0,
   }
 end
@@ -86,73 +94,7 @@ function Run:emit(kind, event)
   self.on_event(event)
 end
 
-function Run:_within_deadline()
-  local parent = deadline.current()
-  if self.timeout == nil and not (parent and parent.at) then
-    local ok, output = deadline.call(parent or {}, self._main, self)
-    if not ok then error(output, 0) end
-    return output
-  end
-
-  local scheduler = parent and parent.scheduler or self.agent.scheduler
-  local now = scheduler:time()
-  local remaining = parent and parent.at and (parent.at - now) or math.huge
-  local timeout = self.timeout or math.huge
-  if math.min(timeout, remaining) <= 0 then errors.raise('RunTimedOut', 'The agent run timed out.') end
-  if timeout >= remaining then return self:_main() end
-
-  local scope = { scheduler = scheduler, at = now + timeout }
-  local expired = false
-  local ok, output = suspend.wait(function(done)
-    local task
-    local cancel = scheduler:after(timeout, function()
-      expired = true
-      task:close()
-    end)
-    task = async.task(function()
-      return deadline.call(scope, self._main, self)
-    end)
-    task:on_complete(function(err, succeeded, result)
-      if err then
-        done(false, err)
-      else
-        done(succeeded, result)
-      end
-    end)
-
-    return {
-      close = function(_, closed)
-        cancel()
-        task:close(closed)
-      end,
-    }
-  end)
-
-  if expired then errors.raise('RunTimedOut', 'The agent run timed out.') end
-  if not ok then error(output, 0) end
-  return output
-end
-
-function Run:execute()
-  local ok, output = pcall(self._within_deadline, self)
-
-  if ok then return { messages = self.messages, output = output, usage = self.usage:snapshot() } end
-
-  if not errors.is(output) then error(output, 0) end
-  if output.type == 'RunTimedOut' and deadline.current() then error(output, 0) end
-
-  return {
-    messages = self.messages,
-    error = {
-      type = output.type,
-      message = output.message:match('^[^\n]*'),
-      failed_attempts = output.failed_attempts,
-    },
-    usage = output.type == 'RunTimedOut' and self.usage:snapshot() or nil,
-  }
-end
-
-function Run:record_interrupted(parts)
+function Run:append_interrupted_request(parts)
   local request = ModelRequest({
     blocks = parts,
     run_id = self.run_id,
@@ -165,21 +107,22 @@ function Run:record_interrupted(parts)
 end
 
 function Run:check_incomplete_call(call)
-  local last = self.messages[#self.messages]
-  local block = last and last.kind == 'response' and last.blocks[#last.blocks]
+  local last_response = self.messages[#self.messages]
+  if not last_response or last_response.kind ~= 'response' or last_response.finish_reason ~= 'length' then return end
 
-  if not block or last.finish_reason ~= 'length' or block.block_kind ~= 'tool-call' then return end
+  local block = last_response.blocks[#last_response.blocks]
+  if not block or block.block_kind ~= 'tool-call' then return end
 
   if call and call.tool_call_id ~= block.tool_call_id then return end
 
   local args = block.args
 
-  if args and args ~= '' and not arguments.syntax_error(args) then return end
+  if args and args ~= '' and not arguments.find_syntax_error(args) then return end
 
   errors.raise('ToolCallTruncated', CUT_OFF)
 end
 
-function Run:_new_request()
+function Run:_build_prompt_request()
   local blocks = {}
   local agent = self.agent
 
@@ -195,13 +138,13 @@ function Run:_new_request()
   return ModelRequest({ blocks = blocks }, self.env)
 end
 
-function Run:_last_response_index()
+function Run:_find_last_response_index()
   for index = #self.messages, 1, -1 do
     if self.messages[index].kind == 'response' then return index end
   end
 end
 
-function Run:_tool_calls(response)
+function Run:_collect_tool_calls(response)
   local calls = {}
 
   for _, block in ipairs(response.blocks) do
@@ -211,7 +154,7 @@ function Run:_tool_calls(response)
   return calls
 end
 
-function Run:_answered_ids(index)
+function Run:_collect_answered_tool_call_ids(index)
   local answered = {}
 
   for position = index + 1, #self.messages do
@@ -223,29 +166,27 @@ function Run:_answered_ids(index)
   return answered
 end
 
-function Run:_resolution(kind, value)
-  if kind == 'approval' then
-    if value == true then return { approved = true } end
+function Run:_parse_tool_approval(value)
+  if value == true then return { approved = true } end
+  if value == false then return { denied = 'The tool call was denied.' } end
+  if value.deny ~= nil then return { denied = value.deny } end
+  if value.approve ~= nil then return { approved = true, override_args = value.approve.override_args } end
 
-    if value == false then return { denied = 'The tool call was denied.' } end
+  errors.raise('UserError', 'Invalid approval result: expected a boolean, an approval or a denial')
+end
 
-    if value.deny ~= nil then return { denied = value.deny } end
-
-    if value.approve ~= nil then return { approved = true, override_args = value.approve.override_args } end
-
-    errors.raise('UserError', 'Invalid approval result: expected a boolean, an approval or a denial')
+function Run:_parse_external_tool_result(value)
+  if type(value) == 'table' then
+    if value.retry ~= nil then return { retry = value.retry } end
+    if value.fail ~= nil then return { fail = value.fail } end
   end
-
-  if type(value) == 'table' and value.retry ~= nil then return { retry = value.retry } end
-
-  if type(value) == 'table' and value.fail ~= nil then return { fail = value.fail } end
 
   return { value = value }
 end
 
-function Run:_resume(index)
+function Run:_resolve_deferred_tool_results(index)
   local response = self.messages[index]
-  local calls = self:_tool_calls(response)
+  local calls = self:_collect_tool_calls(response)
 
   if #calls == 0 then
     errors.raise(
@@ -255,14 +196,14 @@ function Run:_resume(index)
   end
 
   local given = self.deferred_results
-  local resolutions, answered = {}, self:_answered_ids(index)
+  local resolutions, answered = {}, self:_collect_answered_tool_call_ids(index)
 
   for id, value in pairs(given.approvals or {}) do
-    resolutions[id] = self:_resolution('approval', value)
+    resolutions[id] = self:_parse_tool_approval(value)
   end
 
   for id, value in pairs(given.calls or {}) do
-    resolutions[id] = self:_resolution('call', value)
+    resolutions[id] = self:_parse_external_tool_result(value)
   end
 
   for id in pairs(answered) do
@@ -274,16 +215,11 @@ function Run:_resume(index)
     end
   end
 
-  local wanted = {}
-
   for _, call in ipairs(calls) do
-    local kind = self.manager:kind_of(call.tool_name)
+    local id = call.tool_call_id
+    local requires_result = self.manager:get_tool_kind(call.tool_name) ~= 'output' and not answered[id]
 
-    if kind ~= 'output' and not answered[call.tool_call_id] then wanted[#wanted + 1] = call.tool_call_id end
-  end
-
-  for _, id in ipairs(wanted) do
-    if not resolutions[id] then
+    if requires_result and not resolutions[id] then
       errors.raise('UserError', 'Tool call results need to be provided for all deferred tool calls.')
     end
   end
@@ -291,7 +227,7 @@ function Run:_resume(index)
   return { response = response, calls = calls, resolutions = resolutions, answered = answered }
 end
 
-function Run:_pause_answered(index)
+function Run:_find_answered_calls_in_paused_round(index)
   if index == #self.messages then return nil end
 
   for position = index + 1, #self.messages do
@@ -301,47 +237,55 @@ function Run:_pause_answered(index)
     if not (namespace and namespace.deferred_pause == true) then return nil end
   end
 
-  local answered = self:_answered_ids(index)
-  local pending = false
+  local answered = self:_collect_answered_tool_call_ids(index)
 
-  for _, call in ipairs(self:_tool_calls(self.messages[index])) do
-    pending = pending or not answered[call.tool_call_id]
+  for _, call in ipairs(self:_collect_tool_calls(self.messages[index])) do
+    if not answered[call.tool_call_id] then return answered end
   end
-
-  return pending and answered or nil
 end
 
-function Run:_first_node()
+function Run:_resume_deferred_tools()
+  local index = self:_find_last_response_index()
+
+  if not index then
+    errors.raise(
+      'UserError',
+      'Tool call results were provided, but the message history does not contain a `ModelResponse`.'
+    )
+  end
+
+  local resolved = self:_resolve_deferred_tool_results(index)
+
+  return {
+    kind = STATE.TOOL_ROUND,
+    calls = resolved.calls,
+    response = resolved.response,
+    options = resolved,
+    prompt = self.prompt,
+  }
+end
+
+function Run:_continue_from_history()
   local last = self.messages[#self.messages]
-  local index = self:_last_response_index()
+  local index = self:_find_last_response_index()
+  local answered = index and self:_find_answered_calls_in_paused_round(index)
 
-  if self.deferred_results ~= nil then
-    if not index then
-      errors.raise(
-        'UserError',
-        'Tool call results were provided, but the message history does not contain a `ModelResponse`.'
-      )
-    end
+  if answered then
+    local response = self.messages[index]
 
-    local resume = self:_resume(index)
-
-    return { tools = resume.calls, response = resume.response, options = resume, prompt = self.prompt }
+    return {
+      kind = STATE.TOOL_ROUND,
+      calls = self:_collect_tool_calls(response),
+      response = response,
+      options = { answered = answered },
+    }
   end
 
-  if index and self.prompt == nil then
-    local answered = self:_pause_answered(index)
-
-    if answered then
-      local response = self.messages[index]
-
-      return { tools = self:_tool_calls(response), response = response, options = { answered = answered } }
-    end
-  end
-
-  if last and last.kind == 'request' and self.prompt == nil then
+  if last and last.kind == 'request' then
     table.remove(self.messages)
 
     return {
+      kind = STATE.MODEL_REQUEST,
       request = ModelRequest({
         blocks = last.blocks,
         run_id = last.run_id,
@@ -351,76 +295,10 @@ function Run:_first_node()
     }
   end
 
-  if last and last.kind == 'response' and self.prompt == nil then return { response = last } end
-
-  return { request = self:_new_request() }
+  if last and last.kind == 'response' then return { kind = STATE.MODEL_RESPONSE, response = last } end
 end
 
-function Run:_main()
-  local node = self:_first_node()
-
-  while true do
-    if node.request then
-      node = { response = self:_send(node.request) }
-    elseif node.tools then
-      node = self:_tool_node(node.response, node.tools, node.options, node.prompt)
-    elseif node.response then
-      node = self:_handle(node.response)
-    else
-      return node.final
-    end
-  end
-end
-
-function Run:_send(request)
-  local agent = self.agent
-
-  request.timestamp = types.now(self.env)
-  request.run_id = request.run_id or self.run_id
-  request.conversation_id = request.conversation_id or self.conversation_id
-  self.messages[#self.messages + 1] = request
-  self.manager:advance()
-  request.instructions = agent.instructions
-  self.limits:check_before_request(self.usage)
-  agent.model:begin()
-
-  local sent = { unpack(self.messages) }
-  local options = { tools = agent:declarations() }
-
-  self.step = self.step + 1
-  if not self.on_event then
-    local ok, response = pcall(agent.model.request, agent.model, sent, agent.settings, options)
-    if ok then return self:_accept(response) end
-
-    local partial = errors.is_provider(response) and response.partial_response
-    if partial then
-      partial.run_id = self.run_id
-      partial.conversation_id = self.conversation_id
-      partial.state = 'interrupted'
-      self.messages[#self.messages + 1] = partial
-    end
-    error(response, 0)
-  end
-
-  local stream = Stream(self)
-  options.stream = stream
-  local ok, response = pcall(agent.model.request, agent.model, sent, agent.settings, options)
-  if not ok then
-    stream.response.state = 'interrupted'
-    self.messages[#self.messages + 1] = stream.response
-    error(response, 0)
-  end
-  if response ~= stream.response then
-    stream.response.usage = response.usage
-    for _, block in ipairs(response.blocks) do
-      stream:start(block)
-    end
-  end
-  stream:finish()
-  return self:_accept(response)
-end
-
-function Run:_accept(response)
+function Run:_accept_model_response(response)
   response.run_id = response.run_id or self.run_id
   response.conversation_id = response.conversation_id or self.conversation_id
   response.timestamp = response.timestamp or types.now(self.env)
@@ -445,7 +323,61 @@ function Run:_accept(response)
   return response
 end
 
-function Run:_actionable(response)
+function Run:_send_model_request(request)
+  local agent = self.agent
+
+  request.timestamp = types.now(self.env)
+  request.run_id = request.run_id or self.run_id
+  request.conversation_id = request.conversation_id or self.conversation_id
+  self.messages[#self.messages + 1] = request
+  self.manager:advance()
+  request.instructions = agent.instructions
+  self.limits:check_before_request(self.usage)
+  agent.model:begin()
+
+  local history = { unpack(self.messages) }
+  local tools = agent:collect_declarations()
+  self.step = self.step + 1
+
+  local stream = self.on_event and Stream(self) or nil
+  local ok, response = pcall(agent.model.request, agent.model, history, agent.settings, {
+    tools = tools,
+    stream = stream,
+  })
+
+  if not ok then
+    local partial
+    if stream then
+      partial = stream.response
+    elseif errors.is_provider(response) then
+      partial = response.partial_response
+      if partial then
+        partial.run_id = self.run_id
+        partial.conversation_id = self.conversation_id
+      end
+    end
+
+    if partial then
+      partial.state = 'interrupted'
+      self.messages[#self.messages + 1] = partial
+    end
+    error(response, 0)
+  end
+
+  if stream then
+    if response ~= stream.response then
+      stream.response.usage = response.usage
+      for _, block in ipairs(response.blocks) do
+        stream:start(block)
+      end
+    end
+    stream:finish()
+  end
+
+  return self:_accept_model_response(response)
+end
+
+function Run:_has_actionable_content(response)
   for _, block in ipairs(response.blocks) do
     if block.block_kind ~= 'thinking' and not (block.block_kind == 'text' and block.content == '') then return true end
   end
@@ -453,12 +385,12 @@ function Run:_actionable(response)
   return false
 end
 
-function Run:_gather(response)
-  local text, calls, files = '', {}, {}
+function Run:_collect_response_parts(response)
+  local text, calls, files = {}, {}, {}
 
   for _, block in ipairs(response.blocks) do
     if block.block_kind == 'text' then
-      text = text .. block.content
+      text[#text + 1] = block.content
     elseif block.block_kind == 'tool-call' then
       calls[#calls + 1] = block
     elseif block.block_kind == 'file' then
@@ -466,7 +398,7 @@ function Run:_gather(response)
     end
   end
 
-  return text, calls, files
+  return { text = table.concat(text), calls = calls, files = files }
 end
 
 function Run:apply_validators(output)
@@ -481,7 +413,7 @@ function Run:apply_validators(output)
   return output
 end
 
-function Run:_retry(content, cause)
+function Run:_request_output_retry(content, cause)
   local budget = self.agent.retries.output
 
   self.output_retries_used = self.output_retries_used + 1
@@ -501,20 +433,22 @@ function Run:_retry(content, cause)
     { response = self.messages[#self.messages], reason = block, run_step = self.step, attempt = 1 }
   )
   if exceeded then errors.raise('ModelMisbehavior', string.format('Exceeded maximum output retries (%d)', budget)) end
-  return { request = ModelRequest({ blocks = { block } }, self.env) }
+  return { kind = STATE.MODEL_REQUEST, request = ModelRequest({ blocks = { block } }, self.env) }
 end
 
-function Run:_validated(output)
+function Run:_validate_final_output(output)
   local ok, result = pcall(self.apply_validators, self, output)
 
-  if ok then return { final = result } end
+  if ok then return { kind = STATE.FINAL_OUTPUT, output = result } end
 
-  if errors.is(result) and result.type == 'ModelRetry' then return self:_retry(result.message, 'model_retry') end
+  if errors.is(result) and result.type == 'ModelRetry' then
+    return self:_request_output_retry(result.message, 'model_retry')
+  end
 
   error(result, 0)
 end
 
-function Run:_structured_text(response, text)
+function Run:_validate_structured_text(response, text)
   local processor = self.agent.output.text
   local instance, details = processor:validate(text)
 
@@ -525,13 +459,13 @@ function Run:_structured_text(response, text)
       end
     end
 
-    return nil, self:_retry(details, 'validation_error')
+    return nil, self:_request_output_retry(details, 'validation_error')
   end
 
   return processor:execute(instance), nil
 end
 
-function Run:_image(files)
+function Run:_find_image_output(files)
   for _, file in ipairs(files) do
     if file.media_type:match('^image/') then
       return { kind = 'image', media_type = file.media_type, data = vim.base64.encode(file.data) }
@@ -539,31 +473,31 @@ function Run:_image(files)
   end
 end
 
-function Run:_non_tool(response, text, files)
+function Run:_finish_response_without_tools(response, text, files)
   local schema = self.agent.output
 
   if schema.allows_image then
-    local image = self:_image(files)
+    local image = self:_find_image_output(files)
 
-    if image then return self:_validated(image) end
+    if image then return self:_validate_final_output(image) end
   end
 
   if schema.text and text ~= '' then
     if schema:is_structured_text() then
-      local output, retry = self:_structured_text(response, text)
+      local output, retry = self:_validate_structured_text(response, text)
 
       if retry then return retry end
 
-      return self:_validated(output)
+      return self:_validate_final_output(output)
     end
 
-    return self:_validated(schema.text:process(text))
+    return self:_validate_final_output(schema.text:process(text))
   end
 
-  return self:_retry(schema:no_output_text(self.manager:has_tools()), 'no_output')
+  return self:_request_output_retry(schema:describe_missing_output(self.manager:has_tools()), 'no_output')
 end
 
-function Run:_try_output(output)
+function Run:_validate_early_output(output)
   local ok, result = pcall(self.apply_validators, self, output)
 
   if ok then return { output = result } end
@@ -573,52 +507,23 @@ function Run:_try_output(output)
   error(result, 0)
 end
 
-function Run:_response_output(text, files)
+function Run:_find_early_output_candidate(text, files)
   local schema = self.agent.output
 
   if schema.allows_image then
-    local image = self:_image(files)
+    local image = self:_find_image_output(files)
 
-    if image then return self:_try_output(image) end
+    if image then return self:_validate_early_output(image) end
   end
 
   if schema:is_structured_text() and text ~= '' then
     local instance = schema.text:validate(text)
 
-    if instance then return self:_try_output(schema.text:execute(instance)) end
+    if instance then return self:_validate_early_output(schema.text:execute(instance)) end
   end
 end
 
-function Run:_tool_node(response, calls, options, prompt)
-  options = options or {}
-
-  if self.agent.end_strategy == 'early' and not options.resolutions and not options.final then
-    local text, _, files = self:_gather(response)
-    local plain = true
-
-    for _, call in ipairs(calls) do
-      local kind = self.manager:kind_of(call.tool_name)
-
-      plain = plain and (kind == 'function' or kind == 'unknown')
-    end
-
-    if plain then options.final = self:_response_output(text, files) end
-  end
-
-  local result = ToolRound(self, calls, options):execute()
-
-  if result.final then return self:_conclude(result.final, result.parts) end
-
-  local blocks = result.parts
-
-  if prompt ~= nil then
-    blocks[#blocks + 1] = PromptBlock({ content = prompt, timestamp = types.now(self.env) }, self.env)
-  end
-
-  return { request = ModelRequest({ blocks = blocks }, self.env) }
-end
-
-function Run:_conclude(final, parts)
+function Run:_finish_tool_round(final, parts)
   if #parts > 0 then
     local request = ModelRequest({
       blocks = parts,
@@ -631,25 +536,154 @@ function Run:_conclude(final, parts)
     self.messages[#self.messages + 1] = request
   end
 
-  return { final = final.output }
+  return { kind = STATE.FINAL_OUTPUT, output = final.output }
 end
 
-function Run:_handle(response)
+function Run:_run_tools(response, calls, options, prompt)
+  options = options or {}
+
+  if self.agent.end_strategy == 'early' and not options.resolutions and not options.final then
+    local only_function_calls = true
+
+    for _, call in ipairs(calls) do
+      local kind = self.manager:get_tool_kind(call.tool_name)
+      if kind ~= 'function' and kind ~= 'unknown' then
+        only_function_calls = false
+        break
+      end
+    end
+
+    if only_function_calls then
+      local parts = self:_collect_response_parts(response)
+      options.final = self:_find_early_output_candidate(parts.text, parts.files)
+    end
+  end
+
+  local result = ToolRound(self, calls, options):execute()
+
+  if result.final then return self:_finish_tool_round(result.final, result.parts) end
+
+  local blocks = result.parts
+
+  if prompt ~= nil then
+    blocks[#blocks + 1] = PromptBlock({ content = prompt, timestamp = types.now(self.env) }, self.env)
+  end
+
+  return { kind = STATE.MODEL_REQUEST, request = ModelRequest({ blocks = blocks }, self.env) }
+end
+
+function Run:_process_model_response(response)
   local schema = self.agent.output
 
-  if not self:_actionable(response) then
+  if not self:_has_actionable_content(response) then
     if response.finish_reason == 'length' then errors.raise('OutputTruncated', TRUNCATED) end
 
     if response.finish_reason == 'content_filter' then errors.raise('ContentFiltered', 'Content filter triggered.') end
 
-    if schema.allows_none then return self:_validated({ kind = 'none' }) end
+    if schema.allows_none then return self:_validate_final_output({ kind = 'none' }) end
   end
 
-  local text, calls, files = self:_gather(response)
+  local parts = self:_collect_response_parts(response)
 
-  if #calls > 0 then return self:_tool_node(response, calls, nil, nil) end
+  if #parts.calls > 0 then return self:_run_tools(response, parts.calls) end
 
-  return self:_non_tool(response, text, files)
+  return self:_finish_response_without_tools(response, parts.text, parts.files)
+end
+
+function Run:_run_loop()
+  local state
+
+  if self.deferred_results ~= nil then
+    state = self:_resume_deferred_tools()
+  elseif self.prompt == nil then
+    state = self:_continue_from_history()
+  end
+
+  state = state or { kind = STATE.MODEL_REQUEST, request = self:_build_prompt_request() }
+
+  while true do
+    if state.kind == STATE.MODEL_REQUEST then
+      state = { kind = STATE.MODEL_RESPONSE, response = self:_send_model_request(state.request) }
+    elseif state.kind == STATE.MODEL_RESPONSE then
+      state = self:_process_model_response(state.response)
+    elseif state.kind == STATE.TOOL_ROUND then
+      state = self:_run_tools(state.response, state.calls, state.options, state.prompt)
+    elseif state.kind == STATE.FINAL_OUTPUT then
+      return state.output
+    else
+      error('unknown run state: ' .. tostring(state.kind), 0)
+    end
+  end
+end
+
+function Run:_run_with_timeout(scheduler, timeout, expires_at)
+  local scope = { scheduler = scheduler, at = expires_at }
+  local expired = false
+  local ok, output = suspend.wait(function(done)
+    local task
+    local cancel = scheduler:schedule_after(timeout, function()
+      expired = true
+      task:close()
+    end)
+    task = async.task(function()
+      return deadline.call(scope, self._run_loop, self)
+    end)
+    task:on_complete(function(err, succeeded, result)
+      if err then
+        done(false, err)
+      else
+        done(succeeded, result)
+      end
+    end)
+
+    return {
+      close = function(_, closed)
+        cancel()
+        task:close(closed)
+      end,
+    }
+  end)
+
+  if expired then errors.raise('RunTimedOut', 'The agent run timed out.') end
+  if not ok then error(output, 0) end
+  return output
+end
+
+function Run:_run_with_deadline()
+  local parent = deadline.get_current()
+  if self.timeout == nil and not (parent and parent.at) then
+    local ok, output = deadline.call(parent or {}, self._run_loop, self)
+    if not ok then error(output, 0) end
+    return output
+  end
+
+  local scheduler = parent and parent.scheduler or self.agent.scheduler
+  local now = scheduler:get_time()
+  local remaining = parent and parent.at and (parent.at - now) or math.huge
+  local timeout = self.timeout or math.huge
+  if math.min(timeout, remaining) <= 0 then errors.raise('RunTimedOut', 'The agent run timed out.') end
+  if timeout >= remaining then return self:_run_loop() end
+
+  return self:_run_with_timeout(scheduler, timeout, now + timeout)
+end
+
+function Run:execute()
+  local ok, output = pcall(self._run_with_deadline, self)
+
+  if ok then return { messages = self.messages, output = output, usage = self.usage:snapshot() } end
+
+  if not errors.is(output) then error(output, 0) end
+  if output.type == 'RunTimedOut' and deadline.get_current() then error(output, 0) end
+
+  return {
+    messages = self.messages,
+    error = {
+      type = output.type,
+      message = output.message:match('^[^\n]*'),
+      failed_attempts = output.failed_attempts,
+    },
+    usage = output.type == 'RunTimedOut' and self.usage:snapshot() or nil,
+  }
 end
 
 return Run

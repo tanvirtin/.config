@@ -16,7 +16,7 @@ function Tin.spawn(_, _, options)
     end,
     system_prompt = agent_tools.SYSTEM,
     model = options.model or function()
-      return providers.model({})
+      return providers.build_model({})
     end,
     send = function(message)
       Timer.schedule(function()

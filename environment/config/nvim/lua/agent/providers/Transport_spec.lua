@@ -9,7 +9,7 @@ describe('providers.Transport:', function()
   local transport = Transport()
 
   it('writes a curl config with the body, headers and dump path', function()
-    local text = transport:config({
+    local text = transport:build_config({
       url = 'https://example.com/v1',
       body = '{}',
       headers = { Authorization = 'Bearer k', ['Content-Type'] = 'application/json' },
@@ -23,14 +23,14 @@ describe('providers.Transport:', function()
   end)
 
   it('leaves curl in GET mode for a bodyless request', function()
-    local config = transport:config({ url = 'http://localhost:1234/v1/models' }, '/tmp/body', '/tmp/headers')
+    local config = transport:build_config({ url = 'http://localhost:1234/v1/models' }, '/tmp/body', '/tmp/headers')
 
     assert.truthy(config:find('url = "http://localhost:1234/v1/models"', 1, true))
     eq(nil, config:find('data-binary', 1, true))
   end)
 
   it('takes retry headers from the final HTTP response', function()
-    local headers = transport:headers({
+    local headers = transport:parse_headers({
       'HTTP/1.1 100 Continue',
       'Retry-After: 5',
       'HTTP/2 429',
@@ -42,13 +42,13 @@ describe('providers.Transport:', function()
   end)
 
   it('reads the status of the last response', function()
-    eq(200, transport:status({ 'HTTP/1.1 100 Continue', 'HTTP/2 200' }))
-    eq(401, transport:status({ 'HTTP/1.1 401 Unauthorized' }))
-    eq(nil, transport:status(nil))
+    eq(200, transport:parse_status({ 'HTTP/1.1 100 Continue', 'HTTP/2 200' }))
+    eq(401, transport:parse_status({ 'HTTP/1.1 401 Unauthorized' }))
+    eq(nil, transport:parse_status(nil))
   end)
 
   it('splits a stream into lines and keeps the remainder', function()
-    local rest, lines = transport:chunks('', 'data: one\r\ndata: two\npartial')
+    local rest, lines = transport:split_lines('', 'data: one\r\ndata: two\npartial')
 
     eq('partial', rest)
     eq({ 'data: one', 'data: two' }, lines)
@@ -77,9 +77,9 @@ describe('providers.Transport:', function()
   end)
 
   it('reads only data payloads', function()
-    eq('{"a":1}', transport:data('data: {"a":1}'))
-    eq(nil, transport:data('data: [DONE]'))
-    eq(nil, transport:data('data: '))
-    eq(nil, transport:data(': keepalive'))
+    eq('{"a":1}', transport:parse_data('data: {"a":1}'))
+    eq(nil, transport:parse_data('data: [DONE]'))
+    eq(nil, transport:parse_data('data: '))
+    eq(nil, transport:parse_data(': keepalive'))
   end)
 end)

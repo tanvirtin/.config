@@ -29,7 +29,7 @@ function agent_tools.build(options)
 
           return value
         end,
-        declaration = Declaration.from_fields({
+        declaration = Declaration.build({
           name = entry.name,
           description = entry.summary,
           params = entry.params,
@@ -45,7 +45,7 @@ function agent_tools.lua()
   local tool = assert(agent_tools.build({ names = { 'lua' } })[1])
 
   tool.declined = 'Lua script declined'
-  tool.permission = function(args)
+  tool.build_permission_request = function(args)
     if type(args.code) ~= 'string' or args.code == '' then return nil, 'Lua code is required' end
 
     return {

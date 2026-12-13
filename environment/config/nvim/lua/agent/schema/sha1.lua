@@ -35,7 +35,7 @@ local function expand(block)
   return words
 end
 
-local function round(index, b, c, d)
+local function calculate_round(index, b, c, d)
   if index < 20 then return bor(band(b, c), band(bnot(b), d)), 0x5A827999 end
   if index < 40 then return bxor(b, c, d), 0x6ED9EBA1 end
   if index < 60 then return bor(band(b, c), band(b, d), band(c, d)), 0x8F1BBCDC end
@@ -43,7 +43,7 @@ local function round(index, b, c, d)
   return bxor(b, c, d), 0xCA62C1D6
 end
 
-function sha1.hex(message)
+function sha1.hash(message)
   local padded = pad(message)
   local h0, h1, h2, h3, h4 = 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0
 
@@ -52,7 +52,7 @@ function sha1.hex(message)
     local a, b, c, d, e = h0, h1, h2, h3, h4
 
     for index = 0, 79 do
-      local mixed, constant = round(index, b, c, d)
+      local mixed, constant = calculate_round(index, b, c, d)
       local temp = rol(a, 5) + mixed + e + constant + words[index]
 
       a, b, c, d, e = temp, a, rol(b, 30), c, d

@@ -39,7 +39,7 @@ local Model = Object:extend()
 
 Model.fields = {}
 
-function Model:_lineage()
+function Model:_collect_lineage()
   local chain, class = {}, self
 
   while class do
@@ -89,7 +89,7 @@ end
 function Model:_compile()
   local specs = {}
 
-  for _, ancestor in ipairs(self:_lineage()) do
+  for _, ancestor in ipairs(self:_collect_lineage()) do
     for name, spec in pairs(rawget(ancestor, 'fields') or {}) do
       specs[name] = spec or nil
     end
@@ -120,18 +120,18 @@ function Model:_compile()
 end
 
 ---@return agent.schema.Layout
-function Model:layout()
+function Model:get_layout()
   return rawget(self, 'compiled') or self:_compile()
 end
 
-local function default_of(field, env)
+local function resolve_default(field, env)
   if field.default_factory then return field.default_factory(env or default_env) end
 
   return field.default
 end
 
 function Model:constructor(values, env)
-  local fields = self:layout().fields
+  local fields = self:get_layout().fields
   local instance = {}
 
   for index = 1, #fields do
@@ -139,7 +139,7 @@ function Model:constructor(values, env)
     local name = field.name
     local value = values and values[name]
 
-    if value == nil then value = default_of(field, env) end
+    if value == nil then value = resolve_default(field, env) end
 
     instance[name] = value
   end
@@ -154,7 +154,7 @@ function Model:load(doc, path, errs)
     return false
   end
 
-  local layout = self:layout()
+  local layout = self:get_layout()
   local fields = layout.fields
   local instance, ok = {}, true
 
@@ -165,7 +165,7 @@ function Model:load(doc, path, errs)
 
     if raw == nil then
       if not field.has_default then
-        errors.add(errs, errors.child(path, name))
+        errors.add(errs, errors.build_child_path(path, name))
         ok = false
       end
     elseif field.accepts and field.accepts(raw) then
@@ -175,7 +175,7 @@ function Model:load(doc, path, errs)
     elseif field.nullable_accepts and field.nullable_accepts(raw) then
       instance[name] = raw
     else
-      local field_ok, value = field.type:load(raw, errors.child(path, name), errs)
+      local field_ok, value = field.type:load(raw, errors.build_child_path(path, name), errs)
 
       if field_ok then
         instance[name] = value
@@ -193,7 +193,7 @@ function Model:load(doc, path, errs)
     local field = defaulted[index]
     local name = field.name
 
-    if instance[name] == nil then instance[name] = default_of(field, errs.env) end
+    if instance[name] == nil then instance[name] = resolve_default(field, errs.env) end
   end
 
   setmetatable(instance, self)
@@ -205,7 +205,7 @@ function Model:load(doc, path, errs)
   end
 
   if not passed then
-    errors.add(errs, errors.ancestor(path, up))
+    errors.add(errs, errors.build_ancestor_path(path, up))
 
     return false
   end
@@ -214,7 +214,7 @@ function Model:load(doc, path, errs)
 end
 
 function Model:dump(value)
-  local fields = self:layout().fields
+  local fields = self:get_layout().fields
   local out = {}
 
   for index = 1, #fields do
@@ -243,8 +243,8 @@ function Model:dump(value)
   return out
 end
 
-function Model:owns(value)
-  return types.owned_by(value, self)
+function Model:is_instance(value)
+  return types.is_owned_by(value, self)
 end
 
 return Model

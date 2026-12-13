@@ -38,7 +38,7 @@ function RetryModel:begin()
   self.model:begin()
 end
 
-function RetryModel:_delay(failure, index)
+function RetryModel:_calculate_delay(failure, index)
   if not errors.is_transient(failure) or failure.should_retry == false then return nil end
   if failure.retry_after then
     if failure.retry_after > self.max_delay then return nil end
@@ -51,7 +51,7 @@ end
 function RetryModel:request(messages, settings, options)
   local failures = {}
   local stream = options and options.stream
-  local context = deadline.context(deadline.current())
+  local context = deadline.build_context(deadline.get_current())
   local response
 
   for index = 1, self.max_attempts do
@@ -62,7 +62,7 @@ function RetryModel:request(messages, settings, options)
     end
 
     local partial = stream and #stream.response.blocks > 0
-    local delay = not partial and index < self.max_attempts and self:_delay(outcome, index) or nil
+    local delay = not partial and index < self.max_attempts and self:_calculate_delay(outcome, index) or nil
     local remaining = context.remaining_time()
     if delay == nil or (remaining and delay >= remaining) then
       if #failures > 0 and errors.is_provider(outcome) then

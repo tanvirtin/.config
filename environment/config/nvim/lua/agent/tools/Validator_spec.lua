@@ -5,23 +5,23 @@ local Validator = require('agent.tools.Validator')
 
 local eq = assert.are.same
 
-local function validator()
+local function build_validator()
   local class = Model:extend()
 
   class.fields = { a = types.int, b = types.str, c = types.bool, d = types.float }
 
-  return Validator(class, env.frozen())
+  return Validator(class, env.freeze())
 end
 
 describe('Validator:', function()
   it('coerces lax scalars', function()
-    local values = validator():check('{"a":"3","b":"x","c":"yes","d":"1.5"}')
+    local values = build_validator():check('{"a":"3","b":"x","c":"yes","d":"1.5"}')
 
     eq({ a = 3, b = 'x', c = true, d = 1.5 }, values)
   end)
 
   it('reports every field problem in field order', function()
-    local _, details = validator():check({ a = 'one', b = 2, c = 'maybe', d = 'x' })
+    local _, details = build_validator():check({ a = 'one', b = 2, c = 'maybe', d = 'x' })
 
     eq(
       { 'int_parsing', 'string_type', 'bool_parsing', 'float_parsing' },
@@ -37,7 +37,7 @@ describe('Validator:', function()
   end)
 
   it('reports missing and extra fields', function()
-    local _, details = validator():check({ a = 1, b = 'x', c = true, z = 1 })
+    local _, details = build_validator():check({ a = 1, b = 'x', c = true, z = 1 })
 
     eq('missing', details[1].type)
     eq({ 'd' }, details[1].loc)
@@ -46,14 +46,14 @@ describe('Validator:', function()
   end)
 
   it('keeps the whole input only on the first root-level error', function()
-    local _, details = validator():check({})
+    local _, details = build_validator():check({})
 
     eq({}, details[1].input)
     eq(nil, details[2].input)
   end)
 
   it('rejects malformed JSON as a single json_invalid error', function()
-    local _, details = validator():check('{"a": 1,')
+    local _, details = build_validator():check('{"a": 1,')
 
     eq('json_invalid', details[1].type)
     eq(1, #details)

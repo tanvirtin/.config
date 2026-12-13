@@ -60,7 +60,7 @@ describe('agent.schema.TaggedUnion:', function()
   end)
 
   it('lists its tags sorted', function()
-    eq({ 'cat', 'dog' }, schema.tagged('kind', { Dog, Cat }):tags())
+    eq({ 'cat', 'dog' }, schema.tagged('kind', { Dog, Cat }):collect_tags())
   end)
 
   it('matches a value to the handler of its tag', function()
@@ -74,19 +74,19 @@ describe('agent.schema.TaggedUnion:', function()
       end,
     }
 
-    eq('cat 9', union:match(Cat({}), handlers))
-    eq('dog', union:match(Dog({}), handlers))
+    eq('cat 9', union:dispatch(Cat({}), handlers))
+    eq('dog', union:dispatch(Dog({}), handlers))
   end)
 
   it('demands a handler for every tag and no handler for an unknown one', function()
     local union = schema.tagged('kind', { Cat, Dog })
-    local noop = function() end
+    local ignore = function() end
 
     assert.has_error(function()
-      union:match(Cat({}), { cat = noop })
+      union:dispatch(Cat({}), { cat = ignore })
     end)
     assert.has_error(function()
-      union:match(Cat({}), { cat = noop, dog = noop, bird = noop })
+      union:dispatch(Cat({}), { cat = ignore, dog = ignore, bird = ignore })
     end)
   end)
 

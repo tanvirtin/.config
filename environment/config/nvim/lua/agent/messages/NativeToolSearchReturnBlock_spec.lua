@@ -2,7 +2,7 @@ local messages = require('agent.messages')
 
 local eq = assert.are.same
 
-local function block(value)
+local function load_block(value)
   local text = vim.json.encode({ { kind = 'response', blocks = { value } } })
 
   return messages.dump(assert(messages.load_json(text)))[1].blocks[1]
@@ -10,7 +10,7 @@ end
 
 describe('agent.messages.NativeToolSearchReturnBlock:', function()
   it('defaults the tool name to tool_search and keeps provider details', function()
-    local dumped = block({
+    local dumped = load_block({
       block_kind = 'native-tool-search-return',
       content = { discovered_tools = {}, message = 'nothing matched' },
       provider_name = 'anthropic',

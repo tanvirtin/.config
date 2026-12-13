@@ -25,11 +25,11 @@ function Tool:constructor(spec)
     requires_approval = spec.requires_approval == true,
     external = spec.external == true,
     timeout = spec.timeout,
-    declaration = spec.declaration ~= nil and Declaration.from(spec.declaration) or nil,
+    declaration = spec.declaration ~= nil and Declaration.coerce(spec.declaration) or nil,
   }
 end
 
-function Tool:kind()
+function Tool:get_kind()
   if self.external then return 'external' end
 
   if self.requires_approval then return 'unapproved' end

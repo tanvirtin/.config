@@ -34,10 +34,10 @@ Use an explicit route such as `ollama/qwen3`, `lm-studio/<model>`,
 `llama-cpp/<model>`, `vllm/<model>` or
 `opencode-go/deepseek-v4.1-flash`. The provider prefix is removed and the rest of
 the model ID is sent verbatim. In an async task, call
-`providers.models({ provider = 'lm-studio' })` to enumerate IDs from the server.
+`providers.fetch_models({ provider = 'lm-studio' })` to enumerate IDs from the server.
 For DashScope, supply the workspace base URL through `base_url` or `agent_url`.
 
-Same-model retries are opt-in through `providers.model({ ..., retry = {} })` or
+Same-model retries are opt-in through `providers.build_model({ ..., retry = {} })` or
 `vim.g.agent_retry = true` for the editor and ACP entry points.
 The defaults are three total attempts, a one-second initial backoff and a
 30-second maximum delay. A retry must fit within the active run deadline.

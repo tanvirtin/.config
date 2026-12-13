@@ -18,7 +18,7 @@ local BUILDERS = {
   assistant_call = function(value, env)
     local args = value.args
 
-    if type(args) ~= 'string' then args = render.json(args or {}) end
+    if type(args) ~= 'string' then args = render.format_json(args or {}) end
 
     local call = ToolCallBlock({ tool_name = value.name, args = args, tool_call_id = value.id }, env)
 

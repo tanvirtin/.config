@@ -16,7 +16,7 @@ Declaration.fields = {
   parameters = types.dict(types.any),
 }
 
-function Declaration.from(source)
+function Declaration.coerce(source)
   if getmetatable(source) == Declaration then return source end
 
   return Declaration({
@@ -26,7 +26,7 @@ function Declaration.from(source)
   })
 end
 
-function Declaration.from_fields(spec)
+function Declaration.build(spec)
   return Declaration({
     name = spec.name,
     description = spec.description,
@@ -34,7 +34,7 @@ function Declaration.from_fields(spec)
   })
 end
 
-function Declaration:with_description(description)
+function Declaration:copy_with_description(description)
   return Declaration({ name = self.name, description = description, parameters = self.parameters })
 end
 

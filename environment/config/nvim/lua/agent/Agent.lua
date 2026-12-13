@@ -27,7 +27,7 @@ function Agent:constructor(options)
   return {
     model = options.model,
     tools = options.tools or {},
-    output = options.output or outputs.text(),
+    output = options.output or outputs.build_text(),
     output_validators = options.output_validators or {},
     instructions = options.instructions,
     system_prompt = options.system_prompt,
@@ -41,7 +41,7 @@ function Agent:constructor(options)
   }
 end
 
-function Agent:declarations()
+function Agent:collect_declarations()
   local out = {}
 
   for _, tool in ipairs(self.tools) do

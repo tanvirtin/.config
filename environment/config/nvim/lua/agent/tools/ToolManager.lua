@@ -53,14 +53,14 @@ function ToolManager:has_tools()
   return next(self.tools) ~= nil
 end
 
-function ToolManager:kind_of(name)
+function ToolManager:get_tool_kind(name)
   if self.schema.tools[name] then return 'output' end
 
   local tool = self.tools[name]
 
   if not tool then return 'unknown' end
 
-  return tool:kind()
+  return tool:get_kind()
 end
 
 function ToolManager:is_sequential(name)
@@ -83,7 +83,7 @@ function ToolManager:advance()
   self.retries, self.failed, self.succeeded = carried, {}, {}
 end
 
-function ToolManager:_block(call, outcome, content, extra)
+function ToolManager:_build_block(call, outcome, content, extra)
   local block = {
     tool_name = call.tool_name,
     content = content,
@@ -100,7 +100,7 @@ function ToolManager:_block(call, outcome, content, extra)
   return ToolReturnBlock(block, self.env)
 end
 
-function ToolManager:_budget(call)
+function ToolManager:_get_budget(call)
   if self.schema.tools[call.tool_name] then return self.output_retries end
 
   local tool = self.tools[call.tool_name]
@@ -108,8 +108,8 @@ function ToolManager:_budget(call)
   return tool and tool.max_retries or self.default_max_retries
 end
 
-function ToolManager:_retried(call, content, cause)
-  local name, budget = call.tool_name, self:_budget(call)
+function ToolManager:_handle_retry(call, content, cause)
+  local name, budget = call.tool_name, self:_get_budget(call)
   local used = self.retries[name] or 0
 
   if used >= budget then
@@ -120,10 +120,10 @@ function ToolManager:_retried(call, content, cause)
 
   local retry = ToolRetryInfo({ cause = cause, attempt = used + 1, max_retries = budget }, self.env)
 
-  return self:_block(call, 'retried', content, { retry = retry })
+  return self:_build_block(call, 'retried', content, { retry = retry })
 end
 
-function ToolManager:_available()
+function ToolManager:_collect_available()
   local names = {}
 
   for name in pairs(self.tools) do
@@ -139,8 +139,8 @@ function ToolManager:_available()
   return names
 end
 
-function ToolManager:_unknown(call)
-  local names = self:_available()
+function ToolManager:_reject_unknown(call)
+  local names = self:_collect_available()
   local available = 'No tools available.'
 
   if #names > 0 then
@@ -171,12 +171,14 @@ function ToolManager:validate(call, options)
 
   local tool = self.tools[call.tool_name]
 
-  if not tool then return { call = call, failure = self:_retried(call, self:_unknown(call), 'unknown_tool') } end
+  if not tool then
+    return { call = call, failure = self:_handle_retry(call, self:_reject_unknown(call), 'unknown_tool') }
+  end
 
   local raw = options.args
   local args, details = self:_decode(tool, raw == nil and call.args or raw)
 
-  if not args then return { call = call, failure = self:_retried(call, details, 'validation_error') } end
+  if not args then return { call = call, failure = self:_handle_retry(call, details, 'validation_error') } end
 
   local validated = { call = call, tool = tool, args = args }
 
@@ -185,7 +187,7 @@ function ToolManager:validate(call, options)
 
     if not ok then
       if errors.is(err) and err.type == 'ModelRetry' then
-        return { call = call, failure = self:_retried(call, err.message, 'model_retry') }
+        return { call = call, failure = self:_handle_retry(call, err.message, 'model_retry') }
       end
 
       if errors.is(err) and err.type == 'Deferred' then
@@ -204,13 +206,13 @@ function ToolManager:validate_output(call)
   local semantic, details = entry.processor:validate(call.args == nil and {} or call.args)
 
   if not semantic then
-    return { call = call, entry = entry, failure = self:_retried(call, details, 'validation_error') }
+    return { call = call, entry = entry, failure = self:_handle_retry(call, details, 'validation_error') }
   end
 
   return { call = call, entry = entry, value = semantic }
 end
 
-function ToolManager:output_args_valid(call)
+function ToolManager:is_output_args_valid(call)
   local entry = self.schema.tools[call.tool_name]
 
   return entry ~= nil and entry.processor:validate(call.args == nil and {} or call.args) ~= nil
@@ -229,21 +231,21 @@ function ToolManager:execute_output(validated, run)
   end
 
   if errors.is(result) and result.type == 'ModelRetry' then
-    return nil, self:_retried(call, result.message, 'model_retry')
+    return nil, self:_handle_retry(call, result.message, 'model_retry')
   end
 
   error(result, 0)
 end
 
-function ToolManager:_protected(tool, validated, scope)
-  scope = scope or deadline.current()
-  local ok, value = deadline.call(scope, tool.run, validated.args, validated.call, deadline.context(scope))
+function ToolManager:_call_protected(tool, validated, scope)
+  scope = scope or deadline.get_current()
+  local ok, value = deadline.call(scope, tool.run, validated.args, validated.call, deadline.build_context(scope))
 
   return { ok = ok, value = value }
 end
 
-function ToolManager:_raced(tool, validated, timeout)
-  local scope = deadline.current()
+function ToolManager:_call_raced(tool, validated, timeout)
+  local scope = deadline.get_current()
   return suspend.wait(function(done)
     local settled, cancel_timer, task = false, nil, nil
 
@@ -255,9 +257,9 @@ function ToolManager:_raced(tool, validated, timeout)
       done(outcome)
     end
 
-    local cancel_start = self.scheduler:after(0, function()
+    local cancel_start = self.scheduler:schedule_after(0, function()
       task = async.task(function()
-        return self:_protected(tool, validated, scope)
+        return self:_call_protected(tool, validated, scope)
       end)
       task:on_complete(function(err, outcome)
         task = nil
@@ -265,7 +267,7 @@ function ToolManager:_raced(tool, validated, timeout)
       end)
 
       if not settled then
-        cancel_timer = self.scheduler:after(timeout, function()
+        cancel_timer = self.scheduler:schedule_after(timeout, function()
           finish(TIMED_OUT)
         end)
       end
@@ -283,40 +285,40 @@ function ToolManager:_raced(tool, validated, timeout)
   end)
 end
 
-function ToolManager:_seconds(value)
+function ToolManager:_format_seconds(value)
   if value % 1 == 0 then return string.format('%d.0', value) end
 
-  return render.number(value)
+  return render.format_number(value)
 end
 
 function ToolManager:_execute(tool, validated)
   local timeout = tool.timeout or self.tool_timeout
 
-  if not timeout then return self:_protected(tool, validated) end
+  if not timeout then return self:_call_protected(tool, validated) end
 
-  return self:_raced(tool, validated, timeout)
+  return self:_call_raced(tool, validated, timeout)
 end
 
-function ToolManager:_resolved(call, resolution)
-  if resolution.denied then return { self:_block(call, 'denied', resolution.denied) }, nil end
+function ToolManager:_apply_resolution(call, resolution)
+  if resolution.denied then return { self:_build_block(call, 'denied', resolution.denied) }, nil end
 
-  if resolution.fail then return { self:_block(call, 'failed', resolution.fail) }, nil end
+  if resolution.fail then return { self:_build_block(call, 'failed', resolution.fail) }, nil end
 
   if resolution.retry then
     local retry = ToolRetryInfo({ cause = 'model_retry' }, self.env)
 
-    return { self:_block(call, 'retried', resolution.retry, { retry = retry }) }, nil
+    return { self:_build_block(call, 'retried', resolution.retry, { retry = retry }) }, nil
   end
 
-  return { self:_block(call, 'success', resolution.value) }, nil
+  return { self:_build_block(call, 'success', resolution.value) }, nil
 end
 
-function ToolManager:_succeeded(call, value)
+function ToolManager:_mark_succeeded(call, value)
   self.usage.tool_calls = self.usage.tool_calls + 1
   self.succeeded[call.tool_name] = true
 
   if type(value) == 'table' and getmetatable(value) == ToolReturn then
-    local block = self:_block(call, 'success', value.value, { metadata = value.metadata })
+    local block = self:_build_block(call, 'success', value.value, { metadata = value.metadata })
     local user
 
     if value.content and value.content ~= '' then
@@ -326,13 +328,13 @@ function ToolManager:_succeeded(call, value)
     return { block }, user
   end
 
-  return { self:_block(call, 'success', value) }, nil
+  return { self:_build_block(call, 'success', value) }, nil
 end
 
 function ToolManager:call(validated, stop, resolution)
   if validated.failure then return { validated.failure }, nil end
 
-  if resolution and not resolution.approved then return self:_resolved(validated.call, resolution) end
+  if resolution and not resolution.approved then return self:_apply_resolution(validated.call, resolution) end
 
   if validated.deferral then error(validated.deferral, 0) end
 
@@ -342,29 +344,32 @@ function ToolManager:call(validated, stop, resolution)
   if stop and stop.stopped then return nil, nil end
 
   if outcome == TIMED_OUT then
-    local message = string.format('Timed out after %s seconds.', self:_seconds(tool.timeout or self.tool_timeout))
+    local message =
+      string.format('Timed out after %s seconds.', self:_format_seconds(tool.timeout or self.tool_timeout))
 
-    return { self:_retried(call, message, 'model_retry') }, nil
+    return { self:_handle_retry(call, message, 'model_retry') }, nil
   end
 
   if not outcome.ok then
     local err = outcome.value
 
     if errors.is(err) and err.type == 'ModelRetry' then
-      return { self:_retried(call, err.message, 'model_retry') }, nil
+      return { self:_handle_retry(call, err.message, 'model_retry') }, nil
     end
 
-    if errors.is(err) and err.type == 'ToolFailed' then return { self:_block(call, 'failed', err.message) }, nil end
+    if errors.is(err) and err.type == 'ToolFailed' then
+      return { self:_build_block(call, 'failed', err.message) }, nil
+    end
 
     if errors.is(err) and err.type == 'RunTimedOut' then
       local message = 'The sub-agent run was cancelled: ' .. err.message
-      return { self:_block(call, 'failed', message) }, nil
+      return { self:_build_block(call, 'failed', message) }, nil
     end
 
     error(errors.wrap(err), 0)
   end
 
-  return self:_succeeded(call, outcome.value)
+  return self:_mark_succeeded(call, outcome.value)
 end
 
 return ToolManager

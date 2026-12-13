@@ -12,15 +12,15 @@ function Validator:constructor(model, env)
   return { model = model, env = env }
 end
 
-local function whole(value)
+local function is_whole(value)
   return type(value) == 'number' and value % 1 == 0
 end
 
-local function detail(kind, loc, message, input)
+local function build_detail(kind, loc, message, input)
   return { type = kind, loc = loc, msg = message, input = input }
 end
 
-local function path(name)
+local function build_path(name)
   return { name }
 end
 
@@ -28,10 +28,10 @@ local COERCE = {}
 
 function COERCE.int(value, loc)
   if type(value) == 'number' then
-    if whole(value) then return value end
+    if is_whole(value) then return value end
 
     return nil,
-      detail('int_from_float', loc, 'Input should be a valid integer, got a number with a fractional part', value)
+      build_detail('int_from_float', loc, 'Input should be a valid integer, got a number with a fractional part', value)
   end
 
   if type(value) == 'string' then
@@ -40,10 +40,10 @@ function COERCE.int(value, loc)
     if parsed then return parsed end
 
     return nil,
-      detail('int_parsing', loc, 'Input should be a valid integer, unable to parse string as an integer', value)
+      build_detail('int_parsing', loc, 'Input should be a valid integer, unable to parse string as an integer', value)
   end
 
-  return nil, detail('int_type', loc, 'Input should be a valid integer', value)
+  return nil, build_detail('int_type', loc, 'Input should be a valid integer', value)
 end
 
 function COERCE.float(value, loc)
@@ -55,16 +55,16 @@ function COERCE.float(value, loc)
     if parsed then return parsed end
 
     return nil,
-      detail('float_parsing', loc, 'Input should be a valid number, unable to parse string as a number', value)
+      build_detail('float_parsing', loc, 'Input should be a valid number, unable to parse string as a number', value)
   end
 
-  return nil, detail('float_type', loc, 'Input should be a valid number', value)
+  return nil, build_detail('float_type', loc, 'Input should be a valid number', value)
 end
 
 function COERCE.str(value, loc)
   if type(value) == 'string' then return value end
 
-  return nil, detail('string_type', loc, 'Input should be a valid string', value)
+  return nil, build_detail('string_type', loc, 'Input should be a valid string', value)
 end
 
 local TRUTHY = { ['1'] = true, t = true, y = true, yes = true, on = true, ['true'] = true }
@@ -80,10 +80,10 @@ function COERCE.bool(value, loc)
   if key and FALSY[key] ~= nil then return false end
 
   if type(value) == 'string' or type(value) == 'number' then
-    return nil, detail('bool_parsing', loc, 'Input should be a valid boolean, unable to interpret input', value)
+    return nil, build_detail('bool_parsing', loc, 'Input should be a valid boolean, unable to interpret input', value)
   end
 
-  return nil, detail('bool_type', loc, 'Input should be a valid boolean', value)
+  return nil, build_detail('bool_type', loc, 'Input should be a valid boolean', value)
 end
 
 local function coerce(field, value, loc)
@@ -94,19 +94,19 @@ local function coerce(field, value, loc)
 
     if field.nullable_accepts and field.nullable_accepts(value) then return value end
 
-    return nil, detail('invalid', loc, 'Input is invalid', value)
+    return nil, build_detail('invalid', loc, 'Input is invalid', value)
   end
 
   local rule = COERCE[descriptor.name]
 
   if rule then return rule(value, loc) end
 
-  if descriptor.owns and descriptor:owns(value) then return value end
+  if descriptor.is_instance and descriptor:is_instance(value) then return value end
 
-  return nil, detail('invalid', loc, 'Input is invalid', value)
+  return nil, build_detail('invalid', loc, 'Input is invalid', value)
 end
 
-local function same(a, b)
+local function is_same(a, b)
   return vim.deep_equal(a, b)
 end
 
@@ -117,7 +117,7 @@ local function dedupe(details)
     if #entry.loc <= 1 then
       if not seen then
         root, seen = entry.input, true
-      elseif same(entry.input, root) then
+      elseif is_same(entry.input, root) then
         entry.input = nil
       end
     end
@@ -131,7 +131,7 @@ function Validator:check(raw)
 
   if not object then return nil, dedupe({ problem }) end
 
-  local fields = self.model:layout().fields
+  local fields = self.model:get_layout().fields
   local values, details = {}, {}
 
   for _, field in ipairs(fields) do
@@ -139,10 +139,10 @@ function Validator:check(raw)
 
     if value == nil then
       if not field.has_default then
-        details[#details + 1] = detail('missing', path(field.name), 'Field required', object)
+        details[#details + 1] = build_detail('missing', build_path(field.name), 'Field required', object)
       end
     else
-      local converted, problem_detail = coerce(field, value, path(field.name))
+      local converted, problem_detail = coerce(field, value, build_path(field.name))
 
       if problem_detail then
         details[#details + 1] = problem_detail
@@ -157,8 +157,9 @@ function Validator:check(raw)
   table.sort(extras)
 
   for _, name in ipairs(extras) do
-    if not self.model:layout().by_name[name] then
-      details[#details + 1] = detail('extra_forbidden', path(name), 'Extra inputs are not permitted', object[name])
+    if not self.model:get_layout().by_name[name] then
+      details[#details + 1] =
+        build_detail('extra_forbidden', build_path(name), 'Extra inputs are not permitted', object[name])
     end
   end
 
@@ -167,7 +168,7 @@ function Validator:check(raw)
   return values, nil
 end
 
-function Validator:instance(values)
+function Validator:create_instance(values)
   return self.model(values, self.env)
 end
 

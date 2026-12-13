@@ -2,15 +2,15 @@ local Object = require('core.Object')
 local render = require('agent.messages.render')
 local tokens = require('agent.tokens')
 
-local function text(value)
+local function format_text(value)
   if value == nil or value == vim.NIL then return '' end
 
   if type(value) == 'string' then return value end
 
-  return render.json(value)
+  return render.format_json(value)
 end
 
-local function image(block)
+local function extract_image(block)
   local content = block.content
 
   if type(content) ~= 'table' then return nil end
@@ -30,7 +30,7 @@ end
 local function call(block)
   local args = block.args
 
-  if type(args) ~= 'string' then args = render.json(args or {}) end
+  if type(args) ~= 'string' then args = render.format_json(args or {}) end
 
   return {
     id = block.tool_call_id,
@@ -41,25 +41,25 @@ end
 
 local REQUESTS = {
   ['system-prompt'] = function(block)
-    return { role = 'system', content = text(block.content) }
+    return { role = 'system', content = format_text(block.content) }
   end,
   prompt = function(block)
-    return { role = 'user', content = text(block.content) }
+    return { role = 'user', content = format_text(block.content) }
   end,
   text = function(block)
-    return { role = 'user', content = text(block.content) }
+    return { role = 'user', content = format_text(block.content) }
   end,
   ['retry-feedback'] = function(block)
-    return { role = 'user', content = text(block.content) }
+    return { role = 'user', content = format_text(block.content) }
   end,
   compaction = function(block)
-    return { role = 'user', content = text(block.content) }
+    return { role = 'user', content = format_text(block.content) }
   end,
   speech = function(block)
-    return { role = block.speaker == 'assistant' and 'assistant' or 'user', content = text(block.content) }
+    return { role = block.speaker == 'assistant' and 'assistant' or 'user', content = format_text(block.content) }
   end,
   ['tool-return'] = function(block)
-    return { role = 'tool', tool_call_id = block.tool_call_id, content = tokens.value_text(block.content) }
+    return { role = 'tool', tool_call_id = block.tool_call_id, content = tokens.format_value(block.content) }
   end,
 }
 
@@ -70,14 +70,14 @@ local function request(message, out)
     if convert then
       out[#out + 1] = convert(block)
     elseif block.block_kind == 'file' then
-      local part = image(block)
+      local part = extract_image(block)
 
       if part then out[#out + 1] = { role = 'user', content = { part } } end
     end
   end
 end
 
-local function response(message, out, replay_reasoning)
+local function convert_response(message, out, replay_reasoning)
   local parts, calls, thinking = {}, {}, {}
 
   for _, block in ipairs(message.blocks) do
@@ -127,24 +127,24 @@ function ChatCompletions:constructor(options)
   }
 end
 
-function ChatCompletions:messages(history)
+function ChatCompletions:convert_messages(history)
   local out = {}
 
   for _, message in ipairs(history) do
     if message.kind == 'request' then
       request(message, out)
     elseif message.kind == 'response' then
-      response(message, out, self.replay_reasoning)
+      convert_response(message, out, self.replay_reasoning)
     end
   end
 
   return out
 end
 
-function ChatCompletions:body(history, options)
+function ChatCompletions:build_body(history, options)
   local body = {
     model = options.model,
-    messages = self:messages(history),
+    messages = self:convert_messages(history),
     stream = options.stream ~= false,
   }
 
@@ -163,7 +163,7 @@ function ChatCompletions:body(history, options)
   return body
 end
 
-function ChatCompletions:event(payload)
+function ChatCompletions:decode_event(payload)
   local ok, event = pcall(vim.json.decode, payload)
 
   if not ok or type(event) ~= 'table' then return nil end
@@ -171,7 +171,7 @@ function ChatCompletions:event(payload)
   return event
 end
 
-function ChatCompletions:usage(raw)
+function ChatCompletions:parse_usage(raw)
   if type(raw) ~= 'table' then return nil end
 
   local prompt = type(raw.prompt_tokens_details) == 'table' and raw.prompt_tokens_details or {}
@@ -199,7 +199,7 @@ function ChatCompletions:finish(reason, calls)
   return 'stop'
 end
 
-function ChatCompletions:delta(event)
+function ChatCompletions:parse_delta(event)
   local choice = type(event.choices) == 'table' and event.choices[1] or nil
   local delta = type(choice) == 'table' and choice.delta or {}
   local calls = {}
@@ -221,7 +221,7 @@ function ChatCompletions:delta(event)
       or (type(delta.reasoning) == 'string' and delta.reasoning or nil),
     calls = calls,
     finish_reason = type(choice) == 'table' and choice.finish_reason or nil,
-    usage = self:usage(event.usage),
+    usage = self:parse_usage(event.usage),
     error = event.error,
   }
 end

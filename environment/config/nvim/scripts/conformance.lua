@@ -84,10 +84,10 @@ local function frozen_env()
   local n = 0
 
   return {
-    now = function()
+    get_time = function()
       return FROZEN_NOW
     end,
-    next_id = function()
+    generate_id = function()
       n = n + 1
 
       return n

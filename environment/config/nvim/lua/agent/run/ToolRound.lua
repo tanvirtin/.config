@@ -30,7 +30,7 @@ function ToolRound:constructor(run, calls, options)
   local kinds = {}
 
   for index, call in ipairs(calls) do
-    kinds[index] = run.manager:kind_of(call.tool_name)
+    kinds[index] = run.manager:get_tool_kind(call.tool_name)
   end
 
   return {
@@ -53,14 +53,14 @@ function ToolRound:execute()
   local ok, err = pcall(self._process, self)
 
   if not ok then
-    self.run:record_interrupted(self.parts)
+    self.run:append_interrupted_request(self.parts)
     error(err, 0)
   end
 
   return { parts = self.parts, final = self.final }
 end
 
-function ToolRound:_eligible(index)
+function ToolRound:_is_eligible(index)
   if self.resolutions == nil then return true end
 
   return self.resolutions[self.calls[index].tool_call_id] ~= nil
@@ -72,18 +72,18 @@ function ToolRound:_is_function(index)
 
   if self.resolutions then plain = plain or kind == 'external' or kind == 'unapproved' end
 
-  return plain and self:_eligible(index) and not self:_answered(index)
+  return plain and self:_is_eligible(index) and not self:_is_answered(index)
 end
 
-function ToolRound:_answered(index)
+function ToolRound:_is_answered(index)
   return self.answered[self.calls[index].tool_call_id] == true
 end
 
 function ToolRound:_is_output(index)
-  return self.kinds[index] == 'output' and self:_eligible(index)
+  return self.kinds[index] == 'output' and self:_is_eligible(index)
 end
 
-function ToolRound:_indices(predicate)
+function ToolRound:_select_indices(predicate)
   local out = {}
 
   for index = 1, #self.calls do
@@ -96,8 +96,8 @@ end
 function ToolRound:_process()
   local run = self.run
 
-  self.functions = self:_indices(self._is_function)
-  self.outputs = self:_indices(self._is_output)
+  self.functions = self:_select_indices(self._is_function)
+  self.outputs = self:_select_indices(self._is_output)
 
   if #self.functions > 0 then run.limits:check_before_tool_calls(run.usage.tool_calls + #self.functions) end
 
@@ -117,7 +117,7 @@ function ToolRound:_process()
   if self.final and self.final.output.kind ~= 'deferred' then self:_apply_retry_wins() end
 end
 
-function ToolRound:_status(call, content)
+function ToolRound:_build_status(call, content)
   local block = ToolReturnBlock({
     tool_name = call.tool_name,
     content = content,
@@ -131,17 +131,17 @@ end
 
 function ToolRound:_skip_function(call)
   self.run:emit('function_tool_call', { block = call })
-  local block = self:_status(call, status.TOOL_SKIPPED)
+  local block = self:_build_status(call, status.TOOL_SKIPPED)
   self.parts[#self.parts + 1] = block
   self.run:emit('function_tool_result', { block = block })
 end
 
-function ToolRound:_winner(call)
-  self.winning = self:_status(call, status.FINAL_RESULT_PROCESSED)
+function ToolRound:_mark_winner(call)
+  self.winning = self:_build_status(call, status.FINAL_RESULT_PROCESSED)
   self.parts[#self.parts + 1] = self.winning
 end
 
-function ToolRound:_output_call(call)
+function ToolRound:_process_output_call(call)
   local run, manager = self.run, self.run.manager
   local budget = run.agent.retries.output
   local result = { call = call, args_valid = false }
@@ -198,16 +198,16 @@ function ToolRound:_emit_settled(result, is_winner)
   self.run:emit('output_tool_call', { block = result.call, args_valid = result.args_valid })
   if result.final then
     if is_winner then
-      self:_winner(result.call)
+      self:_mark_winner(result.call)
     else
-      self.parts[#self.parts + 1] = self:_status(result.call, status.OUTPUT_NOT_FINAL)
+      self.parts[#self.parts + 1] = self:_build_status(result.call, status.OUTPUT_NOT_FINAL)
     end
   elseif result.retry_part then
     self.parts[#self.parts + 1] = result.retry_part
   else
     local message = result.args_valid and status.OUTPUT_EXECUTION_FAILED or status.OUTPUT_VALIDATION_FAILED
 
-    self.parts[#self.parts + 1] = self:_status(result.call, message)
+    self.parts[#self.parts + 1] = self:_build_status(result.call, message)
   end
   self.run:emit('output_tool_result', { block = self.parts[#self.parts] })
 end
@@ -216,14 +216,14 @@ function ToolRound:_run_output(index)
   local call = self.calls[index]
 
   if self.final and self.final.tool_call_id == call.tool_call_id then
-    self:_winner(call)
+    self:_mark_winner(call)
   elseif self.final then
     self.run:emit('output_tool_call', { block = call })
-    local block = self:_status(call, status.OUTPUT_SKIPPED)
+    local block = self:_build_status(call, status.OUTPUT_SKIPPED)
     self.parts[#self.parts + 1] = block
     self.run:emit('output_tool_result', { block = block })
   else
-    local result = self:_output_call(call)
+    local result = self:_process_output_call(call)
 
     if result.raise_exc then
       self.run.output_retries_used = self.run.output_retries_used + self.increment
@@ -274,7 +274,7 @@ function ToolRound:_run_graceful()
   self.run.output_retries_used = self.run.output_retries_used + self.increment
 end
 
-function ToolRound:_duplicates(calls)
+function ToolRound:_find_duplicates(calls)
   local seen, found = {}, {}
 
   for _, call in ipairs(calls) do
@@ -288,16 +288,16 @@ function ToolRound:_duplicates(calls)
   return found
 end
 
-function ToolRound:_output_would_validate()
+function ToolRound:_can_validate_output()
   for _, index in ipairs(self.outputs) do
-    if self.run.manager:output_args_valid(self.calls[index]) then return true end
+    if self.run.manager:is_output_args_valid(self.calls[index]) then return true end
   end
 
   return false
 end
 
 function ToolRound:_validate_function_calls(indices, validated)
-  local duplicates = self:_duplicates(vim.tbl_map(function(index)
+  local duplicates = self:_find_duplicates(vim.tbl_map(function(index)
     return self.calls[index]
   end, indices))
 
@@ -332,9 +332,7 @@ function ToolRound:_validate_function_calls(indices, validated)
         error(result, 0)
       end
 
-      if result.failure and not self.final and not self:_output_would_validate() then
-        run:check_incomplete_call(call)
-      end
+      if result.failure and not self.final and not self:_can_validate_output() then run:check_incomplete_call(call) end
 
       validated[call.tool_call_id] = result
       run:emit('function_tool_call', { block = call, args_valid = not result.failure })
@@ -361,22 +359,22 @@ function ToolRound:_run_function_calls(indices)
     if
       part.block_kind == 'tool-return'
       and part.outcome == 'retried'
-      and self.run.manager:kind_of(part.tool_name) == 'function'
+      and self.run.manager:get_tool_kind(part.tool_name) == 'function'
     then
       self.retry_wins = true
     end
   end
 end
 
-function ToolRound:_barrier(index)
+function ToolRound:_is_barrier(index)
   return self.run.agent.parallel == 'sequential' or self.run.manager:is_sequential(self.calls[index].tool_name)
 end
 
-function ToolRound:_segments(indices)
+function ToolRound:_split_segments(indices)
   local segments, current = {}, {}
 
   for _, index in ipairs(indices) do
-    if self:_barrier(index) then
+    if self:_is_barrier(index) then
       if #current > 0 then
         segments[#segments + 1] = current
         current = {}
@@ -425,7 +423,7 @@ function ToolRound:_settle_function(results, index, outcome)
   results.extra[index] = outcome.user
 end
 
-function ToolRound:_new_results()
+function ToolRound:_create_results()
   return { returned = {}, extra = {}, settled = {}, deferrals = {}, outputs = {} }
 end
 
@@ -457,7 +455,7 @@ end
 
 function ToolRound:_process_segment(segment, runner, settle, pending, tasks)
   local scheduler = self.run.agent.scheduler
-  local scope = deadline.current()
+  local scope = deadline.get_current()
   local outcomes, order, waiter = {}, {}, nil
 
   local function wake()
@@ -469,7 +467,7 @@ function ToolRound:_process_segment(segment, runner, settle, pending, tasks)
   end
 
   for _, index in ipairs(segment) do
-    pending[index] = scheduler:after(0, function()
+    pending[index] = scheduler:schedule_after(0, function()
       pending[index] = nil
       tasks[#tasks + 1] = async.task(function()
         local ok, outcome = deadline.call(scope, runner, index)
@@ -480,7 +478,7 @@ function ToolRound:_process_segment(segment, runner, settle, pending, tasks)
 
         outcomes[index] = outcome
         order[#order + 1] = index
-        scheduler:after(0, wake)
+        scheduler:schedule_after(0, wake)
       end)
     end)
   end
@@ -581,10 +579,10 @@ function ToolRound:_populate_deferred(results, validated)
 end
 
 function ToolRound:_call_tools(indices, validated)
-  local results = self:_new_results()
+  local results = self:_create_results()
 
   local ok, err = pcall(function()
-    for _, segment in ipairs(self:_segments(indices)) do
+    for _, segment in ipairs(self:_split_segments(indices)) do
       self:_run_segment(segment, function(index)
         return self:_call(index, validated)
       end, function(index, outcome)
@@ -600,8 +598,8 @@ function ToolRound:_call_tools(indices, validated)
   self:_populate_deferred(results, validated)
 end
 
-function ToolRound:_exhaustive_runner(index, validated)
-  if self.kinds[index] == 'output' then return { output = self:_output_call(self.calls[index]) } end
+function ToolRound:_run_exhaustive_call(index, validated)
+  if self.kinds[index] == 'output' then return { output = self:_process_output_call(self.calls[index]) } end
 
   return self:_call(index, validated)
 end
@@ -656,7 +654,7 @@ function ToolRound:_append_call(results, index)
     local is_winner = self.final ~= nil and result.call.tool_call_id == self.final.tool_call_id
 
     if is_winner and self.externally then
-      self:_winner(result.call)
+      self:_mark_winner(result.call)
     else
       self:_emit_settled(result, is_winner)
     end
@@ -681,7 +679,7 @@ function ToolRound:_run_exhaustive()
 
   table.sort(executable)
 
-  local results = self:_new_results()
+  local results = self:_create_results()
   local scheduled = {}
 
   for _, index in ipairs(executable) do
@@ -695,9 +693,9 @@ function ToolRound:_run_exhaustive()
   end
 
   local ok, err = pcall(function()
-    for _, segment in ipairs(self:_segments(scheduled)) do
+    for _, segment in ipairs(self:_split_segments(scheduled)) do
       self:_run_segment(segment, function(index)
-        return self:_exhaustive_runner(index, validated)
+        return self:_run_exhaustive_call(index, validated)
       end, function(index, outcome)
         self:_settle_exhaustive(results, index, outcome)
       end)
@@ -725,7 +723,7 @@ function ToolRound:_apply_retry_wins()
   self.final = nil
 end
 
-function ToolRound:_deferred_calls(kinds)
+function ToolRound:_collect_deferred_calls(kinds)
   local out = {}
 
   for _, kind in ipairs(kinds) do
@@ -749,7 +747,7 @@ function ToolRound:_collect_deferred()
 
   for _, kind in ipairs({ 'external', 'unapproved' }) do
     for index = 1, #self.calls do
-      if self.kinds[index] == kind and self:_eligible(index) and not self:_answered(index) then
+      if self.kinds[index] == kind and self:_is_eligible(index) and not self:_is_answered(index) then
         calls[#calls + 1] = self.calls[index]
       end
     end
@@ -773,7 +771,7 @@ function ToolRound:_collect_deferred()
 
     self.run:emit('function_tool_call', { block = call, args_valid = not validated.failure })
     if validated.failure then
-      if not self:_output_would_validate() then self.run:check_incomplete_call(call) end
+      if not self:_can_validate_output() then self.run:check_incomplete_call(call) end
 
       self.parts[#self.parts + 1] = validated.failure
     else
@@ -785,7 +783,7 @@ end
 function ToolRound:_route(call, validated)
   local deferral = validated.deferral
   local kind = deferral and (deferral.kind == 'approval' and 'unapproved' or deferral.kind)
-    or (self.run.manager:kind_of(call.tool_name))
+    or (self.run.manager:get_tool_kind(call.tool_name))
 
   self.deferred.args[call.tool_call_id] = validated.args
 
@@ -794,7 +792,7 @@ function ToolRound:_route(call, validated)
   table.insert(self.deferred[kind], call)
 end
 
-function ToolRound:_ordered(calls)
+function ToolRound:_sort_calls(calls)
   local position = {}
 
   for index, call in ipairs(self.calls) do
@@ -809,8 +807,8 @@ function ToolRound:_ordered(calls)
 end
 
 function ToolRound:_resolve_deferred()
-  local all = self:_deferred_calls(BUCKETS)
-  local duplicates = self:_duplicates(all)
+  local all = self:_collect_deferred_calls(BUCKETS)
+  local duplicates = self:_find_duplicates(all)
 
   if #duplicates > 0 then
     errors.raise(
@@ -834,7 +832,7 @@ function ToolRound:_resolve_deferred()
     questions[#questions + 1] = call
   end
 
-  local calls = self:_ordered(vim.list_extend(vim.list_slice(self.deferred.external), questions))
+  local calls = self:_sort_calls(vim.list_extend(vim.list_slice(self.deferred.external), questions))
 
   self.final = {
     output = {
@@ -849,10 +847,10 @@ function ToolRound:_resolve_deferred()
 end
 
 function ToolRound:_close_deferred()
-  local calls = self:_ordered(self:_deferred_calls(BUCKETS))
+  local calls = self:_sort_calls(self:_collect_deferred_calls(BUCKETS))
 
   for _, call in ipairs(calls) do
-    self.parts[#self.parts + 1] = self:_status(call, status.DEFERRED_CLOSED)
+    self.parts[#self.parts + 1] = self:_build_status(call, status.DEFERRED_CLOSED)
   end
 end
 

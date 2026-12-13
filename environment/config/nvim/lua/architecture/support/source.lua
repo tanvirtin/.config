@@ -310,12 +310,12 @@ function source.local_functions(root, text)
   return out
 end
 
-function source.module_local_functions(root, text)
+local function module_local_function_names(root)
   local out = {}
 
   for _, declaration in ipairs(root:field('local_declaration')) do
     if declaration:type() == 'function_declaration' then
-      out[#out + 1] = { name = source.text(first(declaration, 'name'), text), line = source.line(declaration) }
+      out[#out + 1] = first(declaration, 'name')
     else
       local assignment = source.child(declaration, 'assignment_statement')
 
@@ -325,13 +325,155 @@ function source.module_local_functions(root, text)
         for i = 0, values:named_child_count() - 1 do
           local value, name = values:named_child(i), variables:named_child(i)
 
-          if name and value:type() == 'function_definition' then
-            out[#out + 1] = { name = source.text(name, text), line = source.line(name) }
-          end
+          if name and value:type() == 'function_definition' then out[#out + 1] = name end
         end
       end
     end
   end
+
+  return out
+end
+
+function source.module_local_functions(root, text)
+  local out = {}
+
+  for _, name in ipairs(module_local_function_names(root)) do
+    out[#out + 1] = { name = source.text(name, text), line = source.line(name) }
+  end
+
+  return out
+end
+
+local function function_key(name)
+  return (name:gsub(':', '.'))
+end
+
+local function module_definitions(root, text)
+  local definitions = {}
+
+  local function record(name)
+    local key = function_key(source.text(name, text))
+    local row, column = name:range()
+    local previous = definitions[key]
+
+    if not previous or row < previous.row or (row == previous.row and column < previous.column) then
+      definitions[key] = { row = row, column = column }
+    end
+  end
+
+  for _, name in ipairs(module_local_function_names(root)) do
+    record(name)
+  end
+
+  for node in root:iter_children() do
+    if node:type() == 'function_declaration' then
+      local name = first(node, 'name')
+      if name then record(name) end
+    elseif node:type() == 'assignment_statement' then
+      local variables, values = assignment_sides(node)
+      if variables and values then
+        for i = 0, values:named_child_count() - 1 do
+          local name, value = variables:named_child(i), values:named_child(i)
+          if name and value:type() == 'function_definition' then record(name) end
+        end
+      end
+    end
+  end
+
+  return definitions
+end
+
+local function enclosing_function_name(node)
+  if node:type() == 'function_declaration' then return first(node, 'name') end
+  if node:type() ~= 'function_definition' then return nil end
+
+  local values = node:parent()
+  local assignment = values and values:parent()
+  if not assignment or assignment:type() ~= 'assignment_statement' then return nil end
+
+  local variables = source.child(assignment, 'variable_list')
+  if not variables then return nil end
+
+  for i = 0, values:named_child_count() - 1 do
+    if values:named_child(i) == node then return variables:named_child(i) end
+  end
+end
+
+function source.named_functions(root, text)
+  local definitions = {}
+
+  source.walk(root, function(node)
+    local name = enclosing_function_name(node)
+    if not name then return end
+
+    local kind = name:type()
+    local member = name
+
+    if kind == 'method_index_expression' then
+      member = first(name, 'method')
+    elseif kind == 'dot_index_expression' then
+      member = first(name, 'field')
+    elseif kind == 'bracket_index_expression' then
+      member = first(name, 'field')
+      if not member or member:type() ~= 'string' then return end
+    end
+    if member and member:type() == 'string' then member = first(member, 'content') end
+    local identifier = source.text(member, text)
+    if not identifier or not identifier:match('^[%a_][%w_]*$') then return end
+
+    definitions[#definitions + 1] = {
+      name = identifier,
+      qualified_name = source.text(name, text),
+      line = source.line(name),
+    }
+  end)
+
+  return definitions
+end
+
+local function function_scope(ancestors, text)
+  local caller
+
+  for i = #ancestors, 1, -1 do
+    local ancestor = ancestors[i]
+    local name = enclosing_function_name(ancestor)
+
+    if name then
+      caller = caller or function_key(source.text(name, text))
+      local parameters = first(ancestor, 'parameters')
+      local explicit_self = parameters and source.text(parameters:named_child(0), text) == 'self'
+
+      if name:type() == 'method_index_expression' or (name:type() == 'dot_index_expression' and explicit_self) then
+        return caller, source.text(first(name, 'table'), text)
+      end
+    end
+  end
+
+  return caller or '<module>'
+end
+
+function source.forward_calls(root, text)
+  local definitions = module_definitions(root, text)
+  local out = {}
+
+  if not next(definitions) then return out end
+
+  source.walk(root, function(node, ancestors)
+    if node:type() ~= 'function_call' then return end
+
+    local name = first(node, 'name')
+    if not name then return end
+    local callee = function_key(source.text(name, text))
+    local caller, owner = function_scope(ancestors, text)
+
+    if owner and callee:sub(1, 5) == 'self.' then callee = owner .. callee:sub(5) end
+    local declared = definitions[callee]
+    local row, column = node:range()
+
+    if declared and (declared.row > row or (declared.row == row and declared.column > column)) then
+      out[#out + 1] = { caller = caller, callee = callee, line = row + 1, declared = declared.row + 1 }
+    end
+  end)
 
   return out
 end

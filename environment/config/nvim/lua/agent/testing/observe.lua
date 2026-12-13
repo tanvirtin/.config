@@ -14,7 +14,7 @@ local function dump_calls(calls)
   return out
 end
 
-function observe.output(output)
+function observe.dump_output(output)
   if output == nil then return nil end
 
   if output.kind == 'object' then
@@ -37,13 +37,13 @@ function observe.output(output)
   return output
 end
 
-function observe.event(event)
+function observe.dump_event(event)
   for _, key in ipairs({ 'block', 'reason', 'response' }) do
     local value = event[key]
     if value then event[key] = getmetatable(value):dump(value) end
   end
   if event.requests then
-    event.requests = observe.output(event.requests)
+    event.requests = observe.dump_output(event.requests)
     event.requests.kind = nil
     if not next(event.requests.kinds) then event.requests.kinds = nil end
   end
@@ -55,7 +55,7 @@ function observe.run(result, events)
     messages = messages.dump(result.messages),
     usage = result.usage,
     error = result.error,
-    output = observe.output(result.output),
+    output = observe.dump_output(result.output),
   }
 
   out.events = events

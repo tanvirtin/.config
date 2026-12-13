@@ -29,7 +29,7 @@ WebCitationSource.kind = 'web'
 WebCitationSource.fields = {
   url = str,
   title = optional(str),
-  excerpts = { list(str), default_factory = types.empty },
+  excerpts = { list(str), default_factory = types.create_empty },
 }
 
 ---@class agent.messages.DocumentCitationSource : agent.messages.CitationSource
@@ -43,7 +43,7 @@ DocumentCitationSource.kind = 'document'
 DocumentCitationSource.fields = {
   document_id = optional(str),
   title = optional(str),
-  excerpts = { list(str), default_factory = types.empty },
+  excerpts = { list(str), default_factory = types.create_empty },
 }
 
 function DocumentCitationSource:check()

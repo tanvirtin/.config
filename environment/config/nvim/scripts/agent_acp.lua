@@ -67,7 +67,7 @@ else
   server = Acp({
     send = send,
     model = function()
-      return providers.model(options)
+      return providers.build_model(options)
     end,
   })
 end

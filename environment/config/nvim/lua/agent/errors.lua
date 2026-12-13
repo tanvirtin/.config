@@ -40,7 +40,7 @@ function errors.describe(err)
   return err.type .. ': ' .. (err.detail or err.message)
 end
 
-function errors.provider(spec, model_name)
+function errors.build_provider_error(spec, model_name)
   local kind = spec.kind
 
   if kind == 'rate_limit' then

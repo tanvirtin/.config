@@ -10,7 +10,7 @@ function output.build(spec)
   return Schema(spec)
 end
 
-function output.text(options)
+function output.build_text(options)
   options = options or {}
 
   return output.build({

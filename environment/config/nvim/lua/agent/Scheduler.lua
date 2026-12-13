@@ -11,11 +11,11 @@ function Scheduler:constructor()
   return {}
 end
 
-function Scheduler:time()
+function Scheduler:get_time()
   return Timer.hrtime() / 1e9
 end
 
-function Scheduler:after(seconds, fn)
+function Scheduler:schedule_after(seconds, fn)
   local timer = Timer()
 
   timer:after(seconds * MILLISECONDS, function()
@@ -32,7 +32,7 @@ function Scheduler:sleep(seconds)
   if seconds <= 0 then return end
 
   suspend.wait(function(done)
-    local cancel = self:after(seconds, done)
+    local cancel = self:schedule_after(seconds, done)
     return {
       close = function(_, closed)
         cancel()

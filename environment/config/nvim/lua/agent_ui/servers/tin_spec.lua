@@ -18,7 +18,7 @@ describe('agent_ui.servers.tin:', function()
       name = 'test-tin',
       leader = true,
       script = { requests = 0 },
-      env = env.frozen(),
+      env = env.freeze(),
       turns = {
         {
           blocks = {

@@ -18,7 +18,7 @@ function Usage:constructor(carried)
   }
 end
 
-function Usage:total_tokens()
+function Usage:get_total_tokens()
   return self.input_tokens + self.output_tokens
 end
 

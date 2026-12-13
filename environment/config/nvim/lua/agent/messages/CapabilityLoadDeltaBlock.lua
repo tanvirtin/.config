@@ -11,7 +11,7 @@ local CapabilityLoadDeltaBlock = Block:extend()
 
 CapabilityLoadDeltaBlock.block_kind = 'capability-load-delta'
 CapabilityLoadDeltaBlock.fields = {
-  loaded = { types.list(str), default_factory = types.empty },
+  loaded = { types.list(str), default_factory = types.create_empty },
   tool_call_id = types.optional(str),
 }
 

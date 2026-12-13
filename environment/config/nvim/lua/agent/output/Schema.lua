@@ -12,7 +12,7 @@ local DEFAULT_NAME = 'final_result'
 ---@field allows_deferred boolean
 local Schema = Object:extend()
 
-local function unique(name, taken)
+local function make_unique(name, taken)
   local candidate, index = name, 1
 
   while taken[candidate] do
@@ -38,7 +38,7 @@ function Schema:constructor(spec)
   for _, entry in ipairs(entries) do
     local base = entry.name
       or (DEFAULT_NAME .. (multiple and ('_' .. (entry.processor.label:gsub('[^%w_]', ''))) or ''))
-    local name = unique(base, tools)
+    local name = make_unique(base, tools)
 
     tools[name] = { name = name, processor = entry.processor }
     order[#order + 1] = name
@@ -62,7 +62,7 @@ function Schema:is_structured_text()
   return self.text ~= nil and self.text.validate ~= nil
 end
 
-function Schema:alternatives(has_function_tools, found_image)
+function Schema:collect_alternatives(has_function_tools, found_image)
   local out = {}
 
   if self:has_tools() then
@@ -78,8 +78,8 @@ function Schema:alternatives(has_function_tools, found_image)
   return out
 end
 
-function Schema:no_output_text(has_function_tools)
-  return feedback.no_output_text(self:alternatives(has_function_tools, false))
+function Schema:describe_missing_output(has_function_tools)
+  return feedback.describe_missing_output(self:collect_alternatives(has_function_tools, false))
 end
 
 return Schema

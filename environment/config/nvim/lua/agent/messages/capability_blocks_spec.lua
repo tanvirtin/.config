@@ -6,18 +6,18 @@ local function request(block)
   return vim.json.encode({ { kind = 'request', blocks = { block } } })
 end
 
-local function response(block)
+local function encode_response(block)
   return vim.json.encode({ { kind = 'response', blocks = { block } } })
 end
 
-local function env()
+local function build_env()
   local n = 0
 
   return {
-    now = function()
+    get_time = function()
       return 946684800
     end,
-    next_id = function()
+    generate_id = function()
       n = n + 1
 
       return n
@@ -25,7 +25,7 @@ local function env()
   }
 end
 
-local function capability(overrides)
+local function build_capability(overrides)
   return vim.tbl_extend('force', {
     block_kind = 'capability',
     source = { source_kind = 'operator' },
@@ -34,15 +34,15 @@ local function capability(overrides)
   }, overrides or {})
 end
 
-local function dumped_block(text)
-  local history = assert(messages.load_json(text, env()))
+local function dump_block(text)
+  local history = assert(messages.load_json(text, build_env()))
 
   return messages.dump(history)[1].blocks[1]
 end
 
 describe('agent.messages capability block:', function()
   it('fills the record id, timestamp and scope and drops unknown fields', function()
-    local dumped = dumped_block(request(capability({ task_id = 't1' })))
+    local dumped = dump_block(request(build_capability({ task_id = 't1' })))
 
     eq('rec_00000000000000000000000000000001', dumped.record_id)
     eq('2000-01-01T00:00:00Z', dumped.timestamp)
@@ -51,31 +51,33 @@ describe('agent.messages capability block:', function()
   end)
 
   it('rejects an instruction that names a tag, and data without a valid tag', function()
-    assert.is_nil(messages.load_json(request(capability({ rendering = { voice = 'instruction', tag = 'notes' } }))))
-    assert.is_nil(messages.load_json(request(capability({ rendering = { voice = 'data' } }))))
-    assert.is_nil(messages.load_json(request(capability({ rendering = { voice = 'data', tag = 'system' } }))))
+    assert.is_nil(
+      messages.load_json(request(build_capability({ rendering = { voice = 'instruction', tag = 'notes' } })))
+    )
+    assert.is_nil(messages.load_json(request(build_capability({ rendering = { voice = 'data' } }))))
+    assert.is_nil(messages.load_json(request(build_capability({ rendering = { voice = 'data', tag = 'system' } }))))
   end)
 
   it('rejects request scope on data and non-text instruction content', function()
-    assert.is_nil(messages.load_json(request(capability({ scope = 'request' }))))
+    assert.is_nil(messages.load_json(request(build_capability({ scope = 'request' }))))
     local instruction = { voice = 'instruction' }
 
-    assert.is_nil(messages.load_json(request(capability({ rendering = instruction, kind = 'a', content = {} }))))
-    assert.is_not_nil(messages.load_json(request(capability({ rendering = instruction, kind = 'a' }))))
+    assert.is_nil(messages.load_json(request(build_capability({ rendering = instruction, kind = 'a', content = {} }))))
+    assert.is_not_nil(messages.load_json(request(build_capability({ rendering = instruction, kind = 'a' }))))
   end)
 
   it('rejects a block failing its check at the root', function()
-    local _, errors = messages.load_json(request(capability({ scope = 'request' })))
+    local _, errors = messages.load_json(request(build_capability({ scope = 'request' })))
 
     eq({ {} }, errors)
   end)
 
   it('fills the rendering of a registered kind and omits the payload slot', function()
-    local block = capability({ kind = 'agent.capability_content' })
+    local block = build_capability({ kind = 'agent.capability_content' })
 
     block.rendering = nil
 
-    local dumped = dumped_block(request(block))
+    local dumped = dump_block(request(block))
 
     eq('capability_content', dumped.rendering.tag)
     eq(nil, dumped.data)
@@ -93,14 +95,17 @@ describe('agent.messages capability block:', function()
     }
 
     for _, source in ipairs(sources) do
-      eq(source, dumped_block(request(capability({ source = source, capability_id = source.capability_id }))).source)
+      eq(
+        source,
+        dump_block(request(build_capability({ source = source, capability_id = source.capability_id }))).source
+      )
     end
   end)
 end)
 
 describe('agent.messages compaction block:', function()
   it('accepts provider fields in a response and dumps defaults', function()
-    local dumped = dumped_block(response({ block_kind = 'compaction', id = 'x', provider_name = 'p' }))
+    local dumped = dump_block(encode_response({ block_kind = 'compaction', id = 'x', provider_name = 'p' }))
 
     eq('x', dumped.id)
     eq('p', dumped.provider_name)

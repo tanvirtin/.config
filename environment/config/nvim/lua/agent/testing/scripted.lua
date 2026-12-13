@@ -15,7 +15,7 @@ local function pick(list, index)
   return list[math.min(index, #list)]
 end
 
-function scripted.model(schema)
+function scripted.build_model(schema)
   local class = Model:extend()
   local fields = {}
 
@@ -28,20 +28,20 @@ function scripted.model(schema)
   return class
 end
 
-local function deferral(kind, metadata)
+local function raise_deferral(kind, metadata)
   errors.raise('Deferred', 'deferred', { kind = kind, metadata = metadata })
 end
 
-local function behave(behavior)
+local function apply_behavior(behavior)
   if behavior['retry'] ~= nil then errors.raise('ModelRetry', behavior.retry) end
 
   if behavior['fail'] ~= nil then errors.raise('ToolFailed', behavior.fail) end
 
   if behavior['raise'] ~= nil then errors.raise('ToolRaised', behavior.raise) end
 
-  if behavior['defer'] ~= nil then deferral(behavior.defer.kind or 'external', behavior.defer.metadata) end
+  if behavior['defer'] ~= nil then raise_deferral(behavior.defer.kind or 'external', behavior.defer.metadata) end
 
-  if behavior['approval'] ~= nil then deferral('approval', behavior.approval) end
+  if behavior['approval'] ~= nil then raise_deferral('approval', behavior.approval) end
 
   if behavior.content ~= nil or behavior.metadata ~= nil then
     return ToolReturn({ value = behavior['return'], content = behavior.content, metadata = behavior.metadata })
@@ -50,7 +50,7 @@ local function behave(behavior)
   return behavior['return']
 end
 
-local function args_check(spec)
+local function build_args_check(spec)
   local check = spec.args_check
 
   if not check then return nil end
@@ -62,17 +62,17 @@ local function args_check(spec)
 
     if check.retry then errors.raise('ModelRetry', check.retry) end
 
-    if check.approval ~= nil then deferral('approval', check.approval) end
+    if check.approval ~= nil then raise_deferral('approval', check.approval) end
 
-    if check.defer ~= nil then deferral('external', check.defer) end
+    if check.defer ~= nil then raise_deferral('external', check.defer) end
   end
 end
 
-function scripted.tool(spec, options)
+function scripted.build_tool(spec, options)
   local started = 0
   local validator
 
-  if options.validate and spec.schema then validator = Validator(scripted.model(spec.schema), options.env) end
+  if options.validate and spec.schema then validator = Validator(scripted.build_model(spec.schema), options.env) end
 
   return Tool({
     name = spec.name,
@@ -80,7 +80,7 @@ function scripted.tool(spec, options)
     sequential = spec.sequential,
     requires_approval = spec.requires_approval,
     timeout = spec.timeout,
-    check = args_check(spec),
+    check = build_args_check(spec),
     validator = validator,
     run = function()
       started = started + 1
@@ -90,12 +90,12 @@ function scripted.tool(spec, options)
 
       options.scheduler:sleep(ticks)
 
-      return behave(pick(spec.calls, index) or {})
+      return apply_behavior(pick(spec.calls, index) or {})
     end,
   })
 end
 
-function scripted.validator(steps)
+function scripted.build_validator(steps)
   local attempt = 0
 
   return function(value)

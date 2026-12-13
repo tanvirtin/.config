@@ -29,7 +29,7 @@ local function answer(payloads, result)
     provider = 'google',
     base_url = 'https://generativelanguage.googleapis.com/v1beta/openai',
     api_key = 'secret',
-    env = env.frozen(),
+    env = env.freeze(),
     transport = transport,
   }),
     function()
@@ -52,8 +52,11 @@ describe('models.ChatModel:', function()
 
   it('identifies Tin and keeps the OpenCode Go session header stable across turns', function()
     local model, sent = answer({})
-    model =
-      providers.model({ model = 'opencode-go/deepseek-v4.1-flash', api_key = 'fixture', transport = model.transport })
+    model = providers.build_model({
+      model = 'opencode-go/deepseek-v4.1-flash',
+      api_key = 'fixture',
+      transport = model.transport,
+    })
     local history = vim.deepcopy(HISTORY)
     history[1].conversation_id = 'session-a'
     model:request(history, {})
@@ -77,7 +80,7 @@ describe('models.ChatModel:', function()
       '{"choices":[{"delta":{"reasoning_content":"considering the tool"}}]}',
       '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-1","function":{"name":"lookup","arguments":"{}"}}]}}]}',
     })
-    local model = providers.model({
+    local model = providers.build_model({
       model = 'opencode-go/deepseek-v4.1-flash',
       api_key = 'fixture',
       transport = fixture.transport,

@@ -4,7 +4,7 @@ local render = {}
 
 local NIL = vim.NIL
 
-function render.keys(object)
+function render.sort_keys(object)
   local keys = {}
 
   for key in pairs(object) do
@@ -16,7 +16,7 @@ function render.keys(object)
   return keys
 end
 
-function render.number(value)
+function render.format_number(value)
   if value % 1 == 0 and math.abs(value) < 1e16 then return string.format('%d', value) end
 
   for precision = 1, 17 do
@@ -36,7 +36,7 @@ local function encode(value, out)
   elseif kind == 'boolean' then
     out[#out + 1] = tostring(value)
   elseif kind == 'number' then
-    out[#out + 1] = (render.number(value):gsub('e%+', 'e'):gsub('e(%-?)0+(%d)', 'e%1%2'))
+    out[#out + 1] = (render.format_number(value):gsub('e%+', 'e'):gsub('e(%-?)0+(%d)', 'e%1%2'))
   elseif kind == 'string' then
     out[#out + 1] = vim.json.encode(value)
   elseif schema.is_array(value) then
@@ -52,7 +52,7 @@ local function encode(value, out)
   else
     out[#out + 1] = '{'
 
-    for index, key in ipairs(render.keys(value)) do
+    for index, key in ipairs(render.sort_keys(value)) do
       if index > 1 then out[#out + 1] = ',' end
 
       out[#out + 1] = vim.json.encode(key) .. ':'
@@ -63,7 +63,7 @@ local function encode(value, out)
   end
 end
 
-function render.json(value)
+function render.format_json(value)
   local out = {}
 
   encode(value, out)

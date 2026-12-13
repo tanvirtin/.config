@@ -10,7 +10,7 @@ function errors.add(list, path)
   list[#list + 1] = copy
 end
 
-function errors.child(path, key)
+function errors.build_child_path(path, key)
   local out = {}
 
   for index, existing in ipairs(path) do
@@ -22,7 +22,7 @@ function errors.child(path, key)
   return out
 end
 
-function errors.ancestor(path, up)
+function errors.build_ancestor_path(path, up)
   local out = {}
 
   for index = 1, math.max(#path - (up or 0), 0) do
@@ -38,7 +38,7 @@ function errors.merge(into, from)
   end
 end
 
-function errors.paths(list)
+function errors.convert_paths(list)
   local seen, out = {}, {}
 
   for _, path in ipairs(list) do

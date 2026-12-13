@@ -18,7 +18,7 @@ function FallbackModel:begin()
   end
 end
 
-function FallbackModel:_failure(model, err)
+function FallbackModel:_build_failed_attempt(model, err)
   return attempt.ModelRequestAttempt({
     model_name = model.name,
     outcome = 'error',
@@ -49,7 +49,7 @@ function FallbackModel:request(messages, settings, params)
     end
 
     vim.list_extend(failures, response.failed_attempts or {})
-    failures[#failures + 1] = self:_failure(model, response)
+    failures[#failures + 1] = self:_build_failed_attempt(model, response)
   end
 
   errors.raise('AllModelsFailed', string.format('all models failed (%d)', #self.models))

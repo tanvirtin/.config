@@ -7,23 +7,23 @@ local FakeModel = require('agent.models.FakeModel')
 
 local eq = assert.are.same
 
-local function fake_model()
+local function build_fake_model()
   return FakeModel({
     name = 'fake',
     turns = { { blocks = { { text = 'hi there' } } } },
     script = { requests = 0 },
     leader = true,
-    env = env.frozen(),
+    env = env.freeze(),
   })
 end
 
-local function server(model)
+local function start_server(model)
   local sent = {}
   local acp = Acp({
     send = function(message)
       sent[#sent + 1] = message
     end,
-    model = model or fake_model,
+    model = model or build_fake_model,
   })
   local counter = 0
 
@@ -49,7 +49,7 @@ local function server(model)
   return acp, sent, call
 end
 
-local function updates(sent, kind)
+local function filter_updates(sent, kind)
   local out = {}
 
   for _, message in ipairs(sent) do
@@ -63,25 +63,25 @@ end
 
 describe('agent.acp.Server sessions:', function()
   local root
-  local original = store.root
+  local original = store.get_root
   local cwd = fs.cwd()
 
   before_each(function()
     root = fs.tmpname()
     os.remove(root)
     fs.make_dir(root)
-    store.root = function()
+    store.get_root = function()
       return root
     end
   end)
 
   after_each(function()
     fs.remove_dir(root)
-    store.root = original
+    store.get_root = original
   end)
 
   it('advertises loading, listing and deleting sessions', function()
-    local _, sent = server()
+    local _, sent = start_server()
     local capabilities = sent[1].result.agentCapabilities
 
     assert.is_true(capabilities.loadSession)
@@ -98,7 +98,7 @@ describe('agent.acp.Server sessions:', function()
       pieces[i] = tostring(i) .. ' '
     end
     local burst = table.concat(pieces)
-    local model = fake_model()
+    local model = build_fake_model()
     model.turns[1].blocks[1].text = burst .. 'tail'
     local request = model.request
 
@@ -113,7 +113,7 @@ describe('agent.acp.Server sessions:', function()
       return request(self, messages, settings, options)
     end
 
-    local acp, sent, call = server(function()
+    local acp, sent, call = start_server(function()
       return model
     end)
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
@@ -125,10 +125,10 @@ describe('agent.acp.Server sessions:', function()
     })
 
     assert.is_true(vim.wait(500, function()
-      return #updates(sent, 'agent_message_chunk') > 0
+      return #filter_updates(sent, 'agent_message_chunk') > 0
     end, 5))
     assert.is_function(release)
-    local streamed = updates(sent, 'agent_message_chunk')
+    local streamed = filter_updates(sent, 'agent_message_chunk')
     eq(1, #streamed)
     eq(burst, streamed[1].content.text)
 
@@ -136,22 +136,22 @@ describe('agent.acp.Server sessions:', function()
 
     eq('burst', sent[#sent].id)
     eq('end_turn', sent[#sent].result.stopReason)
-    streamed = updates(sent, 'agent_message_chunk')
+    streamed = filter_updates(sent, 'agent_message_chunk')
     eq(2, #streamed)
     eq('tail', streamed[2].content.text)
   end)
 
   it('stores a session once it has a turn, titled by its first prompt', function()
-    local _, _, call = server()
+    local _, _, call = start_server()
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
 
-    eq({}, store.list(cwd))
+    eq({}, store.find_conversations(cwd))
     eq(
       'end_turn',
       call('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'hello agent' } } }).result.stopReason
     )
 
-    local entries = store.list(cwd)
+    local entries = store.find_conversations(cwd)
 
     eq(1, #entries)
     eq(session, entries[1].id)
@@ -160,7 +160,7 @@ describe('agent.acp.Server sessions:', function()
   end)
 
   it('lists stored sessions for a directory', function()
-    local _, _, call = server()
+    local _, _, call = start_server()
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
 
     call('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'hello agent' } } })
@@ -175,49 +175,49 @@ describe('agent.acp.Server sessions:', function()
   end)
 
   it('loads a stored session in a fresh server, replaying it and continuing it', function()
-    local _, _, call = server()
+    local _, _, call = start_server()
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
 
     call('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'hello agent' } } })
 
-    local _, sent, again = server()
+    local _, sent, again = start_server()
 
     eq({}, call('session/load', { sessionId = session, cwd = cwd, mcpServers = {} }).result)
     eq({}, again('session/load', { sessionId = session, cwd = cwd, mcpServers = {} }).result)
-    eq('hello agent', updates(sent, 'user_message_chunk')[1].content.text)
-    eq('hi there', updates(sent, 'agent_message_chunk')[1].content.text)
+    eq('hello agent', filter_updates(sent, 'user_message_chunk')[1].content.text)
+    eq('hi there', filter_updates(sent, 'agent_message_chunk')[1].content.text)
 
     again('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'more' } } })
     eq(4, #store.read_history(session))
   end)
 
   it('refuses to load an unknown session or one from another directory', function()
-    local _, _, call = server()
+    local _, _, call = start_server()
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
 
     call('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'hi' } } })
 
     assert.truthy(call('session/load', { sessionId = 'tin-nope', cwd = cwd, mcpServers = {} }).error)
 
-    local _, _, other = server()
+    local _, _, other = start_server()
 
     assert.truthy(other('session/load', { sessionId = session, cwd = '/tmp', mcpServers = {} }).error)
   end)
 
   it('deletes a stored session, and a session that was never stored', function()
-    local _, _, call = server()
+    local _, _, call = start_server()
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
     local unused = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
 
     call('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'hi' } } })
     eq({}, call('session/delete', { sessionId = session }).result)
     eq({}, call('session/delete', { sessionId = unused }).result)
-    eq({}, store.list(cwd))
+    eq({}, store.find_conversations(cwd))
     assert.truthy(call('session/delete', { sessionId = 'tin-nope' }).error)
   end)
 
   it('never reuses a session id', function()
-    local _, _, call = server()
+    local _, _, call = start_server()
     local seen = {}
 
     for _ = 1, 20 do
@@ -240,7 +240,7 @@ describe('agent.acp.Server sessions:', function()
       end,
     })
 
-    tool.permission = function()
+    tool.build_permission_request = function()
       return { title = 'Probe it', content = {} }
     end
 
@@ -248,12 +248,12 @@ describe('agent.acp.Server sessions:', function()
       send = function(message)
         sent[#sent + 1] = message
       end,
-      model = fake_model,
+      model = build_fake_model,
       tools = function()
         return { tool }
       end,
     })
-    local guarded = acp:_tools('s1')[1]
+    local guarded = acp:_build_tools('s1')[1]
     local result
 
     local task = require('core.async').task(function()

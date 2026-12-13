@@ -16,7 +16,8 @@ This README deliberately does not list rules, patterns, or exceptions. Each
 `_spec.lua` in this directory is one group, and its `describe`/`it` names plus
 its failure messages are the rule text.
 
-- `support/rules.lua` holds policy and every exception as data.
+- `support/rules.lua` holds policy and references the exception lists.
+- `support/check.lua` formats diagnostics and enforces exact allowlist counts.
 - `support/source.lua` turns Lua source into the questions rules ask.
 - `support/project.lua` discovers modules and caches one parse per module.
 
@@ -33,18 +34,28 @@ process, network, or extra tooling.
 
 ## Writing a rule
 
-1. Put the policy in `support/rules.lua`; keep literals out of the specs.
-2. Ask a question through `support/source.lua`; add a helper there if the same
-   shape is needed twice.
-3. Report `path:line` and what was expected, so the failure is the fix.
-4. If existing code must be grandfathered, give it a budget in `rules.lua` and
-   add a tight check in the same spec that fails when the budget is no longer
-   used. A cleanup then removes the code and its entry together.
+Choose a module scope with `project.scan` or one of the project selectors.
+Use a syntax extractor from `support/source.lua` and report each violation
+through `check.modules`. Keep policy constants in `support/rules.lua`.
 
-## Allowlists
+```lua
+it('never aliases require or lazy', function()
+  eq({}, check.modules(project.agent_ui(), function(module, report)
+    for _, alias in ipairs(source.aliases(module.root, module.source)) do
+      report(alias.line, 'local ... = ' .. alias.name)
+    end
+  end))
+end)
+```
 
-Every allowlist is shrink-only: the paired tight check makes a stale entry a
-failure, so the suite cannot quietly accumulate permission for code that no
-longer exists.
+`report(line, message, key)` adds the module path and line to a diagnostic.
+The optional key defaults to the module path. Use a stable symbol or call edge
+when an exception must apply to a particular site. For a new syntax shape, use
+`source.walk` or add an extractor in `support/source.lua` with a small parser
+fixture.
 
-Adding a rule means adding a check, not updating this file.
+An optional third argument accepts `{ allow = rules.EXCEPTIONS, allowlist_name = 'EXCEPTIONS' }`.
+Use `true` for one occurrence or a number for several. The runner reports both
+excess occurrences and unused entries, including exceptions for deleted files.
+This keeps the list shrink-only. Rules that compare modules to each other can
+continue to use the cached project scan directly.

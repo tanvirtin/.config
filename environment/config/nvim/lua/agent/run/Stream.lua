@@ -54,7 +54,7 @@ function Stream:start(block, interleaved)
     'block_start',
     { index = index, block = vim.deepcopy(block), previous_block_kind = previous and previous.block_kind }
   )
-  local tool = kind == 'tool-call' and self.run.manager:kind_of(block.tool_name)
+  local tool = kind == 'tool-call' and self.run.manager:get_tool_kind(block.tool_name)
   local deferred = schema.allows_deferred and (tool == 'unapproved' or tool == 'external')
   if
     not self.announced
@@ -66,7 +66,7 @@ function Stream:start(block, interleaved)
   return index + 1
 end
 
-function Stream:delta(delta, index)
+function Stream:apply_delta(delta, index)
   local blocks = self.response.blocks
   index = index or #blocks
   local block = blocks[index]

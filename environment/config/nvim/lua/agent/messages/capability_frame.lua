@@ -1,14 +1,14 @@
 local capability_frame = {}
 
-function capability_frame.valid_name(name)
+function capability_frame.is_valid_name(name)
   return type(name) == 'string'
     and name:match('^[a-z][a-z0-9_]*$') ~= nil
     and not name:find('__', 1, true)
     and name:sub(-1) ~= '_'
 end
 
-function capability_frame.valid_tag(name)
-  return capability_frame.valid_name(name) and name ~= 'system' and name:sub(-5) ~= '_diff'
+function capability_frame.is_valid_tag(name)
+  return capability_frame.is_valid_name(name) and name ~= 'system' and name:sub(-5) ~= '_diff'
 end
 
 function capability_frame.count(text, needle)
@@ -24,7 +24,7 @@ function capability_frame.count(text, needle)
   end
 end
 
-function capability_frame.kind_name(kind)
+function capability_frame.get_kind_name(kind)
   return kind:match('[^.]*$')
 end
 

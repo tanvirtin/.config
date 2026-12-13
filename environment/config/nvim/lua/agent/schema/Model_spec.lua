@@ -95,15 +95,15 @@ describe('agent.schema.Model:', function()
     local Point3 = declare({ y = { schema.int, default = 9 }, z = { schema.int, default = 0 } }, Point)
 
     eq({ 9, 0 }, { Point3({ x = 1 }).y, Point3({ x = 1 }).z })
-    eq(6, #Point3:layout().fields)
-    eq(5, #Point:layout().fields)
+    eq(6, #Point3:get_layout().fields)
+    eq(5, #Point:get_layout().fields)
     assert.is_true(Point3({ x = 1 }):is(Point))
   end)
 
   it('drops the inherited fields a subclass sets to false', function()
     local Slim = declare({ label = false, tags = false }, Point)
 
-    eq(3, #Slim:layout().fields)
+    eq(3, #Slim:get_layout().fields)
     eq(
       { x = 1, y = 0, stamp = '2026-12-06T10:00:00Z' },
       schema.dump(Slim, load(Slim, '{"x":1,"stamp":"2026-12-06T10:00:00Z"}'))
@@ -113,10 +113,10 @@ describe('agent.schema.Model:', function()
   it('caches the effective fields per class, never reading the parent cache', function()
     local Child = declare({ z = schema.int }, Point)
 
-    eq(5, #Point:layout().fields)
-    eq(6, #Child:layout().fields)
-    assert.is_true(Point:layout() == Point:layout())
-    assert.is_true(Child:layout() ~= Point:layout())
+    eq(5, #Point:get_layout().fields)
+    eq(6, #Child:get_layout().fields)
+    assert.is_true(Point:get_layout() == Point:get_layout())
+    assert.is_true(Child:get_layout() ~= Point:get_layout())
   end)
 
   it('computes derived fields at dump and never dumps a load only field', function()
@@ -186,15 +186,15 @@ describe('agent.schema.Model:', function()
       id = {
         schema.int,
         default_factory = function(env)
-          return env.next_id()
+          return env.generate_id()
         end,
       },
     })
     local env = {
-      now = function()
+      get_time = function()
         return 946684800.5
       end,
-      next_id = function()
+      generate_id = function()
         return 7
       end,
     }

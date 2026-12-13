@@ -25,7 +25,7 @@ local START_RANGES = {
 
 local REST_RANGES = { { 0x2D, 0x2E }, { 0x30, 0x39 }, { 0xB7, 0xB7 }, { 0x300, 0x36F }, { 0x203F, 0x2040 } }
 
-local function in_ranges(code, ranges)
+local function is_in_ranges(code, ranges)
   for _, range in ipairs(ranges) do
     if code >= range[1] and code <= range[2] then return true end
   end
@@ -58,7 +58,7 @@ local function is_name(key)
       code = (bytes[1] % 8) * 262144 + (bytes[2] % 64) * 4096 + (bytes[3] % 64) * 64 + bytes[4] % 64
     end
 
-    if not (in_ranges(code, START_RANGES) or (not first and in_ranges(code, REST_RANGES))) then return false end
+    if not (is_in_ranges(code, START_RANGES) or (not first and is_in_ranges(code, REST_RANGES))) then return false end
 
     first = false
   end
@@ -66,32 +66,32 @@ local function is_name(key)
   return not first
 end
 
-local function scalar_text(value)
+local function format_scalar(value)
   if value == nil or value == vim.NIL then return 'null' end
   if value == true then return 'True' end
   if value == false then return 'False' end
-  if type(value) == 'number' then return render.number(value) end
+  if type(value) == 'number' then return render.format_number(value) end
   if type(value) == 'string' then return value end
 
   return nil
 end
 
-local function element(tag, value, attributes)
+local function build_element(tag, value, attributes)
   local node = { tag = tag, attributes = attributes, children = {} }
-  local text = scalar_text(value)
+  local text = format_scalar(value)
 
   if text then
     node.text = text
   elseif schema.is_array(value) then
     for _, item in ipairs(value) do
-      node.children[#node.children + 1] = element('item', item)
+      node.children[#node.children + 1] = build_element('item', item)
     end
   else
-    for _, key in ipairs(render.keys(value)) do
+    for _, key in ipairs(render.sort_keys(value)) do
       if is_name(key) then
-        node.children[#node.children + 1] = element(key, value[key])
+        node.children[#node.children + 1] = build_element(key, value[key])
       else
-        node.children[#node.children + 1] = element('item', value[key], { key = key })
+        node.children[#node.children + 1] = build_element('item', value[key], { key = key })
       end
     end
   end
@@ -123,7 +123,7 @@ local function write(node, depth, out)
 end
 
 function xml.format(value, root_tag)
-  local root = element(root_tag or 'item', value)
+  local root = build_element(root_tag or 'item', value)
   local out = {}
 
   if root_tag == nil and root.text == nil then

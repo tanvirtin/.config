@@ -48,19 +48,19 @@ local YOUTUBE_HOSTS = {
   ['m.youtube.com'] = true,
 }
 
-local function path_of(url)
+local function extract_path(url)
   local rest = url:gsub('^%a[%w+.-]*:', ''):gsub('^//[^/]*', '')
 
   return (rest:gsub('[?#].*$', ''))
 end
 
 function media.guess(url)
-  local extension = path_of(url):match('%.([%w]+)$')
+  local extension = extract_path(url):match('%.([%w]+)$')
 
   return extension and EXTENSIONS[extension:lower()] or nil
 end
 
-function media.hostname(url)
+function media.get_hostname(url)
   local host = url:match('^%a[%w+.-]*://([^/?#]*)')
 
   if not host then return nil end
@@ -71,11 +71,11 @@ function media.hostname(url)
 end
 
 function media.is_youtube(url)
-  return YOUTUBE_HOSTS[media.hostname(url) or ''] == true
+  return YOUTUBE_HOSTS[media.get_hostname(url) or ''] == true
 end
 
-function media.identifier(source)
-  return sha1.hex(source):sub(1, 6)
+function media.build_identifier(source)
+  return sha1.hash(source):sub(1, 6)
 end
 
 return media

@@ -3,11 +3,11 @@ local types = require('agent.schema.types')
 
 local int = types.int
 
-local function nonzero(_, stored)
+local function keep_nonzero(_, stored)
   if stored ~= 0 then return stored end
 end
 
-local function counter()
+local function build_counter()
   return { int, default = 0 }
 end
 
@@ -28,18 +28,18 @@ end
 local RequestUsage = Model:extend()
 
 RequestUsage.fields = {
-  input_tokens = counter(),
-  cache_write_tokens = counter(),
-  cache_write_1h_tokens = counter(),
-  cache_read_tokens = counter(),
-  output_tokens = counter(),
-  unmeasured_requests = { int, default = 0, derive = nonzero },
-  output_reasoning_tokens = counter(),
-  input_audio_tokens = counter(),
-  cache_audio_read_tokens = counter(),
-  output_audio_tokens = counter(),
+  input_tokens = build_counter(),
+  cache_write_tokens = build_counter(),
+  cache_write_1h_tokens = build_counter(),
+  cache_read_tokens = build_counter(),
+  output_tokens = build_counter(),
+  unmeasured_requests = { int, default = 0, derive = keep_nonzero },
+  output_reasoning_tokens = build_counter(),
+  input_audio_tokens = build_counter(),
+  cache_audio_read_tokens = build_counter(),
+  output_audio_tokens = build_counter(),
   audio_seconds = { types.float, default = 0 },
-  details = { types.dict(int), default_factory = types.empty },
+  details = { types.dict(int), default_factory = types.create_empty },
   cost = types.optional(types.float),
 }
 

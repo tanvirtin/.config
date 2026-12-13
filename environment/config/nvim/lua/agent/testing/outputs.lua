@@ -8,15 +8,15 @@ local registry = {}
 local function answer(env, fn)
   return ObjectProcessor({
     name = 'Answer',
-    model = scripted.model({ x = 'int' }),
+    model = scripted.build_model({ x = 'int' }),
     env = env,
     fn = fn and scripted.describe_x or nil,
     fn_name = fn and 'describe_x' or nil,
   })
 end
 
-local function choice(env)
-  return ObjectProcessor({ name = 'Choice', model = scripted.model({ label = 'str' }), env = env })
+local function build_choice(env)
+  return ObjectProcessor({ name = 'Choice', model = scripted.build_model({ label = 'str' }), env = env })
 end
 
 function registry.build(config, env)
@@ -28,7 +28,7 @@ function registry.build(config, env)
   }
 
   if mode == 'text' then
-    return outputs.text({ allows_none = config.allows_none, allows_deferred = config.deferred })
+    return outputs.build_text({ allows_none = config.allows_none, allows_deferred = config.deferred })
   end
 
   if mode == 'tool' then spec.tools = { { processor = answer(env) } } end
@@ -39,7 +39,7 @@ function registry.build(config, env)
   end
 
   if mode == 'tools2' then
-    spec.tools = { { name = 'answer', processor = answer(env) }, { name = 'choice', processor = choice(env) } }
+    spec.tools = { { name = 'answer', processor = answer(env) }, { name = 'choice', processor = build_choice(env) } }
   end
 
   if mode == 'function' then spec.tools = { { processor = answer(env, true) } } end

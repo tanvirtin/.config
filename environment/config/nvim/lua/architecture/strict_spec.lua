@@ -1,6 +1,7 @@
 local eq = assert.are.same
 
 local project = require('architecture.support.project')
+local check = require('architecture.support.check')
 local rules = require('architecture.support.rules')
 local source = require('architecture.support.source')
 
@@ -26,87 +27,36 @@ end
 
 describe('agent_ui strictness:', function()
   it('allows a dynamic require only where the allowlist says, and no more', function()
-    local over = {}
-
-    for _, module in ipairs(project.agent_ui()) do
-      local count = #dynamic(module)
-      local allowed = rules.DYNAMIC_ALLOWED[module.name] or 0
-
-      if count > allowed then
+    eq(
+      {},
+      check.modules(project.agent_ui(), function(module, report)
         for _, require in ipairs(dynamic(module)) do
-          over[#over + 1] =
-            string.format('%s:%d: %s(...) (allowed %d)', module.path, require.line, require.call, allowed)
+          report(require.line, require.call .. '(...) needs a literal module name', module.name)
         end
-      end
-    end
-
-    eq({}, over)
-  end)
-
-  it('keeps the dynamic require allowlist tight, so every removal is locked in', function()
-    local loose = {}
-
-    for _, module in ipairs(project.agent_ui()) do
-      local allowed = rules.DYNAMIC_ALLOWED[module.name]
-      local count = #dynamic(module)
-
-      if allowed and count < allowed then
-        loose[#loose + 1] = string.format('%s: allowed %d, now %d', module.name, allowed, count)
-      end
-    end
-
-    eq({}, loose)
+      end, { allow = rules.DYNAMIC_ALLOWED, allowlist_name = 'DYNAMIC_ALLOWED' })
+    )
   end)
 
   it('requires at module scope, deferring with lazy, so every edge is built once', function()
-    local over = {}
-    local names = project.names(project.agent_ui())
-
-    for name in pairs(rules.REQUIRE_SCOPE_ALLOWED) do
-      if not names[name] then over[#over + 1] = name .. ': module no longer exists' end
-    end
-
-    for _, module in ipairs(project.agent_ui()) do
-      local allowed = rules.REQUIRE_SCOPE_ALLOWED[module.name] or 0
-      local count = #deferred(module)
-
-      if count > allowed then
+    eq(
+      {},
+      check.modules(project.agent_ui(), function(module, report)
         for _, require in ipairs(deferred(module)) do
-          over[#over + 1] =
-            string.format('%s:%d: %s %s inside a function', module.path, require.line, require.call, require.name)
+          report(require.line, require.call .. ' ' .. require.name .. ' inside a function', module.name)
         end
-      end
-    end
-
-    table.sort(over)
-    eq({}, over)
-  end)
-
-  it('keeps the module-scope budget tight, so every cleanup is locked in', function()
-    local loose = {}
-
-    for _, module in ipairs(project.agent_ui()) do
-      local allowed = rules.REQUIRE_SCOPE_ALLOWED[module.name]
-      local count = #deferred(module)
-
-      if allowed and count < allowed then
-        loose[#loose + 1] = string.format('%s: allowed %d, now %d', module.name, allowed, count)
-      end
-    end
-
-    eq({}, loose)
+      end, { allow = rules.REQUIRE_SCOPE_ALLOWED, allowlist_name = 'REQUIRE_SCOPE_ALLOWED' })
+    )
   end)
 
   it('never aliases require or lazy, so every edge stays visible', function()
-    local found = {}
-
-    for _, module in ipairs(project.agent_ui()) do
-      for _, alias in ipairs(source.aliases(module.root, module.source)) do
-        found[#found + 1] = string.format('%s:%d: local ... = %s', module.path, alias.line, alias.name)
-      end
-    end
-
-    eq({}, found)
+    eq(
+      {},
+      check.modules(project.agent_ui(), function(module, report)
+        for _, alias in ipairs(source.aliases(module.root, module.source)) do
+          report(alias.line, 'local ... = ' .. alias.name)
+        end
+      end)
+    )
   end)
 
   it('requires each module once, so a second binding cannot drift', function()

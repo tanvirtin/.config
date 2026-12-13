@@ -32,7 +32,7 @@ function Transport:constructor(options)
   return { process = options.process or process, curl = options.curl or 'curl' }
 end
 
-function Transport:config(request, body_path, headers_path)
+function Transport:build_config(request, body_path, headers_path)
   local lines = {
     'url = ' .. quote(request.url),
     'dump-header = ' .. quote(headers_path),
@@ -55,7 +55,7 @@ function Transport:config(request, body_path, headers_path)
   return table.concat(lines, '\n')
 end
 
-function Transport:status(lines)
+function Transport:parse_status(lines)
   local status
 
   for _, line in ipairs(lines or {}) do
@@ -67,7 +67,7 @@ function Transport:status(lines)
   return status
 end
 
-function Transport:headers(lines)
+function Transport:parse_headers(lines)
   local headers = {}
   for _, line in ipairs(lines or {}) do
     if line:match('^HTTP/') then
@@ -80,7 +80,7 @@ function Transport:headers(lines)
   return headers
 end
 
-function Transport:chunks(buffer, chunk)
+function Transport:split_lines(buffer, chunk)
   local text = buffer .. chunk
   local lines, start = {}, 1
 
@@ -96,7 +96,7 @@ function Transport:chunks(buffer, chunk)
   return text:sub(start), lines
 end
 
-function Transport:data(line)
+function Transport:parse_data(line)
   local payload = line:match('^data:%s?(.*)$')
 
   if payload == nil or payload == '' or payload == '[DONE]' then return nil end
@@ -122,7 +122,7 @@ function Transport:stream(request, on_line)
   end
 
   if request.body ~= nil then write(body_path, { request.body }) end
-  write(config_path, { self:config(request, body_path, headers_path) })
+  write(config_path, { self:build_config(request, body_path, headers_path) })
 
   local function consume(data)
     if data == nil or data == '' then return end
@@ -130,12 +130,12 @@ function Transport:stream(request, on_line)
     raw[#raw + 1] = data
     if not on_line then return end
 
-    local rest, lines = self:chunks(buffer, data)
+    local rest, lines = self:split_lines(buffer, data)
 
     buffer = rest
 
     for _, line in ipairs(lines) do
-      local payload = self:data(line)
+      local payload = self:parse_data(line)
 
       if payload then on_line(payload) end
     end
@@ -199,7 +199,7 @@ function Transport:stream(request, on_line)
       }
     end)
     if failure ~= nil then error(failure, 0) end
-    local tail = self:data(buffer:gsub('\r$', ''))
+    local tail = self:parse_data(buffer:gsub('\r$', ''))
     if tail and on_line then on_line(tail) end
   end)
 
@@ -212,8 +212,8 @@ function Transport:stream(request, on_line)
   if not ok then error(err, 0) end
 
   return {
-    status = self:status(response_headers),
-    headers = self:headers(response_headers),
+    status = self:parse_status(response_headers),
+    headers = self:parse_headers(response_headers),
     code = code,
     body = table.concat(raw),
     stderr = table.concat(stderr),

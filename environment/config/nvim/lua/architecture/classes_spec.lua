@@ -1,5 +1,6 @@
 local eq = assert.are.same
 
+local check = require('architecture.support.check')
 local rules = require('architecture.support.rules')
 local project = require('architecture.support.project')
 local source = require('architecture.support.source')
@@ -10,32 +11,18 @@ end
 
 describe('classes:', function()
   it('keeps module-scope helpers on the class and removes unused exceptions', function()
-    local allowed = vim.deepcopy(rules.CLASS_HELPERS)
-    local found = {}
-
-    for _, module in ipairs(project.class_modules(project.scan('lua'))) do
-      for _, helper in ipairs(source.module_local_functions(module.root, module.source)) do
-        local key = module.path .. ':' .. helper.name
-
-        if allowed[key] then
-          allowed[key] = nil
-        else
-          found[#found + 1] = string.format(
-            '%s:%d: %s should be a private method or live in a utility module',
-            module.path,
+    eq(
+      {},
+      check.modules(project.class_modules(project.scan('lua')), function(module, report)
+        for _, helper in ipairs(source.module_local_functions(module.root, module.source)) do
+          report(
             helper.line,
-            helper.name
+            helper.name .. ' should be a private method or live in a utility module',
+            module.path .. ':' .. helper.name
           )
         end
-      end
-    end
-
-    for key in pairs(allowed) do
-      found[#found + 1] = key .. ': remove the unused CLASS_HELPERS exception'
-    end
-
-    table.sort(found)
-    eq({}, found)
+      end, { allow = rules.CLASS_HELPERS, allowlist_name = 'CLASS_HELPERS' })
+    )
   end)
 
   it('recognizes module-scope local functions without counting methods or nested closures', function()

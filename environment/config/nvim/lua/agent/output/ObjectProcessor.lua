@@ -23,7 +23,7 @@ function ObjectProcessor:validate(raw)
 
   if not values then return nil, details end
 
-  return self.validator:instance(values), nil
+  return self.validator:create_instance(values), nil
 end
 
 function ObjectProcessor:execute(instance)
