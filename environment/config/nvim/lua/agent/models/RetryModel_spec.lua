@@ -57,9 +57,9 @@ describe('models.RetryModel:', function()
     eq(requests[1].body, requests[2].body)
     local failures = result.history[2].failed_attempts
     eq(1, #failures)
-    eq('ollama/primary', failures[1].model_name)
+    eq({ 'primary', 'ollama' }, { failures[1].model_name, failures[1].provider_name })
     eq('retry', failures[1].kind)
-    eq('ProviderRateLimit: rate limited', failures[1].error)
+    eq('ProviderRateLimited: rate limited', failures[1].error)
     eq(2.5, failures[1].retry_after)
     eq(false, scheduler:advance())
   end)
@@ -83,7 +83,7 @@ describe('models.RetryModel:', function()
     eq(
       { 'ollama/primary:retry', 'ollama/primary:fallback', 'ollama/backup:retry' },
       vim.tbl_map(function(failure)
-        return failure.model_name .. ':' .. failure.kind
+        return failure.provider_name .. '/' .. failure.model_name .. ':' .. failure.kind
       end, result.history[2].failed_attempts)
     )
   end)
@@ -100,7 +100,7 @@ describe('models.RetryModel:', function()
 
       local result = run(scheduler, model)
 
-      eq(case.status == 429 and 'ProviderRateLimit' or 'ProviderHttpError', result.error.type)
+      eq(case.status == 429 and 'ProviderRateLimited' or 'ProviderRequestFailed', result.error.kind)
       eq(1, #requests)
       eq(0, scheduler.now)
       eq(false, scheduler:advance())
@@ -114,8 +114,8 @@ describe('models.RetryModel:', function()
 
     local result = run(scheduler, model)
 
-    eq('ProviderHttpError', result.error.type)
-    eq('status_code: 502, model_name: ollama/primary', result.error.message)
+    eq('ProviderRequestFailed', result.error.kind)
+    eq('status_code: 502, model_name: primary', result.error.message)
     eq(1, #result.error.failed_attempts)
     eq('retry', result.error.failed_attempts[1].kind)
     assert.truthy(result.error.failed_attempts[1].error:find('status_code: 503', 1, true))
@@ -130,7 +130,7 @@ describe('models.RetryModel:', function()
 
     local result = run(scheduler, model, { timeout = 0.5 })
 
-    eq('ProviderHttpError', result.error.type)
+    eq('ProviderRequestFailed', result.error.kind)
     eq(1, #requests)
     eq(0, scheduler.now)
     eq(false, scheduler:advance())
@@ -148,9 +148,9 @@ describe('models.RetryModel:', function()
       end,
     })
 
-    eq('ProviderHttpError', result.error.type)
+    eq('ProviderRequestFailed', result.error.kind)
     eq(1, #requests)
-    eq({ 'block_start', 'output_candidate_started' }, events)
+    eq({ 'block_started', 'output_candidate_started' }, events)
     eq('interrupted', result.history[2].state)
     eq('partial', result.history[2].blocks[1].content)
     eq(false, scheduler:advance())
@@ -168,7 +168,7 @@ describe('models.RetryModel:', function()
       end,
     })
 
-    eq('ProviderHttpError', result.error.type)
+    eq('ProviderRequestFailed', result.error.kind)
     eq(1, #requests)
     eq({ 'partial' }, chunks)
     eq('interrupted', result.history[2].state)

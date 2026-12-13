@@ -126,7 +126,7 @@ describe('ToolManager:', function()
       run = function(args)
         if args.fail then errors.raise('ToolFailed', 'broke') end
 
-        errors.raise('ModelRetry', 'again')
+        errors.raise('RetryRequested', 'again')
       end,
     })
     local tools, scheduler = build_manager({ tool })
@@ -174,7 +174,7 @@ describe('ToolManager:', function()
     local _, ok, err = task:pwait(0)
 
     eq(false, ok)
-    eq('ToolRaised', err.type)
+    eq('ToolRaised', err.kind)
     eq('kaput', err.message)
   end)
 end)

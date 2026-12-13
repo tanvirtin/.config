@@ -1,5 +1,7 @@
 local fs = require('core.system.fs')
 local messages = require('agent.messages')
+local errors = require('agent.errors')
+local pause = require('agent.run.pause')
 
 local store = {}
 
@@ -265,6 +267,78 @@ function store.load_session(id, cwd)
   if not history then return nil, err end
 
   return meta, history
+end
+
+function store._get_pause_path(id)
+  return fs.joinpath(store._get_dir(id), 'pause.json')
+end
+
+function store._check_pause(paused)
+  local ok, problem = pcall(pause.validate, paused)
+
+  if ok then return true end
+
+  return nil, errors.is(problem) and problem.message or tostring(problem)
+end
+
+function store.save_pause(id, paused)
+  if not store._is_valid_id(id) then return nil, 'invalid session ID' end
+
+  local valid, problem = store._check_pause(paused)
+  if not valid then return nil, problem end
+
+  local history = store.read_history(id)
+  if not history or #history ~= #paused.history then
+    return nil, 'the pause does not match the stored history of ' .. id
+  end
+
+  local ok, text = pcall(vim.json.encode, {
+    history_length = #paused.history,
+    pending = paused.pending,
+    resume_state = paused.resume_state,
+  })
+
+  if not ok then return nil, 'could not encode the pause' end
+
+  return store._put(store._get_pause_path(id), text)
+end
+
+function store.has_pause(id)
+  return store._is_valid_id(id) and fs.exists(store._get_pause_path(id))
+end
+
+function store.take_pause(id)
+  if not store._is_valid_id(id) then return nil, 'invalid session ID' end
+
+  local path = store._get_pause_path(id)
+  local text = store._read_text(path)
+
+  if not text then return nil, 'no pause for ' .. id end
+
+  local ok, stored = pcall(vim.json.decode, text)
+  if not ok or type(stored) ~= 'table' or type(stored.resume_state) ~= 'table' then
+    return nil, 'unreadable pause for ' .. id
+  end
+
+  local history, err = store.read_history(id)
+  if not history then return nil, err end
+
+  if #history ~= stored.history_length then return nil, 'the pause does not match the stored history of ' .. id end
+
+  local paused = {
+    status = 'paused',
+    history = history,
+    pending = stored.pending,
+    resume_state = stored.resume_state,
+    usage = stored.resume_state.usage,
+  }
+
+  local valid, problem = store._check_pause(paused)
+  if not valid then return nil, problem end
+
+  if not os.remove(path) then return nil, 'could not take the pause for ' .. id end
+
+  return paused
 end
 
 function store._get_sort_key(entry)

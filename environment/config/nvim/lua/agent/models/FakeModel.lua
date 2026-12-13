@@ -131,10 +131,10 @@ function FakeModel:_stream(turn, stream)
   local response = stream.response
   local count = 0
   local function interrupt()
-    error(errors.build_provider_error(turn.error or { kind = 'http', status = 500 }, self.name), 0)
+    error(errors.build_provider_error(turn.error or { kind = 'http', status = 500 }, self:get_model_name()), 0)
   end
   if turn.raise_after_chunk == 0 then interrupt() end
-  response.model_name = self.name
+  response.model_name = self:get_model_name()
   response.usage = tokens.estimate({}, response)
   for _, spec in ipairs(turn.blocks or {}) do
     local block = self:_build_block(spec)
@@ -155,7 +155,7 @@ end
 function FakeModel:request(history, settings, params)
   local turn = self:_get_turn()
 
-  if turn.raise then error(errors.build_provider_error(turn.raise, self.name), 0) end
+  if turn.raise then error(errors.build_provider_error(turn.raise, self:get_model_name()), 0) end
 
   if params and params.stream then return self:_stream(turn, params.stream) end
 
@@ -167,7 +167,7 @@ function FakeModel:request(history, settings, params)
 
   local response = ModelResponse({
     blocks = blocks,
-    model_name = self.name,
+    model_name = self:get_model_name(),
     timestamp = types.now(self.env),
     finish_reason = turn.finish_reason,
   }, self.env)

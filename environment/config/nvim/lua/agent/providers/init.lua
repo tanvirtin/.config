@@ -24,25 +24,25 @@ end
 
 providers.CATALOG = {
   openai = {
-    name = 'OpenAI',
+    display_name = 'OpenAI',
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://api.openai.com/v1',
     env = { 'OPENAI_API_KEY' },
   },
   google = {
-    name = 'Google AI Studio',
+    display_name = 'Google AI Studio',
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://generativelanguage.googleapis.com/v1beta/openai',
     env = { 'GOOGLE_GENERATIVE_AI_API_KEY', 'GEMINI_API_KEY' },
   },
   gateway = {
-    name = 'AI Gateway',
+    display_name = 'AI Gateway',
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://ai-gateway.vercel.sh/v1',
     env = { 'AI_GATEWAY_API_KEY' },
   },
   ['opencode-go'] = {
-    name = 'OpenCode Go',
+    display_name = 'OpenCode Go',
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://opencode.ai/inference/go/openai/v1',
     env = { 'OPENCODE_GO_API_KEY', 'OPENCODE_API_KEY' },
@@ -50,83 +50,83 @@ providers.CATALOG = {
     model_protocol_options = { ['deepseek-v4.1-flash'] = { replay_reasoning = true } },
   },
   openrouter = {
-    name = 'OpenRouter',
+    display_name = 'OpenRouter',
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://openrouter.ai/api/v1',
     env = { 'OPENROUTER_API_KEY' },
   },
   groq = {
-    name = 'Groq',
+    display_name = 'Groq',
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://api.groq.com/openai/v1',
     env = { 'GROQ_API_KEY' },
   },
   deepseek = {
-    name = 'DeepSeek',
+    display_name = 'DeepSeek',
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://api.deepseek.com/v1',
     env = { 'DEEPSEEK_API_KEY' },
     protocol_options = { replay_reasoning = true },
   },
   mistral = {
-    name = 'Mistral',
+    display_name = 'Mistral',
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://api.mistral.ai/v1',
     env = { 'MISTRAL_API_KEY' },
   },
   xai = {
-    name = 'xAI',
+    display_name = 'xAI',
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://api.x.ai/v1',
     env = { 'XAI_API_KEY' },
   },
   moonshot = {
-    name = 'Moonshot AI',
+    display_name = 'Moonshot AI',
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://api.moonshot.ai/v1',
     env = { 'MOONSHOT_API_KEY' },
     protocol_options = { replay_reasoning = true },
   },
   zai = {
-    name = 'Z.AI',
+    display_name = 'Z.AI',
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://api.z.ai/api/paas/v4',
     env = { 'ZAI_API_KEY' },
   },
   minimax = {
-    name = 'MiniMax',
+    display_name = 'MiniMax',
     protocol = CHAT_COMPLETIONS,
     base_url = 'https://api.minimax.io/v1',
     env = { 'MINIMAX_API_KEY' },
     protocol_options = { replay_reasoning = true },
   },
   dashscope = {
-    name = 'Alibaba Cloud Model Studio',
+    display_name = 'Alibaba Cloud Model Studio',
     protocol = CHAT_COMPLETIONS,
     env = { 'DASHSCOPE_API_KEY' },
   },
   ['lm-studio'] = {
-    name = 'LM Studio',
+    display_name = 'LM Studio',
     protocol = CHAT_COMPLETIONS,
     base_url = 'http://127.0.0.1:1234/v1',
     keyless = true,
     protocol_options = { include_usage = false },
   },
   ['llama-cpp'] = {
-    name = 'llama.cpp',
+    display_name = 'llama.cpp',
     protocol = CHAT_COMPLETIONS,
     base_url = 'http://127.0.0.1:8080/v1',
     keyless = true,
     protocol_options = { include_usage = false },
   },
   vllm = {
-    name = 'vLLM',
+    display_name = 'vLLM',
     protocol = CHAT_COMPLETIONS,
     base_url = 'http://127.0.0.1:8000/v1',
     keyless = true,
   },
   ollama = {
-    name = 'Ollama',
+    display_name = 'Ollama',
     protocol = CHAT_COMPLETIONS,
     base_url = 'http://127.0.0.1:11434/v1',
     env = {},
@@ -148,7 +148,7 @@ function providers.get_catalog()
   local out = {}
 
   for id, spec in pairs(providers.CATALOG) do
-    out[#out + 1] = { id = id, name = spec.name }
+    out[#out + 1] = { id = id, display_name = spec.display_name }
   end
 
   table.sort(out, function(a, b)
@@ -224,10 +224,10 @@ function providers._resolve_endpoint(provider, options)
   if not PROTOCOLS[resolved.protocol] then return nil, 'unknown protocol: ' .. tostring(resolved.protocol) end
   resolved.headers = options.headers or {}
 
-  if not base_url or base_url == '' then return nil, spec.name .. ' needs a base URL' end
+  if not base_url or base_url == '' then return nil, spec.display_name .. ' needs a base URL' end
 
   if not resolved.api_key and not spec.keyless then
-    return nil, string.format('%s needs %s', spec.name, table.concat(spec.env, ' or '))
+    return nil, string.format('%s needs %s', spec.display_name, table.concat(spec.env, ' or '))
   end
 
   return resolved
@@ -245,7 +245,7 @@ function providers.resolve(options)
 
   resolved.model = model or env.var('DEFAULT_MODEL')
   if not resolved.model or resolved.model == '' then
-    return nil, string.format('%s needs a model: pass provider/model or set DEFAULT_MODEL', resolved.name)
+    return nil, string.format('%s needs a model: pass provider/model or set DEFAULT_MODEL', resolved.display_name)
   end
 
   return resolved

@@ -240,6 +240,7 @@ function ChatCompletions:parse_delta(event)
     calls = calls,
     finish_reason = type(choice) == 'table' and choice.finish_reason or nil,
     usage = self:parse_usage(event.usage),
+    model_id = type(event.model) == 'string' and event.model ~= '' and event.model or nil,
     error = event.error,
   }
 end

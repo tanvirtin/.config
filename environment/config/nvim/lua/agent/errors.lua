@@ -1,7 +1,7 @@
 local errors = {}
 
 function errors.new(kind, message, extra)
-  local err = { type = kind, message = message, agent_error = true }
+  local err = { kind = kind, message = message, agent_error = true }
 
   for key, value in pairs(extra or {}) do
     err[key] = value
@@ -30,30 +30,30 @@ end
 
 function errors.is_transient(value)
   if not errors.is_provider(value) or value.partial_response then return false end
-  if value.type == 'ProviderConnection' or value.type == 'ProviderRateLimit' then return true end
+  if value.kind == 'ProviderConnectionFailed' or value.kind == 'ProviderRateLimited' then return true end
 
   local status = value.status
   return status == 408 or (type(status) == 'number' and status >= 500 and status <= 599)
 end
 
 function errors.describe(err)
-  return err.type .. ': ' .. (err.detail or err.message)
+  return err.kind .. ': ' .. (err.detail or err.message)
 end
 
 function errors.build_provider_error(spec, model_name)
   local kind = spec.kind
 
   if kind == 'rate_limit' then
-    return errors.new('ProviderRateLimit', spec.message or 'rate limited', { provider = true, status = 429 })
+    return errors.new('ProviderRateLimited', spec.message or 'rate limited', { provider = true, status = 429 })
   end
 
   if kind == 'connection' then
-    return errors.new('ProviderConnection', spec.message or 'connection lost', { provider = true })
+    return errors.new('ProviderConnectionFailed', spec.message or 'connection lost', { provider = true })
   end
 
   local head = string.format('status_code: %s, model_name: %s', tostring(spec.status), model_name)
 
-  return errors.new('ProviderHttpError', head, {
+  return errors.new('ProviderRequestFailed', head, {
     provider = true,
     status = spec.status,
     detail = head .. ', body: ' .. (spec.body == nil and 'None' or tostring(spec.body)),

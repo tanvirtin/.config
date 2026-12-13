@@ -40,6 +40,14 @@ end
 
 function ChatModel:begin() end
 
+function ChatModel:get_model_name()
+  return self.model
+end
+
+function ChatModel:get_provider_name()
+  return self.provider
+end
+
 function ChatModel:build_url()
   return (self.base_url:gsub('/+$', '')) .. '/chat/completions'
 end
@@ -66,7 +74,7 @@ function ChatModel:_detect_failure(result, partial_response)
   if (result.code and result.code ~= 0) or not result.status then
     local message = result.code and result.code ~= 0 and 'connection failed' or 'no response'
     if result.stderr and result.stderr ~= '' then message = result.stderr end
-    errors.raise('ProviderConnection', message, { provider = true, partial_response = partial_response })
+    errors.raise('ProviderConnectionFailed', message, { provider = true, partial_response = partial_response })
   end
 
   if result.status >= 400 then
@@ -74,7 +82,7 @@ function ChatModel:_detect_failure(result, partial_response)
       kind = result.status == 429 and 'rate_limit' or 'http',
       status = result.status,
       body = (result.body or ''):sub(1, 2000),
-    }, self.name)
+    }, self:get_model_name())
     local headers = result.headers or {}
     local milliseconds = tonumber(headers['retry-after-ms'])
     local seconds = milliseconds and milliseconds / 1000 or tonumber(headers['retry-after'])
@@ -95,10 +103,10 @@ function ChatModel:request(history, settings, options)
   })
 
   local stream = options and options.stream
-  local response = stream and stream.response or ModelResponse({ blocks = {}, model_name = self.model }, self.env)
-  response.model_name = self.model
-  response.model_id = self.model
-  response.provider_name = self.provider
+  local response = stream and stream.response
+    or ModelResponse({ blocks = {}, model_name = self:get_model_name() }, self.env)
+  response.model_name = self:get_model_name()
+  response.provider_name = self:get_provider_name()
   response.timestamp = types.now(self.env)
 
   local content, slots, calls = {}, {}, {}
@@ -194,6 +202,8 @@ function ChatModel:request(history, settings, options)
       return
     end
 
+    if delta.model_id then response.model_id = delta.model_id end
+
     if delta.usage then
       usage = RequestUsage(delta.usage, self.env)
       response.usage = usage
@@ -226,7 +236,7 @@ function ChatModel:request(history, settings, options)
     local detail = type(stream_error) == 'table' and stream_error.message or stream_error
     local message = missing_finish and not stream_error and 'The provider stream ended without a finish reason.'
       or 'The provider aborted the response.'
-    errors.raise('ProviderResponseError', type(detail) == 'string' and detail or message, {
+    errors.raise('ProviderResponseMalformed', type(detail) == 'string' and detail or message, {
       provider = true,
       partial_response = partial,
     })

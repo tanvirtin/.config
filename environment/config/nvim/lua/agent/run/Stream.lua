@@ -37,7 +37,7 @@ function Stream:close_block(index, next_kind)
   self.closed_blocks[index] = true
   local kind = block.block_kind
   if kind == 'text' or kind == 'thinking' or kind == 'tool-call' or kind == 'native-tool-call' then
-    self.run:emit('block_end', { index = index - 1, block = vim.deepcopy(block), next_block_kind = next_kind })
+    self.run:emit('block_ended', { index = index - 1, block = vim.deepcopy(block), next_block_kind = next_kind })
   end
 end
 
@@ -54,11 +54,11 @@ function Stream:start(block, interleaved)
   self:_check_usage_limits()
   if not interleaved then self:close_block(index, kind) end
   self.run:emit(
-    'block_start',
+    'block_started',
     { index = index, block = vim.deepcopy(block), previous_block_kind = previous and previous.block_kind }
   )
   local tool = kind == 'tool-call' and self.run.manager:get_tool_execution_kind(block.tool_name)
-  local deferred = schema.allows_deferred and (tool == 'unapproved' or tool == 'external')
+  local deferred = schema.allows_pause and (tool == 'approval' or tool == 'external_result')
   if
     not self.output_candidate_announced
     and (output or deferred or (schema.text and kind == 'text') or (schema.allows_image and kind == 'file'))
@@ -81,7 +81,7 @@ function Stream:apply_delta(delta, index)
   if delta.signature_delta then block.signature = delta.signature_delta end
   if delta.provider_name then block.provider_name = delta.provider_name end
   self:_check_usage_limits()
-  self.run:emit('block_delta', { index = index - 1, delta = delta })
+  self.run:emit('block_updated', { index = index - 1, delta = delta })
 end
 
 function Stream:finish()

@@ -98,7 +98,7 @@ function Acp:_handle_stream_event(session_id, turn, event)
 
   local index = event.index
   local kind = event.event_kind
-  if kind == 'block_start' then
+  if kind == 'block_started' then
     local block = event.block
     local block_kind = block.block_kind
     local chunk_kind = turn.encoder:get_text_chunk_kind(block_kind)
@@ -109,10 +109,10 @@ function Acp:_handle_stream_event(session_id, turn, event)
     }
   elseif turn.blocks[index] then
     local entry = turn.blocks[index]
-    if kind == 'block_end' then
+    if kind == 'block_ended' then
       if not entry.parts then entry.update = turn.encoder:encode_block(event.block) end
       entry.complete = true
-    elseif kind == 'block_delta' and entry.parts and event.delta.content_delta then
+    elseif kind == 'block_updated' and entry.parts and event.delta.content_delta then
       entry.parts[#entry.parts + 1] = event.delta.content_delta
     end
   end
@@ -418,7 +418,7 @@ function Acp:_run_prompt(id, params, session)
     turn.text:flush()
     session.turn = nil
 
-    if not turn.discard and #turn.history > 0 and (not result or result.status ~= 'awaiting_tool_resolutions') then
+    if not turn.discard and #turn.history > 0 and (not result or result.status ~= 'paused') then
       local history = result and not turn.cancelled and result.history
       session.history = history or vim.list_extend({ unpack(session.history) }, turn.history)
       local saved, save_error = self:_persist(params.sessionId, session)
@@ -429,8 +429,8 @@ function Acp:_run_prompt(id, params, session)
     if err then return self.send(jsonrpc.error(id, -32603, 'Agent run failed')) end
 
     if result.error then
-      local kind = result.error.type
-      local detail = kind == 'ProviderHttpError' and result.error.message:match('^status_code: (%d%d%d)')
+      local kind = result.error.kind
+      local detail = kind == 'ProviderRequestFailed' and result.error.message:match('^status_code: (%d%d%d)')
       local message = kind .. (detail and (' (HTTP ' .. detail .. ')') or '')
 
       return self.send(jsonrpc.error(id, -32603, message))

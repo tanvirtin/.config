@@ -25,6 +25,17 @@ function UsageLimits:constructor(options)
   }
 end
 
+function UsageLimits:snapshot()
+  return {
+    request_limit = self.request_limit,
+    tool_calls_limit = self.tool_calls_limit,
+    input_tokens_limit = self.input_tokens_limit,
+    output_tokens_limit = self.output_tokens_limit,
+    total_tokens_limit = self.total_tokens_limit,
+    per_request_input_tokens_limit = self.per_request_input_tokens_limit,
+  }
+end
+
 function UsageLimits:_raise_exceeded(message)
   errors.raise('LimitExceeded', message)
 end

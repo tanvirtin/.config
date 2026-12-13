@@ -38,6 +38,23 @@ local function answer(payloads, result)
 end
 
 describe('models.ChatModel:', function()
+  it('names the requested model and records the model the provider reports', function()
+    local reported = answer({
+      vim.json.encode({ model = 'gemini-2.5-flash-preview-05', choices = { { delta = { content = 'hi' } } } }),
+    })
+    local unreported = answer({ vim.json.encode({ choices = { { delta = { content = 'hi' } } } }) })
+
+    local response = reported:request(HISTORY, {})
+
+    eq(
+      { 'gemini-2.5-flash', 'gemini-2.5-flash-preview-05', 'google' },
+      { response.model_name, response.model_id, response.provider_name }
+    )
+    local plain = unreported:request(HISTORY, {})
+    eq('gemini-2.5-flash', plain.model_name)
+    eq(nil, plain.model_id)
+  end)
+
   it('posts a streaming request to the provider', function()
     local model, sent = answer({})
 
@@ -160,14 +177,14 @@ describe('models.ChatModel:', function()
       })
       if #events == 0 then return { status = 200, code = 0 } end
       eq({
-        'block_start:0',
-        'block_end:0',
-        'block_start:1',
-        'block_end:1',
-        'block_start:2',
-        'block_start:3',
-        'block_start:4',
-        'block_delta:2',
+        'block_started:0',
+        'block_ended:0',
+        'block_started:1',
+        'block_ended:1',
+        'block_started:2',
+        'block_started:3',
+        'block_started:4',
+        'block_updated:2',
       }, events)
       return { status = 200, code = 0 }
     end
@@ -188,7 +205,7 @@ describe('models.ChatModel:', function()
     eq('{}', blocks[3].args)
     eq('{}', blocks[4].args)
     eq('ing', blocks[5].content)
-    eq({ 'block_end:2', 'block_end:3', 'block_end:4' }, vim.list_slice(events, 9))
+    eq({ 'block_ended:2', 'block_ended:3', 'block_ended:4' }, vim.list_slice(events, 9))
 
     events = {}
     local direct = model:request(HISTORY)
@@ -209,7 +226,7 @@ describe('models.ChatModel:', function()
     })
 
     eq(false, ok)
-    eq('ProviderResponseError', err.type)
+    eq('ProviderResponseMalformed', err.kind)
     eq('provider aborted', err.message)
     eq({ 'partial' }, chunks)
     eq('partial', err.partial_response.blocks[1].content)
@@ -221,7 +238,7 @@ describe('models.ChatModel:', function()
     local truncated = answer(frames, { status = 200, code = 0, done_marker = false })
     local ok, err = pcall(truncated.request, truncated, HISTORY)
     eq(false, ok)
-    eq('ProviderResponseError', err.type)
+    eq('ProviderResponseMalformed', err.kind)
     eq('The provider stream ended without a finish reason.', err.message)
 
     local completed = answer(frames, { status = 200, code = 0, done_marker = true })
@@ -249,7 +266,7 @@ describe('models.ChatModel:', function()
     local ok, err = pcall(model.request, model, HISTORY, {})
 
     eq(false, ok)
-    eq('ProviderHttpError', err.type)
+    eq('ProviderRequestFailed', err.kind)
     eq(true, err.provider)
   end)
 
@@ -259,7 +276,7 @@ describe('models.ChatModel:', function()
     local ok, err = pcall(model.request, model, HISTORY, {})
 
     eq(false, ok)
-    eq('ProviderRateLimit', err.type)
+    eq('ProviderRateLimited', err.kind)
   end)
 
   it('reports a dead connection as a provider error', function()
@@ -268,6 +285,6 @@ describe('models.ChatModel:', function()
     local ok, err = pcall(model.request, model, HISTORY, {})
 
     eq(false, ok)
-    eq('ProviderConnection', err.type)
+    eq('ProviderConnectionFailed', err.kind)
   end)
 end)

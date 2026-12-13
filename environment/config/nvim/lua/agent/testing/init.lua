@@ -25,8 +25,13 @@ function testing._build_model(spec, env)
   return FallbackModel(chain, env)
 end
 
-function testing._build_agent(scenario, env, scheduler)
-  local options = { scheduler = scheduler, env = env, validate = testing.validate_function_args }
+function testing._build_agent(scenario, env, scheduler, deferral_metadata)
+  local options = {
+    scheduler = scheduler,
+    env = env,
+    validate = testing.validate_function_args,
+    deferral_metadata = deferral_metadata,
+  }
   local config = scenario.agent
   local tools = {}
 
@@ -46,8 +51,8 @@ function testing._build_agent(scenario, env, scheduler)
     instructions = config.instructions,
     system_prompt = config.system_prompt,
     end_strategy = config.end_strategy,
-    parallel = config.parallel,
-    retries = config.retries,
+    tool_execution = config.parallel,
+    max_retries = config.retries,
     tool_timeout = config.tool_timeout,
     scheduler = scheduler,
     env = env,
@@ -75,30 +80,26 @@ function testing._convert_resolutions(deferred_results, pending)
   local resolutions, requirements = {}, {}
 
   for _, item in ipairs(pending) do
-    requirements[item.tool_call_id] = item.requires
+    requirements[item.tool_call_id] = item.requirement.kind
   end
 
   for id, value in pairs(deferred_results.approvals or {}) do
-    if value == true then
-      resolutions[id] = { decision = 'approve' }
-    elseif value == false then
-      resolutions[id] = { decision = 'deny' }
+    if type(value) == 'boolean' then
+      resolutions[id] = { kind = 'approval', approved = value }
     elseif value.deny ~= nil then
-      resolutions[id] = { decision = 'deny', reason = value.deny }
+      resolutions[id] = { kind = 'approval', approved = false, reason = value.deny }
     elseif value.approve then
-      resolutions[id] = { decision = 'approve', arguments = value.approve.override_args }
+      resolutions[id] = { kind = 'approval', approved = true, arguments = value.approve.override_args }
     end
   end
 
   for id, value in pairs(deferred_results.calls or {}) do
     if type(value) == 'table' and value.retry ~= nil then
-      resolutions[id] = { retry = value.retry }
+      resolutions[id] = { kind = 'retry', message = value.retry }
     elseif type(value) == 'table' and value.fail ~= nil then
-      resolutions[id] = { failure = value.fail }
-    elseif requirements[id] == 'user_answer' then
-      resolutions[id] = { answer = value }
+      resolutions[id] = { kind = 'failure', message = value.fail }
     else
-      resolutions[id] = { result = value }
+      resolutions[id] = { kind = requirements[id] or 'external_result', value = value }
     end
   end
 
@@ -107,7 +108,8 @@ end
 
 function testing.play(scenario, env)
   local scheduler = VirtualScheduler()
-  local agent = testing._build_agent(scenario, env, scheduler)
+  local deferral_metadata = {}
+  local agent = testing._build_agent(scenario, env, scheduler, deferral_metadata)
   local runs, previous = {}, nil
   local paused_records = {}
 
@@ -118,7 +120,7 @@ function testing.play(scenario, env)
     if spec.entry == 'stream' then
       events = {}
       options.on_event = function(event)
-        events[#events + 1] = observe.dump_event(event, calls_by_id)
+        events[#events + 1] = observe.dump_event(event, calls_by_id, deferral_metadata)
       end
     end
     local task = async.run(function()
@@ -140,7 +142,7 @@ function testing.play(scenario, env)
     if not ok then error(result, 0) end
 
     local preceding_usage = spec.deferred_results and previous and previous.pending and previous.usage
-    runs[index] = observe.run(result, events, paused_records, preceding_usage, spec.usage)
+    runs[index] = observe.run(result, events, paused_records, preceding_usage, spec.usage, deferral_metadata)
     previous = result
 
     if result.error then break end

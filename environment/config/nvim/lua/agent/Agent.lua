@@ -4,6 +4,8 @@ local Object = require('core.Object')
 local outputs = require('agent.output')
 local Scheduler = require('agent.Scheduler')
 local default_env = require('agent.schema.env')
+local errors = require('agent.errors')
+local pause = require('agent.run.pause')
 
 ---@class agent.Agent : core.Object
 ---@field model agent.models.Model
@@ -13,17 +15,17 @@ local default_env = require('agent.schema.env')
 ---@field instructions? string
 ---@field system_prompt? string
 ---@field end_strategy 'graceful'|'early'|'exhaustive'
----@field parallel 'parallel'|'sequential'|'ordered'
----@field retries { tools: integer, output: integer }
+---@field tool_execution 'parallel'|'sequential'|'ordered'
+---@field max_retries { tools: integer, output: integer }
 ---@field tool_timeout? number
 ---@field scheduler agent.Scheduler
 ---@field settings? table
 ---@field env table
----@field _continuations table<table, table>
+---@field _resumed_pause_ids table<string, boolean>
 local Agent = Object:extend()
 
 function Agent:constructor(options)
-  local retries = options.retries or {}
+  local max_retries = options.max_retries or {}
 
   return {
     model = options.model,
@@ -33,13 +35,13 @@ function Agent:constructor(options)
     instructions = options.instructions,
     system_prompt = options.system_prompt,
     end_strategy = options.end_strategy or 'graceful',
-    parallel = options.parallel or 'parallel',
-    retries = { tools = retries.tools or 1, output = retries.output or 1 },
+    tool_execution = options.tool_execution or 'parallel',
+    max_retries = { tools = max_retries.tools or 1, output = max_retries.output or 1 },
     tool_timeout = options.tool_timeout,
     scheduler = options.scheduler or Scheduler(),
     settings = options.settings,
     env = options.env or default_env,
-    _continuations = setmetatable({}, { __mode = 'k' }),
+    _resumed_pause_ids = {},
   }
 end
 
@@ -53,46 +55,51 @@ function Agent:collect_declarations()
   return out
 end
 
-function Agent:_execute_run(options)
-  local run = Run(self, options)
-  local result = run:execute()
-
-  if result.status == 'awaiting_tool_resolutions' then
-    self._continuations[result] = run:capture_continuation(result.pending)
-  end
-
-  return result
-end
-
 function Agent:run(prompt, options)
   local settings = vim.tbl_extend('force', {}, options or {})
   settings.prompt = prompt
-  settings.continuation = nil
-  settings.tool_resolutions = nil
+  settings.resume = nil
 
-  return self:_execute_run(settings)
+  return Run(self, settings):execute()
 end
 
----@param paused agent.run.AwaitingToolResolutions
----@param resolutions table<string, agent.run.ToolResolution>
----@return agent.run.Result
-function Agent:resume(paused, resolutions, options)
-  local continuation = self._continuations[paused]
-  if not continuation or continuation.consumed then
-    return {
-      status = 'failed',
-      history = {},
-      error = { type = 'UserError', message = 'Expected an active pause from this agent.' },
-    }
+function Agent:_collect_tool_names()
+  local names = {}
+
+  for _, tool in ipairs(self.tools) do
+    names[tool.name] = true
   end
 
-  local settings = vim.tbl_extend('force', {}, options or {}, {
-    continuation = continuation,
-    tool_resolutions = resolutions or {},
-    history = continuation.history,
-    conversation_id = continuation.conversation_id,
-  })
-  return self:_execute_run(settings)
+  return names
+end
+
+function Agent:_build_failed_resume(paused, message)
+  local history = type(paused) == 'table' and type(paused.history) == 'table' and paused.history or {}
+
+  return { status = 'failed', history = history, error = { kind = 'InputRejected', message = message } }
+end
+
+---@param paused agent.run.Paused
+---@param resolutions table<string, agent.tools.ToolResolution>
+---@return agent.run.Result
+function Agent:resume(paused, resolutions, options)
+  local ok, plan = pcall(pause.prepare_resume, paused, resolutions or {}, self:_collect_tool_names())
+
+  if not ok then
+    if not errors.is(plan) then error(plan, 0) end
+
+    return self:_build_failed_resume(paused, plan.message)
+  end
+
+  local pause_id = paused.resume_state.pause_id
+  if self._resumed_pause_ids[pause_id] then
+    return self:_build_failed_resume(paused, 'This pause was already resumed.')
+  end
+  self._resumed_pause_ids[pause_id] = true
+
+  local settings = vim.tbl_extend('force', {}, options or {}, { resume = plan, history = paused.history })
+
+  return Run(self, settings):execute()
 end
 
 function Agent:start(prompt, options, callback)

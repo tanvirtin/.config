@@ -16,7 +16,7 @@ function output.build_text(options)
   return output.build({
     text = TextProcessor(),
     allows_none = options.allows_none,
-    allows_deferred = options.allows_deferred,
+    allows_pause = options.allows_pause,
   })
 end
 

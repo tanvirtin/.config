@@ -114,7 +114,7 @@ function AgentFeature:_finish(ok, result)
 
   if not ok then
     local detail = type(result) == 'table' and (result.detail or result.message) or tostring(result)
-    local kind = type(result) == 'table' and result.type or 'Error'
+    local kind = type(result) == 'table' and result.kind or 'Error'
 
     self:_lines({ '', '**' .. tostring(kind) .. '**: ' .. tostring(detail) })
 
@@ -122,7 +122,7 @@ function AgentFeature:_finish(ok, result)
   end
 
   if result.error ~= nil then
-    self:_lines({ '', '**' .. tostring(result.error.type) .. '**: ' .. tostring(result.error.message) })
+    self:_lines({ '', '**' .. tostring(result.error.kind) .. '**: ' .. tostring(result.error.message) })
   end
 end
 

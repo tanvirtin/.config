@@ -1,0 +1,145 @@
+local errors = require('agent.errors')
+local deferral = require('agent.tools.deferral')
+
+---@class agent.run.ResumeState
+---@field version integer
+---@field pause_id string
+---@field conversation_id string
+---@field usage { requests: integer, tool_calls: integer, input_tokens: integer, output_tokens: integer }
+---@field limits table<string, integer>
+---@field tool_retries_used table<string, integer>
+---@field failed_tools table<string, boolean>
+---@field succeeded_tools table<string, boolean>
+---@field output_retries_used integer
+---@field remaining_timeout? number
+
+---@class agent.run.ResumePlan
+---@field paused agent.run.Paused
+---@field resolutions table<string, agent.tools.ToolResolution>
+---@field answered_call_ids table<string, boolean>
+
+local pause = {}
+
+pause.VERSION = 1
+
+function pause._reject(message)
+  errors.raise('InputRejected', message)
+end
+
+function pause._find_last_response(history)
+  for index = #history, 1, -1 do
+    if history[index].kind == 'response' then return index, history[index] end
+  end
+end
+
+function pause._collect_answered_call_ids(history, index)
+  local answered = {}
+
+  for position = index + 1, #history do
+    for _, block in ipairs(history[position].blocks or {}) do
+      if block.block_kind == 'tool-return' then answered[block.tool_call_id] = true end
+    end
+  end
+
+  return answered
+end
+
+function pause._collect_tool_calls(response)
+  local calls = {}
+
+  for _, block in ipairs(response.blocks or {}) do
+    if block.block_kind == 'tool-call' then calls[block.tool_call_id] = block end
+  end
+
+  return calls
+end
+
+function pause._validate_resume_state(state)
+  if type(state) ~= 'table' then pause._reject('A pause needs its resume_state.') end
+
+  if state.version ~= pause.VERSION then
+    pause._reject(string.format('Unsupported pause version %s; expected %d.', tostring(state.version), pause.VERSION))
+  end
+
+  for _, field in ipairs({ 'pause_id', 'conversation_id' }) do
+    if type(state[field]) ~= 'string' or state[field] == '' then pause._reject('A pause needs a ' .. field .. '.') end
+  end
+
+  for _, field in ipairs({ 'usage', 'limits', 'tool_retries_used', 'failed_tools', 'succeeded_tools' }) do
+    if type(state[field]) ~= 'table' then pause._reject('A pause needs its ' .. field .. '.') end
+  end
+
+  if type(state.output_retries_used) ~= 'number' then pause._reject('A pause needs its output_retries_used.') end
+end
+
+function pause._validate_pending_call(pending, calls, answered)
+  if type(pending) ~= 'table' or type(pending.tool_call_id) ~= 'string' or type(pending.tool_name) ~= 'string' then
+    pause._reject('Each pending tool call needs a tool_call_id and a tool_name.')
+  end
+
+  local ok, problem = pcall(deferral.validate_requirement, pending.requirement)
+  if not ok then pause._reject('Pending tool call ' .. pending.tool_call_id .. ': ' .. tostring(problem)) end
+
+  local call = calls[pending.tool_call_id]
+  if not call or call.tool_name ~= pending.tool_name then
+    pause._reject('Pending tool call ' .. pending.tool_call_id .. ' is not in the last model response.')
+  end
+
+  if answered[pending.tool_call_id] then
+    pause._reject('Pending tool call ' .. pending.tool_call_id .. ' already has a result in history.')
+  end
+end
+
+function pause.validate(paused)
+  if type(paused) ~= 'table' or paused.status ~= 'paused' then pause._reject('Expected a paused run.') end
+
+  if type(paused.history) ~= 'table' or type(paused.pending) ~= 'table' or #paused.pending == 0 then
+    pause._reject('A pause needs its history and at least one pending tool call.')
+  end
+
+  pause._validate_resume_state(paused.resume_state)
+
+  local index, response = pause._find_last_response(paused.history)
+  if not index then pause._reject('A pause needs a model response in its history.') end
+
+  local calls, answered = pause._collect_tool_calls(response), pause._collect_answered_call_ids(paused.history, index)
+
+  for _, pending in ipairs(paused.pending) do
+    pause._validate_pending_call(pending, calls, answered)
+  end
+
+  return paused
+end
+
+function pause.prepare_resume(paused, resolutions, tool_names)
+  pause.validate(paused)
+
+  if type(resolutions) ~= 'table' then pause._reject('Expected tool resolutions keyed by call ID.') end
+
+  for _, pending in ipairs(paused.pending) do
+    if not tool_names[pending.tool_name] then
+      pause._reject('This agent has no tool named ' .. pending.tool_name .. ' to resume the pause with.')
+    end
+  end
+
+  local index = pause._find_last_response(paused.history)
+  local answered = pause._collect_answered_call_ids(paused.history, index)
+  local validated = {}
+
+  for _, pending in ipairs(paused.pending) do
+    local id = pending.tool_call_id
+    validated[id] = deferral.validate_resolution(pending, resolutions[id])
+  end
+
+  for id in pairs(resolutions) do
+    if answered[id] then
+      pause._reject(string.format('Tool call %q was already executed and its result cannot be overridden.', id))
+    end
+
+    if not validated[id] then pause._reject('Tool call ' .. tostring(id) .. ' is not pending.') end
+  end
+
+  return { paused = paused, resolutions = validated, answered_call_ids = answered }
+end
+
+return pause

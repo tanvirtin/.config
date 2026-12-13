@@ -1,11 +1,11 @@
 local Object = require('core.Object')
 
 ---@class agent.output.NoneProcessor : core.Object
----@field label string
+---@field display_name string
 local NoneProcessor = Object:extend()
 
 function NoneProcessor:constructor()
-  return { label = 'None' }
+  return { display_name = 'None' }
 end
 
 function NoneProcessor:validate()

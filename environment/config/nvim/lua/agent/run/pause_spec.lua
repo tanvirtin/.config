@@ -1,0 +1,212 @@
+local fs = require('core.system.fs')
+local async = require('core.async')
+local Agent = require('agent.Agent')
+local Tool = require('agent.tools.Tool')
+local store = require('agent.store')
+local outputs = require('agent.output')
+local pause = require('agent.run.pause')
+local env = require('agent.testing.env')
+local deferral = require('agent.tools.deferral')
+local FakeModel = require('agent.models.FakeModel')
+local VirtualScheduler = require('agent.testing.VirtualScheduler')
+
+local eq = assert.are.same
+
+local BRANCHES = { type = 'string', enum = { 'main', 'dev' } }
+
+local function build_call_turn(...)
+  local blocks = {}
+
+  for _, call in ipairs({ ... }) do
+    blocks[#blocks + 1] = { tool_call = { name = call[1], args = '{}', id = call[2] } }
+  end
+
+  return { blocks = blocks }
+end
+
+local function build_process(turns, executed)
+  local frozen = env.freeze()
+  local scheduler = VirtualScheduler()
+  local agent = Agent({
+    model = FakeModel({ name = 'fixture', script = { requests = 0 }, leader = true, env = frozen, turns = turns }),
+    scheduler = scheduler,
+    env = frozen,
+    output = outputs.build_text({ allows_pause = true }),
+    tools = {
+      Tool({
+        name = 'read_title',
+        run = function()
+          executed[#executed + 1] = 'read_title'
+          return 'Quarterly report'
+        end,
+      }),
+      Tool({
+        name = 'read_report',
+        requires_approval = true,
+        run = function()
+          executed[#executed + 1] = 'read_report'
+          return 'revenue rose 8%'
+        end,
+      }),
+      Tool({
+        name = 'pick_branch',
+        check = function()
+          deferral.request_user_answer('Which branch?', BRANCHES)
+        end,
+        run = function() end,
+      }),
+    },
+  })
+
+  return {
+    run = function(fn)
+      local task = async.run(function()
+        return fn(agent)
+      end)
+      scheduler:drive(task)
+      local ok, result = task:pwait(0)
+      assert.is_true(ok, tostring(result))
+      return result
+    end,
+  }
+end
+
+describe('agent.run.pause:', function()
+  local root
+  local original = store.get_root
+
+  before_each(function()
+    root = fs.tmpname()
+    os.remove(root)
+    fs.make_dir(root)
+    store.get_root = function()
+      return root
+    end
+  end)
+
+  after_each(function()
+    fs.remove_dir(root)
+    store.get_root = original
+  end)
+
+  local function pause_and_save(executed, usage_limits)
+    local first = build_process({
+      build_call_turn({ 'read_title', 'A' }, { 'read_report', 'B' }, { 'pick_branch', 'C' }),
+    }, executed)
+    local paused = first.run(function(agent)
+      return agent:run('Summarize the report.', { usage_limits = usage_limits })
+    end)
+
+    eq('paused', paused.status)
+    assert.is_true(store.create_session('s1', { cwd = '/w' }))
+    assert.is_true(store.append_history('s1', paused.history))
+    assert.is_true(store.save_pause('s1', paused))
+
+    return paused
+  end
+
+  it('resumes a pause in a new process from the store, running each tool once', function()
+    local executed = {}
+    local paused = pause_and_save(executed)
+    eq({ 'read_title' }, executed)
+
+    local restored = assert(store.take_pause('s1'))
+    eq(paused.pending, restored.pending)
+    eq(paused.resume_state, restored.resume_state)
+    eq(false, store.has_pause('s1'))
+    eq({ nil, 'no pause for s1' }, { store.take_pause('s1') })
+
+    local second = build_process({ { blocks = { { text = 'Main: revenue rose 8%.' } } } }, executed)
+    local rejected = second.run(function(agent)
+      return agent:resume(restored, {
+        B = { kind = 'approval', approved = true },
+        C = { kind = 'user_answer', value = 'trunk' },
+      })
+    end)
+    eq('Invalid resolution for tool call C (user_answer): answer must be one of ["main","dev"]', rejected.error.message)
+
+    local completed = second.run(function(agent)
+      return agent:resume(restored, {
+        B = { kind = 'approval', approved = true },
+        C = { kind = 'user_answer', value = 'main' },
+      })
+    end)
+
+    eq('completed', completed.status)
+    eq({ kind = 'text', value = 'Main: revenue rose 8%.' }, completed.output)
+    eq({ 'read_title', 'read_report' }, executed)
+    eq(paused.resume_state.conversation_id, completed.history[#completed.history].conversation_id)
+    eq(2, completed.usage.requests)
+    eq(2, completed.usage.tool_calls)
+  end)
+
+  it('keeps enforcing the original limits after a restart', function()
+    local paused = pause_and_save({}, { request_limit = 1 })
+    eq(1, paused.resume_state.limits.request_limit)
+
+    local second = build_process({ { blocks = { { text = 'never sent' } } } }, {})
+    local result = second.run(function(agent)
+      return agent:resume(assert(store.take_pause('s1')), {
+        B = { kind = 'approval', approved = false },
+        C = { kind = 'user_answer', value = 'dev' },
+      })
+    end)
+
+    eq('failed', result.status)
+    eq({ kind = 'LimitExceeded', message = 'The next request would exceed the request_limit of 1.' }, result.error)
+    eq({
+      requests = 1,
+      tool_calls = 1,
+      input_tokens = result.usage.input_tokens,
+      output_tokens = result.usage.output_tokens,
+    }, result.usage)
+    assert.is_true(result.usage.input_tokens > 0)
+  end)
+
+  it('refuses to save a pause the stored history does not cover', function()
+    local first = build_process({ build_call_turn({ 'read_report', 'B' }) }, {})
+    local paused = first.run(function(agent)
+      return agent:run('Summarize the report.')
+    end)
+
+    assert.is_true(store.create_session('s1', { cwd = '/w' }))
+    eq({ nil, 'the pause does not match the stored history of s1' }, { store.save_pause('s1', paused) })
+  end)
+
+  it('refuses a pause that does not match its history, its version, or the agent', function()
+    local paused = pause_and_save({})
+    local restored = assert(store.take_pause('s1'))
+
+    local function reject(mutate)
+      local copy = vim.deepcopy(restored)
+      mutate(copy)
+      local ok, err = pcall(pause.validate, copy)
+      eq(false, ok)
+      return err.message
+    end
+
+    eq(
+      'Unsupported pause version 2; expected 1.',
+      reject(function(copy)
+        copy.resume_state.version = 2
+      end)
+    )
+    eq(
+      'Pending tool call B already has a result in history.',
+      reject(function(copy)
+        table.insert(copy.history[3].blocks, vim.deepcopy(copy.history[3].blocks[1]))
+        copy.history[3].blocks[2].tool_call_id = 'B'
+      end)
+    )
+    eq(
+      'Pending tool call C: Unknown tool requirement kind: question',
+      reject(function(copy)
+        copy.pending[2].requirement = { kind = 'question' }
+      end)
+    )
+
+    local stranger = Agent({ model = FakeModel({ name = 'x', turns = {} }), output = outputs.build_text() })
+    local result = stranger:resume(paused, {})
+    eq('This agent has no tool named read_report to resume the pause with.', result.error.message)
+  end)
+end)

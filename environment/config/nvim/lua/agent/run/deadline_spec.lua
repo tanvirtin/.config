@@ -12,7 +12,7 @@ local FallbackModel = require('agent.models.FallbackModel')
 local VirtualScheduler = require('agent.testing.VirtualScheduler')
 
 local eq = assert.are.same
-local TIMEOUT = { type = 'RunTimedOut', message = 'The agent run timed out.' }
+local TIMEOUT = { kind = 'RunTimedOut', message = 'The agent run timed out.' }
 
 local function build_agent(model, scheduler, tools)
   return Agent({ model = model, scheduler = scheduler, tools = tools, env = env.freeze() })
@@ -247,7 +247,7 @@ describe('Run deadline:', function()
     eq('interrupted', response.state)
     eq('first second', response.blocks[1].content)
     eq(
-      { 'block_start', 'output_candidate_started', 'block_delta' },
+      { 'block_started', 'output_candidate_started', 'block_updated' },
       vim.tbl_map(function(event)
         return event.event_kind
       end, events)
@@ -285,7 +285,7 @@ describe('Run deadline:', function()
       return agent:run('hello', {
         timeout = 2,
         on_event = function(event)
-          if event.event_kind == 'block_start' then received = event.block.content end
+          if event.event_kind == 'block_started' then received = event.block.content end
         end,
       })
     end)
@@ -360,7 +360,7 @@ describe('Run deadline:', function()
     local result = run(agent, 'hello', {
       timeout = 2,
       on_event = function(event)
-        if event.event_kind == 'function_tool_result' then
+        if event.event_kind == 'function_tool_returned' then
           tool_results[#tool_results + 1] = event.block.tool_call_id
         end
       end,

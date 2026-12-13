@@ -20,7 +20,8 @@ end
 
 function FallbackModel:_build_failed_attempt(model, err)
   return attempt.ModelRequestAttempt({
-    model_name = model.name,
+    model_name = model:get_model_name(),
+    provider_name = model:get_provider_name(),
     outcome = 'error',
     error = errors.describe(err),
     timestamp = types.now(self.env),

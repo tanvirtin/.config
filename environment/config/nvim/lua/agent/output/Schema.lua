@@ -9,10 +9,10 @@ local DEFAULT_NAME = 'final_result'
 ---@field order string[]
 ---@field allows_none boolean
 ---@field allows_image boolean
----@field allows_deferred boolean
+---@field allows_pause boolean
 local Schema = Object:extend()
 
-local function make_unique(name, taken)
+function Schema:_make_unique_tool_name(name, taken)
   local candidate, index = name, 1
 
   while taken[candidate] do
@@ -37,8 +37,8 @@ function Schema:constructor(spec)
 
   for _, entry in ipairs(entries) do
     local base = entry.name
-      or (DEFAULT_NAME .. (multiple and ('_' .. (entry.processor.label:gsub('[^%w_]', ''))) or ''))
-    local name = make_unique(base, tools)
+      or (DEFAULT_NAME .. (multiple and ('_' .. (entry.processor.display_name:gsub('[^%w_]', ''))) or ''))
+    local name = self:_make_unique_tool_name(base, tools)
 
     tools[name] = { name = name, processor = entry.processor }
     order[#order + 1] = name
@@ -50,7 +50,7 @@ function Schema:constructor(spec)
     order = order,
     allows_none = spec.allows_none == true,
     allows_image = spec.allows_image == true,
-    allows_deferred = spec.allows_deferred == true,
+    allows_pause = spec.allows_pause == true,
   }
 end
 

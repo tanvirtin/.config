@@ -89,7 +89,6 @@ rules.CLASS_HELPERS = {
   ['lua/agent/models/FakeModel.lua:stream_chunk'] = true,
   ['lua/agent/models/FakeModel.lua:split_fragments'] = true,
   ['lua/agent/models/FakeModel.lua:split_pieces'] = true,
-  ['lua/agent/output/Schema.lua:make_unique'] = true,
   ['lua/agent/protocols/ChatCompletions.lua:call'] = true,
   ['lua/agent/protocols/ChatCompletions.lua:extract_image'] = true,
   ['lua/agent/protocols/ChatCompletions.lua:request'] = true,

@@ -6,6 +6,7 @@ local deadline = require('agent.run.deadline')
 local types = require('agent.schema.types')
 local render = require('agent.messages.render')
 local arguments = require('agent.tools.arguments')
+local deferral = require('agent.tools.deferral')
 local ToolReturn = require('agent.tools.ToolReturn')
 local PromptBlock = require('agent.messages.PromptBlock')
 local ToolReturnBlock = require('agent.messages.ToolReturnBlock')
@@ -17,12 +18,12 @@ local TIMED_OUT = {}
 ---@field tools table<string, agent.tools.Tool>
 ---@field schema agent.output.Schema
 ---@field default_max_retries integer
----@field output_retries integer
+---@field max_output_retries integer
 ---@field tool_timeout? number
 ---@field scheduler table
 ---@field usage agent.Usage
 ---@field env table
----@field retries table<string, integer>
+---@field retries_used table<string, integer>
 ---@field failed table<string, boolean>
 ---@field succeeded table<string, boolean>
 local ToolManager = Object:extend()
@@ -38,15 +39,29 @@ function ToolManager:constructor(options)
     tools = tools,
     schema = options.schema or { tools = {} },
     default_max_retries = options.default_max_retries or 1,
-    output_retries = options.output_retries or 1,
+    max_output_retries = options.max_output_retries or 1,
     tool_timeout = options.tool_timeout,
     scheduler = options.scheduler,
     usage = options.usage,
     env = options.env,
-    retries = {},
+    retries_used = {},
     failed = {},
     succeeded = {},
   }
+end
+
+function ToolManager:snapshot_retry_state()
+  return {
+    tool_retries_used = vim.deepcopy(self.retries_used),
+    failed_tools = vim.deepcopy(self.failed),
+    succeeded_tools = vim.deepcopy(self.succeeded),
+  }
+end
+
+function ToolManager:restore_retry_state(state)
+  self.retries_used = vim.deepcopy(state.tool_retries_used)
+  self.failed = vim.deepcopy(state.failed_tools)
+  self.succeeded = vim.deepcopy(state.succeeded_tools)
 end
 
 function ToolManager:has_tools()
@@ -72,15 +87,15 @@ end
 function ToolManager:advance_tool_retry_state()
   local carried = {}
 
-  for name, count in pairs(self.retries) do
+  for name, count in pairs(self.retries_used) do
     if not self.succeeded[name] then carried[name] = count end
   end
 
   for name in pairs(self.failed) do
-    carried[name] = (self.retries[name] or 0) + 1
+    carried[name] = (self.retries_used[name] or 0) + 1
   end
 
-  self.retries, self.failed, self.succeeded = carried, {}, {}
+  self.retries_used, self.failed, self.succeeded = carried, {}, {}
 end
 
 function ToolManager:_build_tool_return(call, outcome, content, extra)
@@ -102,7 +117,7 @@ function ToolManager:_build_tool_return(call, outcome, content, extra)
 end
 
 function ToolManager:_get_retry_limit(call)
-  if self.schema.tools[call.tool_name] then return self.output_retries end
+  if self.schema.tools[call.tool_name] then return self.max_output_retries end
 
   local tool = self.tools[call.tool_name]
 
@@ -111,10 +126,10 @@ end
 
 function ToolManager:_handle_retry(call, content, cause)
   local name, budget = call.tool_name, self:_get_retry_limit(call)
-  local used = self.retries[name] or 0
+  local used = self.retries_used[name] or 0
 
   if used >= budget then
-    errors.raise('ModelMisbehavior', string.format('Tool \'%s\' exceeded max retries count of %d.', name, budget))
+    errors.raise('ModelMisbehaved', string.format('Tool \'%s\' exceeded max retries count of %d.', name, budget))
   end
 
   self.failed[name] = true
@@ -160,9 +175,9 @@ end
 function ToolManager:_decode(tool, raw)
   if tool.validator then return tool.validator:check(raw) end
 
-  local args, detail = arguments.decode(raw)
+  local decoded, detail = arguments.decode(raw)
 
-  if args then return args, nil end
+  if decoded then return decoded, nil end
 
   return nil, { detail }
 end
@@ -177,21 +192,21 @@ function ToolManager:validate(call, options)
   end
 
   local raw = options.override_arguments
-  local args, details = self:_decode(tool, raw == nil and call.args or raw)
+  local decoded, details = self:_decode(tool, raw == nil and call.args or raw)
 
-  if not args then return { call = call, failure = self:_handle_retry(call, details, 'validation_error') } end
+  if not decoded then return { call = call, failure = self:_handle_retry(call, details, 'validation_error') } end
 
-  local validated = { call = call, tool = tool, arguments = args }
+  local validated = { call = call, tool = tool, arguments = decoded }
 
   if tool.check then
-    local ok, err = pcall(tool.check, args)
+    local ok, err = pcall(tool.check, decoded, call)
 
     if not ok then
-      if errors.is(err) and err.type == 'ModelRetry' then
+      if errors.is(err) and err.kind == 'RetryRequested' then
         return { call = call, failure = self:_handle_retry(call, err.message, 'model_retry') }
       end
 
-      if errors.is(err) and err.type == 'Deferred' then
+      if errors.is(err) and err.kind == 'Deferred' then
         validated.deferral = err
       else
         error(errors.wrap(err), 0)
@@ -231,7 +246,7 @@ function ToolManager:execute_output(validated, run)
     return result, nil
   end
 
-  if errors.is(result) and result.type == 'ModelRetry' then
+  if errors.is(result) and result.kind == 'RetryRequested' then
     return nil, self:_handle_retry(call, result.message, 'model_retry')
   end
 
@@ -301,14 +316,18 @@ function ToolManager:_execute(tool, validated)
 end
 
 function ToolManager:_apply_resolution(call, resolution)
-  if resolution.denied then return { self:_build_tool_return(call, 'denied', resolution.denied) }, nil end
+  local kind = resolution.kind
 
-  if resolution.fail then return { self:_build_tool_return(call, 'failed', resolution.fail) }, nil end
+  if kind == 'approval' then
+    return { self:_build_tool_return(call, 'denied', resolution.reason or deferral.DENIED) }, nil
+  end
 
-  if resolution.retry then
+  if kind == 'failure' then return { self:_build_tool_return(call, 'failed', resolution.message) }, nil end
+
+  if kind == 'retry' then
     local retry = ToolRetryInfo({ cause = 'model_retry' }, self.env)
 
-    return { self:_build_tool_return(call, 'retried', resolution.retry, { retry = retry }) }, nil
+    return { self:_build_tool_return(call, 'retried', resolution.message, { retry = retry }) }, nil
   end
 
   return { self:_build_tool_return(call, 'success', resolution.value) }, nil
@@ -335,7 +354,9 @@ end
 function ToolManager:call(validated, stop, resolution)
   if validated.failure then return { validated.failure }, nil end
 
-  if resolution and not resolution.approved then return self:_apply_resolution(validated.call, resolution) end
+  if resolution and not deferral.is_approved(resolution) then
+    return self:_apply_resolution(validated.call, resolution)
+  end
 
   if validated.deferral then error(validated.deferral, 0) end
 
@@ -354,19 +375,19 @@ function ToolManager:call(validated, stop, resolution)
   if not outcome.ok then
     local err = outcome.value
 
-    if errors.is(err) and err.type == 'ModelRetry' then
+    if errors.is(err) and err.kind == 'RetryRequested' then
       return { self:_handle_retry(call, err.message, 'model_retry') }, nil
     end
 
-    if errors.is(err) and err.type == 'ToolDenied' then
+    if errors.is(err) and err.kind == 'ToolDenied' then
       return { self:_build_tool_return(call, 'denied', err.message) }, nil
     end
 
-    if errors.is(err) and err.type == 'ToolFailed' then
+    if errors.is(err) and err.kind == 'ToolFailed' then
       return { self:_build_tool_return(call, 'failed', err.message) }, nil
     end
 
-    if errors.is(err) and err.type == 'RunTimedOut' then
+    if errors.is(err) and err.kind == 'RunTimedOut' then
       local message = 'The sub-agent run was cancelled: ' .. err.message
       return { self:_build_tool_return(call, 'failed', message) }, nil
     end

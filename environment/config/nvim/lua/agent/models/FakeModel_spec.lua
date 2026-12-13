@@ -87,9 +87,9 @@ describe('FakeModel:', function()
     local ok, err = pcall(fake.request, fake, { request('hi', frozen) })
 
     eq(false, ok)
-    eq('ProviderHttpError', err.type)
+    eq('ProviderRequestFailed', err.kind)
     eq('status_code: 503, model_name: model-0', err.message)
-    eq('ProviderHttpError: status_code: 503, model_name: model-0, body: down', errors.describe(err))
+    eq('ProviderRequestFailed: status_code: 503, model_name: model-0, body: down', errors.describe(err))
   end)
 
   it('falls back and records the failed attempt', function()
@@ -104,7 +104,7 @@ describe('FakeModel:', function()
     local response = chain:request({ request('hi', frozen) })
 
     eq('model-1', response.model_name)
-    eq('ProviderRateLimit: rate limited', response.failed_attempts[1].error)
+    eq('ProviderRateLimited: rate limited', response.failed_attempts[1].error)
   end)
 
   it('fails with every model when none answers', function()
@@ -121,7 +121,7 @@ describe('FakeModel:', function()
     local ok, err = pcall(chain.request, chain, { request('hi', frozen) })
 
     eq(false, ok)
-    eq('AllModelsFailed', err.type)
+    eq('AllModelsFailed', err.kind)
     eq('all models failed (2)', err.message)
     eq(
       { 'model-0', 'model-1' },
@@ -129,6 +129,6 @@ describe('FakeModel:', function()
         return attempt.model_name
       end, err.failed_attempts)
     )
-    eq('ProviderConnection: connection lost', err.failed_attempts[2].error)
+    eq('ProviderConnectionFailed: connection lost', err.failed_attempts[2].error)
   end)
 end)

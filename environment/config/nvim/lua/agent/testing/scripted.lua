@@ -4,6 +4,7 @@ local types = require('agent.schema.types')
 local Model = require('agent.schema.Model')
 local Validator = require('agent.tools.Validator')
 local ToolReturn = require('agent.tools.ToolReturn')
+local deferral = require('agent.tools.deferral')
 
 local scripted = {}
 
@@ -28,20 +29,30 @@ function scripted.build_model(schema)
   return class
 end
 
-local function raise_deferral(kind, metadata)
-  errors.raise('Deferred', 'deferred', { kind = kind, metadata = metadata })
+local function raise_deferral(kind, metadata, call, options)
+  if options.deferral_metadata then options.deferral_metadata[call.tool_call_id] = metadata end
+
+  if kind == 'approval' then deferral.request_approval() end
+
+  if kind == 'external' then deferral.request_external_result() end
+
+  if kind == 'question' then deferral.request_user_answer(vim.json.encode(metadata or vim.empty_dict())) end
+
+  error('Unknown scripted deferral kind: ' .. tostring(kind), 0)
 end
 
-local function apply_behavior(behavior)
-  if behavior['retry'] ~= nil then errors.raise('ModelRetry', behavior.retry) end
+local function apply_behavior(behavior, call, options)
+  if behavior['retry'] ~= nil then errors.raise('RetryRequested', behavior.retry) end
 
   if behavior['fail'] ~= nil then errors.raise('ToolFailed', behavior.fail) end
 
   if behavior['raise'] ~= nil then errors.raise('ToolRaised', behavior.raise) end
 
-  if behavior['defer'] ~= nil then raise_deferral(behavior.defer.kind or 'external', behavior.defer.metadata) end
+  if behavior['defer'] ~= nil then
+    raise_deferral(behavior.defer.kind or 'external', behavior.defer.metadata, call, options)
+  end
 
-  if behavior['approval'] ~= nil then raise_deferral('approval', behavior.approval) end
+  if behavior['approval'] ~= nil then raise_deferral('approval', behavior.approval, call, options) end
 
   if behavior.content ~= nil or behavior.metadata ~= nil then
     return ToolReturn({ value = behavior['return'], content = behavior.content, metadata = behavior.metadata })
@@ -50,21 +61,21 @@ local function apply_behavior(behavior)
   return behavior['return']
 end
 
-local function build_args_check(spec)
+local function build_args_check(spec, options)
   local check = spec.args_check
 
   if not check then return nil end
 
   local when = check.when or 99
 
-  return function(args)
+  return function(args, call)
     if args.a ~= when then return end
 
-    if check.retry then errors.raise('ModelRetry', check.retry) end
+    if check.retry then errors.raise('RetryRequested', check.retry) end
 
-    if check.approval ~= nil then raise_deferral('approval', check.approval) end
+    if check.approval ~= nil then raise_deferral('approval', check.approval, call, options) end
 
-    if check.defer ~= nil then raise_deferral('external', check.defer) end
+    if check.defer ~= nil then raise_deferral('external', check.defer, call, options) end
   end
 end
 
@@ -80,9 +91,9 @@ function scripted.build_tool(spec, options)
     sequential = spec.sequential,
     requires_approval = spec.requires_approval,
     timeout = spec.timeout,
-    check = build_args_check(spec),
+    check = build_args_check(spec, options),
     validator = validator,
-    run = function()
+    run = function(_, call)
       started = started + 1
 
       local index = started
@@ -90,7 +101,7 @@ function scripted.build_tool(spec, options)
 
       options.scheduler:sleep(ticks)
 
-      return apply_behavior(pick(spec.calls, index) or {})
+      return apply_behavior(pick(spec.calls, index) or {}, call, options)
     end,
   })
 end
@@ -103,7 +114,7 @@ function scripted.build_validator(steps)
 
     local step = pick(steps, attempt) or 'accept'
 
-    if type(step) == 'table' and step.retry then errors.raise('ModelRetry', step.retry) end
+    if type(step) == 'table' and step.retry then errors.raise('RetryRequested', step.retry) end
 
     if type(step) == 'table' and step['raise'] then errors.raise('ToolRaised', step['raise']) end
 
@@ -112,7 +123,7 @@ function scripted.build_validator(steps)
 end
 
 function scripted.describe_x(instance)
-  if instance.x == 13 then errors.raise('ModelRetry', 'unlucky number') end
+  if instance.x == 13 then errors.raise('RetryRequested', 'unlucky number') end
 
   return 'got ' .. tostring(instance.x)
 end

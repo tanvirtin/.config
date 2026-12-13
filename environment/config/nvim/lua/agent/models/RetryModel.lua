@@ -34,6 +34,14 @@ function RetryModel:constructor(model, options)
   }
 end
 
+function RetryModel:get_model_name()
+  return self.model:get_model_name()
+end
+
+function RetryModel:get_provider_name()
+  return self.model:get_provider_name()
+end
+
 function RetryModel:begin()
   self.model:begin()
 end
@@ -74,7 +82,8 @@ function RetryModel:request(history, settings, options)
     end
 
     failures[#failures + 1] = attempt.ModelRequestAttempt({
-      model_name = self.model.name,
+      model_name = self.model:get_model_name(),
+      provider_name = self.model:get_provider_name(),
       kind = 'retry',
       outcome = 'error',
       error = errors.describe(outcome),

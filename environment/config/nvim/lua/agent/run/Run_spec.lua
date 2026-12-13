@@ -4,7 +4,7 @@ local Agent = require('agent.Agent')
 local async = require('core.async')
 local testing = require('agent.testing')
 local outputs = require('agent.output')
-local errors = require('agent.errors')
+local deferral = require('agent.tools.deferral')
 local FakeModel = require('agent.models.FakeModel')
 local VirtualScheduler = require('agent.testing.VirtualScheduler')
 
@@ -92,7 +92,7 @@ describe('Run:', function()
     local task = async.task(function()
       return agent:run('hi', {
         on_event = function(event)
-          if event.event_kind == 'function_tool_result' then returned[#returned + 1] = event.block.tool_call_id end
+          if event.event_kind == 'function_tool_returned' then returned[#returned + 1] = event.block.tool_call_id end
         end,
       })
     end)
@@ -526,7 +526,7 @@ describe('Run deferred tools:', function()
     local agent = Agent({
       env = frozen,
       scheduler = scheduler,
-      output = outputs.build_text({ allows_deferred = true }),
+      output = outputs.build_text({ allows_pause = true }),
       model = FakeModel({
         name = 'fixture',
         script = { requests = 0 },
@@ -549,7 +549,7 @@ describe('Run deferred tools:', function()
         Tool({
           name = 'ask_branch',
           run = function()
-            errors.raise('Deferred', 'answer needed', { kind = 'question', metadata = { prompt = 'Which branch?' } })
+            deferral.request_user_answer('Which branch?', { type = 'string', enum = { 'main', 'dev' } })
           end,
         }),
       },
@@ -562,38 +562,52 @@ describe('Run deferred tools:', function()
           events[#events + 1] = event
         end,
       })
-      eq('awaiting_tool_resolutions', pause.status)
+      eq('paused', pause.status)
       eq('tool_resolutions_requested', events[#events].event_kind)
       eq(pause.pending, events[#events].pending)
       eq({ 'read_title' }, executed)
       eq({
-        { tool_call_id = 'B', tool_name = 'read_report', requires = 'approval', arguments = {} },
-        { tool_call_id = 'C', tool_name = 'read_notes', requires = 'approval', arguments = {} },
+        { tool_call_id = 'B', tool_name = 'read_report', requirement = { kind = 'approval' }, arguments = {} },
+        { tool_call_id = 'C', tool_name = 'read_notes', requirement = { kind = 'approval' }, arguments = {} },
         {
           tool_call_id = 'D',
           tool_name = 'ask_branch',
-          requires = 'user_answer',
+          requirement = {
+            kind = 'user_answer',
+            question = 'Which branch?',
+            answer_schema = { type = 'string', enum = { 'main', 'dev' } },
+          },
           arguments = {},
-          details = { prompt = 'Which branch?' },
         },
       }, pause.pending)
       eq(nil, pause.output)
       eq(nil, pause.history[3].metadata)
       eq('A', pause.history[3].blocks[1].tool_call_id)
 
-      local incomplete = agent:resume(pause, { B = { decision = 'approve' } })
+      local incomplete = agent:resume(pause, { B = { kind = 'approval', approved = true } })
       eq('failed', incomplete.status)
-      eq('UserError', incomplete.error.type)
+      eq('InputRejected', incomplete.error.kind)
       eq({ 'read_title' }, executed)
 
       local resolutions = {
-        B = { decision = 'approve' },
-        C = { decision = 'deny' },
-        D = { answer = 'main' },
+        B = { kind = 'approval', approved = true },
+        C = { kind = 'approval', approved = false },
+        D = { kind = 'user_answer', value = 'gh-pages' },
       }
-      eq('UserError', agent:resume(vim.deepcopy(pause), resolutions).error.type)
+      local off_schema = agent:resume(pause, resolutions)
+      eq('InputRejected', off_schema.error.kind)
+      eq(
+        'Invalid resolution for tool call D (user_answer): answer must be one of ["main","dev"]',
+        off_schema.error.message
+      )
+      eq({ 'read_title' }, executed)
 
-      pause.history[1].blocks[1].content = 'changed by the caller'
+      resolutions.D = { kind = 'user_answer', value = 'main' }
+      local detached = vim.deepcopy(pause)
+      table.remove(detached.history[2].blocks, 2)
+      eq('Pending tool call B is not in the last model response.', agent:resume(detached, resolutions).error.message)
+      eq({ 'read_title' }, executed)
+
       local completed = agent:resume(pause, resolutions)
       eq('completed', completed.status)
       eq({ kind = 'text', value = 'done' }, completed.output)
@@ -607,7 +621,8 @@ describe('Run deferred tools:', function()
       eq('denied', completed.history[4].blocks[2].outcome)
       eq('main', completed.history[4].blocks[3].content)
 
-      eq('UserError', agent:resume(pause, resolutions).error.type)
+      eq('This pause was already resumed.', agent:resume(pause, resolutions).error.message)
+      eq('This pause was already resumed.', agent:resume(vim.deepcopy(pause), resolutions).error.message)
       eq({ 'read_title', 'read_report' }, executed)
     end)
     scheduler:drive(task)
@@ -622,7 +637,7 @@ describe('Run deferred tools:', function()
     local agent = Agent({
       env = frozen,
       scheduler = scheduler,
-      output = outputs.build_text({ allows_deferred = true }),
+      output = outputs.build_text({ allows_pause = true }),
       model = FakeModel({
         name = 'fixture',
         script = script,
@@ -643,14 +658,14 @@ describe('Run deferred tools:', function()
 
     local task = async.task(function()
       local pause = agent:run('start', { usage_limits = { request_limit = 1 } })
-      eq('awaiting_tool_resolutions', pause.status)
+      eq('paused', pause.status)
       eq(1, pause.usage.requests)
 
-      local resumed = agent:resume(pause, { approval = { decision = 'approve' } }, {
+      local resumed = agent:resume(pause, { approval = { kind = 'approval', approved = true } }, {
         usage_limits = { request_limit = 10 },
       })
       eq('failed', resumed.status)
-      eq('LimitExceeded', resumed.error.type)
+      eq('LimitExceeded', resumed.error.kind)
       eq('The next request would exceed the request_limit of 1.', resumed.error.message)
       eq(1, script.requests)
       eq('approved result', resumed.history[3].blocks[1].content)
@@ -681,7 +696,7 @@ describe('Run deferred tools:', function()
     local agent = Agent({
       env = frozen,
       scheduler = scheduler,
-      output = outputs.build_text({ allows_deferred = true }),
+      output = outputs.build_text({ allows_pause = true }),
       model = model,
       tools = {
         Tool({
@@ -696,13 +711,13 @@ describe('Run deferred tools:', function()
 
     local task = async.task(function()
       local paused = agent:run('start', { timeout = 3 })
-      eq('awaiting_tool_resolutions', paused.status)
+      eq('paused', paused.status)
       eq(2, scheduler:get_time())
 
       scheduler:sleep(10)
-      local resumed = agent:resume(paused, { approval = { decision = 'approve' } })
+      local resumed = agent:resume(paused, { approval = { kind = 'approval', approved = true } })
       eq('failed', resumed.status)
-      eq('RunTimedOut', resumed.error.type)
+      eq('RunTimedOut', resumed.error.kind)
       eq(13, scheduler:get_time())
       eq(1, resumed.usage.requests)
       eq('approved', resumed.history[3].blocks[1].content)
