@@ -73,8 +73,8 @@ describe('FakeModel:', function()
 
     local response = fake:request({ request('hi', frozen) })
 
-    eq('{"a":1}', response.blocks[1].args)
-    eq('{"a": 1, "b', response.blocks[2].args)
+    eq('{"a":1}', response.blocks[1].raw_arguments)
+    eq('{"a": 1, "b', response.blocks[2].raw_arguments)
     eq('length', response.finish_reason)
   end)
 

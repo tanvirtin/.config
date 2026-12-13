@@ -23,9 +23,9 @@ local TIMED_OUT = {}
 ---@field scheduler table
 ---@field usage agent.Usage
 ---@field env table
----@field retries_used table<string, integer>
----@field failed table<string, boolean>
----@field succeeded table<string, boolean>
+---@field tool_retries_used table<string, integer>
+---@field tools_failed_this_round table<string, boolean>
+---@field tools_succeeded_this_round table<string, boolean>
 local ToolManager = Object:extend()
 
 function ToolManager:constructor(options)
@@ -44,38 +44,38 @@ function ToolManager:constructor(options)
     scheduler = options.scheduler,
     usage = options.usage,
     env = options.env,
-    retries_used = {},
-    failed = {},
-    succeeded = {},
+    tool_retries_used = {},
+    tools_failed_this_round = {},
+    tools_succeeded_this_round = {},
   }
 end
 
 function ToolManager:snapshot_retry_state()
   return {
-    tool_retries_used = vim.deepcopy(self.retries_used),
-    failed_tools = vim.deepcopy(self.failed),
-    succeeded_tools = vim.deepcopy(self.succeeded),
+    tool_retries_used = vim.deepcopy(self.tool_retries_used),
+    tools_failed_this_round = vim.deepcopy(self.tools_failed_this_round),
+    tools_succeeded_this_round = vim.deepcopy(self.tools_succeeded_this_round),
   }
 end
 
 function ToolManager:restore_retry_state(state)
-  self.retries_used = vim.deepcopy(state.tool_retries_used)
-  self.failed = vim.deepcopy(state.failed_tools)
-  self.succeeded = vim.deepcopy(state.succeeded_tools)
+  self.tool_retries_used = vim.deepcopy(state.tool_retries_used)
+  self.tools_failed_this_round = vim.deepcopy(state.tools_failed_this_round)
+  self.tools_succeeded_this_round = vim.deepcopy(state.tools_succeeded_this_round)
 end
 
 function ToolManager:has_tools()
   return next(self.tools) ~= nil
 end
 
-function ToolManager:get_tool_execution_kind(name)
+function ToolManager:get_tool_call_route(name)
   if self.schema.tools[name] then return 'output' end
 
   local tool = self.tools[name]
 
   if not tool then return 'unknown' end
 
-  return tool:get_execution_kind()
+  return tool:get_required_resolution_kind() or 'function'
 end
 
 function ToolManager:is_sequential(name)
@@ -87,15 +87,15 @@ end
 function ToolManager:advance_tool_retry_state()
   local carried = {}
 
-  for name, count in pairs(self.retries_used) do
-    if not self.succeeded[name] then carried[name] = count end
+  for name, count in pairs(self.tool_retries_used) do
+    if not self.tools_succeeded_this_round[name] then carried[name] = count end
   end
 
-  for name in pairs(self.failed) do
-    carried[name] = (self.retries_used[name] or 0) + 1
+  for name in pairs(self.tools_failed_this_round) do
+    carried[name] = (self.tool_retries_used[name] or 0) + 1
   end
 
-  self.retries_used, self.failed, self.succeeded = carried, {}, {}
+  self.tool_retries_used, self.tools_failed_this_round, self.tools_succeeded_this_round = carried, {}, {}
 end
 
 function ToolManager:_build_tool_return(call, outcome, content, extra)
@@ -126,20 +126,20 @@ end
 
 function ToolManager:_handle_retry(call, content, cause)
   local name, budget = call.tool_name, self:_get_retry_limit(call)
-  local used = self.retries_used[name] or 0
+  local used = self.tool_retries_used[name] or 0
 
   if used >= budget then
     errors.raise('ModelMisbehaved', string.format('Tool \'%s\' exceeded max retries count of %d.', name, budget))
   end
 
-  self.failed[name] = true
+  self.tools_failed_this_round[name] = true
 
   local retry = ToolRetryInfo({ cause = cause, attempt = used + 1, max_retries = budget }, self.env)
 
   return self:_build_tool_return(call, 'retried', content, { retry = retry })
 end
 
-function ToolManager:_collect_available()
+function ToolManager:_collect_available_tool_names()
   local names = {}
 
   for name in pairs(self.tools) do
@@ -155,8 +155,8 @@ function ToolManager:_collect_available()
   return names
 end
 
-function ToolManager:_reject_unknown(call)
-  local names = self:_collect_available()
+function ToolManager:_describe_unknown_tool(call)
+  local names = self:_collect_available_tool_names()
   local available = 'No tools available.'
 
   if #names > 0 then
@@ -172,10 +172,10 @@ function ToolManager:_reject_unknown(call)
   return string.format('Unknown tool name: \'%s\'. %s', call.tool_name, available)
 end
 
-function ToolManager:_decode(tool, raw)
-  if tool.validator then return tool.validator:check(raw) end
+function ToolManager:_validate_arguments(tool, raw_arguments)
+  if tool.validator then return tool.validator:check(raw_arguments) end
 
-  local decoded, detail = arguments.decode(raw)
+  local decoded, detail = arguments.decode(raw_arguments)
 
   if decoded then return decoded, nil end
 
@@ -188,18 +188,22 @@ function ToolManager:validate(call, options)
   local tool = self.tools[call.tool_name]
 
   if not tool then
-    return { call = call, failure = self:_handle_retry(call, self:_reject_unknown(call), 'unknown_tool') }
+    local message = self:_describe_unknown_tool(call)
+    return { call = call, failure = self:_handle_retry(call, message, 'unknown_tool') }
   end
 
-  local raw = options.override_arguments
-  local decoded, details = self:_decode(tool, raw == nil and call.args or raw)
+  local override_arguments = options.override_arguments
+  local raw_arguments = override_arguments == nil and call.raw_arguments or override_arguments
+  local validated_arguments, details = self:_validate_arguments(tool, raw_arguments)
 
-  if not decoded then return { call = call, failure = self:_handle_retry(call, details, 'validation_error') } end
+  if not validated_arguments then
+    return { call = call, failure = self:_handle_retry(call, details, 'validation_error') }
+  end
 
-  local validated = { call = call, tool = tool, arguments = decoded }
+  local validated = { call = call, tool = tool, arguments = validated_arguments }
 
   if tool.check then
-    local ok, err = pcall(tool.check, decoded, call)
+    local ok, err = pcall(tool.check, validated_arguments, call)
 
     if not ok then
       if errors.is(err) and err.kind == 'RetryRequested' then
@@ -219,7 +223,7 @@ end
 
 function ToolManager:validate_output(call)
   local entry = self.schema.tools[call.tool_name]
-  local semantic, details = entry.processor:validate(call.args == nil and {} or call.args)
+  local semantic, details = entry.processor:validate(call.raw_arguments == nil and {} or call.raw_arguments)
 
   if not semantic then
     return { call = call, entry = entry, failure = self:_handle_retry(call, details, 'validation_error') }
@@ -231,7 +235,7 @@ end
 function ToolManager:is_output_args_valid(call)
   local entry = self.schema.tools[call.tool_name]
 
-  return entry ~= nil and entry.processor:validate(call.args == nil and {} or call.args) ~= nil
+  return entry ~= nil and entry.processor:validate(call.raw_arguments == nil and {} or call.raw_arguments) ~= nil
 end
 
 function ToolManager:execute_output(validated, run)
@@ -241,7 +245,7 @@ function ToolManager:execute_output(validated, run)
   end)
 
   if ok then
-    self.succeeded[call.tool_name] = true
+    self.tools_succeeded_this_round[call.tool_name] = true
 
     return result, nil
   end
@@ -335,17 +339,17 @@ end
 
 function ToolManager:_mark_succeeded(call, value)
   self.usage.tool_calls = self.usage.tool_calls + 1
-  self.succeeded[call.tool_name] = true
+  self.tools_succeeded_this_round[call.tool_name] = true
 
   if type(value) == 'table' and getmetatable(value) == ToolReturn then
     local block = self:_build_tool_return(call, 'success', value.value, { metadata = value.metadata })
-    local user
+    local prompt_block
 
     if value.content and value.content ~= '' then
-      user = PromptBlock({ content = value.content, timestamp = types.now(self.env) }, self.env)
+      prompt_block = PromptBlock({ content = value.content, timestamp = types.now(self.env) }, self.env)
     end
 
-    return { block }, user
+    return { block }, prompt_block
   end
 
   return { self:_build_tool_return(call, 'success', value) }, nil

@@ -100,10 +100,17 @@ function observe.dump_event(event, calls_by_id, deferral_metadata)
   end
 
   if event.event_kind == 'tool_resolutions_requested' then
-    local requests = observe._dump_pending(event.pending, calls_by_id, deferral_metadata)
+    local requests = observe._dump_pending(event.pending_tool_calls, calls_by_id, deferral_metadata)
     requests.kind = nil
     if not next(requests.kinds) then requests.kinds = nil end
     return { event_kind = 'deferred_tool_requests', requests = requests }
+  end
+
+  local delta = event.delta
+  if delta and delta.block_delta_kind == 'tool-call' then
+    delta.block_delta_kind = 'tool_call'
+    delta.args_delta = delta.arguments_delta
+    delta.arguments_delta = nil
   end
 
   event.event_kind = observe.REFERENCE_EVENT_KINDS[event.event_kind] or event.event_kind
@@ -114,7 +121,7 @@ function observe.run(result, events, paused_records, preceding_usage, initial_us
   local history = observe._convert_attempt_errors(messages.dump(result.history))
   local output = observe.dump_output(result.output)
 
-  if result.pending then
+  if result.pending_tool_calls then
     local calls_by_id = {}
     local last = result.history[#result.history]
     if last.kind == 'request' then paused_records[#result.history] = last.run_id end
@@ -125,7 +132,7 @@ function observe.run(result, events, paused_records, preceding_usage, initial_us
       end
     end
 
-    output = observe._dump_pending(result.pending, calls_by_id, deferral_metadata)
+    output = observe._dump_pending(result.pending_tool_calls, calls_by_id, deferral_metadata)
   end
 
   for index, record in ipairs(result.history) do

@@ -97,10 +97,10 @@ function deferral.validate_requirement(requirement)
   return requirement
 end
 
-function deferral.build_declared_requirement(execution_kind)
-  if execution_kind == 'approval' or execution_kind == 'external_result' then return { kind = execution_kind } end
+function deferral.build_declared_requirement(route)
+  if route == 'approval' or route == 'external_result' then return { kind = route } end
 
-  error('Tools of kind ' .. tostring(execution_kind) .. ' do not defer', 0)
+  error('Tools of kind ' .. tostring(route) .. ' do not defer', 0)
 end
 
 function deferral.request_approval()

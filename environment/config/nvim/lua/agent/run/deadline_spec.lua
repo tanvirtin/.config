@@ -227,9 +227,9 @@ describe('Run deadline:', function()
       end,
     }
     local model = ChatModel({
-      name = 'test',
-      model = 'test',
-      provider = 'test',
+      model_route = 'test',
+      model_name = 'test',
+      provider_name = 'test',
       base_url = 'https://example.com',
       transport = transport,
       env = env.freeze(),
@@ -273,9 +273,9 @@ describe('Run deadline:', function()
       },
     })
     local model = ChatModel({
-      name = 'test',
-      model = 'test',
-      provider = 'test',
+      model_route = 'test',
+      model_name = 'test',
+      provider_name = 'test',
       base_url = 'https://example.com',
       transport = transport,
       env = env.freeze(),

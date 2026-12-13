@@ -294,7 +294,7 @@ function store.save_pause(id, paused)
 
   local ok, text = pcall(vim.json.encode, {
     history_length = #paused.history,
-    pending = paused.pending,
+    pending_tool_calls = paused.pending_tool_calls,
     resume_state = paused.resume_state,
   })
 
@@ -325,12 +325,17 @@ function store.take_pause(id)
 
   if #history ~= stored.history_length then return nil, 'the pause does not match the stored history of ' .. id end
 
+  local resume_state = stored.resume_state
+  resume_state.tools_failed_this_round = resume_state.tools_failed_this_round or resume_state.failed_tools
+  resume_state.tools_succeeded_this_round = resume_state.tools_succeeded_this_round or resume_state.succeeded_tools
+  resume_state.failed_tools, resume_state.succeeded_tools = nil, nil
+
   local paused = {
     status = 'paused',
     history = history,
-    pending = stored.pending,
-    resume_state = stored.resume_state,
-    usage = stored.resume_state.usage,
+    pending_tool_calls = stored.pending_tool_calls or stored.pending,
+    resume_state = resume_state,
+    usage = resume_state.usage,
   }
 
   local valid, problem = store._check_pause(paused)

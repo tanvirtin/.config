@@ -51,7 +51,7 @@ function testing._build_agent(scenario, env, scheduler, deferral_metadata)
     instructions = config.instructions,
     system_prompt = config.system_prompt,
     end_strategy = config.end_strategy,
-    tool_execution = config.parallel,
+    tool_execution_mode = config.parallel,
     max_retries = config.retries,
     tool_timeout = config.tool_timeout,
     scheduler = scheduler,
@@ -128,9 +128,10 @@ function testing.play(scenario, env)
 
       if prompt == vim.NIL then prompt = nil end
 
-      if spec.deferred_results and previous and previous.pending then
+      if spec.deferred_results and previous and previous.pending_tool_calls then
         options.prompt = prompt
-        return agent:resume(previous, testing._convert_resolutions(spec.deferred_results, previous.pending), options)
+        local resolutions = testing._convert_resolutions(spec.deferred_results, previous.pending_tool_calls)
+        return agent:resume(previous, resolutions, options)
       end
       return agent:run(prompt, options)
     end)
@@ -141,7 +142,7 @@ function testing.play(scenario, env)
 
     if not ok then error(result, 0) end
 
-    local preceding_usage = spec.deferred_results and previous and previous.pending and previous.usage
+    local preceding_usage = spec.deferred_results and previous and previous.pending_tool_calls and previous.usage
     runs[index] = observe.run(result, events, paused_records, preceding_usage, spec.usage, deferral_metadata)
     previous = result
 

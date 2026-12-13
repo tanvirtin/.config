@@ -29,12 +29,10 @@ function Tool:constructor(spec)
   }
 end
 
-function Tool:get_execution_kind()
+function Tool:get_required_resolution_kind()
   if self.requires_external_result then return 'external_result' end
 
   if self.requires_approval then return 'approval' end
-
-  return 'function'
 end
 
 return Tool

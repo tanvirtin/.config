@@ -22,7 +22,7 @@ local FakeModel = Model:extend()
 
 function FakeModel:constructor(options)
   return {
-    name = options.name,
+    model_route = options.model_route or options.name,
     turns = options.turns,
     script = options.script,
     leader = options.leader == true,
@@ -51,7 +51,7 @@ function FakeModel:_build_block(spec)
 
     if type(args) ~= 'string' then args = render.format_json(args or {}) end
 
-    return ToolCallBlock({ tool_name = call.name, args = args, tool_call_id = call.id }, env)
+    return ToolCallBlock({ tool_name = call.name, raw_arguments = args, tool_call_id = call.id }, env)
   end
 
   if spec.native_call then
@@ -60,7 +60,7 @@ function FakeModel:_build_block(spec)
 
     if type(args) ~= 'string' then args = render.format_json(args or {}) end
 
-    return NativeToolCallBlock({ tool_name = call.name, args = args, tool_call_id = call.id }, env)
+    return NativeToolCallBlock({ tool_name = call.name, raw_arguments = args, tool_call_id = call.id }, env)
   end
 
   if spec.native_return then
@@ -99,9 +99,9 @@ end
 
 local function split_fragments(block, spec)
   local kind = block.block_kind
-  if kind == 'tool-call' then return split_pieces(block.args, spec) end
+  if kind == 'tool-call' then return split_pieces(block.raw_arguments, spec) end
   if kind == 'thinking' or kind == 'text' then return split_pieces(block.content, spec) end
-  if kind == 'native-tool-call' then return { block.args } end
+  if kind == 'native-tool-call' then return { block.raw_arguments } end
   return { tokens.format_value(block.content) }
 end
 
@@ -109,14 +109,14 @@ local function stream_chunk(stream, block, piece, first, signature)
   local kind = block.block_kind
   local provider = signature and 'function' or nil
   if first then
-    if kind == 'tool-call' then block.args = piece end
+    if kind == 'tool-call' then block.raw_arguments = piece end
     if kind == 'text' or kind == 'thinking' then block.content = piece end
     if kind == 'thinking' then
       block.signature, block.provider_name = signature, provider
     end
     stream:start(block)
   elseif kind == 'tool-call' then
-    stream:apply_delta({ block_delta_kind = 'tool_call', args_delta = piece, tool_call_id = block.tool_call_id })
+    stream:apply_delta({ block_delta_kind = 'tool-call', arguments_delta = piece, tool_call_id = block.tool_call_id })
   else
     stream:apply_delta({
       block_delta_kind = kind,
@@ -152,12 +152,12 @@ function FakeModel:_stream(turn, stream)
   return response
 end
 
-function FakeModel:request(history, settings, params)
+function FakeModel:request(history, settings, options)
   local turn = self:_get_turn()
 
   if turn.raise then error(errors.build_provider_error(turn.raise, self:get_model_name()), 0) end
 
-  if params and params.stream then return self:_stream(turn, params.stream) end
+  if options and options.stream then return self:_stream(turn, options.stream) end
 
   local blocks = {}
 

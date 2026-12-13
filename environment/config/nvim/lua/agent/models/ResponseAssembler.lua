@@ -55,7 +55,8 @@ function ResponseAssembler:_append_content(kind, constructor, piece)
     entry = { fragments = not self.stream and { piece } or nil }
     self.active_content = entry
     self.content[#self.content + 1] = entry
-    self:_publish_block(entry, constructor({ content = piece, provider_name = self.model.provider }, self.model.env))
+    local block = constructor({ content = piece, provider_name = self.response.provider_name }, self.model.env)
+    self:_publish_block(entry, block)
   elseif self.stream then
     self.stream:apply_delta({ block_delta_kind = kind, content_delta = piece }, entry.index)
   else
@@ -68,10 +69,10 @@ function ResponseAssembler:_start_tool_call(entry)
   self:_publish_block(
     entry,
     ToolCallBlock({
-      tool_name = entry.name,
-      args = entry.args,
-      tool_call_id = entry.id,
-      provider_name = self.model.provider,
+      tool_name = entry.tool_name,
+      raw_arguments = entry.raw_arguments,
+      tool_call_id = entry.tool_call_id,
+      provider_name = self.response.provider_name,
     }, self.model.env)
   )
 end
@@ -81,29 +82,29 @@ function ResponseAssembler:_append_tool_arguments(entry, arguments)
 
   if self.stream then
     self.stream:apply_delta({
-      block_delta_kind = 'tool_call',
-      args_delta = arguments,
+      block_delta_kind = 'tool-call',
+      arguments_delta = arguments,
       tool_call_id = entry.block.tool_call_id,
     }, entry.index)
   else
-    entry.block.args = entry.block.args .. arguments
+    entry.block.raw_arguments = entry.block.raw_arguments .. arguments
   end
 end
 
 function ResponseAssembler:_append_tool_call(delta)
   local entry = self.call_slots[delta.index]
   if not entry then
-    entry = { args = '' }
+    entry = { raw_arguments = '' }
     self.call_slots[delta.index] = entry
     self.calls[#self.calls + 1] = entry
   end
 
-  if entry.block then return self:_append_tool_arguments(entry, delta.arguments) end
+  if entry.block then return self:_append_tool_arguments(entry, delta.arguments_delta) end
 
-  entry.name = entry.name or delta.name
-  entry.id = entry.id or delta.id
-  entry.args = entry.args .. (delta.arguments or '')
-  if entry.name and entry.id then self:_start_tool_call(entry) end
+  entry.tool_name = entry.tool_name or delta.tool_name
+  entry.tool_call_id = entry.tool_call_id or delta.tool_call_id
+  entry.raw_arguments = entry.raw_arguments .. (delta.arguments_delta or '')
+  if entry.tool_name and entry.tool_call_id then self:_start_tool_call(entry) end
 end
 
 function ResponseAssembler:_accept_metadata(delta)
@@ -133,7 +134,7 @@ function ResponseAssembler:accept_payload(payload)
     self.settings.on_delta(delta.text)
   end
 
-  for _, call in ipairs(delta.calls) do
+  for _, call in ipairs(delta.tool_call_deltas) do
     self:_append_tool_call(call)
   end
 end

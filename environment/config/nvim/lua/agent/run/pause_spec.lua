@@ -111,7 +111,7 @@ describe('agent.run.pause:', function()
     eq({ 'read_title' }, executed)
 
     local restored = assert(store.take_pause('s1'))
-    eq(paused.pending, restored.pending)
+    eq(paused.pending_tool_calls, restored.pending_tool_calls)
     eq(paused.resume_state, restored.resume_state)
     eq(false, store.has_pause('s1'))
     eq({ nil, 'no pause for s1' }, { store.take_pause('s1') })
@@ -123,6 +123,7 @@ describe('agent.run.pause:', function()
         C = { kind = 'user_answer', value = 'trunk' },
       })
     end)
+    eq(paused.usage, rejected.usage)
     eq('Invalid resolution for tool call C (user_answer): answer must be one of ["main","dev"]', rejected.error.message)
 
     local completed = second.run(function(agent)
@@ -138,6 +139,23 @@ describe('agent.run.pause:', function()
     eq(paused.resume_state.conversation_id, completed.history[#completed.history].conversation_id)
     eq(2, completed.usage.requests)
     eq(2, completed.usage.tool_calls)
+  end)
+
+  it('loads a stored pause written with the previous pending and retry-state keys', function()
+    local paused = pause_and_save({})
+    local path = fs.joinpath(root, 's1', 'pause.json')
+    local record = vim.json.decode(table.concat(assert(fs.read_file(path)), '\n'))
+    eq(paused.pending_tool_calls, record.pending_tool_calls)
+
+    record.pending, record.pending_tool_calls = record.pending_tool_calls, nil
+    local state = record.resume_state
+    state.failed_tools, state.tools_failed_this_round = state.tools_failed_this_round, nil
+    state.succeeded_tools, state.tools_succeeded_this_round = state.tools_succeeded_this_round, nil
+    assert.is_true(store._put(path, vim.json.encode(record)))
+
+    local restored = assert(store.take_pause('s1'))
+    eq(paused.pending_tool_calls, restored.pending_tool_calls)
+    eq(paused.resume_state, restored.resume_state)
   end)
 
   it('keeps enforcing the original limits after a restart', function()
@@ -201,7 +219,7 @@ describe('agent.run.pause:', function()
     eq(
       'Pending tool call C: Unknown tool requirement kind: question',
       reject(function(copy)
-        copy.pending[2].requirement = { kind = 'question' }
+        copy.pending_tool_calls[2].requirement = { kind = 'question' }
       end)
     )
 

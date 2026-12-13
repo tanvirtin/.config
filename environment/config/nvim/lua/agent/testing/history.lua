@@ -20,7 +20,7 @@ local BUILDERS = {
 
     if type(args) ~= 'string' then args = render.format_json(args or {}) end
 
-    local call = ToolCallBlock({ tool_name = value.name, args = args, tool_call_id = value.id }, env)
+    local call = ToolCallBlock({ tool_name = value.name, raw_arguments = args, tool_call_id = value.id }, env)
 
     return ModelResponse({ blocks = { call } }, env)
   end,

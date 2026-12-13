@@ -6,8 +6,8 @@ local Transport = require('agent.providers.Transport')
 local ResponseAssembler = require('agent.models.ResponseAssembler')
 
 ---@class agent.models.ChatModel : agent.models.Model
----@field model string
----@field provider string
+---@field model_name string
+---@field provider_name string
 ---@field base_url string
 ---@field api_key? string
 ---@field headers table
@@ -19,9 +19,9 @@ local ChatModel = Model:extend()
 
 function ChatModel:constructor(options)
   return {
-    name = options.name,
-    model = options.model,
-    provider = options.provider,
+    model_route = options.model_route or options.name,
+    model_name = options.model_name or options.model,
+    provider_name = options.provider_name or options.provider,
     base_url = options.base_url,
     api_key = options.api_key,
     headers = options.headers or {},
@@ -35,11 +35,11 @@ end
 function ChatModel:begin() end
 
 function ChatModel:get_model_name()
-  return self.model
+  return self.model_name
 end
 
 function ChatModel:get_provider_name()
-  return self.provider
+  return self.provider_name
 end
 
 function ChatModel:build_url()
@@ -50,7 +50,7 @@ function ChatModel:request_headers(conversation_id)
   local headers = { ['Content-Type'] = 'application/json', Accept = 'text/event-stream' }
 
   if self.extra_headers then
-    for name, value in pairs(self.extra_headers(conversation_id or self.name)) do
+    for name, value in pairs(self.extra_headers(conversation_id or self:get_model_route())) do
       headers[name] = value
     end
   end
@@ -91,7 +91,7 @@ function ChatModel:request(history, settings, options)
   settings = settings or {}
 
   local body = self.protocol:build_body(history, {
-    model = self.model,
+    model = self.model_name,
     tools = options and options.tools,
     settings = settings,
   })

@@ -13,11 +13,13 @@ local NO_OPTIONS = {}
 ---@field derive? fun(instance: table, stored: any): any
 ---@field load_only? boolean
 ---@field omittable? boolean
+---@field serialized_name? string
 
 ---@alias agent.schema.FieldSpec table|agent.schema.FieldOptions|false
 
 ---@class agent.schema.Field
 ---@field name string
+---@field serialized_name string
 ---@field type table
 ---@field default any
 ---@field default_factory? fun(env: table): any
@@ -59,6 +61,7 @@ function Model:_resolve(name, spec)
 
   local field = {
     name = name,
+    serialized_name = options.serialized_name or name,
     type = descriptor,
     default = options.default,
     default_factory = options.default_factory,
@@ -148,12 +151,13 @@ function Model:constructor(values, env)
 end
 
 function Model:_load_field(field, doc, path, errs)
-  local raw = doc[field.name]
+  local name = field.serialized_name
+  local raw = doc[name]
 
   if raw == nil then
     if field.has_default then return true end
 
-    errors.add(errs, errors.build_child_path(path, field.name))
+    errors.add(errs, errors.build_child_path(path, name))
 
     return false
   end
@@ -165,7 +169,7 @@ function Model:_load_field(field, doc, path, errs)
     if field.nullable_accepts(raw) then return true, raw end
   end
 
-  return field.type:load(raw, errors.build_child_path(path, field.name), errs)
+  return field.type:load(raw, errors.build_child_path(path, name), errs)
 end
 
 function Model:_load_fields(fields, doc, path, errs)
@@ -227,8 +231,8 @@ function Model:dump(value)
     local field = fields[index]
 
     if not field.load_only then
-      local name = field.name
-      local stored = rawget(value, name)
+      local name = field.serialized_name
+      local stored = rawget(value, field.name)
 
       if field.derive then stored = field.derive(value, stored) end
 

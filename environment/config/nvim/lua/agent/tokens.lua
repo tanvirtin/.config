@@ -73,7 +73,7 @@ local REQUEST = {
 }
 
 function tokens._call_tokens(block)
-  return 1 + tokens.count_text(tokens.format_args(block.args))
+  return 1 + tokens.count_text(tokens.format_args(block.raw_arguments))
 end
 
 local RESPONSE = {

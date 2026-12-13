@@ -55,7 +55,7 @@ function ChatCompletions:_extract_image(block)
 end
 
 function ChatCompletions:_encode_tool_call(block)
-  local args = block.args
+  local args = block.raw_arguments
 
   if type(args) ~= 'string' then args = render.format_json(args or {}) end
 
@@ -214,16 +214,16 @@ end
 function ChatCompletions:parse_delta(event)
   local choice = type(event.choices) == 'table' and event.choices[1] or nil
   local delta = type(choice) == 'table' and choice.delta or {}
-  local calls = {}
+  local tool_call_deltas = {}
 
   for _, call_delta in ipairs(type(delta.tool_calls) == 'table' and delta.tool_calls or {}) do
     local function_part = type(call_delta['function']) == 'table' and call_delta['function'] or {}
 
-    calls[#calls + 1] = {
+    tool_call_deltas[#tool_call_deltas + 1] = {
       index = call_delta.index or 0,
-      id = call_delta.id,
-      name = function_part.name,
-      arguments = function_part.arguments,
+      tool_call_id = call_delta.id,
+      tool_name = function_part.name,
+      arguments_delta = function_part.arguments,
     }
   end
 
@@ -231,7 +231,7 @@ function ChatCompletions:parse_delta(event)
     text = type(delta.content) == 'string' and delta.content or nil,
     thinking = type(delta.reasoning_content) == 'string' and delta.reasoning_content
       or (type(delta.reasoning) == 'string' and delta.reasoning or nil),
-    calls = calls,
+    tool_call_deltas = tool_call_deltas,
     finish_reason = type(choice) == 'table' and choice.finish_reason or nil,
     usage = self:parse_usage(event.usage),
     model_id = type(event.model) == 'string' and event.model ~= '' and event.model or nil,

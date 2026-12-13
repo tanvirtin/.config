@@ -27,7 +27,7 @@ local function build_manager(tools, options)
 end
 
 local function call(name, args, id)
-  return { tool_name = name, args = args, tool_call_id = id or 'c1' }
+  return { tool_name = name, raw_arguments = args, tool_call_id = id or 'c1' }
 end
 
 local function execute(tools, validated, scheduler)

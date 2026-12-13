@@ -362,6 +362,11 @@ describe('agent.messages blocks:', function()
     local text_args = load_block(encode_response({ block_kind = 'tool-call', tool_name = 't', args = '{"a":1}' }))
     local object_args = load_block(encode_response({ block_kind = 'tool-call', tool_name = 't', args = { a = false } }))
 
+    local stored = encode_response({ block_kind = 'tool-call', tool_name = 't', args = '{}' })
+    local history = assert(messages.load_json(stored))
+    eq('{}', history[1].blocks[1].raw_arguments)
+    assert.is_nil(history[1].blocks[1].args)
+
     eq('call_00000000000000000000000000000001', generated.tool_call_id)
     eq({ '{"a":1}', { a = false } }, { text_args.args, object_args.args })
     assert.is_nil(generated.args)

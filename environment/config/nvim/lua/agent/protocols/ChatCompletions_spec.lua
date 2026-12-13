@@ -14,7 +14,7 @@ local HISTORY = {
     kind = 'response',
     blocks = {
       { block_kind = 'text', content = 'looking' },
-      { block_kind = 'tool-call', tool_name = 'buffer_read', args = '{"bufnr":1}', tool_call_id = 'c1' },
+      { block_kind = 'tool-call', tool_name = 'buffer_read', raw_arguments = '{"bufnr":1}', tool_call_id = 'c1' },
     },
   },
   {
@@ -32,7 +32,7 @@ describe('protocols.ChatCompletions:', function()
         kind = 'response',
         blocks = {
           { block_kind = 'thinking', content = 'reasoning' },
-          { block_kind = 'tool-call', tool_name = 'read', args = '{}', tool_call_id = 'call-1' },
+          { block_kind = 'tool-call', tool_name = 'read', raw_arguments = '{}', tool_call_id = 'call-1' },
         },
       },
       {
@@ -69,8 +69,8 @@ describe('protocols.ChatCompletions:', function()
         state = 'interrupted',
         blocks = {
           { block_kind = 'text', content = 'Checking' },
-          { block_kind = 'tool-call', tool_name = 'probe', tool_call_id = 'answered', args = '{}' },
-          { block_kind = 'tool-call', tool_name = 'probe', tool_call_id = 'cancelled', args = '{}' },
+          { block_kind = 'tool-call', tool_name = 'probe', tool_call_id = 'answered', raw_arguments = '{}' },
+          { block_kind = 'tool-call', tool_name = 'probe', tool_call_id = 'cancelled', raw_arguments = '{}' },
         },
       },
       {
@@ -129,7 +129,7 @@ describe('protocols.ChatCompletions:', function()
 
     eq('he', delta.text)
     eq(nil, delta.thinking)
-    eq(0, #delta.calls)
+    eq(0, #delta.tool_call_deltas)
   end)
 
   it('reads reasoning and tool call deltas', function()
@@ -148,7 +148,7 @@ describe('protocols.ChatCompletions:', function()
 
     eq('think', delta.thinking)
     eq('tool_calls', delta.finish_reason)
-    eq({ index = 0, id = 'c1', name = 'read', arguments = '{"a"' }, delta.calls[1])
+    eq({ index = 0, tool_call_id = 'c1', tool_name = 'read', arguments_delta = '{"a"' }, delta.tool_call_deltas[1])
     eq(9, delta.usage.input_tokens)
     eq(4, delta.usage.output_tokens)
     eq(2, delta.usage.output_reasoning_tokens)

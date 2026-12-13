@@ -1,15 +1,19 @@
 local Object = require('core.Object')
 
 ---@class agent.models.Model : core.Object
----@field name string
+---@field model_route string
 local Model = Object:extend()
 
-function Model:constructor(name)
-  return { name = name }
+function Model:constructor(model_route)
+  return { model_route = model_route }
+end
+
+function Model:get_model_route()
+  return self.model_route or self.name
 end
 
 function Model:get_model_name()
-  return self.name
+  return self:get_model_route()
 end
 
 function Model:get_provider_name()

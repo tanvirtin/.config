@@ -564,7 +564,7 @@ describe('Run deferred tools:', function()
       })
       eq('paused', pause.status)
       eq('tool_resolutions_requested', events[#events].event_kind)
-      eq(pause.pending, events[#events].pending)
+      eq(pause.pending_tool_calls, events[#events].pending_tool_calls)
       eq({ 'read_title' }, executed)
       eq({
         { tool_call_id = 'B', tool_name = 'read_report', requirement = { kind = 'approval' }, arguments = {} },
@@ -579,7 +579,7 @@ describe('Run deferred tools:', function()
           },
           arguments = {},
         },
-      }, pause.pending)
+      }, pause.pending_tool_calls)
       eq(nil, pause.output)
       eq(nil, pause.history[3].metadata)
       eq('A', pause.history[3].blocks[1].tool_call_id)

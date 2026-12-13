@@ -51,7 +51,7 @@ local STATE = {
 ---@class agent.run.Paused
 ---@field status 'paused'
 ---@field history agent.messages.Message[]
----@field pending agent.run.PendingToolCall[]
+---@field pending_tool_calls agent.run.PendingToolCall[]
 ---@field resume_state agent.run.ResumeState
 ---@field usage table
 
@@ -139,8 +139,8 @@ function Run:capture_resume_state()
     usage = self.usage:snapshot(),
     limits = self.limits:snapshot(),
     tool_retries_used = retry_state.tool_retries_used,
-    failed_tools = retry_state.failed_tools,
-    succeeded_tools = retry_state.succeeded_tools,
+    tools_failed_this_round = retry_state.tools_failed_this_round,
+    tools_succeeded_this_round = retry_state.tools_succeeded_this_round,
     output_retries_used = self.output_retries_used,
     remaining_timeout = self.timeout,
   }
@@ -178,7 +178,7 @@ function Run:check_truncated_tool_call(call)
 
   if call and call.tool_call_id ~= block.tool_call_id then return end
 
-  local args = block.args
+  local args = block.raw_arguments
 
   if args and args ~= '' and not arguments.find_syntax_error(args) then return end
 
@@ -495,7 +495,7 @@ function Run:_finish_tool_round(round)
     self:_append_message(request)
   end
 
-  if round.pending then return { kind = STATE.PAUSED, pending = round.pending } end
+  if round.pending_tool_calls then return { kind = STATE.PAUSED, pending_tool_calls = round.pending_tool_calls } end
 
   return { kind = STATE.FINAL_OUTPUT, output = round.selected_output.output }
 end
@@ -504,8 +504,8 @@ function Run:_select_early_output(response, calls, options)
   if self.agent.end_strategy ~= 'early' or options.resolutions or options.selected_output then return end
 
   for _, call in ipairs(calls) do
-    local kind = self.manager:get_tool_execution_kind(call.tool_name)
-    if kind ~= 'function' and kind ~= 'unknown' then return end
+    local route = self.manager:get_tool_call_route(call.tool_name)
+    if route ~= 'function' and route ~= 'unknown' then return end
   end
 
   local content = self:_collect_response_content(response)
@@ -519,7 +519,7 @@ function Run:_run_tools(response, calls, options, prompt)
 
   local result = ToolRound(self, calls, options):execute()
 
-  if result.selected_output or result.pending then return self:_finish_tool_round(result) end
+  if result.selected_output or result.pending_tool_calls then return self:_finish_tool_round(result) end
 
   local blocks = result.request_blocks
 
@@ -642,7 +642,7 @@ function Run:execute()
       if start then self.timeout = math.max(0, self.timeout - (scheduler:get_time() - start)) end
       result.status = 'paused'
       result.history = vim.deepcopy(self.history)
-      result.pending = vim.deepcopy(outcome.pending)
+      result.pending_tool_calls = vim.deepcopy(outcome.pending_tool_calls)
       result.resume_state = self:capture_resume_state()
     else
       result.status = 'completed'

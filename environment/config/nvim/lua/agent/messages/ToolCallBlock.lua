@@ -6,7 +6,7 @@ local str, optional = types.str, types.optional
 
 ---@class agent.messages.ToolCallBlock : agent.messages.Block
 ---@field tool_name string
----@field args? string|table<string, any>
+---@field raw_arguments? string|table<string, any>
 ---@field tool_call_id string
 ---@field tool_kind? string
 ---@field ui_visibility? 'public'|'redacted'|'private'
@@ -19,7 +19,7 @@ local ToolCallBlock = Block:extend()
 ToolCallBlock.block_kind = 'tool-call'
 ToolCallBlock.fields = {
   tool_name = str,
-  args = optional(types.union(str, types.dict(types.any))),
+  raw_arguments = { optional(types.union(str, types.dict(types.any))), serialized_name = 'args' },
   tool_call_id = {
     str,
     default_factory = function(env)

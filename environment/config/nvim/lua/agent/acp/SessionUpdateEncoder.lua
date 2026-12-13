@@ -67,7 +67,7 @@ function SessionUpdateEncoder:_encode_tool_call(block)
     title = block.tool_name,
     kind = 'execute',
     status = 'in_progress',
-    rawInput = block.ui_visibility ~= 'redacted' and self:_decode_tool_arguments(block.args) or nil,
+    rawInput = block.ui_visibility ~= 'redacted' and self:_decode_tool_arguments(block.raw_arguments) or nil,
   }
 end
 

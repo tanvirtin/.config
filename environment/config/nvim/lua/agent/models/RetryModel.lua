@@ -24,7 +24,7 @@ function RetryModel:constructor(model, options)
   assert(initial_delay >= 0 and max_delay >= 0, 'retry delays must be nonnegative')
 
   return {
-    name = model.name,
+    model_route = model.model_route or model.name,
     model = model,
     max_attempts = max_attempts,
     initial_delay = initial_delay,

@@ -318,9 +318,9 @@ function providers.build_model(options)
   local codec_options = resolved.model_protocol_options and resolved.model_protocol_options[resolved.model]
   local protocol = PROTOCOLS[resolved.protocol]
   local target = protocol.model({
-    name = resolved.id .. '/' .. resolved.model,
-    provider = resolved.id,
-    model = resolved.model,
+    model_route = resolved.id .. '/' .. resolved.model,
+    provider_name = resolved.id,
+    model_name = resolved.model,
     base_url = resolved.base_url,
     api_key = resolved.api_key,
     headers = resolved.headers,

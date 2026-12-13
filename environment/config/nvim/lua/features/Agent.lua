@@ -145,7 +145,7 @@ function AgentFeature:start(args)
   local tools = bridge.lua()
 
   self:_buffer()
-  self:_append('# ' .. model.name .. '\n\n')
+  self:_append('# ' .. model:get_model_route() .. '\n\n')
 
   local agent = Agent({
     model = model,

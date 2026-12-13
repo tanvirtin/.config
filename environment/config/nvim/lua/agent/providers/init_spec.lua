@@ -104,7 +104,7 @@ describe('providers:', function()
 
     local model = providers.build_model({})
 
-    eq('openai/gpt-5.2', model.name)
+    eq('openai/gpt-5.2', model.model_route)
     eq('http://localhost:1/v1/chat/completions', model:build_url())
 
     vim.g.agent_model, vim.g.agent_api_key, vim.g.agent_url = previous[1], previous[2], previous[3]
@@ -113,8 +113,8 @@ describe('providers:', function()
   it('resolves local model IDs with namespaces and keeps the endpoint keyless', function()
     local model = providers.build_model({ model = 'vllm/Qwen/Qwen3-8B', base_url = 'http://localhost:9000/v1/' })
 
-    eq('vllm', model.provider)
-    eq('Qwen/Qwen3-8B', model.model)
+    eq('vllm', model.provider_name)
+    eq('Qwen/Qwen3-8B', model.model_name)
     eq('http://localhost:9000/v1/chat/completions', model:build_url())
     eq(nil, model:request_headers().Authorization)
   end)

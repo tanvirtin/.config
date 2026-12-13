@@ -24,9 +24,9 @@ local function answer(payloads, result)
   }
 
   return ChatModel({
-    name = 'google/gemini-2.5-flash',
-    model = 'gemini-2.5-flash',
-    provider = 'google',
+    model_route = 'google/gemini-2.5-flash',
+    model_name = 'gemini-2.5-flash',
+    provider_name = 'google',
     base_url = 'https://generativelanguage.googleapis.com/v1beta/openai',
     api_key = 'secret',
     env = env.freeze(),
@@ -136,7 +136,7 @@ describe('models.ChatModel:', function()
     eq('Hello', blocks[2].content)
     eq('tool-call', blocks[3].block_kind)
     eq('buffer_read', blocks[3].tool_name)
-    eq('{"bufnr":1}', blocks[3].args)
+    eq('{"bufnr":1}', blocks[3].raw_arguments)
     eq('c1', blocks[3].tool_call_id)
     eq('tool_call', response.finish_reason)
     eq(12, response.usage.input_tokens)
@@ -202,8 +202,8 @@ describe('models.ChatModel:', function()
     local blocks = result.history[2].blocks
     eq('think', blocks[1].content)
     eq('answer', blocks[2].content)
-    eq('{}', blocks[3].args)
-    eq('{}', blocks[4].args)
+    eq('{}', blocks[3].raw_arguments)
+    eq('{}', blocks[4].raw_arguments)
     eq('ing', blocks[5].content)
     eq({ 'block_ended:2', 'block_ended:3', 'block_ended:4' }, vim.list_slice(events, 9))
 

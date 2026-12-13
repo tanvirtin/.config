@@ -8,8 +8,8 @@ local deferral = require('agent.tools.deferral')
 ---@field usage { requests: integer, tool_calls: integer, input_tokens: integer, output_tokens: integer }
 ---@field limits table<string, integer>
 ---@field tool_retries_used table<string, integer>
----@field failed_tools table<string, boolean>
----@field succeeded_tools table<string, boolean>
+---@field tools_failed_this_round table<string, boolean>
+---@field tools_succeeded_this_round table<string, boolean>
 ---@field output_retries_used integer
 ---@field remaining_timeout? number
 
@@ -65,7 +65,13 @@ function pause._validate_resume_state(state)
     if type(state[field]) ~= 'string' or state[field] == '' then pause._reject('A pause needs a ' .. field .. '.') end
   end
 
-  for _, field in ipairs({ 'usage', 'limits', 'tool_retries_used', 'failed_tools', 'succeeded_tools' }) do
+  for _, field in ipairs({
+    'usage',
+    'limits',
+    'tool_retries_used',
+    'tools_failed_this_round',
+    'tools_succeeded_this_round',
+  }) do
     if type(state[field]) ~= 'table' then pause._reject('A pause needs its ' .. field .. '.') end
   end
 
@@ -93,7 +99,11 @@ end
 function pause.validate(paused)
   if type(paused) ~= 'table' or paused.status ~= 'paused' then pause._reject('Expected a paused run.') end
 
-  if type(paused.history) ~= 'table' or type(paused.pending) ~= 'table' or #paused.pending == 0 then
+  if
+    type(paused.history) ~= 'table'
+    or type(paused.pending_tool_calls) ~= 'table'
+    or #paused.pending_tool_calls == 0
+  then
     pause._reject('A pause needs its history and at least one pending tool call.')
   end
 
@@ -104,7 +114,7 @@ function pause.validate(paused)
 
   local calls, answered = pause._collect_tool_calls(response), pause._collect_answered_call_ids(paused.history, index)
 
-  for _, pending in ipairs(paused.pending) do
+  for _, pending in ipairs(paused.pending_tool_calls) do
     pause._validate_pending_call(pending, calls, answered)
   end
 
@@ -116,7 +126,7 @@ function pause.prepare_resume(paused, resolutions, tool_names)
 
   if type(resolutions) ~= 'table' then pause._reject('Expected tool resolutions keyed by call ID.') end
 
-  for _, pending in ipairs(paused.pending) do
+  for _, pending in ipairs(paused.pending_tool_calls) do
     if not tool_names[pending.tool_name] then
       pause._reject('This agent has no tool named ' .. pending.tool_name .. ' to resume the pause with.')
     end
@@ -126,7 +136,7 @@ function pause.prepare_resume(paused, resolutions, tool_names)
   local answered = pause._collect_answered_call_ids(paused.history, index)
   local validated = {}
 
-  for _, pending in ipairs(paused.pending) do
+  for _, pending in ipairs(paused.pending_tool_calls) do
     local id = pending.tool_call_id
     validated[id] = deferral.validate_resolution(pending, resolutions[id])
   end

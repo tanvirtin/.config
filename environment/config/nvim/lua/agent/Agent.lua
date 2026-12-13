@@ -1,5 +1,6 @@
 local async = require('core.async')
 local Run = require('agent.run.Run')
+local Usage = require('agent.Usage')
 local Object = require('core.Object')
 local outputs = require('agent.output')
 local Scheduler = require('agent.Scheduler')
@@ -15,7 +16,7 @@ local pause = require('agent.run.pause')
 ---@field instructions? string
 ---@field system_prompt? string
 ---@field end_strategy 'graceful'|'early'|'exhaustive'
----@field tool_execution 'parallel'|'sequential'|'ordered'
+---@field tool_execution_mode 'parallel'|'sequential'|'ordered'
 ---@field max_retries { tools: integer, output: integer }
 ---@field tool_timeout? number
 ---@field scheduler agent.Scheduler
@@ -35,7 +36,7 @@ function Agent:constructor(options)
     instructions = options.instructions,
     system_prompt = options.system_prompt,
     end_strategy = options.end_strategy or 'graceful',
-    tool_execution = options.tool_execution or 'parallel',
+    tool_execution_mode = options.tool_execution_mode or options.tool_execution or 'parallel',
     max_retries = { tools = max_retries.tools or 1, output = max_retries.output or 1 },
     tool_timeout = options.tool_timeout,
     scheduler = options.scheduler or Scheduler(),
@@ -56,11 +57,11 @@ function Agent:collect_declarations()
 end
 
 function Agent:run(prompt, options)
-  local settings = vim.tbl_extend('force', {}, options or {})
-  settings.prompt = prompt
-  settings.resume = nil
+  local run_options = vim.tbl_extend('force', {}, options or {})
+  run_options.prompt = prompt
+  run_options.resume = nil
 
-  return Run(self, settings):execute()
+  return Run(self, run_options):execute()
 end
 
 function Agent:_collect_tool_names()
@@ -76,7 +77,10 @@ end
 function Agent:_build_failed_resume(paused, message)
   local history = type(paused) == 'table' and type(paused.history) == 'table' and paused.history or {}
 
-  return { status = 'failed', history = history, error = { kind = 'InputRejected', message = message } }
+  local carried_usage = type(paused) == 'table' and paused.usage
+  local usage = Usage(type(carried_usage) == 'table' and carried_usage or nil):snapshot()
+
+  return { status = 'failed', history = history, usage = usage, error = { kind = 'InputRejected', message = message } }
 end
 
 ---@param paused agent.run.Paused
@@ -97,9 +101,9 @@ function Agent:resume(paused, resolutions, options)
   end
   self._resumed_pause_ids[pause_id] = true
 
-  local settings = vim.tbl_extend('force', {}, options or {}, { resume = plan, history = paused.history })
+  local run_options = vim.tbl_extend('force', {}, options or {}, { resume = plan, history = paused.history })
 
-  return Run(self, settings):execute()
+  return Run(self, run_options):execute()
 end
 
 function Agent:start(prompt, options, callback)

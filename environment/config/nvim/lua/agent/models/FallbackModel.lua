@@ -9,7 +9,9 @@ local attempt = require('agent.messages.attempt')
 local FallbackModel = Model:extend()
 
 function FallbackModel:constructor(models, env)
-  return { name = models[1].name, models = models, env = env }
+  local primary = models[1]
+
+  return { model_route = primary.model_route or primary.name, models = models, env = env }
 end
 
 function FallbackModel:begin()
@@ -29,11 +31,11 @@ function FallbackModel:_build_failed_attempt(model, err)
   }, self.env)
 end
 
-function FallbackModel:request(history, settings, params)
+function FallbackModel:request(history, settings, options)
   local failures = {}
 
   for _, model in ipairs(self.models) do
-    local ok, response = pcall(model.request, model, history, settings, params)
+    local ok, response = pcall(model.request, model, history, settings, options)
 
     if ok then
       if #failures > 0 then response.failed_attempts = vim.list_extend(failures, response.failed_attempts or {}) end
@@ -44,7 +46,7 @@ function FallbackModel:request(history, settings, params)
     if
       not errors.is_provider(response)
       or response.partial_response
-      or (params and params.stream and #params.stream.response.blocks > 0)
+      or (options and options.stream and #options.stream.response.blocks > 0)
     then
       error(response, 0)
     end

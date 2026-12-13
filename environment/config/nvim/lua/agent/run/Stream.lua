@@ -57,8 +57,8 @@ function Stream:start(block, interleaved)
     'block_started',
     { index = index, block = vim.deepcopy(block), previous_block_kind = previous and previous.block_kind }
   )
-  local tool = kind == 'tool-call' and self.run.manager:get_tool_execution_kind(block.tool_name)
-  local deferred = schema.allows_pause and (tool == 'approval' or tool == 'external_result')
+  local route = kind == 'tool-call' and self.run.manager:get_tool_call_route(block.tool_name)
+  local deferred = schema.allows_pause and (route == 'approval' or route == 'external_result')
   if
     not self.output_candidate_announced
     and (output or deferred or (schema.text and kind == 'text') or (schema.allows_image and kind == 'file'))
@@ -76,7 +76,7 @@ function Stream:apply_delta(delta, index)
   local blocks = self.response.blocks
   index = index or #blocks
   local block = blocks[index]
-  if delta.args_delta then block.args = block.args .. delta.args_delta end
+  if delta.arguments_delta then block.raw_arguments = block.raw_arguments .. delta.arguments_delta end
   if delta.content_delta then block.content = block.content .. delta.content_delta end
   if delta.signature_delta then block.signature = delta.signature_delta end
   if delta.provider_name then block.provider_name = delta.provider_name end
