@@ -1,3 +1,4 @@
+local text = require('core.text')
 local compact = require('compact')
 local vt = require('core.system.vt')
 local Object = require('core.Object')
@@ -361,7 +362,18 @@ function TurnBuilder:on_tool_call(event)
 
       vim.list_extend(lines, fences.wrap(body, output_style.label(lang, TurnBuilder.SURFACE[category])))
 
-      if #body > settings:get('preview_lines') + 1 then folds[1] = { 2 + settings:get('preview_lines'), #lines - 2 } end
+      local preview = settings:get('preview_lines')
+      local has_tail = #body > preview + 1
+      local visible = has_tail and preview or #body
+      local available = math.max((opts.width or 80) - 4, 1)
+      for index = 1, visible do
+        if text.width(body[index]) > available then
+          folds[1] = { 1, #lines - 1 }
+          break
+        end
+      end
+
+      if not folds[1] and has_tail then folds[1] = { 2 + preview, #lines - 2 } end
     end
   elseif opts.output_tail and output and output ~= '' then
     if TurnBuilder.BODY[category] or state.status == Block.STATUS.failed then

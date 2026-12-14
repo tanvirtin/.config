@@ -45,4 +45,12 @@ describe('agent_ui.transcript.view.FoldText:', function()
     eq('UiMuted', text[2][2])
     assert.truthy(text[2][1]:find('3 more lines', 1, true))
   end)
+
+  it('counts only output lines inside a folded tool fence', function()
+    local lines = { 'Tool', '```sh', 'output', '```' }
+    local blocks = { { start = 0, kind = 'tool', lines = lines } }
+    local text = FoldText(document(blocks, lines)):text(2, 4)
+
+    assert.truthy(text[2][1]:find('1 output line', 1, true))
+  end)
 end)

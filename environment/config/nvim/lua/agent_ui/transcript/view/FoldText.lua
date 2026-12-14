@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 local glyph = require('ui.design.glyph')
 
+local fences = lazy('core.fences')
 local core_text = lazy('core.text')
 local Object = require('core.Object')
 local theme = lazy('agent_ui.transcript.theme')
@@ -57,9 +58,18 @@ end
 function FoldText:_line_summary(first, last)
   local block = self.document:block_at(first - 1)
 
+  local lines = vim.list_slice(self.document.lines, first, last)
+  local count = core_text.plural(#lines, 'more line')
+  if block and block.kind == Block.KIND.tool and first == block.start + 2 then
+    local spans = fences.fences(lines)
+    local span = spans[1]
+
+    if span and span[1] == 1 and span[2] == #lines then count = core_text.plural(#lines - 2, 'output line') end
+  end
+
   return fold_summary.text(
-    core_text.plural(last - first + 1, 'more line'),
-    vim.list_slice(self.document.lines, first, last),
+    count,
+    lines,
     block ~= nil and block.status == Block.STATUS.failed,
     block ~= nil and block.category == Block.CATEGORY.execute
   )

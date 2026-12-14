@@ -231,6 +231,21 @@ describe('agent_ui.transcript.model.BlockBuilder:', function()
     eq({ { 2 + require('agent_ui.settings.transcript'):get('preview_lines'), #tool.lines - 2 } }, tool.folds)
   end)
 
+  it('folds a single output line that would wrap and keeps the full text', function()
+    local output = string.rep('x', 60)
+    local history = {
+      { kind = 'tool_call', id = 't1', name = 'Bash', category = 'execute', input = {}, diffs = {} },
+      { kind = 'tool_update', id = 't1', status = Block.STATUS.completed, output = output, diffs = {} },
+    }
+
+    local narrow = blocks.build(history, nil, { width = 40 })[2]
+    local wide = blocks.build(history, nil, { width = 100 })[2]
+
+    eq({ { 1, #narrow.lines - 1 } }, narrow.folds)
+    eq(output, narrow.lines[3])
+    eq({}, wide.folds)
+  end)
+
   it('folds a long search result after its preview', function()
     local output = table.concat(vim.tbl_map(tostring, vim.fn.range(1, 10)), '\n')
     local list = blocks.build({
