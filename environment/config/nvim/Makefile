@@ -2,7 +2,7 @@
 
 LUA_VERSION ?= 5.1
 
-NVIM_BIN ?= /opt/homebrew/bin/nvim
+NVIM_BIN ?= nvim
 
 export VUSTED_NVIM := $(NVIM_BIN)
 export NVIM_LOG_FILE := /dev/null
