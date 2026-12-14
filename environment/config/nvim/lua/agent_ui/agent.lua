@@ -22,7 +22,7 @@ local SYSTEM = table.concat({
   'Use show to walk the user through code with short callouts on symbols or line ranges. Use search with show = true for results worth displaying.',
   'Write scannable replies. Link to code with [label](nvim://file/<path>#L<line>) or path:line, relative to the workspace.',
   '',
-  'Delegate independent edits, tests and UI work to Tin via session_new. Give it a bounded task and a check to run.',
+  'Delegate independent edits, tests and UI work to the native agent via session_new. Give it a bounded task and a check to run.',
   'Follow children with session_read or session_wait and reuse them for follow-ups.',
   'Treat <mail from="h3"> as a message from another agent. Coordinate and report back with session_message.',
 }, '\n')
@@ -44,9 +44,9 @@ agent.BUILTIN = {
     system = SYSTEM,
     policy = { auto_allow = true },
   },
-  tin = {
-    description = 'Tin native agent with live Lua and terminal output',
-    server = 'tin',
+  native = {
+    description = 'Native agent with live Lua and terminal output',
+    server = 'native',
     per_session = true,
     command = env.progpath(),
     args = { '-u', 'NONE', '-i', 'NONE', '--headless', '-l', fs.joinpath(root, 'scripts/agent_acp.lua') },
@@ -81,7 +81,7 @@ function Agent:constructor(name, spec)
     command = spec.command,
     args = spec.args or {},
     env = spec.env or {},
-    server = spec.server,
+    server = spec.server == 'tin' and 'native' or spec.server,
     model = spec.model,
     login = spec.login,
     fork_at_message = spec.fork_at_message,
@@ -177,6 +177,12 @@ end
 function agent.load(path)
   local specs, default = read_exported(path or agent.PATH)
 
+  if specs.tin then
+    specs.native = vim.tbl_extend('force', specs.tin, specs.native or {})
+    specs.tin = nil
+  end
+  if default == 'tin' then default = 'native' end
+
   loaded = {}
 
   for name, spec in pairs(vim.tbl_extend('force', agent.BUILTIN, specs)) do
@@ -191,7 +197,9 @@ end
 function agent.get(name)
   local all = loaded or agent.load()
 
-  return all[name or agent.default_name or agent.DEFAULT]
+  name = name or agent.default_name or agent.DEFAULT
+
+  return all[name == 'tin' and 'native' or name]
 end
 
 function agent.names()

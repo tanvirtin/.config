@@ -17,7 +17,7 @@ end
 
 function bridge.open(channel, options)
   assert(type(channel) == 'number' and vim.api.nvim_get_chan_info(channel).mode == 'rpc', 'Expected an RPC channel')
-  assert(not connections[channel], 'Tin is already attached to this channel')
+  assert(not connections[channel], 'The native agent is already attached to this channel')
 
   local worker = Acp({
     tools = function()

@@ -1,11 +1,11 @@
 local FakeModel = require('agent.models.FakeModel')
-local Tin = require('agent_ui.servers.tin')
+local native = require('agent_ui.servers.native')
 local async = require('agent_ui.async')
 local env = require('agent.testing.env')
 
 local eq = assert.are.same
 
-describe('agent_ui.servers.tin:', function()
+describe('agent_ui.servers.native:', function()
   it('runs approved Lua against a live unsaved buffer and reports the result through ACP', function()
     local buf = vim.api.nvim_create_buf(false, true)
 
@@ -15,7 +15,7 @@ describe('agent_ui.servers.tin:', function()
     local denied = string.format('vim.api.nvim_buf_set_lines(%d, 0, 1, false, { \'changed\' })', buf)
     local tools, events = {}, {}
     local model = FakeModel({
-      name = 'test-tin',
+      name = 'test-native',
       leader = true,
       script = { requests = 0 },
       env = env.freeze(),
@@ -41,9 +41,9 @@ describe('agent_ui.servers.tin:', function()
     local dir = vim.fn.getcwd()
     local reason, err = async
       .run(function()
-        local connection = assert(Tin.connect({}, dir, {
+        local connection = assert(native.connect({}, dir, {
           spawn = function(agent, cwd)
-            return Tin.spawn(agent, cwd, {
+            return native.spawn(agent, cwd, {
               model = function()
                 return model
               end,

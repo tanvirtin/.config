@@ -106,7 +106,7 @@ describe('agent_ui.tools:', function()
     local child = hub.session(started.session)
 
     eq(me.key, child.parent)
-    eq('tin', child.agent.name)
+    eq('native', child.agent.name)
     eq(1, child.depth)
     eq('/w', child.dir)
     settle(function()

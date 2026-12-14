@@ -4,7 +4,7 @@ servers.DEFAULT = 'acp'
 
 servers.MODULES = {
   acp = 'agent_ui.servers.acp',
-  tin = 'agent_ui.servers.tin',
+  native = 'agent_ui.servers.native',
 }
 
 servers.SIMULATORS = {
@@ -27,6 +27,7 @@ function servers.simulators()
 end
 
 function servers.get(name)
+  name = name == 'tin' and 'native' or name
   local module = servers.MODULES[name or servers.DEFAULT]
 
   if not module then return nil, 'unknown agent server: ' .. tostring(name) end

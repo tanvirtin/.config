@@ -46,7 +46,7 @@ if address and address ~= '' then
       )
 
       if not ok and jsonrpc.is_request(message) then
-        send(jsonrpc.error(message.id, -32603, 'Tin editor connection closed'))
+        send(jsonrpc.error(message.id, -32603, 'Native agent editor connection closed'))
       end
     end,
     alive = function()
@@ -107,7 +107,7 @@ while not eof do
 
   if not eof and server.alive and not server.alive() then
     for id in pairs(requests) do
-      send(jsonrpc.error(id, -32603, 'Tin editor connection closed'))
+      send(jsonrpc.error(id, -32603, 'Native agent editor connection closed'))
     end
 
     eof = true

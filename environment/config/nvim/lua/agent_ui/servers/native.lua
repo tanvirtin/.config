@@ -4,9 +4,9 @@ local providers = require('agent.providers')
 local AcpServer = require('agent_ui.servers.acp')
 local agent_tools = require('nvim_mcp.agent_tools')
 
-local Tin = { NAME = 'tin' }
+local native = { NAME = 'native' }
 
-function Tin.spawn(_, _, options)
+function native.spawn(_, _, options)
   options = options or {}
 
   local transport = {}
@@ -51,12 +51,12 @@ function Tin.spawn(_, _, options)
   return transport
 end
 
-function Tin.connect(agent, dir, options)
+function native.connect(agent, dir, options)
   return AcpServer.connect(agent, dir, {
     spawn = function(spec, cwd)
-      return (options and options.spawn and options.spawn(spec, cwd)) or Tin.spawn(spec, cwd)
+      return (options and options.spawn and options.spawn(spec, cwd)) or native.spawn(spec, cwd)
     end,
   })
 end
 
-return Tin
+return native

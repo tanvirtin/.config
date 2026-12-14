@@ -321,7 +321,7 @@ session_tools.TOOLS = {
       {
         name = 'agent',
         type = schema.str({
-          description = 'Agent name. Child sessions default to Tin. Set an agent explicitly when the task needs another worker.',
+          description = 'Agent name. Child sessions default to the native agent. Set an agent explicitly when the task needs another worker.',
         }),
         optional = true,
       },

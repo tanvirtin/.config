@@ -30,8 +30,8 @@ describe('agent_ui.agent:', function()
     eq('copilot', loaded.copilot.command)
     eq({ '--acp', '--stdio' }, loaded.copilot.args)
     eq(nil, loaded.copilot.model)
-    eq(false, loaded.tin.editor_mcp)
-    assert.is_truthy(loaded.tin.args[#loaded.tin.args]:match('/scripts/agent_acp%.lua$'))
+    eq(false, loaded.native.editor_mcp)
+    assert.is_truthy(loaded.native.args[#loaded.native.args]:match('/scripts/agent_acp%.lua$'))
     eq(true, loaded.copilot.policy.auto_allow)
   end)
 
@@ -50,7 +50,26 @@ describe('agent_ui.agent:', function()
     eq('run `claude auth login` in a terminal', agent.get('claude').login)
     eq({ '--acp', '--stdio' }, agent.get('copilot').args)
     eq('run `copilot login` in a terminal', agent.get('copilot').login)
-    eq({ 'claude', 'codex', 'copilot', 'gemini', 'opencode', 'tin' }, agent.names())
+    eq({ 'claude', 'codex', 'copilot', 'gemini', 'native', 'opencode' }, agent.names())
+  end)
+
+  it('loads the old tin profile under the native agent name', function()
+    local path = write_json({
+      agents = {
+        tin = { model = 'legacy-model', server = 'tin' },
+        native = { description = 'Local agent' },
+      },
+      default = 'tin',
+    })
+    local profiles = agent.load(path)
+    os.remove(path)
+
+    assert.is_nil(profiles.tin)
+    eq('native', agent.get().name)
+    eq('native', agent.get().server)
+    eq('legacy-model', agent.get().model)
+    eq('Local agent', agent.get().description)
+    assert.is_true(agent.get('tin') == agent.get('native'))
   end)
 
   it('defaults to the agent tin marks as default, else claude', function()
@@ -81,7 +100,7 @@ describe('agent_ui.agent:', function()
     local names = vim.tbl_keys(loaded)
 
     table.sort(names)
-    eq({ 'claude', 'codex', 'copilot', 'opencode', 'tin' }, names)
+    eq({ 'claude', 'codex', 'copilot', 'native', 'opencode' }, names)
     assert.is_truthy(warned:find('unreadable', 1, true))
   end)
 

@@ -17,7 +17,7 @@ local SessionHub = Object:extend()
 
 SessionHub.DEFAULTS = {
   agent = nil,
-  subagent = 'tin',
+  subagent = 'native',
   auto_allow = nil,
   max_running = 4,
   max_depth = 2,
@@ -127,7 +127,7 @@ function SessionHub:_approve_for(a, member)
   return permissions.new({
     ask = self.config.ask,
     auto_allow = auto_allow,
-    auto_tools = a.server == 'tin' and { lua = true } or nil,
+    auto_tools = a.server == 'native' and { lua = true } or nil,
     read_only = member,
   })
 end
