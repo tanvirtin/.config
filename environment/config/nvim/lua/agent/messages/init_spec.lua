@@ -173,6 +173,37 @@ describe('agent.messages envelope:', function()
   end)
 end)
 
+describe('agent.messages capability load delta:', function()
+  it('round trips loaded names and call IDs and discards unknown fields', function()
+    for _, fields in ipairs({
+      { loaded = {}, tool_call_id = vim.NIL },
+      { loaded = { 'null', '🙂' }, tool_call_id = [[quote"back\slash]] },
+    }) do
+      local block = vim.tbl_extend('force', fields, { block_kind = 'capability-load-delta', unexpected_field = 1 })
+      local history = assert(messages.load_json(request(block), build_env()))
+      local expected = { block_kind = block.block_kind, loaded = fields.loaded }
+      if fields.tool_call_id ~= vim.NIL then expected.tool_call_id = fields.tool_call_id end
+
+      eq(
+        { { kind = 'request', state = 'complete', blocks = { expected } } },
+        vim.json.decode(messages.dump_json(history))
+      )
+    end
+  end)
+
+  for field, invalid in pairs({
+    loaded = { 1, vim.NIL, vim.empty_dict(), 'x', true },
+    tool_call_id = { 1, {}, vim.empty_dict(), true },
+  }) do
+    it('reports invalid ' .. field .. ' at the field path', function()
+      for _, value in ipairs(invalid) do
+        local _, errors = messages.load_json(request({ block_kind = 'capability-load-delta', [field] = value }))
+        eq({ { 0, 'blocks', 0, field } }, errors)
+      end
+    end)
+  end
+end)
+
 describe('agent.messages scalars:', function()
   it('takes timestamps as full iso datetimes and dumps them in utc', function()
     local blocks = {

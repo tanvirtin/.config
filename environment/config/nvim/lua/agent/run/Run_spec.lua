@@ -230,6 +230,108 @@ describe('Run:', function()
   end)
 
   describe('finish reasons', function()
+    for _, example in ipairs({
+      {
+        name = 'returns text when the provider hits the length limit',
+        blocks = { { text = 'partial answer' } },
+        finish_reason = 'length',
+        output = { kind = 'text', value = 'partial answer' },
+        requests = 1,
+      },
+      {
+        name = 'reports truncation when a length-limited reply contains only unsigned thinking',
+        blocks = { { thinking = 'working' } },
+        finish_reason = 'length',
+        error = 'OutputTruncated',
+        requests = 1,
+      },
+      {
+        name = 'accepts a thinking-only reply when output is optional',
+        blocks = { { thinking = 'working' } },
+        allows_none = true,
+        output = { kind = 'none' },
+        requests = 1,
+      },
+      {
+        name = 'retains signed thinking before a completed text answer',
+        blocks = { { thinking = 'working', signature = 'signed' }, { text = 'answer' } },
+        finish_reason = 'stop',
+        signature = 'signed',
+        output = { kind = 'text', value = 'answer' },
+        requests = 1,
+      },
+      {
+        name = 'retains signed thinking and text when generation hits the length limit',
+        blocks = { { thinking = 'working', signature = 'signed' }, { text = 'answer' } },
+        finish_reason = 'length',
+        signature = 'signed',
+        output = { kind = 'text', value = 'answer' },
+        requests = 1,
+      },
+      {
+        name = 'retains signed thinking and text without a finish reason',
+        blocks = { { thinking = 'working', signature = 'signed' }, { text = 'answer' } },
+        signature = 'signed',
+        output = { kind = 'text', value = 'answer' },
+        requests = 1,
+      },
+      {
+        name = 'retries an empty reply and returns text',
+        blocks = {},
+        output = { kind = 'text', value = 'second try' },
+        requests = 2,
+      },
+    }) do
+      it(example.name, function()
+        local scheduler = VirtualScheduler()
+        local frozen = env.freeze()
+        local script = { requests = 0 }
+        local agent = Agent({
+          env = frozen,
+          scheduler = scheduler,
+          output = outputs.build_text({ allows_none = example.allows_none }),
+          max_retries = { output = 1 },
+          model = FakeModel({
+            name = 'fixture',
+            script = script,
+            leader = true,
+            env = frozen,
+            turns = {
+              { blocks = example.blocks, finish_reason = example.finish_reason },
+              build_text_turn('second try'),
+            },
+          }),
+        })
+        local task = async.run(function()
+          return agent:run('question')
+        end)
+
+        scheduler:drive(task)
+        local ok, result = task:pwait(0)
+
+        assert.is_true(ok, tostring(result))
+        eq(example.output, result.output)
+        eq(example.error, result.error and result.error.kind)
+        eq(example.requests, script.requests)
+        eq(example.requests, result.usage.requests)
+        eq(0, result.usage.tool_calls)
+        eq(example.finish_reason, result.history[2].finish_reason)
+
+        if example.signature then eq(example.signature, result.history[2].blocks[1].signature) end
+
+        if example.requests == 2 then
+          eq(
+            { 'request:complete', 'response:complete', 'request:complete', 'response:complete' },
+            collect_kinds(result)
+          )
+          eq({ cause = 'no_output', attempt = 1, max_retries = 1 }, result.history[3].blocks[1].retry)
+          eq('Please return text.', result.history[3].blocks[1].content)
+        else
+          eq({ 'request:complete', 'response:complete' }, collect_kinds(result))
+        end
+      end)
+    end
+
     it('refuses a filtered or truncated empty reply', function()
       local filtered =
         play(build_scenario({ model = { turns = { { blocks = {}, finish_reason = 'content_filter' } } } }))[1]
@@ -375,12 +477,59 @@ describe('Run:', function()
       eq('The next tool call(s) would exceed the tool_calls_limit of 1 (tool_calls=2).', run.error.message)
     end)
 
-    it('marks a response that crossed a token limit as interrupted', function()
-      local run = play(build_scenario({ runs = { { prompt = 'hi', usage_limits = { output_tokens_limit = 0 } } } }))[1]
+    for _, limit in ipairs({
+      { option = 'input_tokens_limit', counter = 'input_tokens', tokens = 5 },
+      { option = 'output_tokens_limit', counter = 'output_tokens', tokens = 3 },
+      { option = 'total_tokens_limit', counter = 'total_tokens', tokens = 8 },
+    }) do
+      for _, excess in ipairs({ 0, 1 }) do
+        local budget = limit.tokens - excess
+        local outcome = excess == 0 and 'accepts exactly' or 'interrupts when exceeding'
+        it(outcome .. ' ' .. limit.option, function()
+          local frozen = env.freeze()
+          local scheduler = VirtualScheduler()
+          local script = { requests = 0 }
+          local agent = Agent({
+            env = frozen,
+            scheduler = scheduler,
+            model = FakeModel({
+              name = 'fixture',
+              script = script,
+              leader = true,
+              env = frozen,
+              turns = { { blocks = { { text = 'answer' } }, usage = { input = 5, output = 3 } } },
+            }),
+          })
+          local task = async.run(function()
+            return agent:run('question', { usage_limits = { [limit.option] = budget } })
+          end)
 
-      eq('LimitExceeded', run.error.type)
-      eq('interrupted', run.history[2].state)
-    end)
+          scheduler:drive(task)
+          local ok, result = task:pwait(0)
+
+          assert.is_true(ok, tostring(result))
+          eq(1, script.requests)
+          eq(1, result.usage.requests)
+          eq(5, result.usage.input_tokens)
+          eq(3, result.usage.output_tokens)
+          eq('answer', result.history[2].blocks[1].content)
+
+          if excess == 0 then
+            eq(nil, result.error)
+            eq({ kind = 'text', value = 'answer' }, result.output)
+            eq('complete', result.history[2].state)
+          else
+            eq(nil, result.output)
+            eq('LimitExceeded', result.error.kind)
+            eq(
+              string.format('Exceeded the %s of %d (%s=%d).', limit.option, budget, limit.counter, limit.tokens),
+              result.error.message
+            )
+            eq('interrupted', result.history[2].state)
+          end
+        end)
+      end
+    end
   end)
 
   describe('fallback', function()

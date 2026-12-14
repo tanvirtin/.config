@@ -462,7 +462,6 @@ return {
   ['lua/ui/sim/pixels_spec.lua'] = 'hashes shown',
   ['lua/ui/tone.lua'] = 'known tone.flash tone.rail tone.surface',
   ['lua/ui/widgets.lua'] = 'number percent',
-  ['scripts/conformance.lua'] = 'CHECKS.round_trip frozen_env path_set plain same usage_matches within',
   ['scripts/move_modules.lua'] = 'destination file_of',
   ['scripts/sort_requires.lua'] = 'fix sorted wanted',
 }

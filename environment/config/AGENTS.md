@@ -34,7 +34,7 @@
   Reuse that implementation when multiple paths perform the same work. Extract a
   class when it owns a distinct lifecycle, and keep simple operations inline.
 - Preserve caller-visible behavior during structural refactors. Run the harness
-  tests and conformance checks in addition to the architecture suite.
+  tests, including the agent scenario specs, in addition to the architecture suite.
 
 ## Commits and pull requests
 
