@@ -154,7 +154,9 @@ function fs.remove_dir(filepath)
   return vim.fn.delete(filepath, 'rf') == 0
 end
 
-function fs.make_dir(filepath)
+function fs.make_dir(filepath, exclusive)
+  if exclusive then return vim.uv.fs_mkdir(filepath, 448) == true end
+
   return vim.fn.mkdir(filepath, 'p') == 1
 end
 

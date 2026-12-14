@@ -4,6 +4,7 @@ local async = require('agent_ui.async')
 local events = require('agent_ui.types.events')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 local jsonrpc = require('acp.jsonrpc')
+local paused_turn = require('acp.paused_turn')
 
 local eq = assert.are.same
 
@@ -259,6 +260,62 @@ describe('agent_ui.session.Workspace:', function()
     eq('yesterday', session.title)
     eq({ { kind = 'user', text = 'rename x' }, { kind = 'message', text = 'done' } }, session.history)
     eq(session, ws:find('old'))
+  end)
+
+  it('continues a loaded turn through the normal approval and completion UI', function()
+    local approval = async.Future.new()
+    local prompt_id
+    local ws, spawned = workspace({
+      initialize = function(message)
+        return {
+          jsonrpc.result(message.id, {
+            protocolVersion = 1,
+            agentCapabilities = { loadSession = true, _meta = { [paused_turn.CAPABILITY] = true } },
+          }),
+        }
+      end,
+      ['session/load'] = function(message)
+        return {
+          fake_agent.update(
+            'old',
+            { sessionUpdate = 'user_message_chunk', content = { type = 'text', text = 'original' } }
+          ),
+          jsonrpc.result(message.id, { _meta = { [paused_turn.HAS_PAUSED_TURN] = true } }),
+        }
+      end,
+      [paused_turn.METHOD] = function(message)
+        prompt_id = message.id
+        return { fake_agent.permission('old', 'Probe') }
+      end,
+      reply = function(message)
+        if message.id ~= 'perm-1' then return end
+        return { fake_agent.chunk('old', 'finished'), jsonrpc.result(prompt_id, { stopReason = 'end_turn' }) }
+      end,
+    })
+
+    local session = run(function()
+      return ws:load_session(claude, 'old', {
+        key = 'h3',
+        approve = function()
+          return approval
+        end,
+      })
+    end)
+    local fake = spawned[1].fake
+    assert.is_true(session:running())
+    assert.is_true(fake:sent_method('session/load').params._meta[paused_turn.CLIENT_CONTINUES])
+    eq(0, fake:count('session/prompt'))
+    eq({ sessionId = 'old' }, fake:sent_method(paused_turn.METHOD).params)
+    eq({ 'user' }, history_kinds(session))
+
+    approval:set_result('allow_once')
+    async.drain()
+    wait_for(function()
+      return session:idle()
+    end)
+    assert.is_true(session:idle())
+    eq('allow', fake:selected())
+    eq({ 'user', 'permission', 'message', 'stop' }, history_kinds(session))
   end)
 
   it('forks a session at a reply and opens the fork with the history up to it', function()

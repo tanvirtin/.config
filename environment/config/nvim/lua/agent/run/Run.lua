@@ -38,7 +38,6 @@ local STATE = {
 
 ---@class agent.run.PendingToolCall
 ---@field tool_call_id string
----@field tool_name string
 ---@field requirement agent.tools.ToolRequirement
 ---@field arguments table
 
@@ -71,7 +70,7 @@ local STATE = {
 ---@field limits agent.UsageLimits
 ---@field manager agent.tools.ToolManager
 ---@field on_event? fun(event: table)
----@field on_message? fun(message: agent.messages.ModelRequest|agent.messages.ModelResponse)
+---@field on_message? fun(message: agent.messages.ModelRequest|agent.messages.ModelResponse, history: table[])
 ---@field on_stream? fun(stream: agent.run.Stream)
 ---@field step integer
 ---@field timeout? number
@@ -85,14 +84,15 @@ local Run = Object:extend()
 function Run:constructor(agent, options)
   local resume = options.resume
   local state = resume and resume.paused.resume_state
-  local usage = Usage(state and state.usage or options.usage)
+  local resumed_run_id = resume and resume.response.run_id
+  local run_id = options.run_id or resumed_run_id or ('run-' .. tostring(agent.env.generate_id()))
+  local usage = Usage(resume and resume.paused.usage or options.usage)
   local timeout = options.timeout
   if state then timeout = state.remaining_timeout end
   local manager = ToolManager({
     tools = agent.tools,
     schema = agent.output,
     default_max_retries = agent.max_retries.tools,
-    max_output_retries = agent.max_retries.output,
     tool_timeout = agent.tool_timeout,
     scheduler = agent.scheduler,
     usage = usage,
@@ -118,9 +118,9 @@ function Run:constructor(agent, options)
     on_message = options.on_message,
     on_stream = options.on_stream,
     timeout = timeout,
-    step = 0,
+    step = state and resumed_run_id == run_id and state.run_step or 0,
     resume = resume,
-    run_id = options.run_id or ('run-' .. tostring(agent.env.generate_id())),
+    run_id = run_id,
     conversation_id = state and state.conversation_id or options.conversation_id or ('conv-' .. tostring(
       agent.env.generate_id()
     )),
@@ -136,7 +136,7 @@ function Run:capture_resume_state()
     version = pause.VERSION,
     pause_id = 'pause-' .. tostring(self.env.generate_id()),
     conversation_id = self.conversation_id,
-    usage = self.usage:snapshot(),
+    run_step = self.step,
     limits = self.limits:snapshot(),
     tool_retries_used = retry_state.tool_retries_used,
     tools_failed_this_round = retry_state.tools_failed_this_round,
@@ -154,7 +154,7 @@ end
 
 function Run:_append_message(message)
   self.history[#self.history + 1] = message
-  if self.on_message then self.on_message(message) end
+  if self.on_message then self.on_message(message, self.history) end
 end
 
 function Run:append_interrupted_request(blocks)
@@ -201,12 +201,6 @@ function Run:_build_prompt_request()
   return ModelRequest({ blocks = blocks }, self.env)
 end
 
-function Run:_find_last_response_index()
-  for index = #self.history, 1, -1 do
-    if self.history[index].kind == 'response' then return index end
-  end
-end
-
 function Run:_collect_tool_calls(response)
   local calls = {}
 
@@ -218,7 +212,7 @@ function Run:_collect_tool_calls(response)
 end
 
 function Run:_resume_paused_round()
-  local response = self.history[self:_find_last_response_index()]
+  local response = self.resume.response
 
   return {
     kind = STATE.TOOL_ROUND,
@@ -373,18 +367,21 @@ function Run:apply_output_validators(output)
   return output
 end
 
-function Run:_request_output_retry(content, cause)
-  local budget = self.agent.max_retries.output
-
+function Run:advance_output_retry()
   self.output_retries_used = self.output_retries_used + 1
 
+  return self.output_retries_used, self.agent.max_retries.output
+end
+
+function Run:_request_output_retry(content, cause)
+  local attempt, budget = self:advance_output_retry()
   local block = RetryFeedbackBlock({
     content = content,
-    retry = FeedbackRetryInfo({ cause = cause, attempt = self.output_retries_used, max_retries = budget }, self.env),
+    retry = FeedbackRetryInfo({ cause = cause, attempt = attempt, max_retries = budget }, self.env),
     timestamp = types.now(self.env),
   }, self.env)
 
-  local exceeded = self.output_retries_used > budget
+  local exceeded = attempt > budget
   if exceeded then
     block.retry.attempt, block.retry.max_retries = nil, nil
   end

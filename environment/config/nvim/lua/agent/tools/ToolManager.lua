@@ -18,7 +18,6 @@ local TIMED_OUT = {}
 ---@field tools table<string, agent.tools.Tool>
 ---@field schema agent.output.Schema
 ---@field default_max_retries integer
----@field max_output_retries integer
 ---@field tool_timeout? number
 ---@field scheduler table
 ---@field usage agent.Usage
@@ -39,7 +38,6 @@ function ToolManager:constructor(options)
     tools = tools,
     schema = options.schema or { tools = {} },
     default_max_retries = options.default_max_retries or 1,
-    max_output_retries = options.max_output_retries or 1,
     tool_timeout = options.tool_timeout,
     scheduler = options.scheduler,
     usage = options.usage,
@@ -117,8 +115,6 @@ function ToolManager:_build_tool_return(call, outcome, content, extra)
 end
 
 function ToolManager:_get_retry_limit(call)
-  if self.schema.tools[call.tool_name] then return self.max_output_retries end
-
   local tool = self.tools[call.tool_name]
 
   return tool and tool.max_retries or self.default_max_retries
@@ -192,8 +188,9 @@ function ToolManager:validate(call, options)
     return { call = call, failure = self:_handle_retry(call, message, 'unknown_tool') }
   end
 
-  local override_arguments = options.override_arguments
-  local raw_arguments = override_arguments == nil and call.raw_arguments or override_arguments
+  local approved_arguments = options.approved_arguments
+  local raw_arguments = approved_arguments and vim.deepcopy(approved_arguments) or options.override_arguments
+  if raw_arguments == nil then raw_arguments = call.raw_arguments end
   local validated_arguments, details = self:_validate_arguments(tool, raw_arguments)
 
   if not validated_arguments then
@@ -218,15 +215,30 @@ function ToolManager:validate(call, options)
     end
   end
 
+  if approved_arguments and not vim.deep_equal(approved_arguments, validated_arguments) then
+    local message = 'Tool arguments changed after approval. Request approval again.'
+    return { call = call, failure = self:_build_tool_return(call, 'denied', message) }
+  end
+
   return validated
 end
 
-function ToolManager:validate_output(call)
+function ToolManager:_build_output_retry(run, call, content, cause)
+  local attempt, budget = run:advance_output_retry()
+  if attempt > budget then
+    errors.raise('ModelMisbehaved', string.format('Exceeded maximum output retries (%d)', budget))
+  end
+
+  local retry = ToolRetryInfo({ cause = cause, attempt = attempt, max_retries = budget }, self.env)
+  return self:_build_tool_return(call, 'retried', content, { retry = retry })
+end
+
+function ToolManager:validate_output(call, run)
   local entry = self.schema.tools[call.tool_name]
   local semantic, details = entry.processor:validate(call.raw_arguments == nil and {} or call.raw_arguments)
 
   if not semantic then
-    return { call = call, entry = entry, failure = self:_handle_retry(call, details, 'validation_error') }
+    return { call = call, entry = entry, failure = self:_build_output_retry(run, call, details, 'validation_error') }
   end
 
   return { call = call, entry = entry, value = semantic }
@@ -244,14 +256,10 @@ function ToolManager:execute_output(validated, run)
     return run:apply_output_validators(validated.entry.processor:execute(validated.value))
   end)
 
-  if ok then
-    self.tools_succeeded_this_round[call.tool_name] = true
-
-    return result, nil
-  end
+  if ok then return result, nil end
 
   if errors.is(result) and result.kind == 'RetryRequested' then
-    return nil, self:_handle_retry(call, result.message, 'model_retry')
+    return nil, self:_build_output_retry(run, call, result.message, 'model_retry')
   end
 
   error(result, 0)

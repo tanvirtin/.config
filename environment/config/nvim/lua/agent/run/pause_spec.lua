@@ -3,6 +3,7 @@ local async = require('core.async')
 local Agent = require('agent.Agent')
 local Tool = require('agent.tools.Tool')
 local store = require('agent.store')
+local messages = require('agent.messages')
 local outputs = require('agent.output')
 local pause = require('agent.run.pause')
 local env = require('agent.testing.env')
@@ -99,8 +100,7 @@ describe('agent.run.pause:', function()
 
     eq('paused', paused.status)
     assert.is_true(store.create_session('s1', { cwd = '/w' }))
-    assert.is_true(store.append_history('s1', paused.history))
-    assert.is_true(store.save_pause('s1', paused))
+    assert.is_true(store.save_pause('s1', paused, 0))
 
     return paused
   end
@@ -110,19 +110,43 @@ describe('agent.run.pause:', function()
     local paused = pause_and_save(executed)
     eq({ 'read_title' }, executed)
 
-    local restored = assert(store.take_pause('s1'))
+    local path = fs.joinpath(root, 's1', 'history.jsonl')
+    local rows = assert(fs.read_file(path))
+    eq(1, #rows)
+    local saved = vim.json.decode(rows[1])
+    eq('run_paused', saved.record_kind)
+    eq(#paused.history, #saved.messages)
+    eq(paused.pending_tool_calls, saved.pending_tool_calls)
+    eq(paused.usage, saved.usage)
+    assert.is_nil(saved.resume_state.usage)
+    eq(false, fs.exists(fs.joinpath(root, 's1', 'pause.json')))
+
+    local meta, history, waiting = store.load_session('s1', '/w')
+    eq('/w', meta.cwd)
+    eq(messages.dump(paused.history), messages.dump(history))
+    eq(paused.pending_tool_calls, waiting.pending_tool_calls)
+    eq({ nil, 'the saved pause changed for s1' }, { store.take_pause('s1', 'another-pause') })
+
+    local restored = assert(store.read_pause('s1'))
     eq(paused.pending_tool_calls, restored.pending_tool_calls)
     eq(paused.resume_state, restored.resume_state)
-    eq(false, store.has_pause('s1'))
-    eq({ nil, 'no pause for s1' }, { store.take_pause('s1') })
+    local claims = 0
+    local options = {
+      consume_pause = function(pause_id)
+        claims = claims + 1
+        assert(store.take_pause('s1', pause_id))
+      end,
+    }
 
     local second = build_process({ { blocks = { { text = 'Main: revenue rose 8%.' } } } }, executed)
     local rejected = second.run(function(agent)
       return agent:resume(restored, {
         B = { kind = 'approval', approved = true },
         C = { kind = 'user_answer', value = 'trunk' },
-      })
+      }, options)
     end)
+    eq(0, claims)
+    eq(true, store.has_pause('s1'))
     eq(paused.usage, rejected.usage)
     eq('Invalid resolution for tool call C (user_answer): answer must be one of ["main","dev"]', rejected.error.message)
 
@@ -130,32 +154,57 @@ describe('agent.run.pause:', function()
       return agent:resume(restored, {
         B = { kind = 'approval', approved = true },
         C = { kind = 'user_answer', value = 'main' },
-      })
+      }, options)
     end)
 
+    eq(1, claims)
+    local consumed = assert(fs.read_file(path))
+    eq({
+      record_kind = 'pause_consumed',
+      pause_id = paused.resume_state.pause_id,
+    }, vim.json.decode(consumed[2]))
+    eq(false, store.has_pause('s1'))
+    eq({ nil, 'no pause for s1' }, { store.take_pause('s1') })
     eq('completed', completed.status)
     eq({ kind = 'text', value = 'Main: revenue rose 8%.' }, completed.output)
     eq({ 'read_title', 'read_report' }, executed)
     eq(paused.resume_state.conversation_id, completed.history[#completed.history].conversation_id)
+    eq(paused.history[2].run_id, completed.history[#completed.history].run_id)
     eq(2, completed.usage.requests)
     eq(2, completed.usage.tool_calls)
   end)
 
-  it('loads a stored pause written with the previous pending and retry-state keys', function()
+  it('migrates a legacy pause.json when the pause is consumed', function()
     local paused = pause_and_save({})
     local path = fs.joinpath(root, 's1', 'pause.json')
-    local record = vim.json.decode(table.concat(assert(fs.read_file(path)), '\n'))
-    eq(paused.pending_tool_calls, record.pending_tool_calls)
-
-    record.pending, record.pending_tool_calls = record.pending_tool_calls, nil
-    local state = record.resume_state
+    local history_path = fs.joinpath(root, 's1', 'history.jsonl')
+    local state = vim.deepcopy(paused.resume_state)
+    state.usage = paused.usage
+    local pending = vim.deepcopy(paused.pending_tool_calls)
+    pending[1].tool_name, pending[2].tool_name = 'read_report', 'pick_branch'
     state.failed_tools, state.tools_failed_this_round = state.tools_failed_this_round, nil
     state.succeeded_tools, state.tools_succeeded_this_round = state.tools_succeeded_this_round, nil
-    assert.is_true(store._put(path, vim.json.encode(record)))
 
+    assert.is_true(store._put(history_path, messages.dump_json(paused.history) .. '\n'))
+    local sidecar = vim.json.encode({
+      history_length = #paused.history,
+      pending = pending,
+      resume_state = state,
+    })
+    assert.is_true(store._put(path, sidecar))
+
+    eq(paused.pending_tool_calls, assert(store.read_pause('s1')).pending_tool_calls)
     local restored = assert(store.take_pause('s1'))
     eq(paused.pending_tool_calls, restored.pending_tool_calls)
     eq(paused.resume_state, restored.resume_state)
+    eq(paused.usage, restored.usage)
+    eq(false, fs.exists(path))
+    assert.is_true(store._put(path, sidecar))
+    eq(false, store.has_pause('s1'))
+
+    local records = assert(fs.read_file(history_path))
+    eq('run_paused', vim.json.decode(records[2]).record_kind)
+    eq('pause_consumed', vim.json.decode(records[3]).record_kind)
   end)
 
   it('keeps enforcing the original limits after a restart', function()

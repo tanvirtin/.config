@@ -1,3 +1,4 @@
+local paused_turn = require('acp.paused_turn')
 local config = require('agent_ui.types.config')
 local session = require('agent_ui.types.session')
 
@@ -74,6 +75,7 @@ function acp_config.opened(result)
 
   return session.Opened({
     id = str(result.sessionId),
+    has_paused_turn = type(result._meta) == 'table' and result._meta[paused_turn.HAS_PAUSED_TURN] == true or nil,
     options = acp_config.options(result.configOptions, result.modes),
   })
 end

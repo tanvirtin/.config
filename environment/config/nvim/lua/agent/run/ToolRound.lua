@@ -18,7 +18,6 @@ local deferral = require('agent.tools.deferral')
 ---@field has_preselected_output boolean
 ---@field has_function_tool_retry boolean
 ---@field selected_output_return_block? agent.messages.ToolReturnBlock
----@field output_retry_count integer
 ---@field pending_tool_calls? agent.run.PendingToolCall[]
 ---@field deferred_entries { call: agent.messages.ToolCallBlock, pending_tool_call: agent.run.PendingToolCall }[]
 ---@field stop table
@@ -43,7 +42,6 @@ function ToolRound:constructor(run, calls, options)
     selected_output = options.selected_output,
     has_preselected_output = options.selected_output ~= nil,
     has_function_tool_retry = false,
-    output_retry_count = 0,
     deferred_entries = {},
     stop = { stopped = false },
   }
@@ -111,7 +109,7 @@ function ToolRound:_process_output_call(call)
   local run, manager = self.run, self.run.manager
   local budget = run.agent.max_retries.output
   local result = { call = call, args_valid = false }
-  local ok, validated = pcall(manager.validate_output, manager, call)
+  local ok, validated = pcall(manager.validate_output, manager, call, run)
 
   if not ok then
     if not (errors.is(validated) and validated.kind == 'ModelMisbehaved') then error(validated, 0) end
@@ -130,7 +128,6 @@ function ToolRound:_process_output_call(call)
       return result
     end
 
-    self.output_retry_count = self.output_retry_count + 1
     result.retry_block = validated.failure
 
     return result
@@ -149,7 +146,6 @@ function ToolRound:_process_output_call(call)
   end
 
   if retry then
-    self.output_retry_count = self.output_retry_count + 1
     result.retry_block = retry
 
     return result
@@ -192,7 +188,6 @@ function ToolRound:_run_output(index)
     local result = self:_process_output_call(call)
 
     if result.error then
-      self.run.output_retries_used = self.run.output_retries_used + self.output_retry_count
       self.run:check_truncated_tool_call(nil)
       error(result.error, 0)
     end
@@ -207,8 +202,6 @@ function ToolRound:_run_early()
   for _, index in ipairs(self.output_call_indices) do
     self:_run_output(index)
   end
-
-  self.run.output_retries_used = self.run.output_retries_used + self.output_retry_count
 
   if self.selected_output then
     for _, index in ipairs(self.function_call_indices) do
@@ -237,7 +230,6 @@ function ToolRound:_run_graceful()
   end
 
   self:_run_function_calls(function_call_batch)
-  self.run.output_retries_used = self.run.output_retries_used + self.output_retry_count
 end
 
 function ToolRound:_find_duplicates(calls)
@@ -287,7 +279,12 @@ function ToolRound:_validate_function_calls(indices, validated)
     local resolution = self.resolutions and self.resolutions[call.tool_call_id]
 
     if not resolution or deferral.is_approved(resolution) then
-      local options = resolution and { approved = true, override_arguments = resolution.arguments } or nil
+      local options = resolution
+          and {
+            override_arguments = resolution.arguments,
+            approved_arguments = resolution.approved_arguments,
+          }
+        or nil
       local ok, result = pcall(manager.validate, manager, call, options)
 
       if not ok then
@@ -530,7 +527,6 @@ function ToolRound:_append_pending_call(call, validated, raised)
     call = call,
     pending_tool_call = {
       tool_call_id = call.tool_call_id,
-      tool_name = call.tool_name,
       requirement = requirement,
       arguments = validated.arguments,
     },
@@ -613,7 +609,6 @@ function ToolRound:_settle_final(executable, results)
     local result = results.outputs[index]
 
     if result and result.error then
-      self.run.output_retries_used = self.run.output_retries_used + self.output_retry_count
       self.run:check_truncated_tool_call(nil)
       error(result.error, 0)
     end
@@ -691,7 +686,6 @@ function ToolRound:_run_exhaustive()
   if not ok then error(err, 0) end
 
   self:_append_execution_deferrals(results, validated)
-  self.run.output_retries_used = self.run.output_retries_used + self.output_retry_count
 end
 
 function ToolRound:_prefer_function_tool_retry()

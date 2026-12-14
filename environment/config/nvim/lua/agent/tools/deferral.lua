@@ -147,7 +147,11 @@ function deferral.validate_resolution(pending, resolution)
       deferral._reject(pending, 'expected { kind = "approval", approved = true|false }')
     end
 
-    return resolution
+    if resolution.approved and resolution.arguments == nil then
+      return { kind = kind, approved = true, approved_arguments = pending.arguments }
+    end
+
+    return { kind = kind, approved = resolution.approved, arguments = resolution.arguments, reason = resolution.reason }
   end
 
   if kind == 'retry' or kind == 'failure' then

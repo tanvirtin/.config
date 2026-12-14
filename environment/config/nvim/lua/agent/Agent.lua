@@ -100,8 +100,16 @@ function Agent:resume(paused, resolutions, options)
     return self:_build_failed_resume(paused, 'This pause was already resumed.')
   end
   self._resumed_pause_ids[pause_id] = true
+  if options and options.consume_pause then
+    local consumed, problem = pcall(options.consume_pause, pause_id)
+    if not consumed then
+      self._resumed_pause_ids[pause_id] = nil
+      error(problem, 0)
+    end
+  end
 
   local run_options = vim.tbl_extend('force', {}, options or {}, { resume = plan, history = paused.history })
+  run_options.consume_pause = nil
 
   return Run(self, run_options):execute()
 end

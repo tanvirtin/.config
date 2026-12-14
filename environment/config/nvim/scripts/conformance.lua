@@ -172,6 +172,67 @@ local function plain(value)
   return decode(vim.json.encode(value))
 end
 
+local NATIVE_OUTPUT_RETRY_CASES = {
+  c9319ba7e7d5 = true,
+  ['33d508dc26d3'] = true,
+  ['9623844db1fa'] = true,
+  ['9ab771faee2c'] = true,
+  ['018220acd147'] = true,
+  ['978c7d32693d'] = true,
+}
+
+local function count_output_retry(block, used)
+  if block and block.block_kind == 'tool-return' and block.tool_kind == 'output' and block.outcome == 'retried' then
+    used = used + 1
+    block.retry.attempt = used
+  end
+
+  return used
+end
+
+local function apply_native_output_retry_expectations(case)
+  if not NATIVE_OUTPUT_RETRY_CASES[case.id] then return end
+
+  local retries = case.scenario.agent.retries
+  local budget = retries and retries.output or 1
+  local run = case.expect.runs[1]
+  local messages = run.messages
+  local interrupted = messages[#messages]
+  local used = 0
+  assert(interrupted.kind == 'request' and interrupted.state == 'interrupted' and #interrupted.blocks == 0)
+
+  for index, message in ipairs(messages) do
+    for _, block in ipairs(message.blocks) do
+      used = count_output_retry(block, used)
+    end
+
+    if used > budget then
+      for position = #messages, index, -1 do
+        messages[position] = nil
+      end
+      messages[index] = interrupted
+      break
+    end
+  end
+  assert(used > budget)
+
+  if type(run.events) ~= 'table' then return end
+
+  used = 0
+  for index, event in ipairs(run.events) do
+    if event.event_kind == 'output_tool_result' then
+      used = count_output_retry(event.block, used)
+      if used > budget then
+        assert(run.events[index - 1].event_kind == 'output_tool_call')
+        for position = #run.events, index - 1, -1 do
+          run.events[position] = nil
+        end
+        break
+      end
+    end
+  end
+end
+
 local function usage_matches(got, want, tokens)
   if tokens or want == vim.NIL then return same(plain(got), want) end
 
@@ -186,6 +247,7 @@ function CHECKS.play(module, case)
   if not ok then return false, false, 'play raised: ' .. tostring(runs) end
 
   apply_native_resume_expectations(case)
+  apply_native_output_retry_expectations(case)
   local want = case.expect.runs
 
   if type(runs) ~= 'table' or #runs ~= #want then

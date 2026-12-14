@@ -4,6 +4,7 @@ local session = {}
 
 session.Opened = dataclass.define('OpenedSession', {
   id = { type = 'string' },
+  has_paused_turn = { type = 'boolean' },
   options = {
     type = 'table',
     default = function()

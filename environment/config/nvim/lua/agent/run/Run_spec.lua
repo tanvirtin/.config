@@ -438,6 +438,19 @@ describe('Run outputs:', function()
     eq({ kind = 'object', name = 'Answer', value = { x = 2 } }, run.output)
   end)
 
+  it('shares the retry budget across structured output tools', function()
+    local run = play(build_output_scenario('tools2', {
+      { blocks = { { tool_call = { name = 'answer', args = { x = 'seven' }, id = 'o1' } } } },
+      { blocks = { { tool_call = { name = 'choice', args = { label = 1 }, id = 'o2' } } } },
+      { blocks = { { tool_call = { name = 'answer', args = { x = 1 }, id = 'o3' } } } },
+    }))[1]
+
+    eq('Exceeded maximum output retries (1)', run.error.message)
+    eq(1, run.history[3].blocks[1].retry.attempt)
+    eq('interrupted', run.history[5].state)
+    eq(5, #run.history)
+  end)
+
   it('runs the function of a function output and retries on its signal', function()
     local run = play(
       build_output_scenario(
@@ -567,11 +580,10 @@ describe('Run deferred tools:', function()
       eq(pause.pending_tool_calls, events[#events].pending_tool_calls)
       eq({ 'read_title' }, executed)
       eq({
-        { tool_call_id = 'B', tool_name = 'read_report', requirement = { kind = 'approval' }, arguments = {} },
-        { tool_call_id = 'C', tool_name = 'read_notes', requirement = { kind = 'approval' }, arguments = {} },
+        { tool_call_id = 'B', requirement = { kind = 'approval' }, arguments = {} },
+        { tool_call_id = 'C', requirement = { kind = 'approval' }, arguments = {} },
         {
           tool_call_id = 'D',
-          tool_name = 'ask_branch',
           requirement = {
             kind = 'user_answer',
             question = 'Which branch?',

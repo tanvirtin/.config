@@ -3,6 +3,7 @@ local env = require('agent.testing.env')
 local fs = require('core.system.fs')
 local store = require('agent.store')
 local suspend = require('agent.suspend')
+local paused_turn = require('acp.paused_turn')
 local FakeModel = require('agent.models.FakeModel')
 
 local eq = assert.are.same
@@ -291,7 +292,9 @@ describe('agent.acp.Server sessions:', function()
     local live = filter_updates(sent, 'agent_message_chunk')
     eq({ { sessionUpdate = 'agent_message_chunk', content = { type = 'text', text = 'partial answer' } } }, live)
     eq(live, filter_updates(hydrated, 'agent_message_chunk'))
-    eq('interrupted', assert(store.read_history(session))[2].state)
+    local history = assert(store.read_history(session))
+    eq(2, #history)
+    eq('interrupted', history[2].state)
   end)
 
   it('keeps pagination stable when a session is inserted after the first page', function()
@@ -402,56 +405,130 @@ describe('agent.acp.Server sessions:', function()
     end
   end)
 
-  it('asks permission before running an injected tool, then reports its result', function()
+  it('restores a pending approval after shutdown and continues the original run', function()
     local Tool = require('agent.tools.Tool')
-    local ran = {}
-    local sent = {}
-    local tool = Tool({
-      name = 'probe',
-      run = function(args)
-        ran[#ran + 1] = args
-        return 'done'
-      end,
-    })
+    local executed = {}
+    local function build_tools()
+      local tool = Tool({
+        name = 'probe',
+        run = function(arguments)
+          executed[#executed + 1] = arguments.name
+          return arguments.name
+        end,
+      })
+      tool.build_permission_request = function()
+        return { title = 'Run probe' }
+      end
 
-    tool.build_permission_request = function()
-      return { title = 'Probe it', content = {} }
+      return { tool }
     end
 
-    local acp = Acp({
-      send = function(message)
-        sent[#sent + 1] = message
-      end,
-      model = build_fake_model,
-      tools = function()
-        return { tool }
-      end,
-    })
-    local guarded = acp:_build_tools('s1')[1]
-    local result
+    local function build_model()
+      return FakeModel({
+        model_route = 'fake',
+        turns = {
+          { blocks = { { tool_call = { name = 'probe', id = 'first', args = { name = 'first' } } } } },
+          { blocks = { { tool_call = { name = 'probe', id = 'second', args = { name = 'second' } } } } },
+        },
+        script = { requests = 0 },
+        leader = true,
+        env = env.freeze(),
+      })
+    end
 
-    local task = require('core.async').task(function()
-      result = guarded.run({ a = 1 }, { tool_call_id = 'c1' })
-    end)
+    local function wait_for_permission(frames, call_id, after)
+      local found
+      assert.is_true(vim.wait(500, function()
+        for _, frame in ipairs(frames) do
+          if
+            frame.method == 'session/request_permission'
+            and frame.params.toolCall.toolCallId == call_id
+            and frame.id ~= after
+          then
+            found = frame
+            return true
+          end
+        end
 
-    vim.wait(200, function()
-      return #sent >= 1
-    end, 5)
+        return false
+      end, 5))
 
-    local request = vim.tbl_filter(function(message)
-      return message.method == 'session/request_permission'
-    end, sent)[1]
+      return found
+    end
 
-    eq('Probe it', request.params.toolCall.title)
-    acp:receive({
+    local function answer(acp, request, option)
+      acp:receive({
+        jsonrpc = '2.0',
+        id = request.id,
+        result = { outcome = { outcome = 'selected', optionId = option } },
+      })
+    end
+
+    local first, sent, call = start_server(build_model, build_tools)
+    assert.is_true(sent[1].result.agentCapabilities._meta[paused_turn.CAPABILITY])
+    local session_id = call('session/new', { cwd = cwd }).result.sessionId
+    first:receive({
       jsonrpc = '2.0',
-      id = request.id,
-      result = { outcome = { outcome = 'selected', optionId = 'allow' } },
+      id = 'original',
+      method = 'session/prompt',
+      params = { sessionId = session_id, prompt = { { type = 'text', text = 'Run both checks' } } },
     })
-    vim.wait(500, function()
-      return task:completed()
-    end, 5)
-    eq('done', result)
-    eq({ { a = 1 } }, ran)
+
+    local first_permission = wait_for_permission(sent, 'first')
+    assert.is_true(store.has_pause(session_id))
+    eq({ name = 'first' }, first_permission.params.toolCall.rawInput)
+    eq({}, executed)
+    answer(first, first_permission, 'allow')
+    wait_for_permission(sent, 'second')
+    eq({ 'first' }, executed)
+
+    local paused = assert(store.read_pause(session_id))
+    eq(false, fs.exists(fs.joinpath(root, session_id, 'pause.json')))
+    eq(2, paused.usage.requests)
+    eq(2, paused.resume_state.run_step)
+    eq(1, paused.usage.tool_calls)
+    first:close()
+    eq(paused.resume_state.pause_id, assert(store.read_pause(session_id)).resume_state.pause_id)
+
+    local fallback, fallback_frames, fallback_load = start_server(build_fake_model, build_tools)
+    eq({}, fallback_load('session/load', { sessionId = session_id, cwd = cwd }).result)
+    wait_for_permission(fallback_frames, 'second')
+    fallback:close()
+    assert.is_true(store.has_pause(session_id))
+
+    local second, replayed, load = start_server(build_fake_model, build_tools)
+    local loaded = load('session/load', {
+      sessionId = session_id,
+      cwd = cwd,
+      _meta = { [paused_turn.CLIENT_CONTINUES] = true },
+    })
+    assert.is_true(loaded.result._meta[paused_turn.HAS_PAUSED_TURN])
+    assert.is_nil(second.sessions[session_id].turn)
+    second:receive({
+      jsonrpc = '2.0',
+      id = 'continuation',
+      method = paused_turn.METHOD,
+      params = { sessionId = session_id },
+    })
+    local pending = wait_for_permission(replayed, 'second')
+    eq({ name = 'second' }, pending.params.toolCall.rawInput)
+    answer(second, pending, 'unknown-option')
+    local retry = wait_for_permission(replayed, 'second', pending.id)
+    assert.is_true(store.has_pause(session_id))
+    eq({ 'first' }, executed)
+
+    answer(second, retry, 'allow')
+    assert.is_true(vim.wait(500, function()
+      return second.sessions[session_id].turn == nil
+    end, 5))
+    eq({ 'first', 'second' }, executed)
+    assert.is_false(store.has_pause(session_id))
+    eq('continuation', replayed[#replayed].id)
+    eq('end_turn', replayed[#replayed].result.stopReason)
+
+    local history = assert(store.read_history(session_id))
+    eq('hi there', history[#history].blocks[1].content)
+    eq(session_id, history[#history].conversation_id)
+    eq('hi there', filter_updates(replayed, 'agent_message_chunk')[1].content.text)
   end)
 end)

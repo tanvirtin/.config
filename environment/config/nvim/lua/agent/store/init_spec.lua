@@ -73,6 +73,11 @@ describe('agent.store:', function()
     eq('sure', history[4].blocks[1].content)
     assert.is_true(store.append_history('a', full, 4))
     eq(4, #store.read_history('a'))
+
+    local records = assert(fs.read_file(fs.joinpath(root, 'a', 'history.jsonl')))
+    eq(2, #records)
+    eq('messages_appended', vim.json.decode(records[1]).record_kind)
+    eq({ nil, 'history has changed' }, { store.append_history('a', second, 0) })
   end)
 
   it('rejects a history with a corrupt record between valid turns', function()
@@ -111,6 +116,21 @@ describe('agent.store:', function()
     history, err = store.read_history('a')
     eq(nil, history)
     eq('unmatched tool return unknown for a', err)
+  end)
+
+  it('does not treat an unanswered call in interrupted history as a pause', function()
+    assert.is_true(store.create_session('a', { cwd = '/w' }))
+    local path = fs.joinpath(root, 'a', 'history.jsonl')
+    local interrupted = {
+      kind = 'response',
+      state = 'interrupted',
+      blocks = { { block_kind = 'tool-call', tool_name = 'probe', tool_call_id = 'unfinished' } },
+    }
+    assert.is_true(store._put(path, vim.json.encode({ interrupted }) .. '\n'))
+
+    local _, history, paused = store.load_session('a', '/w')
+    eq('interrupted', history[1].state)
+    assert.is_nil(paused)
   end)
 
   it('refuses a history that is missing or unreadable', function()

@@ -43,6 +43,40 @@ local function execute(tools, validated, scheduler)
 end
 
 describe('ToolManager:', function()
+  it('rejects contradictory tool declarations at registration', function()
+    assert.has_error(function()
+      Tool({ name = 'probe', requires_approval = true, requires_external_result = true })
+    end)
+    assert.has_error(function()
+      Tool({ name = 'probe', declaration = { name = 'different', parameters = {} } })
+    end)
+
+    local approved = Tool({ name = 'probe', requires_approval = true })
+    eq('approval', approved:get_required_resolution_kind())
+  end)
+
+  it('refuses to execute when a tool check changes approved arguments', function()
+    local executed = false
+    local tools, scheduler = build_manager({
+      Tool({
+        name = 'probe',
+        check = function(arguments)
+          arguments.target = 'different'
+        end,
+        run = function()
+          executed = true
+        end,
+      }),
+    })
+    local approved = { target = 'approved' }
+    local validated = tools:validate(call('probe', '{}'), { approved_arguments = approved })
+    local returns = execute(tools, validated, scheduler)
+
+    eq('denied', returns[1].outcome)
+    eq({ target = 'approved' }, approved)
+    assert.is_false(executed)
+  end)
+
   it('answers an unknown tool with a retry that lists the available tools', function()
     local tools =
       build_manager({ Tool({ name = 'b', run = function() end }), Tool({ name = 'a', run = function() end }) })

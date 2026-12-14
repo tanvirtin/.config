@@ -230,12 +230,21 @@ function Session:prompt(text, context, opts)
     self:emit(events.prompt(text, { selections = content.labels(context, { skip_inline = true }) }))
   end
 
-  local system = self:_system()
-  local instruct = self:_needs_instructions(system)
-  local prompt = content.prompt(text, context, instruct and system and editor_context.instructions(system) or nil)
+  local continue_paused = opts and opts.continue_paused
+  local instruct, prompt
+  if not continue_paused then
+    local system = self:_system()
+    instruct = self:_needs_instructions(system)
+    prompt = content.prompt(text, context, instruct and system and editor_context.instructions(system) or nil)
+  end
 
   return async.run(function()
-    local reason, err = self.connection:prompt(self.id, prompt)
+    local reason, err
+    if continue_paused then
+      reason, err = self.connection:continue_paused_turn(self.id)
+    else
+      reason, err = self.connection:prompt(self.id, prompt)
+    end
 
     if not err and instruct then self._instructed = true end
 
@@ -486,13 +495,23 @@ function Session:begin_load()
   self:transition(Session.STATE.loading)
 end
 
-function Session:end_load()
-  if self.state ~= Session.STATE.loading then return end
+function Session:continue_paused_turn()
+  local task, err = self:prompt(nil, nil, { shown = true, continue_paused = true })
+  if err then self:emit(events.error(err)) end
 
-  self:transition(Session.STATE.idle)
-  self:notify({ kind = events.NOTICE.loaded })
+  return task
+end
 
-  if self.prompts:size() > 0 then self.prompts:drain() end
+function Session:end_load(has_paused_turn)
+  local loading = self.state == Session.STATE.loading
+  if loading then
+    self:transition(Session.STATE.idle)
+    self:notify({ kind = events.NOTICE.loaded })
+  end
+
+  if has_paused_turn and self:continue_paused_turn() then return end
+
+  if loading and self.prompts:size() > 0 then self.prompts:drain() end
 end
 
 function Session:begin_replay()

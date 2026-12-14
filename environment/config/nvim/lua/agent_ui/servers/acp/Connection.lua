@@ -4,6 +4,7 @@ local jsonrpc = require('acp.jsonrpc')
 local async = require('agent_ui.async')
 local console = require('core.console')
 local wire = require('acp.terminal.wire')
+local paused_turn = require('acp.paused_turn')
 local files = require('agent_ui.servers.acp.files')
 local updates = require('agent_ui.servers.acp.updates')
 local permission = require('agent_ui.types.permission')
@@ -561,11 +562,21 @@ function Connection:can_load()
   return self.agent_capabilities.loadSession == true
 end
 
+function Connection:can_continue_paused_turn()
+  local meta = self.agent_capabilities._meta
+
+  return type(meta) == 'table' and meta[paused_turn.CAPABILITY] == true
+end
+
 function Connection:load_session(session_id, opts)
   if not self:can_load() then return nil, 'this agent cannot load stored sessions' end
 
   local params = self:session_params(opts)
   params.sessionId = session_id
+  if self:can_continue_paused_turn() then
+    params._meta = params._meta or {}
+    params._meta[paused_turn.CLIENT_CONTINUES] = true
+  end
 
   local result, err = async.await(self:request('session/load', params))
 
@@ -650,8 +661,17 @@ end
 
 function Connection:prompt(session_id, prompt)
   local blocks = translate.prompt(prompt, self:prompt_capabilities())
-
   local result, err = async.await(self:request('session/prompt', { sessionId = session_id, prompt = blocks }))
+
+  if err then return nil, err end
+
+  return type(result) == 'table' and result.stopReason or nil
+end
+
+function Connection:continue_paused_turn(session_id)
+  if not self:can_continue_paused_turn() then return nil, 'this agent cannot continue paused turns' end
+
+  local result, err = async.await(self:request(paused_turn.METHOD, { sessionId = session_id }))
 
   if err then return nil, err end
 

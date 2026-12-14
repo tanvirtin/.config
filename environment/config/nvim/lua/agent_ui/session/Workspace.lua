@@ -99,6 +99,7 @@ function Workspace:_reload_lost(session, connection)
   session:end_replay(err == nil)
 
   if err then return nil, err end
+  if opened and opened.has_paused_turn then session:continue_paused_turn() end
 
   return true
 end
@@ -284,8 +285,8 @@ function Workspace:load_session(agent, id, opts)
   end
 
   self:_configure(session, loaded, self:_use_model(connection, agent, id))
-  session:end_load()
   session.on_lost = self:_lost_hook(opts)
+  session:end_load(loaded and loaded.has_paused_turn)
 
   return session
 end
@@ -305,10 +306,11 @@ function Workspace:reload(session)
 
   session:begin_replay()
 
-  local _, err = session.connection:load_session(session.id, self:_session_opts(session.agent, session.key))
+  local opened, err = session.connection:load_session(session.id, self:_session_opts(session.agent, session.key))
   local changed = session:end_replay(err == nil)
 
   if err then return nil, err end
+  if opened and opened.has_paused_turn then session:continue_paused_turn() end
 
   return changed
 end

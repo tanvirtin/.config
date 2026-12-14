@@ -2,11 +2,14 @@ local fs = require('core.system.fs')
 local async = require('core.async')
 local Agent = require('agent.Agent')
 local errors = require('agent.errors')
+local outputs = require('agent.output')
+local pause = require('agent.run.pause')
 local store = require('agent.store')
 local Object = require('core.Object')
 local TextBatch = require('core.TextBatch')
 local suspend = require('agent.suspend')
 local jsonrpc = require('acp.jsonrpc')
+local paused_turn = require('acp.paused_turn')
 local SessionUpdateEncoder = require('agent.acp.SessionUpdateEncoder')
 
 local Acp = Object:extend()
@@ -120,10 +123,10 @@ function Acp:_handle_stream_event(session_id, turn, event)
   self:_drain_stream(session_id, turn)
 end
 
-function Acp:_capture_message(session_id, turn, message)
+function Acp:_capture_message(session_id, turn, message, history)
   if turn.cancelled then return end
 
-  turn.history[#turn.history + 1] = message
+  turn.history = history
   if message.kind == 'request' then
     self:_send_request_updates(session_id, turn, message)
   elseif turn.stream then
@@ -132,12 +135,12 @@ function Acp:_capture_message(session_id, turn, message)
   end
 end
 
-function Acp:_approve(session_id, call, tool)
-  tool.toolCallId = call.tool_call_id
+function Acp:_request_permission(session_id, tool_call_id, tool)
+  tool.toolCallId = tool_call_id
   tool.kind = 'execute'
   tool.status = 'pending'
 
-  local approved = suspend.wait(function(done)
+  return suspend.wait(function(done)
     self.next_permission = self.next_permission + 1
     local id = 'permission-' .. self.next_permission
 
@@ -162,8 +165,6 @@ function Acp:_approve(session_id, call, tool)
       end,
     }
   end)
-
-  return approved
 end
 
 function Acp:_initialize(id, params)
@@ -175,6 +176,7 @@ function Acp:_initialize(id, params)
   self.send(jsonrpc.result(id, {
     protocolVersion = 1,
     agentCapabilities = {
+      _meta = { [paused_turn.CAPABILITY] = true },
       loadSession = true,
       sessionCapabilities = { list = vim.empty_dict(), delete = vim.empty_dict() },
     },
@@ -219,7 +221,7 @@ function Acp:_create_session(id, params)
   self.send(jsonrpc.result(id, { sessionId = session_id }))
 end
 
-function Acp:_persist(session_id, session)
+function Acp:_persist(session_id, session, paused)
   local now = os.time()
 
   if not session.stored then
@@ -230,9 +232,15 @@ function Acp:_persist(session_id, session)
     session.stored = true
   end
 
-  local saved, err = store.append_history(session_id, session.history, session.persisted_history_length)
+  local saved, err
+  if paused then
+    saved, err = store.save_pause(session_id, paused, session.persisted_history_length)
+  else
+    saved, err = store.append_history(session_id, session.history, session.persisted_history_length)
+  end
   if not saved then return nil, err end
 
+  if paused then session.history = paused.history end
   session.persisted_history_length = #session.history
   session.title = session.title or store.find_title(session.history)
 
@@ -282,35 +290,6 @@ function Acp:_enumerate_sessions(id, params)
   self.send(jsonrpc.result(id, { sessions = sessions, nextCursor = cursor }))
 end
 
-function Acp:_load(id, params)
-  local session_id = params.sessionId
-
-  if type(session_id) ~= 'string' then return self.send(jsonrpc.error(id, -32602, 'sessionId is required')) end
-
-  local live = self.sessions[session_id]
-  local session = live
-
-  if not live then
-    session = self:_open(id, params)
-
-    if not session then return end
-
-    local meta, history = store.load_session(session_id, params.cwd)
-
-    if not meta then return self.send(jsonrpc.error(id, -32602, history)) end
-
-    session.history, session.stored, session.title = history, true, meta.title
-    session.persisted_history_length = #history
-    self.sessions[session_id] = session
-  end
-
-  for _, update in ipairs(SessionUpdateEncoder():encode_history(session.history)) do
-    self:_update(session_id, update)
-  end
-
-  self.send(jsonrpc.result(id, {}))
-end
-
 function Acp:_delete(id, params)
   local session_id = params.sessionId
   local session = type(session_id) == 'string' and self.sessions[session_id]
@@ -329,27 +308,14 @@ function Acp:_delete(id, params)
   self.send(jsonrpc.result(id, {}))
 end
 
-function Acp:_guard(session_id, tool)
-  local guarded = tool.run
+function Acp:_guard(tool)
+  local run = tool.run
 
+  assert(tool.requirement_kind ~= 'external_result', 'Native ACP tools cannot require an external result')
   tool.sequential = true
-  tool.run = function(args, call, context)
-    local request, problem = tool.build_permission_request(args)
-
-    if not request then errors.raise('ToolFailed', tostring(problem)) end
-
-    if call.ui_visibility == 'private' or call.ui_visibility == 'redacted' then
-      request = { title = tool.name }
-    else
-      request.rawInput = args
-    end
-    request.name = tool.name
-
-    if not self:_approve(session_id, call, request) then
-      errors.raise('ToolDenied', tool.declined or (tool.name .. ' declined'))
-    end
-
-    local ok, result = pcall(guarded, args, call, context)
+  tool.requirement_kind = 'approval'
+  tool.run = function(arguments, call, context)
+    local ok, result = pcall(run, arguments, call, context)
     if not ok then
       if errors.is(result) then error(result, 0) end
       errors.raise('ToolFailed', tostring(result))
@@ -362,13 +328,66 @@ function Acp:_guard(session_id, tool)
 end
 
 function Acp:_build_tools(session_id)
-  local guarded = {}
+  local tools, by_name = {}, {}
 
   for _, tool in ipairs(self.tools and self.tools(session_id) or {}) do
-    guarded[#guarded + 1] = self:_guard(session_id, vim.deepcopy(tool))
+    local guarded = self:_guard(vim.deepcopy(tool))
+    tools[#tools + 1] = guarded
+    by_name[guarded.name] = guarded
   end
 
-  return guarded
+  return tools, by_name
+end
+
+function Acp:_build_permission_details(tool, pending, call)
+  if not tool.build_permission_request then return nil, 'Tool permission details are unavailable' end
+
+  local request, problem = tool.build_permission_request(vim.deepcopy(pending.arguments))
+  if not request then return nil, tostring(problem) end
+
+  if call.ui_visibility == 'private' or call.ui_visibility == 'redacted' then
+    request = { title = tool.name }
+  else
+    request.rawInput = vim.deepcopy(pending.arguments)
+  end
+  request.name = tool.name
+
+  return request
+end
+
+function Acp:_collect_tool_resolutions(session_id, paused, tools)
+  local _, response = pause.find_last_response(paused.history)
+  local calls = pause.collect_tool_calls(response)
+  local resolutions = {}
+
+  for _, pending in ipairs(paused.pending_tool_calls) do
+    local call_id = pending.tool_call_id
+    local call = calls[call_id]
+    local tool = tools[call.tool_name]
+    if not tool or pending.requirement.kind ~= 'approval' then
+      errors.raise('InputRejected', 'Cannot resolve the saved call to ' .. call.tool_name)
+    end
+
+    local request, problem = self:_build_permission_details(tool, pending, call)
+    if not request then
+      resolutions[call_id] = { kind = 'approval', approved = false, reason = problem }
+    else
+      local decision
+      repeat
+        decision = self:_request_permission(session_id, call_id, request)
+      until decision ~= 'invalid'
+
+      if decision == 'cancelled' then return end
+
+      resolutions[call_id] = {
+        kind = 'approval',
+        approved = decision == 'allow',
+        reason = decision == 'reject' and (tool.declined or (tool.name .. ' declined')) or nil,
+      }
+    end
+  end
+
+  return resolutions
 end
 
 function Acp:_create_turn(session_id)
@@ -377,7 +396,6 @@ function Acp:_create_turn(session_id)
     initial_request = true,
     blocks = {},
     next_block = 0,
-    history = {},
     encoder = SessionUpdateEncoder(),
   }
   turn.text = TextBatch(function(chunk)
@@ -387,68 +405,216 @@ function Acp:_create_turn(session_id)
   return turn
 end
 
-function Acp:_start_turn(session_id, session, turn, text)
+function Acp:_build_run_options(session_id, session, turn)
+  return {
+    history = session.history,
+    conversation_id = session_id,
+    on_event = function(event)
+      self:_handle_stream_event(session_id, turn, event)
+    end,
+    on_message = function(message, history)
+      self:_capture_message(session_id, turn, message, history)
+    end,
+    on_stream = function(stream)
+      turn.stream = stream
+    end,
+  }
+end
+
+function Acp:_persist_pause(session_id, session, turn, paused)
+  turn.history = nil
+
+  local saved, problem = self:_persist(session_id, session, paused)
+  if not saved then errors.raise('PausePersistenceFailed', problem) end
+end
+
+function Acp:_resume_pause(session_id, turn, paused, agent, tools, options)
+  turn.waiting_on_pause = true
+  local resolutions = self:_collect_tool_resolutions(session_id, paused, tools)
+  if not resolutions then return end
+
+  local resume_options = vim.tbl_extend('force', options, {
+    consume_pause = function(pause_id)
+      local claimed, problem = store.take_pause(session_id, pause_id)
+      if not claimed then errors.raise('PausePersistenceFailed', problem) end
+      turn.waiting_on_pause = false
+    end,
+  })
+
+  return agent:resume(paused, resolutions, resume_options)
+end
+
+function Acp:_drive_turn(session_id, session, turn, text, paused)
+  local tools, tools_by_name = self:_build_tools(session_id)
   local agent = Agent({
     model = session.model,
     system_prompt = self.system_prompt,
-    tools = self:_build_tools(session_id),
+    tools = tools,
+    output = outputs.build_text({ allows_pause = true }),
   })
+  local options = self:_build_run_options(session_id, session, turn)
+  local result
 
-  session.turn = turn
-  turn.task = async.task(function()
-    return agent:run(text, {
-      history = session.history,
-      conversation_id = session_id,
-      on_event = function(event)
-        self:_handle_stream_event(session_id, turn, event)
-      end,
-      on_message = function(message)
-        self:_capture_message(session_id, turn, message)
-      end,
-      on_stream = function(stream)
-        turn.stream = stream
-      end,
-    })
-  end)
+  if paused then
+    turn.initial_request = false
+    result = self:_resume_pause(session_id, turn, paused, agent, tools_by_name, options)
+  else
+    result = agent:run(text, options)
+  end
+
+  while result and result.status == 'paused' do
+    self:_persist_pause(session_id, session, turn, result)
+    result = self:_resume_pause(session_id, turn, result, agent, tools_by_name, options)
+  end
+
+  return result
+end
+
+function Acp:_reply_to_turn(id, session_id, stop_reason, problem)
+  if id ~= nil then
+    local reply = problem and jsonrpc.error(id, -32603, problem) or jsonrpc.result(id, { stopReason = stop_reason })
+    return self.send(reply)
+  end
+
+  if problem then
+    local update = SessionUpdateEncoder():build_text_chunk('agent_message_chunk', problem)
+    self:_update(session_id, update)
+  end
+end
+
+function Acp:_finalize_interrupted_history(turn, history, persisted_history_length)
+  local partial = turn.stream and turn.stream.response
+  if partial then
+    local already_appended = history[#history] == partial
+    if #partial.blocks > 0 and not already_appended then
+      history[#history + 1] = partial
+    elseif #partial.blocks == 0 and already_appended then
+      history[#history] = nil
+    end
+  end
+
+  if #history > persisted_history_length then
+    local last = vim.deepcopy(history[#history])
+    last.state = 'interrupted'
+    history[#history] = last
+  end
 end
 
 function Acp:_finish_turn(id, session_id, session, turn, err, result)
   turn.text:flush()
   session.turn = nil
 
-  if not turn.discard and #turn.history > 0 and (not result or result.status ~= 'paused') then
-    local history = result and not turn.cancelled and result.history
-    session.history = history or vim.list_extend({ unpack(session.history) }, turn.history)
-    local saved, save_error = self:_persist(session_id, session)
-    if not saved then return self.send(jsonrpc.error(id, -32603, save_error)) end
+  local history = turn.history
+  if not turn.discard and not turn.waiting_on_pause and history then
+    local persisted = session.persisted_history_length
+    if turn.cancelled then self:_finalize_interrupted_history(turn, history, persisted) end
+    if #history > persisted then
+      session.history = history
+      local saved, save_error = self:_persist(session_id, session)
+      if not saved then return self:_reply_to_turn(id, session_id, nil, save_error) end
+    end
   end
 
-  if turn.cancelled then return self.send(jsonrpc.result(id, { stopReason = 'cancelled' })) end
-  if err then return self.send(jsonrpc.error(id, -32603, 'Agent run failed')) end
+  if turn.cancelled then return self:_reply_to_turn(id, session_id, 'cancelled') end
+  if err then
+    local message = errors.is(err) and err.message or 'Agent run failed'
+    return self:_reply_to_turn(id, session_id, nil, message)
+  end
+
+  if not result then return self:_reply_to_turn(id, session_id, 'cancelled') end
 
   if result.error then
     local kind = result.error.kind
     local detail = kind == 'ProviderRequestFailed' and result.error.message:match('^status_code: (%d%d%d)')
     local message = kind .. (detail and (' (HTTP ' .. detail .. ')') or '')
 
-    return self.send(jsonrpc.error(id, -32603, message))
+    return self:_reply_to_turn(id, session_id, nil, message)
   end
 
-  self.send(jsonrpc.result(id, { stopReason = 'end_turn' }))
+  self:_reply_to_turn(id, session_id, 'end_turn')
+end
+
+function Acp:_start_turn(id, session_id, session, turn, text, paused)
+  session.turn = turn
+  turn.task = async.task(function()
+    return self:_drive_turn(session_id, session, turn, text, paused)
+  end)
+  turn.task:on_complete(function(err, result)
+    self:_finish_turn(id, session_id, session, turn, err, result)
+  end)
+end
+
+function Acp:_continue_paused_turn(id, params)
+  local session_id = params.sessionId
+  local session = self.sessions[session_id]
+  if not session then return self.send(jsonrpc.error(id, -32602, 'Unknown session')) end
+  if session.turn then return self.send(jsonrpc.error(id, -32602, 'A turn is already running')) end
+
+  local paused, problem = store.read_pause(session_id)
+  if not paused then return self.send(jsonrpc.error(id, -32602, problem)) end
+
+  session.history = paused.history
+  session.persisted_history_length = #paused.history
+
+  local turn = self:_create_turn(session_id)
+  turn.encoder:encode_history(paused.history)
+  self:_start_turn(id, session_id, session, turn, nil, paused)
 end
 
 function Acp:_run_prompt(id, params, session)
   if session.turn then return self.send(jsonrpc.error(id, -32602, 'A prompt is already running')) end
 
+  local session_id = params.sessionId
   local text = self:_extract_prompt_text(params.prompt)
   if not text then return self.send(jsonrpc.error(id, -32602, 'Expected text prompt blocks')) end
 
+  local paused, problem = store.has_pause(session_id)
+  if problem then return self.send(jsonrpc.error(id, -32603, problem)) end
+  if paused then
+    return self.send(jsonrpc.error(id, -32602, 'Reload this session to answer its pending tool approvals'))
+  end
+
+  self:_start_turn(id, session_id, session, self:_create_turn(session_id), text)
+end
+
+function Acp:_load(id, params)
   local session_id = params.sessionId
+
+  if type(session_id) ~= 'string' then return self.send(jsonrpc.error(id, -32602, 'sessionId is required')) end
+
+  local session = self.sessions[session_id]
+  local paused
+
+  if not session then
+    session = self:_open(id, params)
+    if not session then return end
+
+    local meta, history, saved_pause = store.load_session(session_id, params.cwd)
+    if not meta then return self.send(jsonrpc.error(id, -32602, history)) end
+
+    session.history, session.stored, session.title = history, true, meta.title
+    session.persisted_history_length = #history
+    self.sessions[session_id] = session
+    paused = saved_pause
+  elseif session.stored and not session.turn then
+    local history, problem, saved_pause = store.read_history(session_id)
+    if not history then return self.send(jsonrpc.error(id, -32602, problem)) end
+
+    session.history = history
+    session.persisted_history_length = #history
+    paused = saved_pause
+  end
+
   local turn = self:_create_turn(session_id)
-  self:_start_turn(session_id, session, turn, text)
-  turn.task:on_complete(function(err, result)
-    self:_finish_turn(id, session_id, session, turn, err, result)
-  end)
+  for _, update in ipairs(turn.encoder:encode_history(session.history)) do
+    self:_update(session_id, update)
+  end
+
+  local meta = params._meta
+  local client_continues = paused and type(meta) == 'table' and meta[paused_turn.CLIENT_CONTINUES] == true
+  local result = client_continues and { _meta = { [paused_turn.HAS_PAUSED_TURN] = true } } or {}
+  self.send(jsonrpc.result(id, result))
+  if paused and not client_continues then self:_start_turn(nil, session_id, session, turn, nil, paused) end
 end
 
 function Acp:_cancel(session, discard)
@@ -457,19 +623,7 @@ function Acp:_cancel(session, discard)
   if not turn or turn.cancelled then return end
 
   turn.discard = discard
-  if not discard then
-    if turn.stream and #turn.stream.response.blocks > 0 then
-      turn.stream:finish()
-      turn.history[#turn.history + 1] = turn.stream.response
-    end
-
-    local last = turn.history[#turn.history]
-    if last then
-      last = vim.deepcopy(last)
-      last.state = 'interrupted'
-      turn.history[#turn.history] = last
-    end
-  end
+  if not discard and not turn.waiting_on_pause and turn.stream then turn.stream:finish() end
 
   turn.cancelled = true
 
@@ -482,8 +636,16 @@ function Acp:_resolve_permission_response(id, result)
 
   self.permissions[id] = nil
 
-  local outcome = type(result) == 'table' and result.outcome
-  resolve(type(outcome) == 'table' and outcome.outcome == 'selected' and outcome.optionId == 'allow')
+  if type(result) ~= 'table' then return resolve('cancelled') end
+
+  local outcome = result.outcome
+  if type(outcome) ~= 'table' then return resolve('invalid') end
+  if outcome.outcome == 'cancelled' then return resolve('cancelled') end
+  if outcome.outcome == 'selected' and (outcome.optionId == 'allow' or outcome.optionId == 'reject') then
+    return resolve(outcome.optionId)
+  end
+
+  resolve('invalid')
 end
 
 function Acp:_handle_prompt(id, params)
@@ -499,6 +661,7 @@ local REQUEST_HANDLERS = {
   ['session/load'] = Acp._load,
   ['session/delete'] = Acp._delete,
   ['session/prompt'] = Acp._handle_prompt,
+  [paused_turn.METHOD] = Acp._continue_paused_turn,
 }
 
 function Acp:receive(message)
