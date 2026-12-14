@@ -80,7 +80,7 @@ return {
   ['lua/agent_ui/picker/threads_spec.lua'] = 'session texts',
   ['lua/agent_ui/presence.lua'] = 'Presence.detail Presence.notes Presence.sentence Presence.tail Presence:body Presence:chunks Presence:queued Presence:restart Presence:rows Presence:safely Presence:width signature',
   ['lua/agent_ui/presence_spec.lua'] = 'Presence.chunks fake_session group_of marks row rows shown.chunks shown.chunks text',
-  ['lua/agent_ui/scene.lua'] = 'chat_on_screen scene.notes',
+  ['lua/agent_ui/scene.lua'] = 'scene.notes',
   ['lua/agent_ui/scene_spec.lua'] = 'joined',
   ['lua/agent_ui/servers/acp/Connection.lua'] = 'Connection.permission_outcome Connection:_closed Connection:_elicit Connection:_elicitation_reply Connection:_expire Connection:_failure Connection:_refuse Connection:_terminal_create Connection:_terminal_event Connection:_terminal_kill Connection:_terminal_output Connection:_terminal_release Connection:_terminal_wait Connection:authenticate Connection:capabilities Connection:list_sessions Connection:logout Connection:new_session Connection:prompt Connection:prompt_capabilities Connection:session_params Connection:steering Connection:supports',
   ['lua/agent_ui/servers/acp/Connection_spec.lua'] = 'asked_with attached connected listener scratch terminal_records',

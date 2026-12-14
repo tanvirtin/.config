@@ -28,10 +28,6 @@ describe('agent_ui.scene:', function()
     vim.fn.delete(path)
   end)
 
-  it('says the chat is off screen when no transcript shows the session', function()
-    assert.is_truthy(joined(scene.notes(session)):find('chat is not on screen', 1, true))
-  end)
-
   it('lists the panes the agent left open, with where they are', function()
     panes.show('s1', anchor, 'code', path, { line = 2 })
 
@@ -72,7 +68,7 @@ describe('agent_ui.scene:', function()
     )
   end)
 
-  it('has nothing to add beyond the chat note when nothing was left open', function()
-    eq(1, #scene.notes(session))
+  it('adds no notes when nothing was left open', function()
+    eq({}, scene.notes(session))
   end)
 end)
