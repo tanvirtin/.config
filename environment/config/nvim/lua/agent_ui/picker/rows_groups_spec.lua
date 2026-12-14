@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local hub = require('agent_ui.session.hub')
 local surfaces = require('surfaces')
 local Tile = require('ui.pixel.Tile')
@@ -10,7 +11,7 @@ local SessionPicker = require('agent_ui.picker.SessionPicker')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 
 local eq = assert.are.same
-local defaults = vim.deepcopy(hub.config)
+local defaults = object.deep_copy(hub.config)
 local NOW = os.time()
 local DAY = 86400
 
@@ -65,7 +66,7 @@ describe('agent_ui.picker.rows:', function()
     async.drain()
     hub.shutdown()
     surfaces.close_all()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
     listed = {
       stored('today-new', 'today newest', 60),
       stored('today-old', 'today older', 3 * 3600),
@@ -97,7 +98,7 @@ describe('agent_ui.picker.rows:', function()
     surfaces.close_all()
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
   end)
 
   it('files stored sessions under Today, This week and Older, newest first', function()

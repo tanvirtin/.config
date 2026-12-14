@@ -1,15 +1,14 @@
-local async = require('core.async')
 local Usage = require('agent.Usage')
 local Object = require('core.Object')
 local errors = require('agent.errors')
-local types = require('agent.schema.types')
+local pause = require('agent.run.pause')
 local Stream = require('agent.run.Stream')
-local suspend = require('agent.suspend')
+local types = require('agent.schema.types')
+local object = require('core.utils.object')
 local deadline = require('agent.run.deadline')
 local ToolRound = require('agent.run.ToolRound')
 local UsageLimits = require('agent.UsageLimits')
 local arguments = require('agent.tools.arguments')
-local pause = require('agent.run.pause')
 local ToolManager = require('agent.tools.ToolManager')
 local PromptBlock = require('agent.messages.PromptBlock')
 local ModelRequest = require('agent.messages.ModelRequest')
@@ -573,48 +572,28 @@ end
 
 function Run:_run_with_timeout(scheduler, timeout, expires_at)
   local scope = { scheduler = scheduler, at = expires_at }
-  local expired = false
-  local ok, terminal_state = suspend.wait(function(done)
-    local task
-    local cancel = scheduler:schedule_after(timeout, function()
-      expired = true
-      task:close()
-    end)
-    task = async.task(function()
-      return deadline.call(scope, self._run_loop, self)
-    end)
-    task:on_complete(function(err, succeeded, result)
-      if err then
-        done(false, err)
-      else
-        done(succeeded, result)
-      end
-    end)
-
-    return {
-      close = function(_, closed)
-        cancel()
-        task:close(closed)
-      end,
-    }
-  end)
+  local expired, task_error, ok, terminal_state =
+    scheduler:await_with_timeout(timeout, deadline.call, scope, self._run_loop, self)
 
   if expired then errors.raise('RunTimedOut', 'The agent run timed out.') end
+  if task_error then error(task_error, 0) end
   if not ok then error(terminal_state, 0) end
   return terminal_state
 end
 
 function Run:_run_with_deadline()
-  local parent = deadline.get_current()
-  if self.timeout == nil and not (parent and parent.at) then
-    local ok, terminal_state = deadline.call(parent or {}, self._run_loop, self)
+  local current_scope = deadline.get_current()
+  if self.timeout == nil and not (current_scope and current_scope.at) then
+    if current_scope then return self:_run_loop() end
+
+    local ok, terminal_state = deadline.call({}, self._run_loop, self)
     if not ok then error(terminal_state, 0) end
     return terminal_state
   end
 
-  local scheduler = parent and parent.scheduler or self.agent.scheduler
+  local scheduler = current_scope and current_scope.scheduler or self.agent.scheduler
   local now = scheduler:get_time()
-  local remaining = parent and parent.at and (parent.at - now) or math.huge
+  local remaining = current_scope and current_scope.at and (current_scope.at - now) or math.huge
   local timeout = self.timeout or math.huge
   if math.min(timeout, remaining) <= 0 then errors.raise('RunTimedOut', 'The agent run timed out.') end
   if timeout >= remaining then return self:_run_loop() end
@@ -626,8 +605,8 @@ end
 function Run:execute()
   local start, scheduler
   if self.timeout then
-    local parent = deadline.get_current()
-    scheduler = parent and parent.scheduler or self.agent.scheduler
+    local current_scope = deadline.get_current()
+    scheduler = current_scope and current_scope.scheduler or self.agent.scheduler
     start = scheduler:get_time()
   end
 
@@ -638,8 +617,8 @@ function Run:execute()
     if outcome.kind == STATE.PAUSED then
       if start then self.timeout = math.max(0, self.timeout - (scheduler:get_time() - start)) end
       result.status = 'paused'
-      result.history = vim.deepcopy(self.history)
-      result.pending_tool_calls = vim.deepcopy(outcome.pending_tool_calls)
+      result.history = object.deep_copy(self.history)
+      result.pending_tool_calls = object.deep_copy(outcome.pending_tool_calls)
       result.resume_state = self:capture_resume_state()
     else
       result.status = 'completed'

@@ -8,6 +8,7 @@ if preview_path and preview_path ~= '' then package.loaded['agent_ui.picker.prev
 
 vim.o.columns, vim.o.lines = 160, 50
 
+local object = require('core.utils.object')
 local events = require('agent_ui.types.events')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 local hub = require('agent_ui.session.hub')
@@ -160,7 +161,7 @@ for chunk = 1, CHUNKS do
   samples[#samples + 1] = took
 end
 
-local sorted = vim.deepcopy(samples)
+local sorted = object.deep_copy(samples)
 
 table.sort(sorted)
 

@@ -4,6 +4,7 @@ local Lens = lazy('ui.Lens')
 local fs = lazy('core.system.fs')
 local console = lazy('core.console')
 local client = lazy('agent_ui.client')
+local object = lazy('core.utils.object')
 local notice = lazy('agent_ui.ui.notice')
 local Window = lazy('core.editor.Window')
 local presence = lazy('agent_ui.presence')
@@ -204,7 +205,7 @@ function composer.retarget(view, session)
     local existing = store:draft(session.key)
 
     if existing and ComposerView.has_text(existing) then
-      lines = vim.list_extend(vim.list_extend(vim.deepcopy(existing), { '' }), lines)
+      lines = vim.list_extend(vim.list_extend(object.deep_copy(existing), { '' }), lines)
     end
 
     store:set_draft(session.key, lines)

@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Connection = require('agent_ui.servers.acp.Connection')
 local Session = require('agent_ui.session.Session')
 local acp_config = require('agent_ui.servers.acp.config')
@@ -143,7 +144,7 @@ describe('agent_ui.session.Session:', function()
       eq(true, session:record_edit({ path = '/w/a.rs', old = 'a', new = 'b' }))
       session:_on_event(events.new({ kind = K.tool_call, id = 't1', name = 'execute', status = 'in_progress' }))
       vim.wait(200, function()
-        return #EditLog.tools(vim.list_extend(vim.deepcopy(session.log.events), {
+        return #EditLog.tools(vim.list_extend(object.deep_copy(session.log.events), {
           events.new({ kind = K.tool_update, id = 't1', status = 'completed' }),
         })) > 0
       end)
@@ -992,7 +993,7 @@ describe('agent_ui.session.Session:', function()
     local function configured(script)
       local session, agent = session_with(script)
 
-      session:configure(acp_config.options(vim.deepcopy(OPTIONS)))
+      session:configure(acp_config.options(object.deep_copy(OPTIONS)))
 
       return session, agent
     end
@@ -1025,7 +1026,7 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('sets an option through session/set_config_option and takes the options it returns', function()
-      local returned = vim.deepcopy(OPTIONS)
+      local returned = object.deep_copy(OPTIONS)
 
       returned[1].currentValue = 'plan'
 

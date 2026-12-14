@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Window = require('core.editor.Window')
 local Camera = require('ui.anim.Camera')
 local Curtain = require('ui.anim.Curtain')
@@ -160,7 +161,7 @@ function spec.expand(scene)
     error(string.format('unknown preset %s (%s)', tostring(scene.preset), table.concat(presets.names(), ', ')), 0)
   end
 
-  local expanded = vim.deepcopy(base)
+  local expanded = object.deep_copy(base)
 
   for key, value in pairs(scene) do
     if key ~= 'preset' and key ~= 'actors' then expanded[key] = value end

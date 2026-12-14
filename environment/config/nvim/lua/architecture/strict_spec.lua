@@ -25,6 +25,29 @@ local function deferred(module)
   return out
 end
 
+describe('agent task completion:', function()
+  it('leaves completion callbacks to async and scheduling primitives', function()
+    local found = {}
+    local modules = vim.list_extend(vim.list_extend({}, project.scan('lua/agent')), project.agent_ui())
+
+    for _, module in ipairs(modules) do
+      if
+        module.name ~= 'agent.Scheduler'
+        and module.name ~= 'agent_ui.async'
+        and not module.name:match('^agent%.testing%.')
+      then
+        for _, call in ipairs(source.calls(module.root, module.source)) do
+          if call.callee:match(':on_complete$') then
+            found[#found + 1] = string.format('%s:%d: await the task result', module.path, call.line)
+          end
+        end
+      end
+    end
+
+    eq({}, found)
+  end)
+end)
+
 describe('agent_ui strictness:', function()
   it('allows a dynamic require only where the allowlist says, and no more', function()
     eq(

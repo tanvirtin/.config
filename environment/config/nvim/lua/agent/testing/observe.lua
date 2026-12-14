@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local schema = require('agent.schema')
 local messages = require('agent.messages')
 local unions = require('agent.messages.unions')
@@ -144,7 +145,7 @@ function observe.run(result, events, paused_records, preceding_usage, initial_us
   local usage = result.usage
   if result.status == 'failed' and result.error.kind ~= 'RunTimedOut' then usage = nil end
   if usage and preceding_usage then
-    usage = vim.deepcopy(usage)
+    usage = object.deep_copy(usage)
     for field, old in pairs(preceding_usage) do
       if type(old) == 'number' and type(usage[field]) == 'number' then
         usage[field] = usage[field] - old + (initial_usage and initial_usage[field] or 0)

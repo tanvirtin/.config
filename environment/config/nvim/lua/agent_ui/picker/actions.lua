@@ -30,7 +30,9 @@ end
 
 function actions:_load_stored()
   for _, name in ipairs(client.agents()) do
-    client.list(self._dir, name):on_complete(function(err, listed)
+    local operation = client.list(self._dir, name)
+    async.detach(function()
+      local listed, err = async.await(operation)
       if err then
         return Timer.schedule(function()
           self:_listed()
@@ -69,24 +71,24 @@ end
 function actions:_resume(entry)
   if not self:_begin_loading(entry) then return self end
 
-  client
-    .load({ dir = self._dir, agent = entry.agent, id = entry.id, title = entry.title })
-    :on_complete(function(err, session)
+  local operation = client.load({ dir = self._dir, agent = entry.agent, id = entry.id, title = entry.title })
+  async.detach(function()
+    local session, err = async.await(operation)
+    Timer.schedule(function()
+      local was_open = self:is_open()
+
+      self:_end_loading()
+
+      if err then return notice.warn('could not resume: ' .. tostring(err)) end
+      if not was_open then return end
+
+      self:close()
+
       Timer.schedule(function()
-        local was_open = self:is_open()
-
-        self:_end_loading()
-
-        if err then return notice.warn('could not resume: ' .. tostring(err)) end
-        if not was_open then return end
-
-        self:close()
-
-        Timer.schedule(function()
-          open_here(session)
-        end)
+        open_here(session)
       end)
     end)
+  end)
   async.drain()
 
   return self
@@ -106,7 +108,9 @@ function actions:_start(name)
   self:close()
 
   Timer.schedule(function()
-    client.start({ agent = name, dir = self._dir }):on_complete(function(err, session)
+    local operation = client.start({ agent = name, dir = self._dir })
+    async.detach(function()
+      local session, err = async.await(operation)
       if err then return notice.warn('could not start ' .. name .. ': ' .. tostring(err)) end
 
       Timer.schedule(function()
@@ -145,7 +149,9 @@ function actions:_fork_live(session)
     return self
   end
 
-  client.fork(session):on_complete(function(err, forked)
+  local operation = client.fork(session)
+  async.detach(function()
+    local forked, err = async.await(operation)
     Timer.schedule(function()
       if err then return notice.warn('could not fork: ' .. tostring(err)) end
 
@@ -168,17 +174,17 @@ function actions:_fork_stored(entry)
 
   if not self:_begin_loading(entry) then return self end
 
-  client
-    .load({ dir = self._dir, agent = entry.agent, id = entry.id, title = entry.title })
-    :on_complete(function(err, session)
-      Timer.schedule(function()
-        self:_end_loading()
+  local operation = client.load({ dir = self._dir, agent = entry.agent, id = entry.id, title = entry.title })
+  async.detach(function()
+    local session, err = async.await(operation)
+    Timer.schedule(function()
+      self:_end_loading()
 
-        if err then return notice.warn('could not load: ' .. tostring(err)) end
+      if err then return notice.warn('could not load: ' .. tostring(err)) end
 
-        self:_fork_live(session)
-      end)
+      self:_fork_live(session)
     end)
+  end)
   async.drain()
 
   return self
@@ -199,7 +205,9 @@ function actions:delete()
 
   self._pending_delete = nil
 
-  client.delete({ dir = self._dir, agent = entry.agent, id = entry.id }):on_complete(function(err)
+  local operation = client.delete({ dir = self._dir, agent = entry.agent, id = entry.id })
+  async.detach(function()
+    local _, err = async.await(operation)
     Timer.schedule(function()
       if err then return notice.warn(tostring(err)) end
 

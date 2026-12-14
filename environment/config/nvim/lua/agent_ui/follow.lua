@@ -28,7 +28,9 @@ function follow.reload(session)
   follower.loading = true
   follower.seen = follower.path and FileWatch.fingerprint(follower.path) or follower.seen
 
-  follow.reload_session(session):on_complete(function(err, changed)
+  local operation = follow.reload_session(session)
+  async.detach(function()
+    local changed, err = async.await(operation)
     follower.loading = false
 
     if err then return end

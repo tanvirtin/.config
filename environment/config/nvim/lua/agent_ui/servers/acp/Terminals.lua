@@ -1,5 +1,6 @@
 local Object = require('core.Object')
 local pty = require('core.system.pty')
+local async = require('agent_ui.async')
 
 local Terminal = Object:extend()
 
@@ -53,7 +54,7 @@ function Terminal:finish(code)
   self.waiters = {}
 
   for _, waiter in ipairs(waiters) do
-    waiter(self.exit)
+    waiter:set_result(self.exit)
   end
 
   return true
@@ -165,37 +166,13 @@ function Terminals:wait(id)
 
   if terminal.exit then return { exitCode = terminal.exit.exitCode, signal = terminal.exit.signal } end
 
-  local waiter = { done = false, callbacks = {} }
-
-  function waiter:on_complete(callback)
-    if self.done then
-      callback(nil, self.result)
-    else
-      self.callbacks[#self.callbacks + 1] = callback
-    end
-  end
-
-  function waiter:finish(result)
-    if self.done then return end
-
-    self.done = true
-    self.result = result
-
-    local callbacks = self.callbacks
-    self.callbacks = {}
-
-    for _, callback in ipairs(callbacks) do
-      callback(nil, result)
-    end
-  end
+  local waiter = async.Future.new()
 
   function waiter:cancel()
-    self:finish(vim.empty_dict())
+    self:set_result(vim.empty_dict())
   end
 
-  terminal.waiters[#terminal.waiters + 1] = function(status)
-    waiter:finish(status)
-  end
+  terminal.waiters[#terminal.waiters + 1] = waiter
 
   return waiter
 end

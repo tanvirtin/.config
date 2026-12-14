@@ -4,6 +4,7 @@ local jsonrpc = require('acp.jsonrpc')
 local async = require('agent_ui.async')
 local console = require('core.console')
 local wire = require('acp.terminal.wire')
+local object = require('core.utils.object')
 local paused_turn = require('acp.paused_turn')
 local files = require('agent_ui.servers.acp.files')
 local updates = require('agent_ui.servers.acp.updates')
@@ -296,9 +297,10 @@ function Connection:_refuse(message)
 end
 
 function Connection:_settle(message, ok, value, shape)
-  if ok and type(value) == 'table' and value.on_complete then
+  if ok and async.is_awaitable(value) then
     self._incoming[message.id] = value
-    value:on_complete(function(err, result)
+    async.detach(function()
+      local result, err = async.await(value)
       self:_reply(message, not err, err or shape(result))
     end)
     async.drain()
@@ -537,7 +539,7 @@ function Connection:session_params(opts)
     params.systemPrompt = { mode = 'append', content = { { type = 'text', text = opts.system_prompt } } }
   end
 
-  if type(opts.meta) == 'table' and next(opts.meta) ~= nil then params._meta = vim.deepcopy(opts.meta) end
+  if type(opts.meta) == 'table' and next(opts.meta) ~= nil then params._meta = object.deep_copy(opts.meta) end
 
   return params
 end

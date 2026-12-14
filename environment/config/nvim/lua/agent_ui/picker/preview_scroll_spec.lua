@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local hub = require('agent_ui.session.hub')
 local surfaces = require('surfaces')
 local Tile = require('ui.pixel.Tile')
@@ -13,7 +14,7 @@ local eq = assert.are.same
 
 local EVENT = require('agent_ui.types.events').KIND
 
-local defaults = vim.deepcopy(hub.config)
+local defaults = object.deep_copy(hub.config)
 
 local lines = {}
 
@@ -84,7 +85,7 @@ describe('agent_ui.picker.preview:', function()
     async.drain()
     hub.shutdown()
     surfaces.close_all()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
     hub.config.spawn = function()
       fake = fake_agent.new({ ['session/prompt'] = fake_agent.replying(FILLER) })
       fake.stored = { { sessionId = 'old', cwd = '/w', title = 'Yesterday', updatedAt = '2026-10-17T09:30:00Z' } }
@@ -109,7 +110,7 @@ describe('agent_ui.picker.preview:', function()
     surfaces.close_all()
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
   end)
 
   it('shows the running status in the room below the last line', function()

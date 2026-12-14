@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local text = require('core.text')
 local layer = require('ui.design.layer')
 local Buffer = require('core.editor.Buffer')
@@ -134,7 +135,7 @@ function guides.count(owner)
 end
 
 function guides.list(owner)
-  return vim.deepcopy(placed[owner] or {})
+  return object.deep_copy(placed[owner] or {})
 end
 
 function guides.clear(owner, buffer)

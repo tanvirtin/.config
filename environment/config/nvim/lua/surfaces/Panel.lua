@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Window = require('core.editor.Window')
 local Surface = require('surfaces.Surface')
 local View = require('ui.View')
@@ -22,7 +23,7 @@ function Panel:constructor(opts)
 end
 
 function Panel:_content()
-  return vim.list_extend({ '# ' .. self.title, '' }, vim.deepcopy(self._lines))
+  return vim.list_extend({ '# ' .. self.title, '' }, object.deep_copy(self._lines))
 end
 
 function Panel:open()

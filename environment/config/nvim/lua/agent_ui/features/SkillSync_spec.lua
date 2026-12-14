@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local Timer = require('core.Timer')
 local settings = require('agent_ui.settings.skills')
@@ -19,7 +20,7 @@ describe('agent_ui.features.SkillSync:', function()
   end
 
   before_each(function()
-    saved = vim.deepcopy(settings.data)
+    saved = object.deep_copy(settings.data)
     dir = vim.fn.tempname()
     log = dir .. '.log'
     vim.fn.mkdir(dir .. '/skills', 'p')

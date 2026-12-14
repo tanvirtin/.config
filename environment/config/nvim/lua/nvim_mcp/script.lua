@@ -1,3 +1,5 @@
+local object = require('core.utils.object')
+
 local script = {}
 
 local DEFAULT_TIMEOUT_MS = 10000
@@ -90,7 +92,7 @@ local api = overlay(vim.api, {
   nvim_create_autocmd = function(event, opts)
     local id
 
-    opts = vim.deepcopy(opts or {})
+    opts = object.deep_copy(opts or {})
     opts.callback = guard('an autocmd (' .. vim.inspect(event) .. ')', opts.callback, function()
       vim.api.nvim_del_autocmd(id)
     end)

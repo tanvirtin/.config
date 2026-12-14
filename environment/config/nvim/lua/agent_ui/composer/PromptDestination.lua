@@ -3,6 +3,7 @@ local lazy = require('core.lazy')
 local Object = lazy('core.Object')
 local scene = lazy('agent_ui.scene')
 local tools = lazy('nvim_mcp.tools')
+local async = lazy('agent_ui.async')
 local client = lazy('agent_ui.client')
 local context = lazy('agent_ui.context')
 local notice = lazy('agent_ui.ui.notice')
@@ -80,7 +81,8 @@ function PromptDestination:submit(text, message, opts)
   if source.buf then tools.set_focus(source.win, source.buf) end
 
   if sent.task then
-    sent.task:on_complete(function(turn_err)
+    async.detach(function()
+      local _, turn_err = async.await(sent.task)
       if turn_err and not (self.display and self.display.showing(session)) then
         PromptDestination.warn(tostring(turn_err))
       end

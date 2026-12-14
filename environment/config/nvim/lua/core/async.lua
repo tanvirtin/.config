@@ -52,6 +52,8 @@ async.task = function(fn)
   return vim.async.run(fn)
 end
 
+async.pawait = vim.async.pawait
+
 async.void = function(func)
   return function(...)
     assert(is_callable(func), 'type error :: expected func')

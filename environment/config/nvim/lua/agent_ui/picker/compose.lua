@@ -83,8 +83,6 @@ function composer:send(text)
     return self
   end
 
-  if sent.task then sent.task:on_complete(function() end) end
-
   notice.info(composer.SENT[sent.how] .. ' ' .. session.key)
   inbox.read(session)
   self:_end_compose()

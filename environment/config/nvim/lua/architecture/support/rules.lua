@@ -215,7 +215,6 @@ rules.NEOVIM = {
 rules.UTILITY = {
   NIL = true,
   deep_equal = true,
-  deepcopy = true,
   empty_dict = true,
   inspect = true,
   json = true,

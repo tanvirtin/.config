@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local settings = require('agent_ui.settings')
 
 local eq = assert.are.same
@@ -9,7 +10,7 @@ describe('agent_ui.settings:', function()
     saved = {}
 
     for _, name in ipairs(settings.NAMES) do
-      saved[name] = vim.deepcopy(settings[name].data)
+      saved[name] = object.deep_copy(settings[name].data)
     end
   end)
 

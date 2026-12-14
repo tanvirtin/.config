@@ -1,3 +1,5 @@
+local object = require('core.utils.object')
+
 local list = {}
 
 list.is_list = vim.islist
@@ -37,7 +39,7 @@ function list.concat(a, ...)
 end
 
 function list.merge(t, ...)
-  local a = vim.deepcopy(t)
+  local a = object.deep_copy(t)
   local lists = { ... }
 
   for i = 1, #lists do

@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local async = require('agent_ui.async')
 local actions = require('agent_ui.ui.actions')
 local display = require('agent_ui.ui.display')
@@ -8,7 +9,7 @@ local transcript = require('agent_ui.transcript.view')
 
 local eq = assert.are.same
 
-local defaults = vim.deepcopy(hub.config)
+local defaults = object.deep_copy(hub.config)
 local fakes
 
 local function use_fakes(script)
@@ -45,7 +46,7 @@ describe('agent_ui.ui.actions:', function()
   before_each(function()
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
     use_fakes({
       ['session/prompt'] = function(message)
         return {
@@ -64,7 +65,7 @@ describe('agent_ui.ui.actions:', function()
     require('agent_ui.composer').close(true)
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
   end)
 
   it('starts a session and shows its buffer in the current window', function()

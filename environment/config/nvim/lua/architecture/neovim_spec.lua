@@ -18,6 +18,29 @@ local function raw(module)
   return out
 end
 
+describe('Neovim utility wrappers:', function()
+  it('keeps vim.deepcopy behind core.utils.object.deep_copy', function()
+    local found = {}
+    local modules = { project.load('init.lua') }
+
+    for _, root in ipairs({ 'lua', 'bench', 'scripts' }) do
+      vim.list_extend(modules, project.scan(root, true))
+    end
+
+    for _, module in ipairs(modules) do
+      if module.path ~= 'lua/core/utils/object.lua' then
+        for _, access in ipairs(accesses(module)) do
+          if access.name == 'deepcopy' then
+            found[#found + 1] = string.format('%s:%d: use object.deep_copy', module.path, access.line)
+          end
+        end
+      end
+    end
+
+    eq({}, found)
+  end)
+end)
+
 describe('agent_ui Neovim usage:', function()
   it('calls Neovim only through core and ui, and only ever less than before', function()
     local over = {}

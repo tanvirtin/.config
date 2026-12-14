@@ -49,9 +49,10 @@ function ElicitationGate:request(request)
 
   if not ok then
     pending.settle(elicitation.decline())
-  elseif type(value) == 'table' and value.on_complete then
+  elseif async.is_awaitable(value) then
     pending.dismiss = value.dismiss
-    value:on_complete(function(err, result)
+    async.detach(function()
+      local result, err = async.await(value)
       pending.settle(not err and result or elicitation.decline())
     end)
   else

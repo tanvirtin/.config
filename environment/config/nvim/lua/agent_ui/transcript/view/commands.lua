@@ -260,7 +260,9 @@ function commands.fork(view)
     console.notify_now('Agent: no reply before this point; forking from the latest message')
   end
 
-  client.fork(session, message_id):on_complete(function(err, forked)
+  local operation = client.fork(session, message_id)
+  async.detach(function()
+    local forked, err = async.await(operation)
     Timer.schedule(function()
       if err then return console.notify_now('Agent: could not fork: ' .. tostring(err), 'warn') end
 

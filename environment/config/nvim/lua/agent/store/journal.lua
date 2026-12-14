@@ -1,6 +1,8 @@
 local errors = require('agent.errors')
 local messages = require('agent.messages')
 local pause = require('agent.run.pause')
+local ModelRequest = require('agent.messages.ModelRequest')
+local ToolReturnBlock = require('agent.messages.ToolReturnBlock')
 
 local journal = {}
 
@@ -8,6 +10,7 @@ journal.RECORD = {
   messages_appended = 'messages_appended',
   run_paused = 'run_paused',
   pause_consumed = 'pause_consumed',
+  run_interrupted = 'run_interrupted',
 }
 
 function journal._load_messages(document)
@@ -115,11 +118,17 @@ function journal._apply_record(snapshot, record)
   if kind == journal.RECORD.pause_consumed then
     if not snapshot.paused or record.pause_id ~= snapshot.paused.resume_state.pause_id then return false end
 
+    local pid = record.owner_pid
+    if pid ~= nil and (type(pid) ~= 'number' or pid < 1 or pid % 1 ~= 0) then return false end
+
+    snapshot.claim = { paused = snapshot.paused, owner_pid = pid }
     snapshot.paused = nil
     return true
   end
 
-  if snapshot.paused or (kind ~= journal.RECORD.messages_appended and kind ~= journal.RECORD.run_paused) then
+  if kind == journal.RECORD.run_interrupted then
+    if not snapshot.claim or record.pause_id ~= snapshot.claim.paused.resume_state.pause_id then return false end
+  elseif snapshot.paused or (kind ~= journal.RECORD.messages_appended and kind ~= journal.RECORD.run_paused) then
     return false
   end
 
@@ -127,6 +136,7 @@ function journal._apply_record(snapshot, record)
   if not loaded then return false end
 
   vim.list_extend(snapshot.history, loaded)
+  snapshot.claim = nil
   if kind == journal.RECORD.run_paused then
     local paused =
       journal._restore_pause(snapshot.history, record.pending_tool_calls, record.resume_state, record.usage)
@@ -184,6 +194,35 @@ function journal.build_pause_record(paused, batch)
     pending_tool_calls = paused.pending_tool_calls,
     resume_state = paused.resume_state,
     usage = paused.usage,
+  }
+end
+
+function journal.build_interrupted_record(paused)
+  local _, response = pause.find_last_response(paused.history)
+  local calls = pause.collect_tool_calls(response)
+  local blocks = {}
+  for _, pending in ipairs(paused.pending_tool_calls) do
+    local call = calls[pending.tool_call_id]
+    blocks[#blocks + 1] = ToolReturnBlock({
+      tool_call_id = call.tool_call_id,
+      tool_name = call.tool_name,
+      ui_visibility = call.ui_visibility,
+      outcome = 'failed',
+      content = 'The session was interrupted after approval. The tool outcome is unknown.',
+    })
+  end
+
+  return {
+    record_kind = journal.RECORD.run_interrupted,
+    pause_id = paused.resume_state.pause_id,
+    messages = messages.dump({
+      ModelRequest({
+        blocks = blocks,
+        state = 'interrupted',
+        run_id = response.run_id,
+        conversation_id = response.conversation_id,
+      }),
+    }),
   }
 end
 

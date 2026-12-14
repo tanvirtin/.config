@@ -1,8 +1,10 @@
+local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local async = require('core.async')
 local Agent = require('agent.Agent')
 local Tool = require('agent.tools.Tool')
 local store = require('agent.store')
+local process = require('core.system.process')
 local messages = require('agent.messages')
 local outputs = require('agent.output')
 local pause = require('agent.run.pause')
@@ -161,6 +163,7 @@ describe('agent.run.pause:', function()
     local consumed = assert(fs.read_file(path))
     eq({
       record_kind = 'pause_consumed',
+      owner_pid = process.pid(),
       pause_id = paused.resume_state.pause_id,
     }, vim.json.decode(consumed[2]))
     eq(false, store.has_pause('s1'))
@@ -174,13 +177,41 @@ describe('agent.run.pause:', function()
     eq(2, completed.usage.tool_calls)
   end)
 
+  it('hydrates a dead owner’s claimed pause as an interrupted tool outcome', function()
+    local paused = pause_and_save({})
+    assert(store.take_pause('s1', paused.resume_state.pause_id))
+
+    local live, _, pending, claimed = store.read_history('s1')
+    eq(#paused.history, #live)
+    assert.is_nil(pending)
+    assert.is_true(claimed)
+
+    local is_running = process.is_running
+    process.is_running = function()
+      return false
+    end
+    local ok, history, problem = pcall(store.read_history, 's1')
+    process.is_running = is_running
+    assert.is_true(ok, tostring(history))
+    assert.is_table(history, problem)
+
+    local interrupted = history[#history]
+    eq('interrupted', interrupted.state)
+    eq('failed', interrupted.blocks[1].outcome)
+    eq(paused.pending_tool_calls[1].tool_call_id, interrupted.blocks[1].tool_call_id)
+    assert.is_truthy(interrupted.blocks[1].content:find('outcome is unknown', 1, true))
+    eq(#paused.history + 1, #assert(store.read_history('s1')))
+    assert.is_false(store.has_pause('s1'))
+    assert.is_nil(store.take_pause('s1'))
+  end)
+
   it('migrates a legacy pause.json when the pause is consumed', function()
     local paused = pause_and_save({})
     local path = fs.joinpath(root, 's1', 'pause.json')
     local history_path = fs.joinpath(root, 's1', 'history.jsonl')
-    local state = vim.deepcopy(paused.resume_state)
+    local state = object.deep_copy(paused.resume_state)
     state.usage = paused.usage
-    local pending = vim.deepcopy(paused.pending_tool_calls)
+    local pending = object.deep_copy(paused.pending_tool_calls)
     pending[1].tool_name, pending[2].tool_name = 'read_report', 'pick_branch'
     state.failed_tools, state.tools_failed_this_round = state.tools_failed_this_round, nil
     state.succeeded_tools, state.tools_succeeded_this_round = state.tools_succeeded_this_round, nil
@@ -245,7 +276,7 @@ describe('agent.run.pause:', function()
     local restored = assert(store.take_pause('s1'))
 
     local function reject(mutate)
-      local copy = vim.deepcopy(restored)
+      local copy = object.deep_copy(restored)
       mutate(copy)
       local ok, err = pcall(pause.validate, copy)
       eq(false, ok)
@@ -261,7 +292,7 @@ describe('agent.run.pause:', function()
     eq(
       'Pending tool call B already has a result in history.',
       reject(function(copy)
-        table.insert(copy.history[3].blocks, vim.deepcopy(copy.history[3].blocks[1]))
+        table.insert(copy.history[3].blocks, object.deep_copy(copy.history[3].blocks[1]))
         copy.history[3].blocks[2].tool_call_id = 'B'
       end)
     )

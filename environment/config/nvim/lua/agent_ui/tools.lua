@@ -4,6 +4,7 @@ local guides = lazy('ui.guides')
 local Timer = lazy('core.Timer')
 local schema = lazy('core.schema')
 local tools = lazy('nvim_mcp.tools')
+local async = lazy('agent_ui.async')
 local mail = lazy('agent_ui.types.mail')
 local hub = lazy('agent_ui.session.hub')
 local Diff = lazy('agent_ui.session.diff')
@@ -84,11 +85,9 @@ end
 local function prompt(session, text)
   if session:running() then fail('a turn is already running in this session') end
 
-  local sent, err = hub.send(session, text)
+  local _, err = hub.send(session, text)
 
   if err then fail(err) end
-
-  if sent.task then sent.task:on_complete(function() end) end
 end
 
 local function session_list(_, ctx)
@@ -110,7 +109,8 @@ local function session_new(args, ctx)
 
   if args.prompt then prompting[task.key] = true end
 
-  task:on_complete(function(err, session)
+  async.detach(function()
+    local session, err = async.await(task)
     prompting[task.key] = nil
 
     if err or not session then return end
@@ -140,8 +140,6 @@ local function session_message(args, ctx)
   local sent, err = hub.send(session, mail.wrap(ctx.caller, args.text), nil, { steer = true })
 
   if err then fail(err) end
-
-  if sent.task then sent.task:on_complete(function() end) end
 
   return { session = session.key, sent = sent.how }
 end

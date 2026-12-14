@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Table = require('agent_ui.transcript.model.content.table')
 local content = require('agent_ui.transcript.model.content')
 local hit_test = require('agent_ui.transcript.model.content.hit_test')
@@ -20,7 +21,7 @@ describe('agent_ui.transcript.model.content.table:', function()
   local defaults
 
   before_each(function()
-    defaults = vim.deepcopy(settings:get('csv'))
+    defaults = object.deep_copy(settings:get('csv'))
     content.reset()
     builtin()
   end)

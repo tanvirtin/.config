@@ -2,6 +2,7 @@ local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 
 package.path = root .. '/lua/?.lua;' .. root .. '/lua/?/init.lua;' .. package.path
 
+local object = require('core.utils.object')
 local Connection = require('agent_ui.servers.acp.Connection')
 local Session = require('agent_ui.session.Session')
 local BlockBuilder = require('agent_ui.transcript.model.BlockBuilder')
@@ -196,7 +197,7 @@ log(
 local RUNS = tonumber(os.getenv('RUNS') or 5)
 
 local function median(values)
-  local sorted = vim.deepcopy(values)
+  local sorted = object.deep_copy(values)
 
   table.sort(sorted)
 
@@ -204,7 +205,7 @@ local function median(values)
 end
 
 local function percentile(values, p)
-  local sorted = vim.deepcopy(values)
+  local sorted = object.deep_copy(values)
 
   table.sort(sorted)
 

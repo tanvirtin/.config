@@ -1,4 +1,5 @@
 local async = require('agent_ui.async')
+local object = require('core.utils.object')
 local events = require('agent_ui.types.events')
 local session = require('agent_ui.types.session')
 local capabilities = require('agent_ui.types.capabilities')
@@ -81,7 +82,7 @@ end
 function Connection:fork_session(id)
   local fork = self:_new()
 
-  self.stored[fork].events = vim.deepcopy((self.stored[id] or {}).events or {})
+  self.stored[fork].events = object.deep_copy((self.stored[id] or {}).events or {})
 
   return session.Opened({ id = fork })
 end

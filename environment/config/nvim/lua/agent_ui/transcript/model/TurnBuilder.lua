@@ -4,6 +4,7 @@ local Object = require('core.Object')
 local fences = require('core.fences')
 local client = require('agent_ui.client')
 local context = require('agent_ui.context')
+local object = require('core.utils.object')
 local mail = require('agent_ui.types.mail')
 local swarm = require('agent_ui.types.swarm')
 local EVENT = require('agent_ui.types.events').KIND
@@ -289,7 +290,7 @@ function TurnBuilder:on_prompt(event, i)
   if goal then body = '/' .. swarm.COMMAND.name .. (goal ~= '' and (' ' .. goal) or '') end
 
   local text, found = context.selections_in(body or stripped)
-  local selections = vim.list_extend(vim.deepcopy(event.selections or {}), found)
+  local selections = vim.list_extend(object.deep_copy(event.selections or {}), found)
   local lines = block_text.quoted(vim.trim(text))
 
   for _, label in ipairs(selections) do

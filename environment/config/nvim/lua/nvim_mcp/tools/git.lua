@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local Buffer = require('core.editor.Buffer')
 local editor = require('core.editor.editor')
@@ -76,8 +77,8 @@ local function git_diff(args, ctx)
   if args.rev then base[#base + 1] = args.rev end
 
   local tail = args.path and { '--', relative(args.path) } or {}
-  local stat = git(vim.list_extend(vim.list_extend(vim.deepcopy(base), { '--stat' }), tail))
-  local patch = git(vim.list_extend(vim.list_extend(vim.deepcopy(base), { '--unified=2' }), tail))
+  local stat = git(vim.list_extend(vim.list_extend(object.deep_copy(base), { '--stat' }), tail))
+  local patch = git(vim.list_extend(vim.list_extend(object.deep_copy(base), { '--unified=2' }), tail))
 
   if vim.trim(patch) == '' then return compact.reply(ctx.caller, patch, 'no changes') end
 
@@ -119,7 +120,7 @@ local VGIT_TIMEOUT_MS = 10000
 
 local function vgit(command, args)
   local ok, api = pcall(require, 'vgit')
-  local fargs = vim.list_extend({ command }, vim.deepcopy(args or {}))
+  local fargs = vim.list_extend({ command }, object.deep_copy(args or {}))
 
   if not ok or type(api) ~= 'table' or type(api.run) ~= 'function' then
     if not editor.command_exists('VGit') then

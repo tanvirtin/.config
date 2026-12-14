@@ -1,5 +1,6 @@
 local fs = require('core.system.fs')
 local journal = require('agent.store.journal')
+local process = require('core.system.process')
 
 local store = {}
 
@@ -193,6 +194,9 @@ function store._append_journal_record(id, history, from, paused)
   local snapshot, problem = store._read_journal(id)
   if not snapshot then return nil, problem end
   if snapshot.paused then return nil, 'a pause is already saved for ' .. id end
+  if snapshot.claim and snapshot.claim.owner_pid ~= process.pid() then
+    return nil, 'another process claimed the pause for ' .. id
+  end
 
   local batch, batch_error = journal.build_message_batch(history, snapshot.history, from)
   if not batch then
@@ -222,14 +226,49 @@ function store.append_history(id, history, from)
   end)
 end
 
+function store._finalize_interrupted_run(id, expected_pause_id)
+  local snapshot, problem = store._read_journal(id)
+  if not snapshot then return nil, problem end
+
+  local claim = snapshot.claim
+  if not claim then return snapshot end
+  if expected_pause_id then
+    if claim.owner_pid ~= process.pid() or claim.paused.resume_state.pause_id ~= expected_pause_id then
+      return nil, 'the claimed pause changed for ' .. id
+    end
+  elseif claim.owner_pid and process.is_running(claim.owner_pid) then
+    return snapshot
+  end
+
+  local record = journal.build_interrupted_record(claim.paused)
+  local saved, save_error = store._write_journal(id, snapshot, { record })
+  if not saved then return nil, save_error end
+
+  return store._read_journal(id)
+end
+
+function store.interrupt_pause(id, pause_id)
+  if not store._is_valid_id(id) then return nil, 'invalid session ID' end
+
+  return store._run_with_journal_lock(id, function()
+    return store._finalize_interrupted_run(id, pause_id)
+  end)
+end
+
 function store.read_history(id)
   if not store._is_valid_id(id) then return nil, 'invalid session ID' end
 
   local snapshot, problem = store._read_journal(id)
   if not snapshot then return nil, problem end
+  if snapshot.claim and (not snapshot.claim.owner_pid or not process.is_running(snapshot.claim.owner_pid)) then
+    snapshot, problem = store._run_with_journal_lock(id, function()
+      return store._finalize_interrupted_run(id)
+    end)
+    if not snapshot then return nil, problem end
+  end
   if #snapshot.history == 0 then return nil, 'no history for ' .. id end
 
-  return snapshot.history, nil, snapshot.paused
+  return snapshot.history, nil, snapshot.paused, snapshot.claim ~= nil
 end
 
 function store.load_session(id, cwd)
@@ -285,7 +324,11 @@ function store._take_saved_pause(id, expected_pause_id)
 
   local records = {}
   if snapshot.legacy_pause then records[1] = journal.build_pause_record(paused, {}) end
-  records[#records + 1] = { record_kind = journal.RECORD.pause_consumed, pause_id = pause_id }
+  records[#records + 1] = {
+    record_kind = journal.RECORD.pause_consumed,
+    pause_id = pause_id,
+    owner_pid = process.pid(),
+  }
 
   local written, err = store._write_journal(id, snapshot, records)
   if not written then return nil, err end

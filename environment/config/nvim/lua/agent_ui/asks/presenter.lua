@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local Timer = lazy('core.Timer')
+local async = lazy('agent_ui.async')
 local asks = require('agent_ui.asks')
 local client = lazy('agent_ui.client')
 local display = lazy('agent_ui.ui.display')
@@ -39,7 +40,8 @@ function ask_presenter.present(session, prompt)
     prompt:dismiss()
   end
 
-  future:on_complete(function()
+  async.detach(function()
+    async.await(future)
     for _, holder in ipairs(holders) do
       asks.forget(holder, prompt)
       asks.changed(holder)

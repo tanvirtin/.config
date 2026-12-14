@@ -1,7 +1,6 @@
-local async = require('core.async')
+local object = require('core.utils.object')
 local Object = require('core.Object')
 local errors = require('agent.errors')
-local suspend = require('agent.suspend')
 local deadline = require('agent.run.deadline')
 local types = require('agent.schema.types')
 local render = require('agent.messages.render')
@@ -50,16 +49,16 @@ end
 
 function ToolManager:snapshot_retry_state()
   return {
-    tool_retries_used = vim.deepcopy(self.tool_retries_used),
-    tools_failed_this_round = vim.deepcopy(self.tools_failed_this_round),
-    tools_succeeded_this_round = vim.deepcopy(self.tools_succeeded_this_round),
+    tool_retries_used = object.deep_copy(self.tool_retries_used),
+    tools_failed_this_round = object.deep_copy(self.tools_failed_this_round),
+    tools_succeeded_this_round = object.deep_copy(self.tools_succeeded_this_round),
   }
 end
 
 function ToolManager:restore_retry_state(state)
-  self.tool_retries_used = vim.deepcopy(state.tool_retries_used)
-  self.tools_failed_this_round = vim.deepcopy(state.tools_failed_this_round)
-  self.tools_succeeded_this_round = vim.deepcopy(state.tools_succeeded_this_round)
+  self.tool_retries_used = object.deep_copy(state.tool_retries_used)
+  self.tools_failed_this_round = object.deep_copy(state.tools_failed_this_round)
+  self.tools_succeeded_this_round = object.deep_copy(state.tools_succeeded_this_round)
 end
 
 function ToolManager:has_tools()
@@ -189,7 +188,7 @@ function ToolManager:validate(call, options)
   end
 
   local approved_arguments = options.approved_arguments
-  local raw_arguments = approved_arguments and vim.deepcopy(approved_arguments) or options.override_arguments
+  local raw_arguments = approved_arguments and object.deep_copy(approved_arguments) or options.override_arguments
   if raw_arguments == nil then raw_arguments = call.raw_arguments end
   local validated_arguments, details = self:_validate_arguments(tool, raw_arguments)
 
@@ -274,43 +273,7 @@ end
 
 function ToolManager:_call_raced(tool, validated, timeout)
   local scope = deadline.get_current()
-  return suspend.wait(function(done)
-    local settled, cancel_timer, task = false, nil, nil
-
-    local function finish(outcome)
-      if settled then return end
-
-      settled = true
-
-      done(outcome)
-    end
-
-    local cancel_start = self.scheduler:schedule_after(0, function()
-      task = async.task(function()
-        return self:_call_protected(tool, validated, scope)
-      end)
-      task:on_complete(function(err, outcome)
-        task = nil
-        if not err then finish(outcome) end
-      end)
-
-      if not settled then
-        cancel_timer = self.scheduler:schedule_after(timeout, function()
-          finish(TIMED_OUT)
-        end)
-      end
-    end)
-
-    return {
-      close = function(_, closed)
-        settled = true
-        cancel_start()
-        if cancel_timer then cancel_timer() end
-        if task then return task:close(closed) end
-        closed()
-      end,
-    }
-  end)
+  return self.scheduler:await_scheduled_timeout(timeout, TIMED_OUT, self._call_protected, self, tool, validated, scope)
 end
 
 function ToolManager:_format_seconds(value)

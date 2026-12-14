@@ -8,11 +8,6 @@ local queue = {}
 local head, tail = 1, 0
 local draining = false
 
-local function enqueue(fn)
-  tail = tail + 1
-  queue[tail] = fn
-end
-
 local function drain()
   if draining then return end
 
@@ -31,6 +26,15 @@ local function drain()
   queue = {}
   head, tail = 1, 0
   draining = false
+end
+
+local function enqueue(fn)
+  local needs_drain = not draining and head > tail
+
+  tail = tail + 1
+  queue[tail] = fn
+
+  if needs_drain then Timer.schedule(drain) end
 end
 
 local Future = Object:extend()
@@ -131,8 +135,6 @@ function Task:start()
     self:resume()
   end)
 
-  Timer.schedule(drain)
-
   return self
 end
 
@@ -144,8 +146,18 @@ function async.run(fn)
   return Task.new(fn)
 end
 
+function async.detach(fn)
+  Task.new(fn):on_complete(function(err)
+    if err then error(err, 0) end
+  end)
+end
+
+function async.is_awaitable(value)
+  return type(value) == 'table' and type(value.on_complete) == 'function'
+end
+
 function async.await(awaitable)
-  if type(awaitable) ~= 'table' or awaitable.done == nil then return awaitable end
+  if not async.is_awaitable(awaitable) then return awaitable end
   if awaitable.done then return awaitable.result, awaitable.err end
 
   local task = current_task

@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local env = require('core.system.env')
 local Timer = require('core.Timer')
@@ -208,7 +209,7 @@ function providers._resolve_endpoint(provider, options)
 
   if not spec then return nil, string.format('unknown provider: %s', tostring(provider)) end
 
-  local resolved = vim.deepcopy(spec)
+  local resolved = object.deep_copy(spec)
   local api_key = options.api_key or providers.resolve_key(spec)
   local base_url = options.base_url or spec.base_url
 

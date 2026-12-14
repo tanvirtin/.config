@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local async = require('agent_ui.async')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 local hub = require('agent_ui.session.hub')
@@ -8,7 +9,7 @@ local acp_config = require('agent_ui.servers.acp.config')
 
 local eq = assert.are.same
 
-local defaults = vim.deepcopy(hub.config)
+local defaults = object.deep_copy(hub.config)
 
 local function run(name, args, caller, waited)
   return tools.run(name, args or {}, caller, waited)
@@ -24,7 +25,7 @@ describe('agent_ui.tools:', function()
   before_each(function()
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
     hub.config.agent = 'claude'
     fakes = {}
     hub.config.spawn = function()
@@ -48,7 +49,7 @@ describe('agent_ui.tools:', function()
   after_each(function()
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
   end)
 
   it('lists the sessions of the caller\'s directory and marks the caller', function()

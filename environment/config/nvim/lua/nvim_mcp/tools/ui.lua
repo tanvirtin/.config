@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local Timer = require('core.Timer')
 local Window = require('core.editor.Window')
@@ -148,7 +149,7 @@ local function ui_draw(args, ctx)
 end
 
 local function ui_animate(args, ctx)
-  local scene = vim.deepcopy(args.scene or {})
+  local scene = object.deep_copy(args.scene or {})
 
   scene.preset = args.preset or scene.preset
   scene.at = args.at or scene.at

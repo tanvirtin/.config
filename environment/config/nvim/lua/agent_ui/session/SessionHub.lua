@@ -5,6 +5,7 @@ local Object = lazy('core.Object')
 local env = lazy('core.system.env')
 local agent = lazy('agent_ui.agent')
 local async = lazy('agent_ui.async')
+local object = lazy('core.utils.object')
 local mail = require('agent_ui.types.mail')
 local Session = lazy('agent_ui.session.Session')
 local permissions = lazy('agent_ui.permissions')
@@ -36,7 +37,7 @@ end
 
 function SessionHub:constructor(store)
   local instance = {
-    config = vim.deepcopy(SessionHub.DEFAULTS),
+    config = object.deep_copy(SessionHub.DEFAULTS),
     store = store or session_store,
     workspaces = {},
     _starting = {},

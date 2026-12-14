@@ -74,7 +74,8 @@ function actions.ask(prompt, opts)
     return async.await(sent.task)
   end)
 
-  task:on_complete(function(err)
+  async.detach(function()
+    local _, err = async.await(task)
     if err and not (view and display.showing(view.session)) then warn(tostring(err)) end
   end)
 
@@ -93,7 +94,8 @@ local function start(agent_name)
     return session
   end)
 
-  task:on_complete(function(err)
+  async.detach(function()
+    local _, err = async.await(task)
     if err then warn(tostring(err)) end
   end)
 
@@ -298,7 +300,9 @@ local function pick_session(title, current, on_pick)
       Timer.schedule(function()
         if not item.new then return on_pick(item.session) end
 
-        start():on_complete(function(err, session)
+        local operation = start()
+        async.detach(function()
+          local session, err = async.await(operation)
           if not err and session then on_pick(session) end
         end)
       end)

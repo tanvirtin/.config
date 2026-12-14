@@ -4,6 +4,7 @@ local fs = lazy('core.system.fs')
 local Object = lazy('core.Object')
 local env = lazy('core.system.env')
 local console = lazy('core.console')
+local object = lazy('core.utils.object')
 
 local agent = {}
 local root = fs.dirname(fs.dirname(fs.dirname(fs.full_path(debug.getinfo(1, 'S').source:sub(2)))))
@@ -140,7 +141,7 @@ function Agent:mcp_servers()
   local servers = {}
 
   for _, server in ipairs(self.mcp) do
-    local copy = vim.deepcopy(server)
+    local copy = object.deep_copy(server)
 
     for _, var in ipairs(copy.env or {}) do
       var.value = self:_resolve(var.value)

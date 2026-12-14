@@ -1,4 +1,5 @@
 local lazy = require('core.lazy')
+local object = require('core.utils.object')
 local TurnIndex = require('agent_ui.session.TurnIndex')
 
 local Timer = lazy('core.Timer')
@@ -178,7 +179,7 @@ function History:_later(ours, theirs)
     if not vim.deep_equal(event, theirs[i]) then
       if i < #ours or not self:_grown(event, theirs[i]) then return nil end
 
-      local rest = vim.deepcopy(theirs[i])
+      local rest = object.deep_copy(theirs[i])
 
       rest.text = theirs[i].text:sub(#event.text + 1)
       extra[#extra + 1] = rest

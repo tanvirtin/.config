@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local hub = require('agent_ui.session.hub')
 local surfaces = require('surfaces')
 local agent = require('agent_ui.agent')
@@ -11,7 +12,7 @@ local stored_cache = require('agent_ui.picker.stored_cache')
 
 local eq = assert.are.same
 
-local defaults = vim.deepcopy(hub.config)
+local defaults = object.deep_copy(hub.config)
 
 local OLD = { sessionId = 'old', cwd = '/w', title = 'Yesterday', updatedAt = '2026-10-17T09:30:00Z' }
 local FRESH = { sessionId = 'fresh', cwd = '/w', title = 'Today', updatedAt = '2026-11-30T09:30:00Z' }
@@ -57,7 +58,7 @@ describe('agent_ui.picker.stored_cache:', function()
     surfaces.close_all()
     stored_cache.clear()
     requests = {}
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
     hub.config.spawn = function()
       fake = fake_agent.new({
         ['session/list'] = function(message)
@@ -85,7 +86,7 @@ describe('agent_ui.picker.stored_cache:', function()
     stored_cache.clear()
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
   end)
 
   it('shows the last stored list at once on a second open, then replaces it in the background', function()

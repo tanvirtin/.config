@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Timer = require('core.Timer')
 local Window = require('core.editor.Window')
 local keymap = require('core.editor.keymap')
@@ -229,7 +230,7 @@ Picker.COMMANDS = {
 function Picker:hints()
   if self._opts.hints then return self._opts.hints end
 
-  local hints = vim.deepcopy(HINTS)
+  local hints = object.deep_copy(HINTS)
 
   for _, action in ipairs(self._opts.actions or {}) do
     table.insert(hints, #hints, { action.key, action.desc })

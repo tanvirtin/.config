@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local dataclass = require('core.dataclass')
 local elicitation = require('agent_ui.types.elicitation')
 
@@ -210,10 +211,10 @@ function events.append(history, event)
     last.message_id = event.message_id or last.message_id
 
     if event.selections then
-      last.selections = vim.list_extend(vim.deepcopy(last.selections or {}), event.selections)
+      last.selections = vim.list_extend(object.deep_copy(last.selections or {}), event.selections)
     end
   else
-    history[#history + 1] = vim.deepcopy(event)
+    history[#history + 1] = object.deep_copy(event)
   end
 end
 

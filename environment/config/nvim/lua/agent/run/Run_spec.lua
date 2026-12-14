@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local env = require('agent.testing.env')
 local Tool = require('agent.tools.Tool')
 local Agent = require('agent.Agent')
@@ -615,7 +616,7 @@ describe('Run deferred tools:', function()
       eq({ 'read_title' }, executed)
 
       resolutions.D = { kind = 'user_answer', value = 'main' }
-      local detached = vim.deepcopy(pause)
+      local detached = object.deep_copy(pause)
       table.remove(detached.history[2].blocks, 2)
       eq('Pending tool call B is not in the last model response.', agent:resume(detached, resolutions).error.message)
       eq({ 'read_title' }, executed)
@@ -634,7 +635,7 @@ describe('Run deferred tools:', function()
       eq('main', completed.history[4].blocks[3].content)
 
       eq('This pause was already resumed.', agent:resume(pause, resolutions).error.message)
-      eq('This pause was already resumed.', agent:resume(vim.deepcopy(pause), resolutions).error.message)
+      eq('This pause was already resumed.', agent:resume(object.deep_copy(pause), resolutions).error.message)
       eq({ 'read_title', 'read_report' }, executed)
     end)
     scheduler:drive(task)

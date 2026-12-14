@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local async = require('agent_ui.async')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 local hub = require('agent_ui.session.hub')
@@ -7,7 +8,7 @@ local tools = require('nvim_mcp.tools')
 
 local eq = assert.are.same
 
-local defaults = vim.deepcopy(hub.config)
+local defaults = object.deep_copy(hub.config)
 
 local MODES = {
   { name = 'native steering', steering = true },
@@ -116,7 +117,7 @@ describe('agent_ui.sim swarm:', function()
   before_each(function()
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
     hub.config.agent = 'claude'
     require('agent_ui.tools').register()
     require('agent_ui.ui.actions')
@@ -125,7 +126,7 @@ describe('agent_ui.sim swarm:', function()
   after_each(function()
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
   end)
 
   describe('steering a running turn', function()

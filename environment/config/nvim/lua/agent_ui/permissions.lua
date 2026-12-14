@@ -167,12 +167,13 @@ function permissions.new(opts)
 
     local answer = opts.ask(request)
 
-    if type(answer) ~= 'table' or not answer.on_complete then return decide(answer) end
+    if not async.is_awaitable(answer) then return decide(answer) end
 
     local decided = async.Future.new()
 
     decided.dismiss = answer.dismiss
-    answer:on_complete(function(err, value)
+    async.detach(function()
+      local value, err = async.await(answer)
       decided:set_result(decide(not err and value or DECISION.reject_once))
     end)
 

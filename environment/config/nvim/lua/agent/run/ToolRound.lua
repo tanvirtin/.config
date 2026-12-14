@@ -1,7 +1,5 @@
-local async = require('core.async')
 local Object = require('core.Object')
 local errors = require('agent.errors')
-local suspend = require('agent.suspend')
 local deadline = require('agent.run.deadline')
 local status = require('agent.run.status')
 local types = require('agent.schema.types')
@@ -394,82 +392,25 @@ function ToolRound:_create_results()
   return { request_blocks_by_index = {}, prompt_blocks_by_index = {}, settled = {}, deferrals = {}, outputs = {} }
 end
 
-function ToolRound:_cancel_segment(pending, tasks, closed)
-  self.stop.stopped = true
-  for _, cancel in pairs(pending) do
-    cancel()
-  end
-
-  local remaining = #tasks
-  if remaining == 0 then return closed() end
-
-  for _, task in ipairs(tasks) do
-    task:close(function()
-      remaining = remaining - 1
-      if remaining == 0 then closed() end
-    end)
-  end
-end
-
 function ToolRound:_run_segment(segment, runner, settle)
-  local pending, tasks = {}, {}
-  local ok, err = pcall(self._process_segment, self, segment, runner, settle, pending, tasks)
+  local scheduler = self.run.agent.scheduler
+  local scope = deadline.get_current()
+  local group = scheduler:start_group(segment, self.stop, function(index)
+    local ok, outcome = deadline.call(scope, runner, index)
+    if not ok then return { error = errors.wrap(outcome) } end
+
+    return outcome
+  end)
+
+  local ok, err = pcall(self._process_segment, self, segment, settle, group)
   if ok then return end
 
-  if not self.stop.stopped then self:_cancel_segment(pending, tasks, function() end) end
+  if not self.stop.stopped then group.cancel() end
   error(err, 0)
 end
 
-function ToolRound:_schedule_segment(segment, runner, pending, tasks, on_outcome)
-  local scheduler = self.run.agent.scheduler
-  local scope = deadline.get_current()
-
-  for _, index in ipairs(segment) do
-    pending[index] = scheduler:schedule_after(0, function()
-      pending[index] = nil
-      tasks[#tasks + 1] = async.task(function()
-        local ok, outcome = deadline.call(scope, runner, index)
-        if not ok then outcome = { error = errors.wrap(outcome) } end
-
-        if not self.stop.stopped then on_outcome(index, outcome) end
-      end)
-    end)
-  end
-end
-
-function ToolRound:_process_segment(segment, runner, settle, pending, tasks)
-  local scheduler = self.run.agent.scheduler
-  local outcomes, order, waiter = {}, {}, nil
-
-  local function wake()
-    local resume = waiter
-
-    waiter = nil
-
-    if resume then resume() end
-  end
-
-  self:_schedule_segment(segment, runner, pending, tasks, function(index, outcome)
-    outcomes[index] = outcome
-    order[#order + 1] = index
-    scheduler:schedule_after(0, wake)
-  end)
-
-  local function wait_for(count)
-    while #order < count do
-      suspend.wait(function(done)
-        waiter = done
-        return {
-          close = function(_, closed)
-            if waiter ~= done then return closed() end
-
-            waiter = nil
-            self:_cancel_segment(pending, tasks, closed)
-          end,
-        }
-      end)
-    end
-  end
+function ToolRound:_process_segment(segment, settle, group)
+  local outcomes, order = group.outcomes, group.order
 
   local function abort()
     for _, index in ipairs(segment) do
@@ -483,10 +424,10 @@ function ToolRound:_process_segment(segment, runner, settle, pending, tasks)
   end
 
   local ordered = self.run.agent.tool_execution_mode == 'ordered'
-  if ordered then wait_for(#segment) end
+  if ordered then group.wait_for(#segment) end
 
   for position = 1, #segment do
-    if not ordered then wait_for(position) end
+    if not ordered then group.wait_for(position) end
 
     local index = ordered and segment[position] or order[position]
     local outcome = outcomes[index]

@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Acp = require('agent.acp.Server')
 local env = require('agent.testing.env')
 local fs = require('core.system.fs')
@@ -224,7 +225,7 @@ describe('agent.acp.Server sessions:', function()
           if is_chunk and last and last.sessionUpdate == kind then
             last.content.text = last.content.text .. update.content.text
           else
-            updates[#updates + 1] = vim.deepcopy(update)
+            updates[#updates + 1] = object.deep_copy(update)
           end
         end
       end
@@ -517,7 +518,26 @@ describe('agent.acp.Server sessions:', function()
     assert.is_true(store.has_pause(session_id))
     eq({ 'first' }, executed)
 
+    local competing, competing_frames, competing_load = start_server(build_fake_model, build_tools)
+    assert.is_table(competing_load('session/load', {
+      sessionId = session_id,
+      cwd = cwd,
+      _meta = { [paused_turn.CLIENT_CONTINUES] = true },
+    }).result)
+    competing:receive({
+      jsonrpc = '2.0',
+      id = 'competing',
+      method = paused_turn.METHOD,
+      params = { sessionId = session_id },
+    })
+    local competing_permission = wait_for_permission(competing_frames, 'second')
+
     answer(second, retry, 'allow')
+    answer(competing, competing_permission, 'allow')
+    assert.is_true(vim.wait(500, function()
+      return competing_frames[#competing_frames].id == 'competing'
+    end, 5))
+    assert.is_table(competing_frames[#competing_frames].error)
     assert.is_true(vim.wait(500, function()
       return second.sessions[session_id].turn == nil
     end, 5))

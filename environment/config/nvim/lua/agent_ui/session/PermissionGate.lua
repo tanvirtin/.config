@@ -66,9 +66,10 @@ function PermissionGate:request(request)
 
   if not ok then
     decide(DECISION.reject_once)
-  elseif type(decision) == 'table' and decision.on_complete then
+  elseif async.is_awaitable(decision) then
     pending.dismiss = decision.dismiss
-    decision:on_complete(function(err, value)
+    async.detach(function()
+      local value, err = async.await(decision)
       decide(not err and value or DECISION.reject_once)
     end)
   else

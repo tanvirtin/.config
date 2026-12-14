@@ -1,10 +1,11 @@
+local object = require('core.utils.object')
 local settings = require('agent_ui.settings')
 local global_keys = require('agent_ui.ui.global_keys')
 
 local eq = assert.are.same
 
 local function with_keys(section, overrides, fn)
-  local before = vim.deepcopy(settings.keymaps:get(section))
+  local before = object.deep_copy(settings.keymaps:get(section))
 
   settings.keymaps:assign({ [section] = overrides })
 

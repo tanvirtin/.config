@@ -3,6 +3,7 @@ local lazy = require('core.lazy')
 local Timer = lazy('core.Timer')
 local fs = lazy('core.system.fs')
 local Object = lazy('core.Object')
+local object = lazy('core.utils.object')
 local events = lazy('agent_ui.types.events')
 local editor_context = lazy('agent_ui.context')
 
@@ -41,7 +42,7 @@ function EditAttribution:_known(diffs, diff)
 end
 
 function EditAttribution:_attach(id, diffs, incoming)
-  local merged = vim.deepcopy(diffs)
+  local merged = object.deep_copy(diffs)
 
   for _, diff in ipairs(incoming) do
     if not self:_known(merged, diff) then merged[#merged + 1] = { path = diff.path, old = diff.old, new = diff.new } end

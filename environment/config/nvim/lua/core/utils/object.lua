@@ -1,6 +1,7 @@
 local object = {}
 
 object.is_empty = vim.tbl_isempty
+object.deep_copy = vim.deepcopy
 
 function object.first(o)
   o = o or {}

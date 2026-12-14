@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local async = require('core.async')
 local Agent = require('agent.Agent')
@@ -331,7 +332,7 @@ function Acp:_build_tools(session_id)
   local tools, by_name = {}, {}
 
   for _, tool in ipairs(self.tools and self.tools(session_id) or {}) do
-    local guarded = self:_guard(vim.deepcopy(tool))
+    local guarded = self:_guard(object.deep_copy(tool))
     tools[#tools + 1] = guarded
     by_name[guarded.name] = guarded
   end
@@ -342,13 +343,13 @@ end
 function Acp:_build_permission_details(tool, pending, call)
   if not tool.build_permission_request then return nil, 'Tool permission details are unavailable' end
 
-  local request, problem = tool.build_permission_request(vim.deepcopy(pending.arguments))
+  local request, problem = tool.build_permission_request(object.deep_copy(pending.arguments))
   if not request then return nil, tostring(problem) end
 
   if call.ui_visibility == 'private' or call.ui_visibility == 'redacted' then
     request = { title = tool.name }
   else
-    request.rawInput = vim.deepcopy(pending.arguments)
+    request.rawInput = object.deep_copy(pending.arguments)
   end
   request.name = tool.name
 
@@ -438,6 +439,7 @@ function Acp:_resume_pause(session_id, turn, paused, agent, tools, options)
       local claimed, problem = store.take_pause(session_id, pause_id)
       if not claimed then errors.raise('PausePersistenceFailed', problem) end
       turn.waiting_on_pause = false
+      turn.claimed_pause_id = pause_id
     end,
   })
 
@@ -494,7 +496,7 @@ function Acp:_finalize_interrupted_history(turn, history, persisted_history_leng
   end
 
   if #history > persisted_history_length then
-    local last = vim.deepcopy(history[#history])
+    local last = object.deep_copy(history[#history])
     last.state = 'interrupted'
     history[#history] = last
   end
@@ -512,6 +514,21 @@ function Acp:_finish_turn(id, session_id, session, turn, err, result)
       session.history = history
       local saved, save_error = self:_persist(session_id, session)
       if not saved then return self:_reply_to_turn(id, session_id, nil, save_error) end
+      turn.claimed_pause_id = nil
+    end
+  end
+
+  if turn.claimed_pause_id and not turn.discard and not turn.waiting_on_pause then
+    local snapshot, problem = store.interrupt_pause(session_id, turn.claimed_pause_id)
+    if not snapshot then return self:_reply_to_turn(id, session_id, nil, problem) end
+    if #snapshot.history > session.persisted_history_length then
+      local request = snapshot.history[#snapshot.history]
+      for _, block in ipairs(request.blocks) do
+        local update = turn.encoder:encode_block(block)
+        if update then self:_update(session_id, update) end
+      end
+      session.history = snapshot.history
+      session.persisted_history_length = #snapshot.history
     end
   end
 
@@ -539,8 +556,12 @@ function Acp:_start_turn(id, session_id, session, turn, text, paused)
   turn.task = async.task(function()
     return self:_drive_turn(session_id, session, turn, text, paused)
   end)
-  turn.task:on_complete(function(err, result)
-    self:_finish_turn(id, session_id, session, turn, err, result)
+  local task = turn.task
+  async.run(function()
+    local ok, result = async.pawait(task)
+    if not ok then return self:_finish_turn(id, session_id, session, turn, result) end
+
+    self:_finish_turn(id, session_id, session, turn, nil, result)
   end)
 end
 
@@ -568,10 +589,16 @@ function Acp:_run_prompt(id, params, session)
   local text = self:_extract_prompt_text(params.prompt)
   if not text then return self.send(jsonrpc.error(id, -32602, 'Expected text prompt blocks')) end
 
-  local paused, problem = store.has_pause(session_id)
-  if problem then return self.send(jsonrpc.error(id, -32603, problem)) end
-  if paused then
-    return self.send(jsonrpc.error(id, -32602, 'Reload this session to answer its pending tool approvals'))
+  if session.stored then
+    local history, problem, paused, claimed = store.read_history(session_id)
+    if not history then return self.send(jsonrpc.error(id, -32603, problem)) end
+    if paused then
+      return self.send(jsonrpc.error(id, -32602, 'Reload this session to answer its pending tool approvals'))
+    end
+    if claimed then return self.send(jsonrpc.error(id, -32602, 'Another client is continuing this session')) end
+
+    session.history = history
+    session.persisted_history_length = #history
   end
 
   self:_start_turn(id, session_id, session, self:_create_turn(session_id), text)

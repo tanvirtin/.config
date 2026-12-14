@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local async = require('agent_ui.async')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 local hub = require('agent_ui.session.hub')
@@ -5,7 +6,7 @@ local jsonrpc = require('acp.jsonrpc')
 
 local eq = assert.are.same
 
-local defaults = vim.deepcopy(hub.config)
+local defaults = object.deep_copy(hub.config)
 local spawned
 
 local function use_fakes(script)
@@ -21,14 +22,14 @@ describe('agent_ui.session.hub:', function()
   before_each(function()
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
     use_fakes()
   end)
 
   after_each(function()
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
   end)
 
   it('hands each session this editor as the nvim MCP server, naming the session', function()

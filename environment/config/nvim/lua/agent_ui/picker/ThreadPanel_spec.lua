@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local hub = require('agent_ui.session.hub')
 local surfaces = require('surfaces')
 local async = require('agent_ui.async')
@@ -8,7 +9,7 @@ local ThreadPanel = require('agent_ui.picker.ThreadPanel')
 
 local eq = assert.are.same
 
-local defaults = vim.deepcopy(hub.config)
+local defaults = object.deep_copy(hub.config)
 
 local function settle(predicate)
   vim.wait(1000, predicate, 10)
@@ -37,7 +38,7 @@ describe('agent_ui.picker.ThreadPanel:', function()
     async.drain()
     hub.shutdown()
     surfaces.close_all()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
     hub.config.spawn = function()
       return fake_agent.new({})
     end
@@ -49,7 +50,7 @@ describe('agent_ui.picker.ThreadPanel:', function()
     surfaces.close_all()
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
   end)
 
   it('writes every conversation of a session as markdown, in the order it was sent', function()

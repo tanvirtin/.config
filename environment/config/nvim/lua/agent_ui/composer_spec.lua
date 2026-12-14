@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local async = require('agent_ui.async')
 local composer = require('agent_ui.composer')
 local actions = require('agent_ui.ui.actions')
@@ -10,7 +11,7 @@ local display = require('agent_ui.ui.display')
 
 local eq = assert.are.same
 
-local defaults = vim.deepcopy(hub.config)
+local defaults = object.deep_copy(hub.config)
 
 local function open_composer(session, opts)
   opts = opts or {}
@@ -60,7 +61,7 @@ describe('agent_ui.composer:', function()
     composer.close(true)
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
     hub.config.spawn = function()
       fake = fake_agent.new()
       return fake
@@ -77,7 +78,7 @@ describe('agent_ui.composer:', function()
     composer.close(true)
     async.drain()
     hub.shutdown()
-    hub.config = vim.deepcopy(defaults)
+    hub.config = object.deep_copy(defaults)
 
     for _, buf in ipairs(vim.api.nvim_list_bufs()) do
       if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_get_name(buf):find('agent://', 1, true) then

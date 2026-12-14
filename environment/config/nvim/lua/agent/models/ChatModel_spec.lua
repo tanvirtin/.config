@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local env = require('agent.testing.env')
 local async = require('core.async')
 local Agent = require('agent.Agent')
@@ -74,7 +75,7 @@ describe('models.ChatModel:', function()
       api_key = 'fixture',
       transport = model.transport,
     })
-    local history = vim.deepcopy(HISTORY)
+    local history = object.deep_copy(HISTORY)
     history[1].conversation_id = 'session-a'
     model:request(history, {})
 

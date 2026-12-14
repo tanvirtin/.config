@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Usage = require('agent.Usage')
 local Object = require('core.Object')
 local ModelResponse = require('agent.messages.ModelResponse')
@@ -37,7 +38,7 @@ function Stream:close_block(index, next_kind)
   self.closed_blocks[index] = true
   local kind = block.block_kind
   if kind == 'text' or kind == 'thinking' or kind == 'tool-call' or kind == 'native-tool-call' then
-    self.run:emit('block_ended', { index = index - 1, block = vim.deepcopy(block), next_block_kind = next_kind })
+    self.run:emit('block_ended', { index = index - 1, block = object.deep_copy(block), next_block_kind = next_kind })
   end
 end
 
@@ -55,7 +56,7 @@ function Stream:start(block, interleaved)
   if not interleaved then self:close_block(index, kind) end
   self.run:emit(
     'block_started',
-    { index = index, block = vim.deepcopy(block), previous_block_kind = previous and previous.block_kind }
+    { index = index, block = object.deep_copy(block), previous_block_kind = previous and previous.block_kind }
   )
   local route = kind == 'tool-call' and self.run.manager:get_tool_call_route(block.tool_name)
   local deferred = schema.allows_pause and (route == 'approval' or route == 'external_result')

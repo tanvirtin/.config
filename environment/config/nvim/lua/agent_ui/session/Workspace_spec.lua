@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Workspace = require('agent_ui.session.Workspace')
 local agent = require('agent_ui.agent')
 local async = require('agent_ui.async')
@@ -474,7 +475,7 @@ describe('agent_ui.session.Workspace:', function()
       session:emit({ kind = 'message', text = 'my reply' })
       session:emit({ kind = 'stop', reason = 'end_turn' })
 
-      local before = vim.deepcopy(session.history)
+      local before = object.deep_copy(session.history)
 
       run(function()
         return ws:reload(session)
@@ -524,7 +525,7 @@ describe('agent_ui.session.Workspace:', function()
 
     it('reports no change when nothing was added, keeping when things first arrived', function()
       local ws, session = loaded()
-      local times = vim.deepcopy(session.times)
+      local times = object.deep_copy(session.times)
 
       vim.wait(20)
 
