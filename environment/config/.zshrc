@@ -5,7 +5,7 @@ PROFILE_PATH="$HOME/.zshrc"
 
 export WORKSPACE_PATH
 export PROFILE_PATH
-export NVIM_LOG_FILE="${NVIM_LOG_FILE:-/dev/null}"
+export NVIM_LOG_FILE=/dev/null
 export PATH="$HOME/.tin/bin:$PATH"
 
 function configure_starship {
