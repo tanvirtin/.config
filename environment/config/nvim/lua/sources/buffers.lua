@@ -9,16 +9,19 @@ return {
     local items = {}
 
     for _, info in ipairs(buffers.listed()) do
-      local label = info.name ~= '' and fs.display(info.name) or ('[No Name] ' .. info.bufnr)
+      local empty = info.name == '' and not info.changed and buffers.is_empty(info.bufnr)
+      if not empty then
+        local label = info.name ~= '' and fs.display(info.name) or ('[No Name] ' .. info.bufnr)
 
-      items[#items + 1] = {
-        kind = 'buffer',
-        path = info.name ~= '' and info.name or nil,
-        line = info.line,
-        text = info.changed and 'unsaved changes' or nil,
-        label = label .. (info.changed and ' [+]' or ''),
-        data = { bufnr = info.bufnr, lastused = info.lastused },
-      }
+        items[#items + 1] = {
+          kind = 'buffer',
+          path = info.name ~= '' and info.name or nil,
+          line = info.line,
+          text = info.changed and 'unsaved changes' or nil,
+          label = label .. (info.changed and ' [+]' or ''),
+          data = { bufnr = info.bufnr, lastused = info.lastused },
+        }
+      end
     end
 
     table.sort(items, function(a, b)

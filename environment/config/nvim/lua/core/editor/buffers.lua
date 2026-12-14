@@ -13,6 +13,11 @@ function buffers.list()
   return result
 end
 
+function buffers.is_empty(bufnr)
+  local lines = vim.api.nvim_buf_get_lines(bufnr, 0, 2, false)
+  return #lines == 0 or (#lines == 1 and lines[1] == '')
+end
+
 function buffers.listed()
   local result = {}
 
