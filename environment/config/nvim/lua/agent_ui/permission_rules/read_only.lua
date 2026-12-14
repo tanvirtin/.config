@@ -135,8 +135,6 @@ local FIND_WRITES = {
   ['-fls'] = true,
 }
 
-local check
-
 local PROGRAMS = {
   cat = true,
   head = true,
@@ -225,11 +223,11 @@ local PROGRAMS = {
   rtk = function(args)
     if args[1] == 'proxy' then args = { unpack(args, 2) } end
 
-    return #args > 0 and check(args)
+    return #args > 0 and read_only._check_command(args)
   end,
 }
 
-check = function(words)
+function read_only._check_command(words)
   local i = 1
 
   while words[i] and (KEYWORDS[words[i]] or words[i]:match('^[%a_][%w_]*=')) do
@@ -388,7 +386,7 @@ function read_only.command(command)
   end
 
   for _, words in ipairs(segments) do
-    if not check(words) then return false end
+    if not read_only._check_command(words) then return false end
   end
 
   return true

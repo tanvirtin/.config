@@ -15,9 +15,9 @@ describe('modules:', function()
       check.modules(modules, function(module, report)
         if classes[module.name] then return end
 
-        local owner = source.find_returned_name(module.source) or 'the module'
+        local owner = source.find_returned_name(module.root, module.source) or 'the module'
 
-        for _, helper in ipairs(source.module_local_functions(module.root, module.source)) do
+        for _, helper in ipairs(source.find_unowned_module_functions(module.root, module.source)) do
           report(
             helper.line,
             helper.name .. ' should be a private function on the module table, such as ' .. owner .. '._' .. helper.name,
@@ -28,9 +28,35 @@ describe('modules:', function()
     )
   end)
 
+  it('finds detached functions and leaves owned functions and nested closures alone', function()
+    local text = [[
+local module = {}
+local function parse() end
+function format() end
+render = function() end
+module.encode = function() end
+function module._decode()
+  local function clean() end
+  return clean
+end
+return module
+]]
+    eq({
+      { name = 'parse', line = 2 },
+      { name = 'format', line = 3 },
+      { name = 'render', line = 4 },
+    }, source.find_unowned_module_functions(source.tree(text), text))
+  end)
+
   it('names the table a module returns', function()
-    eq('store', source.find_returned_name('local store = {}\n\nreturn store\n'))
-    eq(nil, source.find_returned_name('return {\n  a = 1,\n}\n'))
-    eq(nil, source.find_returned_name('local M = {}\nreturn M.build()'))
+    local function find_owner(text)
+      return source.find_returned_name(source.tree(text), text)
+    end
+
+    eq('store', find_owner('local store = {}\nreturn store -- exported module'))
+    eq('store', find_owner('local store = {}; return store'))
+    eq(nil, find_owner('return { a = 1 }'))
+    eq(nil, find_owner('return M.build()'))
+    eq(nil, find_owner('return M, other'))
   end)
 end)

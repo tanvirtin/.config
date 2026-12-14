@@ -52,8 +52,6 @@ local function child(path, key)
   return path == '' and tostring(key) or (path .. '.' .. tostring(key))
 end
 
-local validate
-
 local VALIDATORS = {
   any = function(_, value)
     return true, value
@@ -100,7 +98,7 @@ local VALIDATORS = {
     local out, ok = {}, true
 
     for i = 1, #value do
-      local item_ok, item = validate(t.item, value[i], path .. '[' .. i .. ']', errors)
+      local item_ok, item = schema._validate_value(t.item, value[i], path .. '[' .. i .. ']', errors)
 
       ok = ok and item_ok
       out[i] = item
@@ -115,7 +113,7 @@ local VALIDATORS = {
     local out, ok = {}, true
 
     for key, item in pairs(value) do
-      local item_ok, coerced = validate(t.value, item, child(path, key), errors)
+      local item_ok, coerced = schema._validate_value(t.value, item, child(path, key), errors)
 
       ok = ok and item_ok
       out[key] = coerced
@@ -137,7 +135,7 @@ local VALIDATORS = {
       if item == nil or item == vim.NIL then
         if not field.optional then ok = fail(errors, child(path, field.name), 'required') end
       else
-        local item_ok, coerced = validate(field.type, item, child(path, field.name), errors)
+        local item_ok, coerced = schema._validate_value(field.type, item, child(path, field.name), errors)
 
         ok = ok and item_ok
         out[field.name] = coerced
@@ -152,13 +150,13 @@ local VALIDATORS = {
   end,
 }
 
-validate = function(t, value, path, errors)
+function schema._validate_value(t, value, path, errors)
   return VALIDATORS[t.kind](t, value, path, errors)
 end
 
 function schema.validate(t, value)
   local errors = {}
-  local ok, coerced = validate(t, value, '', errors)
+  local ok, coerced = schema._validate_value(t, value, '', errors)
 
   if ok then return true, coerced end
 

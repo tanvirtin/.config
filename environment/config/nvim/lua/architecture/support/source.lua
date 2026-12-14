@@ -26,10 +26,6 @@ function source.text(node, text)
   return vim.treesitter.get_node_text(node, text)
 end
 
-function source.find_returned_name(text)
-  return text:match('\nreturn%s+([%a_][%w_]*)%s*$')
-end
-
 function source.tree(text)
   local ok, parser = pcall(vim.treesitter.get_string_parser, text, 'lua')
 
@@ -348,6 +344,39 @@ function source.module_local_functions(root, text)
   return out
 end
 
+function source.find_unowned_module_functions(root, text)
+  local out, local_names = {}, {}
+
+  for _, name in ipairs(module_local_function_names(root)) do
+    local_names[name:id()] = true
+    out[#out + 1] = { name = source.text(name, text), line = source.line(name) }
+  end
+
+  for node in root:iter_children() do
+    if node:type() == 'function_declaration' then
+      local name = first(node, 'name')
+      if name and name:type() == 'identifier' and not local_names[name:id()] then
+        out[#out + 1] = { name = source.text(name, text), line = source.line(name) }
+      end
+    elseif node:type() == 'assignment_statement' then
+      local variables, values = assignment_sides(node)
+      if variables and values then
+        for index = 0, values:named_child_count() - 1 do
+          local name, value = variables:named_child(index), values:named_child(index)
+          if name and name:type() == 'identifier' and value:type() == 'function_definition' then
+            out[#out + 1] = { name = source.text(name, text), line = source.line(name) }
+          end
+        end
+      end
+    end
+  end
+
+  table.sort(out, function(a, b)
+    return a.line < b.line
+  end)
+  return out
+end
+
 local function function_key(name)
   return (name:gsub(':', '.'))
 end
@@ -548,6 +577,19 @@ function source.top_returns(root)
   end
 
   return out
+end
+
+function source.find_returned_name(root, text)
+  local returns = source.top_returns(root)
+  if #returns ~= 1 then return nil end
+
+  local values = source.child(returns[1], 'expression_list')
+  if not values or values:named_child_count() ~= 1 then return nil end
+
+  local value = values:named_child(0)
+  if value:type() == 'identifier' then return source.text(value, text) end
+
+  return nil
 end
 
 function source.assigned_strings(root, text, target)
