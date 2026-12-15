@@ -346,6 +346,25 @@ describe('agent_ui.session.hub:', function()
     eq('closed', session.state)
   end)
 
+  it('closing a lead closes its children and grandchildren, leaving unrelated sessions running', function()
+    local lead = hub.start({ dir = '/w' }):wait()
+    local child = hub.start({ parent = lead.key }):wait()
+    local grandchild = hub.start({ parent = child.key }):wait()
+    local unrelated = hub.start({ dir = '/w' }):wait()
+
+    hub.close(lead.key)
+    async.drain()
+
+    eq('closed', grandchild.state)
+    eq('closed', child.state)
+    eq('closed', lead.state)
+    eq(nil, hub.session(grandchild.key))
+    eq(nil, hub.session(child.key))
+    eq(nil, hub.session(lead.key))
+    eq({ unrelated }, hub.sessions())
+    eq('idle', unrelated.state)
+  end)
+
   it('mails the parent when a child agent restarts', function()
     hub.config.agent = 'opencode'
 

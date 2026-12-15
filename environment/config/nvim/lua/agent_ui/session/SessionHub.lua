@@ -336,15 +336,37 @@ function SessionHub:sessions(dir)
   return self.store.list(dir)
 end
 
+function SessionHub:_find_descendants(key, found)
+  found = found or {}
+
+  for _, child in ipairs(self.store.list()) do
+    if child.parent == key then
+      self:_find_descendants(child.key, found)
+      found[#found + 1] = child
+    end
+  end
+
+  return found
+end
+
+function SessionHub:_close_session(session)
+  session:close()
+  self.store.remove(session.key)
+  self._fleets[session.key] = nil
+
+  if self.workspaces[session.dir] then self.workspaces[session.dir]:forget(session.key) end
+end
+
 function SessionHub:close(key)
   local session = self.store.get(key)
 
   if not session then return end
 
-  session:close()
-  self.store.remove(key)
+  for _, descendant in ipairs(self:_find_descendants(key)) do
+    self:_close_session(descendant)
+  end
 
-  if self.workspaces[session.dir] then self.workspaces[session.dir]:forget(key) end
+  self:_close_session(session)
 end
 
 function SessionHub:shutdown()

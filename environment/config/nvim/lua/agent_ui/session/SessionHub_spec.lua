@@ -3,13 +3,42 @@ local SessionHub = require('agent_ui.session.SessionHub')
 local eq = assert.are.same
 
 local function store()
+  local sessions = {}
+
   return {
-    each = function() end,
+    each = function(callback)
+      for _, session in pairs(sessions) do
+        callback(session)
+      end
+    end,
     on = function()
       return function() end
     end,
     EVENT = { event = 'event', close = 'close' },
-    clear = function() end,
+    add = function(session)
+      sessions[session.key] = session
+      return session
+    end,
+    get = function(key)
+      return sessions[key]
+    end,
+    remove = function(key)
+      local session = sessions[key]
+      sessions[key] = nil
+      return session
+    end,
+    list = function()
+      local out = {}
+      for _, session in pairs(sessions) do
+        out[#out + 1] = session
+      end
+      return out
+    end,
+    clear = function()
+      for key in pairs(sessions) do
+        sessions[key] = nil
+      end
+    end,
   }
 end
 
@@ -46,5 +75,36 @@ describe('agent_ui.session.SessionHub:', function()
     eq(true, hub:admit(idle))
     hub:configure({ max_running = 0 })
     eq(false, hub:admit(idle))
+  end)
+
+  it('closes children and grandchildren before their lead, leaving unrelated sessions alone', function()
+    local closed = {}
+    local backing = store()
+    local hub = SessionHub(backing)
+
+    local function make_session(key, parent)
+      local session = { key = key, parent = parent, dir = '/w' }
+
+      function session:close()
+        closed[#closed + 1] = self.key
+      end
+
+      return session
+    end
+
+    local lead = make_session('h1')
+    local child = make_session('h2', 'h1')
+    local grandchild = make_session('h3', 'h2')
+    local unrelated = make_session('h4')
+
+    backing.add(lead)
+    backing.add(child)
+    backing.add(grandchild)
+    backing.add(unrelated)
+
+    hub:close('h1')
+
+    eq({ 'h3', 'h2', 'h1' }, closed)
+    eq({ unrelated }, backing.list())
   end)
 end)
