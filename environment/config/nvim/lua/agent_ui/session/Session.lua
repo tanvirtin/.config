@@ -94,7 +94,7 @@ function Session:constructor(opts)
   session.watch = Watch(session)
   session.config = SessionConfig(session)
   session.subagents = Subagents(session)
-  session.background = BackgroundAgents(session)
+  session.background = opts.agent and opts.agent.background_agents and BackgroundAgents(session) or nil
   session.attribution = EditAttribution(session)
   session.audit = TurnAudit(session, opts.modified)
   session.children = session.subagents.children
@@ -187,7 +187,7 @@ function Session:handle(event)
 
   self:emit(event)
 
-  if events.TOOL[event.kind] then self.background:scan(event) end
+  if self.background and events.TOOL[event.kind] then self.background:scan(event) end
 end
 
 function Session:record_permission(tool, allowed)
@@ -626,7 +626,7 @@ function Session:shutdown()
   if self.state == Session.STATE.closed then return self end
 
   self.subagents:detach_all()
-  self.background:stop()
+  if self.background then self.background:stop() end
   self.watch:clear()
   self:cancel()
   self:transition(Session.STATE.closed)
