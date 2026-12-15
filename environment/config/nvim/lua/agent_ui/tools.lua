@@ -103,7 +103,13 @@ local function session_new(args, ctx)
     fail(string.format('sessions may only nest %d deep; do this work yourself', hub.config.max_depth))
   end
 
-  local task = hub.start({ dir = scope(ctx), agent = args.agent, model = args.model, parent = ctx.caller })
+  local task = hub.start({
+    dir = scope(ctx),
+    agent = args.agent,
+    model = args.model,
+    parent = ctx.caller,
+    allow_exec = args.allow_exec,
+  })
 
   local show = args.show and show_opener and show_opener() or nil
 
@@ -327,6 +333,13 @@ session_tools.TOOLS = {
         name = 'model',
         type = schema.str({
           description = 'Model to run it on, as the agent names it (such as haiku). Pick the cheapest model that can do the work.',
+        }),
+        optional = true,
+      },
+      {
+        name = 'allow_exec',
+        type = schema.bool({
+          description = 'Let the child run lua, ex and ui_keys in the editor without asking the user. Grant it only when its task needs code run in the editor. A child cannot grant more than it was given.',
         }),
         optional = true,
       },

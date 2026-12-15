@@ -120,8 +120,9 @@ function SessionHub:admit_waiting()
   self.admission:release()
 end
 
-function SessionHub:_approve_for(a, member)
+function SessionHub:_approve_for(a, extra)
   local auto_allow = self.config.auto_allow
+  local member = extra ~= nil and extra.parent ~= nil
 
   if auto_allow == nil then auto_allow = a.policy.auto_allow == true end
 
@@ -130,12 +131,19 @@ function SessionHub:_approve_for(a, member)
     auto_allow = auto_allow,
     auto_tools = a.server == 'native' and { lua = true } or nil,
     allow_read_only_shell = member,
+    allow_exec = not member or extra.allow_exec == true,
   })
+end
+
+function SessionHub:_resolve_allow_exec(parent, requested)
+  if not parent or requested ~= true then return false end
+
+  return parent.depth == 0 or parent.allow_exec == true
 end
 
 function SessionHub:_session_opts(a, extra)
   return vim.tbl_extend('force', {
-    approve = self:_approve_for(a, extra ~= nil and extra.parent ~= nil),
+    approve = self:_approve_for(a, extra),
     elicit = self.config.elicit,
     admit = self._admit,
   }, extra)
@@ -195,6 +203,7 @@ function SessionHub:_open(key, opts)
       key = key,
       parent = parent and parent.key,
       depth = depth,
+      allow_exec = self:_resolve_allow_exec(parent, opts.allow_exec),
       grants = self:_fleet_grants(parent),
       model = opts.model,
       notify_parent = notify_parent,

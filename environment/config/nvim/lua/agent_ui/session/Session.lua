@@ -66,6 +66,7 @@ function Session:constructor(opts)
     admit = opts.admit,
     parent = opts.parent,
     depth = opts.depth or 0,
+    allow_exec = opts.allow_exec == true,
     title = opts.title,
     on_lost = opts.on_lost,
     notify_parent = opts.notify_parent,

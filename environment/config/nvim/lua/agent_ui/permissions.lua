@@ -14,6 +14,8 @@ local permissions = {}
 
 permissions.MCP_NAME = 'nvim'
 
+permissions.EXEC_GRANT = { lua = true, ex = true, ui_keys = true }
+
 local PREFIX = 'mcp__' .. permissions.MCP_NAME .. '__'
 local SCOPED = '^mcp__' .. permissions.MCP_NAME .. '_h%d+__(.+)$'
 
@@ -143,10 +145,11 @@ function permissions.new(opts)
     local tier = permissions.tier(request.tool)
     local name = permissions.tool_name(request.tool)
     local destructive = tier ~= nil and name ~= nil and tools.always_ask(name)
+    local held = opts.allow_exec == false and permissions.EXEC_GRANT[name or request.tool] == true
 
     if not destructive then
-      if opts.auto_allow and opts.auto_tools and opts.auto_tools[request.tool] then return allow_once end
-      if tier == 'read' or tier == 'write' or (tier and opts.auto_allow) then return allow_once end
+      if not held and opts.auto_allow and opts.auto_tools and opts.auto_tools[request.tool] then return allow_once end
+      if tier == 'read' or tier == 'write' or (tier and opts.auto_allow and not held) then return allow_once end
       if grants:granted(permissions.grant_key(request.tool)) then return allow_once end
       if tier == nil and opts.allow_read_only_shell and read_only.allows(request) then return allow_once end
     end

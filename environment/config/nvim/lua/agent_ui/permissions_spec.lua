@@ -189,6 +189,27 @@ describe('agent_ui.permissions:', function()
       eq('reject_once', permissions.new({ auto_allow = false, auto_tools = auto_tools })({ tool = 'lua' }).kind)
     end)
 
+    it('asks before tools that run code when exec is not allowed, and still allows the rest', function()
+      local asked = {}
+      local approve = permissions.new({
+        auto_allow = true,
+        allow_exec = false,
+        auto_tools = { lua = true },
+        ask = function(req)
+          asked[#asked + 1] = req.tool
+          return 'reject_once'
+        end,
+      })
+
+      eq('reject_once', approve(request('mcp__nvim__lua')).kind)
+      eq('reject_once', approve(request('mcp__nvim_h3__ex')).kind)
+      eq('reject_once', approve(request('mcp__nvim__ui_keys')).kind)
+      eq('reject_once', approve({ tool = 'lua' }).kind)
+      eq('allow_once', approve(request('mcp__nvim__session_message')).kind)
+      eq('allow_once', approve(request('mcp__nvim__session_new')).kind)
+      eq({ 'mcp__nvim__lua', 'mcp__nvim_h3__ex', 'mcp__nvim__ui_keys', 'lua' }, asked)
+    end)
+
     it('refuses look-alike names even with auto_allow', function()
       local approve = permissions.new({ auto_allow = true })
 

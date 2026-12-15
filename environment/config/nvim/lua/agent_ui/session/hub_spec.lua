@@ -231,6 +231,34 @@ describe('agent_ui.session.hub:', function()
     eq('reject', spawned[2].fake:selected())
   end)
 
+  it('lets a member run code in the editor only when its lead allowed exec', function()
+    use_fakes({
+      ['session/prompt'] = function(message, fake)
+        fake.prompt_id = message.id
+        return { fake_agent.permission('s1', 'mcp__nvim__lua') }
+      end,
+      reply = function(message, fake)
+        if message.id ~= 'perm-1' then return {} end
+        return { jsonrpc.result(fake.prompt_id, { stopReason = 'end_turn' }) }
+      end,
+    })
+
+    local lead = hub.start({ dir = '/w' }):wait()
+    local held = hub.start({ parent = lead.key }):wait()
+    local granted = hub.start({ parent = lead.key, allow_exec = true }):wait()
+    local nested = hub.start({ parent = held.key, allow_exec = true }):wait()
+
+    for _, member in ipairs({ held, granted, nested }) do
+      hub.prompt(member, 'hi'):wait()
+    end
+
+    eq({ false, true, false }, { held.allow_exec, granted.allow_exec, nested.allow_exec })
+    eq(
+      { 'reject', 'allow', 'reject' },
+      { spawned[2].fake:selected(), spawned[3].fake:selected(), spawned[4].fake:selected() }
+    )
+  end)
+
   it('reports an unknown agent', function()
     eq({ nil, 'unknown agent: nope' }, { hub.start({ agent = 'nope' }):wait() })
   end)
