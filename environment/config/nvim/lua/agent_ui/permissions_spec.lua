@@ -283,7 +283,7 @@ describe('agent_ui.permissions:', function()
     it('lets a swarm member run read-only shell commands without asking, and asks for the rest', function()
       local asked = {}
       local approve = permissions.new({
-        read_only = true,
+        allow_read_only_shell = true,
         ask = function(req)
           asked[#asked + 1] = req.input.command
           return 'reject_once'

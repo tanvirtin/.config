@@ -129,7 +129,7 @@ function SessionHub:_approve_for(a, member)
     ask = self.config.ask,
     auto_allow = auto_allow,
     auto_tools = a.server == 'native' and { lua = true } or nil,
-    read_only = member,
+    allow_read_only_shell = member,
   })
 end
 
