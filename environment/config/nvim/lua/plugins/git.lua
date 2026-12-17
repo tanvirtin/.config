@@ -5,6 +5,7 @@ return {
     dependencies = { 'nvim-tree/nvim-web-devicons' },
     event = 'VimEnter',
     config = function()
+      local libgit2 = vim.fn.expand('~/.local/opt/libgit2-1.9.8/lib/libgit2.dylib')
       require('vgit').setup({
         keymaps = {
           ['n <C-k>'] = 'hunk_up',
@@ -16,8 +17,8 @@ return {
         },
         settings = {
           libgit2 = {
-            enabled = true,
-            path = '/opt/homebrew/opt/libgit2/lib/libgit2.dylib',
+            enabled = vim.fn.filereadable(libgit2) == 1,
+            path = libgit2,
           },
           live_blame = {
             enabled = true,
