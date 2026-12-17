@@ -3,6 +3,16 @@ local text = require('core.text')
 local eq = assert.are.same
 
 describe('core.text:', function()
+  it('clips to a byte budget without splitting or dropping complete characters', function()
+    eq('a🙂...', text.clip_bytes('a🙂more', 8))
+    eq('a...', text.clip_bytes('a🙂more', 7))
+    eq('é...', text.clip_bytes('éabcd', 5))
+    eq('éabc', text.clip_bytes('éabc', 5))
+    eq('ab...', text.clip_bytes('abcdef', 5))
+    eq('..', text.clip_bytes('abc', 2))
+    eq('', text.clip_bytes('abc', 0))
+  end)
+
   it('splits a string into its characters, whole even when they are many bytes', function()
     eq({ 'a', '▓', 'b' }, text.chars('a▓b'))
     eq({}, text.chars(''))

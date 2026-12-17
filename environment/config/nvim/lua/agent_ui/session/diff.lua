@@ -2,6 +2,7 @@ local fs = require('core.system.fs')
 local vgit = require('agent_ui.vgit')
 local context = require('agent_ui.context')
 local EditLog = require('agent_ui.edits.EditLog')
+local clip_bytes = require('core.text').clip_bytes
 
 local Diff = {}
 
@@ -21,24 +22,6 @@ local function same(a, b)
   end
 
   return true
-end
-
-local function clip(value, limit)
-  if #value <= limit then return value end
-
-  local cut = value:sub(1, math.max(0, limit - 3))
-
-  while #cut > 0 do
-    local byte = cut:byte(-1)
-
-    if byte < 0x80 then break end
-
-    cut = cut:sub(1, -2)
-
-    if byte >= 0xC0 then break end
-  end
-
-  return cut .. '...'
 end
 
 function Diff.absolute(path, dir)
@@ -171,7 +154,7 @@ function Diff.render(files, opts)
     if size + #body + 1 + reserve > Diff.BUDGET then
       if i == 1 then
         local room = math.max(0, Diff.BUDGET - size - 1 - reserve)
-        body = clip(body, room)
+        body = clip_bytes(body, room)
         out[#out + 1] = body
       end
 
@@ -192,7 +175,7 @@ function Diff.render(files, opts)
 
   if suffix and (#out == 1 or out[#out] ~= suffix) then out[#out + 1] = suffix end
 
-  return clip(table.concat(out, '\n'), Diff.BUDGET)
+  return clip_bytes(table.concat(out, '\n'), Diff.BUDGET)
 end
 
 function Diff.of(session, path)

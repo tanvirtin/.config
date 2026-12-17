@@ -101,6 +101,19 @@ function text.wrap_tail(value, width, count)
   return rows
 end
 
+function text.clip_bytes(value, limit)
+  if #value <= limit then return value end
+  if limit <= 3 then return string.rep('.', math.max(0, limit)) end
+
+  local cut = limit - 3
+
+  while cut > 0 and value:byte(cut + 1) >= 0x80 and value:byte(cut + 1) < 0xC0 do
+    cut = cut - 1
+  end
+
+  return value:sub(1, cut) .. '...'
+end
+
 function text.truncate(value, width)
   if width <= 0 then return '' end
   if text.width(value) <= width then return value end

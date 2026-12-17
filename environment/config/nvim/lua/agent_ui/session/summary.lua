@@ -3,6 +3,7 @@ local Timer = require('core.Timer')
 local vgit = require('agent_ui.vgit')
 local diff = require('agent_ui.session.diff')
 local events = require('agent_ui.types.events')
+local clip_bytes = require('core.text').clip_bytes
 
 local Summary = {}
 
@@ -13,24 +14,6 @@ Summary.REPLY = 800
 Summary.FILES = 15
 
 local K = events.KIND
-
-local function clip(value, limit)
-  if #value <= limit then return value end
-
-  local cut = value:sub(1, math.max(0, limit - 3))
-
-  while #cut > 0 do
-    local byte = cut:byte(-1)
-
-    if byte < 0x80 then break end
-
-    cut = cut:sub(1, -2)
-
-    if byte >= 0xC0 then break end
-  end
-
-  return cut .. '...'
-end
 
 local function duration(ms)
   ms = math.max(0, ms or 0)
@@ -214,7 +197,7 @@ function Summary.build(data)
     'error: ' .. compact.line(found.error and tostring(found.error) or 'none', 300),
   }
 
-  return clip(table.concat(lines, '\n'), Summary.LIMIT)
+  return clip_bytes(table.concat(lines, '\n'), Summary.LIMIT)
 end
 
 function Summary.of(session, member)
