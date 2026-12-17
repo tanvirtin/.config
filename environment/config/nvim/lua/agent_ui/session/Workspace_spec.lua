@@ -50,6 +50,49 @@ local function wait_for(condition)
 end
 
 describe('agent_ui.session.Workspace:', function()
+  for _, method in ipairs({ 'session/new', 'session/load' }) do
+    it('releases the dedicated process after a failed ' .. method, function()
+      local ws, spawned = workspace({
+        [method] = function(message)
+          return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'failed') }
+        end,
+      })
+      local dedicated = agent.Agent('opencode', { command = 'opencode', per_session = true })
+      local result = run(function()
+        if method == 'session/new' then return { ws:new_session(dedicated, { key = 'h1' }) } end
+        return { ws:load_session(dedicated, 'stored', { key = 'h1' }) }
+      end)
+
+      assert.is_nil(result[1])
+      assert.is_truthy(result[2])
+      assert.is_true(spawned[1].fake.closed)
+      eq({}, ws._connections)
+      eq({}, ws._slots)
+      eq({}, ws.sessions)
+    end)
+  end
+
+  it('detaches a failed load without closing a shared connection', function()
+    local ws, spawned = workspace({
+      ['session/load'] = function(message)
+        return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'failed') }
+      end,
+    })
+    local live = run(function()
+      return ws:new_session(claude, { key = 'h1' })
+    end)
+
+    run(function()
+      ws:load_session(claude, 'stored', { key = 'h2' })
+    end)
+
+    eq(nil, live.connection._listeners.stored)
+    assert.is_truthy(live.connection._listeners[live.id])
+    eq(nil, spawned[1].fake.closed)
+    eq(live, ws.sessions.h1)
+    ws:close()
+  end)
+
   it('runs every session of an agent on one process', function()
     local ws, spawned = workspace()
 

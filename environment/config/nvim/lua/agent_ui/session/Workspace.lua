@@ -198,6 +198,10 @@ function Workspace:connection(agent, key)
     connection, err = server.connect(agent, self.dir, { spawn = self._opts.spawn })
   end
   if err then
+    if self._connections[slot] == future then
+      self._connections[slot] = nil
+      if key then self._slots[key] = nil end
+    end
     future:set_exception(err)
     return nil, err
   end
@@ -261,7 +265,10 @@ function Workspace:new_session(agent, opts)
 
   local opened, open_err = connection:new_session(self:_session_opts(agent, opts.key))
 
-  if open_err then return nil, open_err end
+  if open_err then
+    self:forget(opts.key)
+    return nil, open_err
+  end
 
   local requested = opts.model
   local model, model_err = self:_use_model(connection, agent, opened.id, requested)
@@ -314,7 +321,8 @@ function Workspace:load_session(agent, id, opts)
   local loaded, load_err = connection:load_session(id, self:_session_opts(agent, opts.key))
 
   if load_err then
-    self.sessions[opts.key] = nil
+    connection:detach(id)
+    self:forget(opts.key)
     return nil, load_err
   end
 
