@@ -1,7 +1,9 @@
 local settings = require('core.settings')
 local Config = require('core.Config')
 
-local vgit_lua = (os.getenv('VGIT_DIR') or (os.getenv('HOME') .. '/workspace/vgit.nvim')) .. '/lua/'
+local vgit = os.getenv('VGIT_DIR') or vim.fn.expand('~/workspace/vgit.nvim')
+if vim.fn.isdirectory(vgit) == 0 then vgit = vim.fn.stdpath('data') .. '/lazy/vgit.nvim' end
+local vgit_lua = vgit .. '/lua/'
 
 vim.o.swapfile = false
 vim.o.autoread = false

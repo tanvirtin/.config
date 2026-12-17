@@ -1,11 +1,15 @@
+local checkout = vim.env.VGIT_DIR or vim.fn.expand('~/workspace/vgit.nvim')
+
 return {
   {
     'tanvirtin/vgit.nvim',
-    dir = '~/workspace/vgit.nvim',
+    branch = 'alpha-v2.0.x',
+    dir = vim.fn.isdirectory(checkout) == 1 and checkout or nil,
     dependencies = { 'nvim-tree/nvim-web-devicons' },
     event = 'VimEnter',
     config = function()
-      local libgit2 = vim.fn.expand('~/.local/opt/libgit2-1.9.8/lib/libgit2.dylib')
+      local extension = vim.fn.has('mac') == 1 and 'dylib' or 'so'
+      local libgit2 = vim.fn.expand('~/.local/opt/libgit2-1.9.8/lib/libgit2.' .. extension)
       require('vgit').setup({
         keymaps = {
           ['n <C-k>'] = 'hunk_up',

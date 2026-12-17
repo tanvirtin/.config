@@ -1,0 +1,32 @@
+name: libgit2
+description: Build libgit2 1.9.8 for VGit
+
+steps:
+  - name: Install build dependencies (macOS)
+    if: os == 'darwin'
+    run: |
+      set -e
+      for pkg in cmake libssh2; do
+        brew list --versions "$pkg" >/dev/null || brew install "$pkg"
+      done
+
+  - name: Install build dependencies (Linux)
+    if: os == 'linux'
+    run: apt-get install -y build-essential git cmake pkg-config libssh2-1-dev libssl-dev libkrb5-dev zlib1g-dev
+
+  - name: Build the pinned shared library
+    run: |
+      set -eu
+      VERSION=1.9.8
+      PREFIX="$HOME/.local/opt/libgit2-$VERSION"
+      WORK="$(mktemp -d)"
+      trap 'rm -rf "$WORK"' EXIT
+      git clone --depth 1 --branch "v$VERSION" https://github.com/libgit2/libgit2.git "$WORK/src"
+      test "$(git -C "$WORK/src" rev-parse HEAD)" = 22ebbe6b04048de51b74d4735de48503f9f3a7b6
+      cmake -S "$WORK/src" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_TESTS=OFF -DBUILD_CLI=OFF -DBUILD_SHARED_LIBS=ON \
+        -DUSE_SSH=libssh2 -DUSE_GSSAPI=ON -DCMAKE_INSTALL_LIBDIR=lib \
+        -DCMAKE_INSTALL_PREFIX="$PREFIX"
+      cmake --build "$WORK/build" --parallel 4
+      cmake --install "$WORK/build"
+      test -f "$PREFIX/lib/libgit2.dylib" || test -f "$PREFIX/lib/libgit2.so"

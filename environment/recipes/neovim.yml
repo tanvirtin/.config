@@ -27,6 +27,8 @@ steps:
       make -C "$SRC" install
     if: os == 'linux'
 
+  - recipe: libgit2
+
   - name: Link nightly nvim onto PATH
     run: |
       set -e
