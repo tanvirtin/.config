@@ -440,6 +440,48 @@ describe('Buffer:', function()
     end)
   end)
 
+  describe('checktime', function()
+    it('reloads a changed file after a textlocked pump releases', function()
+      local path = vim.fn.tempname() .. '.txt'
+      local target = Buffer(vim.fn.bufadd(path))
+      local other = Buffer(vim.api.nvim_create_buf(false, true))
+      local autoread = vim.o.autoread
+
+      vim.o.autoread = true
+      vim.fn.writefile({ 'before' }, path)
+      target:load()
+      eq({ 'before' }, target:get_lines())
+      vim.fn.writefile({ 'after' }, path)
+
+      other:attach_to_changes({
+        on_lines = function()
+          vim.wait(30, function()
+            return false
+          end)
+        end,
+      })
+
+      vim.schedule(function()
+        target:checktime()
+      end)
+
+      assert.has_no_error(function()
+        vim.api.nvim_buf_set_lines(other.bufnr, 0, -1, false, { 'edit' })
+      end)
+      eq(
+        true,
+        vim.wait(500, function()
+          return target:get_lines()[1] == 'after'
+        end)
+      )
+
+      target:delete()
+      other:delete()
+      vim.o.autoread = autoread
+      vim.fn.delete(path)
+    end)
+  end)
+
   describe('strict edits', function()
     it('replaces lines, and raises where set_lines would stay quiet', function()
       local buffer = Buffer():create(true, true)

@@ -479,6 +479,80 @@ describe('nvim_mcp.tools:', function()
       eq({ 'return 2' }, vim.fn.readfile(second))
     end)
 
+    it('saves every path when a scheduled checktime runs under textlock during a write', function()
+      local dir = vim.fn.tempname()
+      local first, second = dir .. '/a.lua', dir .. '/b.lua'
+      local Buffer = require('core.editor.Buffer')
+
+      run('buffer_write', { path = first, content = 'return 1' })
+      run('buffer_write', { path = second, content = 'return 2' })
+
+      local first_buf, second_buf = vim.fn.bufnr(first), vim.fn.bufnr(second)
+      local group = vim.api.nvim_create_augroup('BufferSaveLockedChecktime', { clear = true })
+
+      vim.api.nvim_buf_attach(second_buf, false, {
+        on_lines = function()
+          vim.wait(30, function()
+            return false
+          end)
+        end,
+      })
+      vim.api.nvim_create_autocmd('BufWritePre', {
+        group = group,
+        buffer = second_buf,
+        callback = function()
+          vim.schedule(function()
+            Buffer(first_buf):checktime()
+          end)
+          vim.api.nvim_buf_set_text(second_buf, 0, 0, 0, 0, { '-- ' })
+        end,
+      })
+
+      local result = run('buffer_save', { paths = { first, second } })
+
+      assert.is_truthy(result:find('a.lua', 1, true))
+      assert.is_truthy(result:find('b.lua', 1, true))
+      eq({ 'return 1' }, vim.fn.readfile(first))
+      eq({ '-- return 2' }, vim.fn.readfile(second))
+      vim.wait(150)
+
+      vim.api.nvim_del_augroup_by_id(group)
+      vim.api.nvim_buf_delete(first_buf, { force = true })
+      vim.api.nvim_buf_delete(second_buf, { force = true })
+      vim.fn.delete(dir, 'rf')
+    end)
+
+    it('saves the other paths and reports the saved and failed ones when a write fails', function()
+      local dir = vim.fn.tempname()
+      local first, second = dir .. '/a.lua', dir .. '/b.lua'
+
+      run('buffer_write', { path = first, content = 'return 1' })
+      run('buffer_write', { path = second, content = 'return 2' })
+
+      local group = vim.api.nvim_create_augroup('BufferSaveFail', { clear = true })
+
+      vim.api.nvim_create_autocmd('BufWritePre', {
+        group = group,
+        buffer = vim.fn.bufnr(second),
+        callback = function()
+          error('refused to write')
+        end,
+      })
+
+      local ok, err = pcall(run, 'buffer_save', { paths = { first, second } })
+
+      eq(false, ok)
+      assert.is_truthy(err:find('saved ', 1, true))
+      assert.is_truthy(err:find('a.lua', 1, true))
+      assert.is_truthy(err:find('failed ', 1, true))
+      assert.is_truthy(err:find('b.lua', 1, true))
+      assert.is_truthy(err:find('refused to write', 1, true))
+      eq({ 'return 1' }, vim.fn.readfile(first))
+
+      vim.api.nvim_del_augroup_by_id(group)
+      vim.fn.delete(dir, 'rf')
+    end)
+
     it('saves nothing when one of the paths names no file', function()
       local dir = vim.fn.tempname()
       local path = dir .. '/a.lua'

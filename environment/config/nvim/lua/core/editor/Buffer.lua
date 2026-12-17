@@ -185,9 +185,28 @@ function Buffer:get_changedtick()
   return vim.api.nvim_buf_get_changedtick(self.bufnr)
 end
 
-function Buffer:checktime()
-  vim.cmd.checktime(self.bufnr)
+function Buffer:_guard_checktime(attempt)
+  local ok, err = pcall(vim.cmd.checktime, self.bufnr)
+
+  if ok then return self end
+
+  local message = tostring(err)
+
+  if not message:find('E565', 1, true) and not message:find('Not allowed to change text', 1, true) then
+    error(err, 0)
+  end
+
+  local retries = (attempt or 0) + 1
+
+  vim.defer_fn(function()
+    self:_guard_checktime(retries)
+  end, math.min(10 * 2 ^ (retries - 1), 100))
+
   return self
+end
+
+function Buffer:checktime()
+  return self:_guard_checktime(0)
 end
 
 function Buffer:set_extmark(namespace, row, col, opts)

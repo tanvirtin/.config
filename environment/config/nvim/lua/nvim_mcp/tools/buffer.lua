@@ -250,11 +250,24 @@ local function buffer_save(args)
     if not util.buf_path(buf) then util.fail('bufnr ' .. buf .. ' has no file name to save to') end
   end
 
-  local saved = {}
+  local saved, failed = {}, {}
 
   for _, buf in ipairs(targets) do
-    Buffer(buf):write()
-    saved[#saved + 1] = shown(buf)
+    local ok, err = pcall(function()
+      Buffer(buf):write()
+    end)
+
+    if ok then
+      saved[#saved + 1] = shown(buf)
+    else
+      failed[#failed + 1] = shown(buf) .. ': ' .. (tostring(err):match('^[^\n]*') or tostring(err))
+    end
+  end
+
+  if #failed > 0 then
+    util.fail(
+      'saved ' .. (#saved > 0 and table.concat(saved, ', ') or 'none') .. '; failed ' .. table.concat(failed, '; ')
+    )
   end
 
   return 'saved ' .. table.concat(saved, ', ')
