@@ -2,6 +2,7 @@ local lazy = require('core.lazy')
 
 local Timer = lazy('core.Timer')
 local Object = lazy('core.Object')
+local console = lazy('core.console')
 local async = lazy('agent_ui.async')
 local servers = lazy('agent_ui.servers')
 local events = lazy('agent_ui.types.events')
@@ -209,7 +210,28 @@ end
 function Workspace:_use_model(connection, agent, id, model)
   model = model or agent.model
 
-  return model and connection:use_model(id, model) or nil
+  if not model then return nil end
+
+  return connection:use_model(id, model)
+end
+
+function Workspace:forget(key)
+  local slot = self._slots[key]
+  local session = self.sessions[key]
+  local future = slot and self._connections[slot]
+
+  self.sessions[key] = nil
+  self._slots[key] = nil
+  self._restarts[key] = nil
+  self._generations[key] = nil
+
+  if session then session:shutdown() end
+
+  if future then
+    self._connections[slot] = nil
+
+    if future.done and not future.err then future.result:close() end
+  end
 end
 
 function Workspace:_configure(session, opened, options)
@@ -241,7 +263,19 @@ function Workspace:new_session(agent, opts)
 
   if open_err then return nil, open_err end
 
-  local model = self:_use_model(connection, agent, opened.id, opts.model)
+  local requested = opts.model
+  local model, model_err = self:_use_model(connection, agent, opened.id, requested)
+
+  if model_err then
+    if requested then
+      connection:close_session(opened.id)
+      self:forget(opts.key)
+
+      return nil, model_err
+    end
+
+    console.warn('Agent: ' .. model_err)
+  end
 
   opts = vim.tbl_extend('force', opts, { on_lost = self:_lost_hook(opts) })
 
@@ -373,25 +407,6 @@ function Workspace:delete(agent, id)
   if err then return nil, err end
 
   return connection:delete_session(id)
-end
-
-function Workspace:forget(key)
-  local slot = self._slots[key]
-  local session = self.sessions[key]
-  local future = slot and self._connections[slot]
-
-  self.sessions[key] = nil
-  self._slots[key] = nil
-  self._restarts[key] = nil
-  self._generations[key] = nil
-
-  if session then session:shutdown() end
-
-  if future then
-    self._connections[slot] = nil
-
-    if future.done and not future.err then future.result:close() end
-  end
 end
 
 function Workspace:close()

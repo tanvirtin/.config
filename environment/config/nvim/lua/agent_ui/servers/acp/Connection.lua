@@ -719,7 +719,7 @@ function Connection:use_model(session_id, model)
 
   local _, why = self:set_model(session_id, model)
 
-  if why then console.warn(string.format('Agent: could not use model %s: %s', model, tostring(why))) end
+  if why then return nil, string.format('could not use model %s: %s', model, tostring(why)) end
 
   return nil
 end

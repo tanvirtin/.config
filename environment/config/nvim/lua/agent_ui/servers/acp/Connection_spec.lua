@@ -1049,4 +1049,27 @@ describe('agent_ui.servers.acp.Connection:', function()
 
     eq('table', type(fake:sent_method('initialize').params.clientCapabilities.subagents))
   end)
+
+  it('returns the error when the agent refuses the requested model through both methods', function()
+    local models = {}
+    local conn = connected({
+      ['session/set_config_option'] = function(message)
+        return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'Invalid value for config option model') }
+      end,
+      ['session/set_model'] = function(message)
+        models[#models + 1] = message.params.modelId
+        return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'unknown model') }
+      end,
+    })
+
+    local options, err = run(function()
+      local opened = conn:new_session({ cwd = '/w' })
+
+      return conn:use_model(opened.id, 'haiku')
+    end)
+
+    eq(nil, options)
+    eq('could not use model haiku: unknown model', err)
+    eq({ 'haiku' }, models)
+  end)
 end)

@@ -161,6 +161,50 @@ describe('agent_ui.session.Workspace:', function()
     assert.is_truthy(table.concat(warned, '\n'):find('could not use model claude-sonnet-5-5', 1, true))
   end)
 
+  it('fails to start and closes the opened session when the requested model cannot be set', function()
+    local ws, spawned = workspace({
+      ['session/set_config_option'] = function(message)
+        return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'Invalid value for config option model') }
+      end,
+      ['session/set_model'] = function(message)
+        return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'unknown model') }
+      end,
+    })
+
+    local session, err = run(function()
+      return ws:new_session(claude, { key = 'h1', model = 'haiku' })
+    end)
+
+    eq(nil, session)
+    eq('could not use model haiku: unknown model', err)
+    eq(nil, ws.sessions.h1)
+    eq({ sessionId = 's1' }, spawned[1].fake:sent_method('session/close').params)
+    eq(nil, spawned[1].fake.closed)
+  end)
+
+  it('fails to start and closes the per-session process when the requested model cannot be set', function()
+    local opencode = agent.Agent('opencode', { command = 'opencode', args = { 'acp' }, per_session = true })
+    local ws, spawned = workspace({
+      ['session/set_config_option'] = function(message)
+        return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'Invalid value for config option model') }
+      end,
+      ['session/set_model'] = function(message)
+        return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'unknown model') }
+      end,
+    })
+
+    local session, err = run(function()
+      return ws:new_session(opencode, { key = 'h2', model = 'haiku' })
+    end)
+
+    eq(nil, session)
+    eq('could not use model haiku: unknown model', err)
+    eq(nil, ws.sessions.h2)
+    eq(nil, ws._connections['opencode:h2'])
+    eq(true, spawned[1].fake.closed)
+    eq({ sessionId = 's1' }, spawned[1].fake:sent_method('session/close').params)
+  end)
+
   it('starts a new process after the last one exited', function()
     local ws, spawned = workspace()
 
