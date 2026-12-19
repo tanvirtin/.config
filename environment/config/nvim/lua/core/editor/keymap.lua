@@ -57,6 +57,22 @@ function keymap.buffer_del(buffer, opts)
   return keymap
 end
 
+function keymap.sync_buffer(buffer, mode, keys, callback, desc, enabled)
+  local existing = {}
+  for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(buffer.bufnr, mode)) do
+    existing[mapping.lhsraw] = mapping
+  end
+
+  for _, key in ipairs(keys) do
+    local mapping = existing[vim.keycode(key)]
+    if enabled and not mapping then
+      vim.keymap.set(mode, key, callback, { buffer = buffer.bufnr, silent = true, desc = desc })
+    elseif not enabled and mapping and mapping.callback == callback then
+      vim.keymap.del(mode, key, { buffer = buffer.bufnr })
+    end
+  end
+end
+
 function keymap.define(keymaps)
   for commands, callback in pairs(keymaps) do
     if type(callback) == 'table' then

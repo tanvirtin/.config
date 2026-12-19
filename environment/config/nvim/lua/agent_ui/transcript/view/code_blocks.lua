@@ -51,19 +51,20 @@ function code_blocks.select(view, around)
 end
 
 local function window_showing(view)
-  local preferred = Window.find(view.source_win)
+  local preferred = Window.find(view.source.win)
 
-  if preferred and preferred:get_buffer().bufnr == view.source_buf then return preferred end
+  if preferred and preferred:get_buffer().bufnr == view.source.buf then return preferred end
 
   for _, window in ipairs(Window.list_tab()) do
-    if window:get_buffer().bufnr == view.source_buf then return window end
+    if window:get_buffer().bufnr == view.source.buf then return window end
   end
 end
 
 local function target(view)
-  if not (view.source_buf and Buffer.exists(view.source_buf)) then return nil end
+  if not Buffer.exists(view.source.buf) then return nil end
 
-  local buffer = Buffer(view.source_buf)
+  local buffer = Buffer(view.source.buf)
+  if buffer:get_option('buftype') ~= '' or buffer:get_option('filetype') == 'neo-tree' then return nil end
   local window = window_showing(view)
 
   if window then return buffer, window:get_cursor()[1], window end

@@ -6,7 +6,7 @@ return {
   ['lua/compact.lua'] = 'vim.fn.fnamemodify vim.fn.strcharpart vim.fn.strcharpart vim.fn.strchars vim.fn.strchars',
   ['lua/config/autocmds.lua'] = 'vim.api.nvim_create_augroup vim.api.nvim_create_autocmd vim.hl.hl_op',
   ['lua/config/diagnostics.lua'] = 'vim.fn.sign_define vim.fn.sign_define vim.fn.sign_define vim.fn.sign_define',
-  ['lua/config/keymaps.lua'] = 'vim.api.nvim_get_current_buf vim.api.nvim_get_current_buf vim.api.nvim_get_current_win vim.api.nvim_win_get_cursor vim.diagnostic.goto_next vim.diagnostic.goto_prev vim.diagnostic.open_float vim.diagnostic.setqflist vim.keymap.set vim.lsp.buf.hover vim.lsp.buf.rename vim.schedule',
+  ['lua/config/keymaps.lua'] = 'vim.api.nvim_get_current_buf vim.api.nvim_win_get_cursor vim.diagnostic.goto_next vim.diagnostic.goto_prev vim.diagnostic.open_float vim.diagnostic.setqflist vim.keymap.set vim.lsp.buf.hover vim.lsp.buf.rename vim.schedule',
   ['lua/config/lazy.lua'] = 'vim.fn.stdpath vim.fn.system vim.opt.rtp:prepend vim.uv.fs_stat',
   ['lua/config/options.lua'] = 'vim.cmd vim.cmd vim.g.mapleader vim.g.maplocalleader vim.o.ch vim.o.ls vim.opt',
   ['lua/features/Agent.lua'] = 'vim.api.nvim_buf_is_valid vim.api.nvim_buf_is_valid vim.api.nvim_buf_is_valid vim.api.nvim_buf_line_count vim.api.nvim_buf_set_lines vim.api.nvim_buf_set_lines vim.api.nvim_buf_set_name vim.api.nvim_create_buf vim.api.nvim_create_user_command vim.api.nvim_win_set_buf vim.api.nvim_win_set_cursor vim.bo[buf].bufhidden vim.bo[buf].buftype vim.bo[buf].filetype vim.bo[buf].swapfile vim.cmd vim.fn.input vim.fn.win_findbuf vim.g.agent_system vim.log.levels.ERROR vim.log.levels.ERROR vim.log.levels.WARN vim.schedule',

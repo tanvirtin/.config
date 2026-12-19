@@ -1,5 +1,6 @@
 local lazy = require('core.lazy')
 
+local context = lazy('agent_ui.context')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
 local composer = require('agent_ui.composer')
@@ -84,8 +85,7 @@ local function create(session, opts)
   local view = TranscriptView(session, {
     composer = composer,
     display = display,
-    source_win = opts.source_win,
-    source_buf = opts.source_buf,
+    source = opts.source,
   })
 
   views[view.bufnr] = view
@@ -106,16 +106,25 @@ local function create(session, opts)
   return view
 end
 
+function display.get_source()
+  local view = display.view()
+
+  if view and (view.source.items or Buffer.exists(view.source.buf)) then return view.source end
+
+  return context.get_source(Window.get_current())
+end
+
 function display.open(session, opts)
   opts = opts or {}
 
   local view = display.view_of(session)
 
-  if not view then
-    view = create(session, opts)
+  if not view then view = create(session, opts) end
+
+  if opts.source then
+    view.source = opts.source
   elseif opts.source_win then
-    view.source_win = opts.source_win
-    view.source_buf = opts.source_buf
+    view.source = { win = opts.source_win, buf = opts.source_buf }
   end
 
   if not opts.background then
@@ -133,8 +142,8 @@ end
 function display.select_session(session, source)
   local view = display.view_of(session)
 
-  if not view and source then
-    local buf = display.open(session, { background = true, source_win = source.win, source_buf = source.buf })
+  if source then
+    local buf = display.open(session, { background = true, source = source })
     view = display.view(buf)
   end
 
@@ -216,7 +225,7 @@ function display.reveal(session, origin, source)
     window:reset_options({ 'winfixheight', 'signcolumn', 'winbar' })
   end
 
-  display.open(session, { source_win = source.win, source_buf = source.buf })
+  display.open(session, { source = source })
 
   return Window.get_current().win_id
 end

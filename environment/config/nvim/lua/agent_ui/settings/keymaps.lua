@@ -72,5 +72,6 @@ return Config({
     newer = '<C-n>',
     history = '<C-f>',
     retarget = '<C-t>',
+    context = '<C-g>',
   },
 })

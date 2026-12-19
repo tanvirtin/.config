@@ -9,8 +9,6 @@ local context = lazy('agent_ui.context')
 local object = lazy('core.utils.object')
 local notice = lazy('agent_ui.ui.notice')
 local status = lazy('agent_ui.ui.status')
-local Buffer = lazy('core.editor.Buffer')
-local Window = lazy('core.editor.Window')
 local composer = lazy('agent_ui.composer')
 local compose = lazy('agent_ui.ui.compose')
 local display = lazy('agent_ui.ui.display')
@@ -35,23 +33,13 @@ local function current_view()
   return view
 end
 
-local function source()
-  local view = transcript.view()
-
-  if view and Buffer.exists(view.source_buf) then return { win = view.source_win, buf = view.source_buf } end
-
-  local window = Window.get_current()
-
-  return { win = window.win_id, buf = window:get_buffer().bufnr }
-end
-
 function actions.ask(prompt, opts)
   opts = opts or {}
 
   local view = current_view()
-  local from = source()
+  local from = display.get_source()
 
-  local where = context.capture_buffer(from.buf, opts.range)
+  local where = context.capture_source(from, opts.range)
 
   local task = async.run(function()
     local session, err = view and view.session, nil
@@ -62,7 +50,7 @@ function actions.ask(prompt, opts)
     if err then return nil, err end
 
     tools.set_focus(from.win, from.buf)
-    transcript.open(session, { source_win = from.win, source_buf = from.buf })
+    transcript.open(session, { source = from })
 
     local sent, send_err = client.send(session, prompt, where)
 
@@ -81,13 +69,13 @@ function actions.ask(prompt, opts)
 end
 
 local function start(agent_name)
-  local from = source()
+  local from = display.get_source()
   local task = async.run(function()
     local session, err = async.await(client.start({ agent = agent_name }))
 
     if err then return nil, err end
 
-    transcript.open(session, { source_win = from.win, source_buf = from.buf })
+    transcript.open(session, { source = from })
 
     return session
   end)
@@ -196,8 +184,14 @@ function actions.new(opts)
   return start(opts.agent)
 end
 
-function actions.compose()
-  return compose.open(source())
+function actions.compose(opts)
+  local source = display.get_source()
+  if opts and opts.picker then
+    opts.picker:close()
+    local origin = display.get_source()
+    source.win, source.buf = origin.win, origin.buf
+  end
+  return compose.open(source)
 end
 
 function actions.retarget(view)

@@ -217,6 +217,7 @@ function composer.retarget(view, session)
     display = display,
     insert = true,
     source = source,
+    items = view.items,
     inline = inline,
     from = ComposerView.has_text(lines) and view.session.key or nil,
   })
@@ -258,7 +259,7 @@ function composer.open(session, opts)
 
     if placed and existing.destination:answers() == opts.answer then
       last = session.key
-      if opts.source then existing.source = opts.source end
+      if opts.source then existing:set_source(opts.source, opts.items) end
       if opts.from then existing.moved_from = opts.from end
       existing:focus(opts.insert)
 
@@ -281,9 +282,7 @@ function composer.open(session, opts)
 
   views[session.key] = view
   last = session.key
-  view:mount(opts.insert)
-
-  if opts.source then view.source = opts.source end
+  view:mount(opts.insert, opts.source, opts.items)
   if opts.from then view.moved_from = opts.from end
 
   return view.element

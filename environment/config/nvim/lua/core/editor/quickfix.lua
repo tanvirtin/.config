@@ -21,6 +21,21 @@ function quickfix.set(items, opts)
   return #entries
 end
 
+function quickfix.get_entry(win, row)
+  local info = vim.fn.getwininfo(win)[1]
+  local opts = { idx = row, items = 1 }
+  local list = info.loclist == 1 and vim.fn.getloclist(win, opts) or vim.fn.getqflist(opts)
+  local entry = list.items[1]
+  if not entry then return end
+
+  return {
+    path = entry.bufnr > 0 and vim.api.nvim_buf_get_name(entry.bufnr) or '',
+    line = entry.lnum,
+    col = entry.col,
+    text = entry.text,
+  }
+end
+
 function quickfix.get()
   local list = vim.fn.getqflist({ title = 1, items = 1 })
   local items = {}

@@ -20,6 +20,12 @@ vgit.NUMBER_HL = { remove = 'GitSignsDelete', add = 'GitSignsAdd' }
 
 vgit.BACKGROUND_HL = { remove = 'GitSignsDeleteLn', add = 'GitSignsAddLn' }
 
+function vgit.get_hunks(buf)
+  local store = package.loaded['vgit.git.git_buffer_store']
+  local tracked = store and store.current(buf)
+  return tracked and tracked:get_hunks() or {}
+end
+
 function vgit.preference()
   local ok, preference = pcall(function()
     return scene:get('diff_preference')

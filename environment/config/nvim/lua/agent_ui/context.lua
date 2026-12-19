@@ -1,23 +1,21 @@
 local lazy = require('core.lazy')
 
+local text = lazy('core.text')
 local fs = lazy('core.system.fs')
 local str = lazy('core.utils.str')
 local list = lazy('core.utils.list')
+local object = lazy('core.utils.object')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
+local file = lazy('agent_ui.context.file')
 local buffers = lazy('core.editor.buffers')
 local content = lazy('agent_ui.types.content')
+local providers = lazy('agent_ui.context.providers')
 
 local context = {}
 
 context.TAG = 'editor-context'
 context.INSTRUCTIONS = 'agent-instructions'
-
-local function display_path(buffer)
-  local name = buffer:get_name()
-
-  return name ~= '' and fs.display(name) or '[No Name]'
-end
 
 function context.selection(buffer, range)
   local name = buffer:get_name()
@@ -33,13 +31,6 @@ function context.selection(buffer, range)
   })
 end
 
-local function blank(buffer)
-  return buffer:get_name() == ''
-    and not buffer:is_modified()
-    and buffer:get_line_count() <= 1
-    and buffer:get_lines(0, 1)[1] == ''
-end
-
 local function tagged(text)
   return string.format('<%s>%s</%s>', context.TAG, text, context.TAG)
 end
@@ -47,20 +38,7 @@ end
 local function describe(buffer, line, col, range, notes)
   local extra = notes and #notes > 0 and (' ' .. table.concat(notes, ' ')) or ''
 
-  if not range and blank(buffer) then
-    return content.context({ where = tagged('The user has no file open.' .. extra) })
-  end
-
-  local parts = {
-    string.format(
-      'The user is in %s (bufnr %d%s), line %d, col %d.',
-      display_path(buffer),
-      buffer.bufnr,
-      buffer:is_modified() and ', unsaved changes' or '',
-      line,
-      col + 1
-    ),
-  }
+  local parts = { file.describe(buffer, line, col, range) }
 
   if range then parts[#parts + 1] = string.format('They selected lines %d-%d.', range[1], range[2]) end
 
@@ -312,6 +290,49 @@ function context.capture_buffer(buf, range, notes)
   local mark = buffer:get_mark('"')
 
   return describe(buffer, mark[1] > 0 and mark[1] or 1, mark[2], range, notes)
+end
+
+function context.get_source(window)
+  return { win = window.win_id, buf = window:get_buffer().bufnr, items = providers.capture(window) }
+end
+
+function context.get_items(source)
+  if source.items then return object.deep_copy(source.items) end
+  if not Buffer.exists(source.buf) then return {} end
+
+  local window = Window.find(source.win)
+  if window and window:get_buffer().bufnr == source.buf then return providers.capture(window) end
+
+  local buffer = Buffer(source.buf)
+  local mark = buffer:get_mark('"')
+  local name = buffer:get_name()
+  return {
+    {
+      label = '@' .. (name ~= '' and fs.basename(name) or 'buffer ' .. source.buf),
+      text = file.describe(buffer, math.max(1, mark[1]), mark[2]),
+    },
+  }
+end
+
+function context.capture_source(source, range, notes, items)
+  if not range and (items or source.items) then
+    local parts = {}
+    for _, item in ipairs(items or source.items) do
+      if not item.disabled then
+        parts[#parts + 1] = text.clip_bytes(item.text, 4096):gsub('<', '\\u003c'):gsub('>', '\\u003e')
+      end
+    end
+    if #parts == 0 then return nil end
+    list.extend(parts, notes or {})
+    return content.context({ where = tagged(table.concat(parts, ' ')) })
+  end
+
+  if not Buffer.exists(source.buf) then return nil end
+
+  local window = Window.find(source.win)
+  if window and window:get_buffer().bufnr == source.buf then return context.capture(source.win, range, notes) end
+
+  return context.capture_buffer(source.buf, range, notes)
 end
 
 function context.attach(captured, attachment)

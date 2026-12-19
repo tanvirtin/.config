@@ -240,6 +240,16 @@ function Picker:hints()
   return hints
 end
 
+function Picker:has_window(win)
+  if not self._search or not self._search:is_mounted() then return false end
+
+  for _, element in pairs(self._search.elements) do
+    if element:get_window().win_id == win then return true end
+  end
+
+  return false
+end
+
 function Picker:selected()
   local selected = self._search and self._search:get_selected_item()
 

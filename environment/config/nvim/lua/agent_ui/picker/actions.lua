@@ -4,8 +4,6 @@ local Timer = lazy('core.Timer')
 local async = lazy('agent_ui.async')
 local client = lazy('agent_ui.client')
 local notice = lazy('agent_ui.ui.notice')
-local Buffer = lazy('core.editor.Buffer')
-local Window = lazy('core.editor.Window')
 local display = lazy('agent_ui.ui.display')
 local confirm = lazy('agent_ui.settings.sessions')
 local transcript = lazy('agent_ui.transcript.view')
@@ -15,17 +13,7 @@ local StoredSession = require('agent_ui.picker.StoredSession')
 local actions = {}
 
 local function open_here(session)
-  local view = display.view()
-  local window = Window.get_current()
-  local source_win, source_buf
-
-  if view and Buffer.exists(view.source_buf) then
-    source_win, source_buf = view.source_win, view.source_buf
-  else
-    source_win, source_buf = window.win_id, window:get_buffer().bufnr
-  end
-
-  transcript.open(session, { source_win = source_win, source_buf = source_buf })
+  transcript.open(session, { source = display.get_source() })
 end
 
 function actions:_load_stored()

@@ -87,6 +87,46 @@ describe('agent_ui.composer:', function()
     end
   end)
 
+  it('sends the original Neo-tree selection to ACP even after the cursor moves', function()
+    local previous = package.loaded['neo-tree.sources.manager']
+    local node = { type = 'file', path = '/w/my file.lua' }
+    local host = vim.api.nvim_get_current_win()
+
+    vim.api.nvim_win_set_buf(host, code)
+    vim.bo[code].filetype = 'neo-tree'
+    package.loaded['neo-tree.sources.manager'] = {
+      get_state_for_window = function(win)
+        if win == host then
+          return { tree = {
+            get_node = function()
+              return node
+            end,
+          } }
+        end
+      end,
+    }
+    local ok, err = pcall(actions.compose)
+    package.loaded['neo-tree.sources.manager'] = previous
+    assert(ok, err)
+    assert.is_truthy(composer.view(session):winbar():find('UiChip# @my file.lua', 1, true))
+    node.path = '/w/wrong.lua'
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'explain this file' })
+    composer.view(session):send()
+    vim.wait(1000, function()
+      return #prompts(fake) == 1
+    end)
+
+    local blocks = fake:sent_method('session/prompt').params.prompt
+    local where = blocks[#blocks - 1].text
+
+    assert.is_truthy(where:find('<editor-context>', 1, true))
+    assert.is_truthy(where:find('/w/my file.lua', 1, true))
+    assert.is_nil(where:find('wrong.lua', 1, true))
+    eq('explain this file', blocks[#blocks].text)
+    display.open(session)
+    eq(where, require('agent_ui.context').capture_source(display.get_source()).where)
+  end)
+
   it('starts the default session behind the file and keeps the selection', function()
     vim.api.nvim_win_set_buf(0, code)
     transcript.forget(session)
@@ -951,6 +991,36 @@ describe('agent_ui.composer:', function()
     assert.is_truthy(blocks[1].text:find('(bufnr ' .. code .. ')', 1, true))
   end)
 
+  it('removes just the selected chip from the actual outgoing prompt', function()
+    local surfaces = require('surfaces')
+    local pick, menu = surfaces.pick
+    local source = {
+      buf = code,
+      items = {
+        { label = '@first', text = 'keep this' },
+        { label = '@second', text = 'omit this' },
+      },
+    }
+    open_composer(session, { source = source })
+    surfaces.pick = function(opts)
+      menu = opts
+    end
+    press('<C-g>')
+    surfaces.pick = pick
+    menu.on_select(menu.items[2])
+    local view = composer.view(session)
+    assert.is_nil(view:winbar():find('@second', 1, true))
+    assert.is_nil(source.items[2].disabled)
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'go' })
+    view:send()
+    vim.wait(1000, function()
+      return #prompts(fake) == 1
+    end)
+    local blocks = fake:sent_method('session/prompt').params.prompt
+    assert.is_truthy(blocks[#blocks - 1].text:find('keep this', 1, true))
+    assert.is_nil(vim.inspect(blocks):find('omit this', 1, true))
+  end)
+
   it('keeps a draft when closed with q, and an empty send just closes', function()
     open_composer(session)
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'half a thought' })
@@ -993,8 +1063,10 @@ describe('agent_ui.composer:', function()
       open_composer(session, { source = { win = first_win, buf = code } })
       vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'mine' })
 
+      composer.view(session).items[1].disabled = true
       composer.retarget(composer.view(session), other)
 
+      eq(true, composer.view(other).items[1].disabled)
       eq(false, composer.is_open(session))
       eq({ 'theirs', '', 'mine' }, input(other))
       eq(code, composer.view(other).source.buf)
@@ -1041,7 +1113,8 @@ describe('agent_ui.composer:', function()
       actions.compose()
 
       eq(true, composer.is_open(session))
-      eq({ win = here, buf = code }, composer.view(session).source)
+      eq(here, composer.view(session).source.win)
+      eq(code, composer.view(session).source.buf)
       assert.is_truthy(require('agent_ui.ui.status').current_text():find(session.key, 1, true))
     end)
 
@@ -1077,6 +1150,16 @@ describe('agent_ui.composer:', function()
       after_each(function()
         require('agent_ui.presence').clear_all()
         vim.o.columns = columns
+      end)
+
+      it('shows the source file in the inline header without changing the draft', function()
+        open_composer(session, { inline = { win = host, line = 15 }, source = { win = host, buf = code } })
+        local header = inline_marks()[1][4].virt_lines[1]
+        assert.is_truthy(vim.iter(header):any(function(chunk)
+          return vim.deep_equal(chunk[2], { Lens.BAND, 'UiChip' })
+            and chunk[1]:find('@inline_' .. code .. '.lua', 1, true)
+        end))
+        eq({ '' }, input(session))
       end)
 
       it('opens a float over reserved room above the cursor line, and gives the room back on close', function()
@@ -1401,7 +1484,8 @@ describe('agent_ui.composer:', function()
 
         assert.is_truthy(view.place)
         eq(15, view.place:current())
-        eq({ win = host, buf = code }, view.source)
+        eq(host, view.source.win)
+        eq(code, view.source.buf)
         assert.is_truthy(table.concat(input(session), '\n'):find('@' .. path .. ':15-17', 1, true))
         eq(1, #inline_marks())
       end)

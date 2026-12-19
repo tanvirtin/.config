@@ -16,10 +16,8 @@ map('n', '<CR>', function()
 
   vim.schedule(function()
     if presence.find_at_cursor() == session then
-      require('agent_ui.ui.display').open(session, {
-        source_win = vim.api.nvim_get_current_win(),
-        source_buf = vim.api.nvim_get_current_buf(),
-      })
+      local display = require('agent_ui.ui.display')
+      display.open(session, { source = display.get_source() })
     end
   end)
 
@@ -63,7 +61,20 @@ map('n', '<C-s>', '<Cmd>cn<CR>', { desc = 'Next quickfix entry' })
 
 local function pick(title, source, source_opts)
   return function()
-    require('surfaces').pick({ title = title, source = source, source_opts = source_opts and source_opts() })
+    require('surfaces').pick({
+      title = title,
+      source = source,
+      source_opts = source_opts and source_opts(),
+      actions = {
+        {
+          key = '<leader>a',
+          desc = 'Compose about this result',
+          run = function(item, picker)
+            if item then require('agent_ui').compose({ picker = picker }) end
+          end,
+        },
+      },
+    })
   end
 end
 
@@ -167,8 +178,4 @@ map('n', '<leader>w', function()
   require('agent_ui').waiting()
 end, { desc = 'Go to the waiting request' })
 
-for _, key in ipairs({ '<leader>a', '<leader>i' }) do
-  map({ 'n', 'v', 't' }, key, function()
-    require('agent_ui').compose()
-  end, { desc = 'Compose a prompt, with the selection attached' })
-end
+require('config.composer').setup()

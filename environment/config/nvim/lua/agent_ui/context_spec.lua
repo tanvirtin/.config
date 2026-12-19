@@ -9,6 +9,40 @@ describe('agent_ui.context:', function()
     vim.api.nvim_win_set_cursor(0, { 2, 1 })
   end)
 
+  it('uses the source window cursor when two windows show the same file', function()
+    local source = { win = vim.api.nvim_get_current_win(), buf = vim.api.nvim_get_current_buf() }
+    vim.cmd('vsplit')
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    local where = context.capture_source(source).where
+    vim.cmd('close')
+
+    assert.is_truthy(where:find('line 2, col 2', 1, true))
+  end)
+
+  it('keeps the selected Snacks directory after its picker disappears', function()
+    local previous = package.loaded.snacks
+    local win = vim.api.nvim_get_current_win()
+    local picker = {
+      list = { win = { win = win } },
+      current = function()
+        return { dir = true, file = '/w/src' }
+      end,
+    }
+
+    vim.bo.filetype = 'snacks_picker_list'
+    package.loaded.snacks = { picker = {
+      get = function()
+        return { picker }
+      end,
+    } }
+    local source = context.get_source(require('core.editor.Window').get_current())
+    package.loaded.snacks = previous
+
+    source.buf = nil
+    local where = context.capture_source(source, nil, { 'A note.' }).where
+    assert.is_truthy(where:find('directory "/w/src" in Snacks Explorer. A note.', 1, true))
+  end)
+
   it('says where the user is, in an editor-context tag', function()
     local text = context.capture(vim.api.nvim_get_current_win()).where
 

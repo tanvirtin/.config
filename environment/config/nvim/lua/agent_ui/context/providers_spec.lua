@@ -1,0 +1,118 @@
+local Window = require('core.editor.Window')
+local context = require('agent_ui.context')
+local providers = require('agent_ui.context.providers')
+
+local eq = assert.are.same
+
+describe('composer context providers', function()
+  before_each(function()
+    vim.cmd('enew!')
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'one', 'two', 'three' })
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  end)
+
+  it('snapshots cursor diagnostics with the offending line', function()
+    local ns = vim.api.nvim_create_namespace('context.test')
+    vim.diagnostic.set(ns, 0, {
+      { lnum = 0, col = 0, message = 'unrelated' },
+      { lnum = 1, col = 0, message = 'broken' },
+    })
+    local source = context.get_source(Window.get_current())
+    vim.diagnostic.reset(ns)
+    vim.api.nvim_win_set_cursor(0, { 3, 0 })
+    local where = context.capture_source(source).where
+    assert.is_truthy(where:find('line 2, col 1', 1, true))
+    assert.is_truthy(where:find('two\nbroken', 1, true))
+    assert.is_nil(where:find('unrelated', 1, true))
+  end)
+
+  it('keeps terminal output opt-in and never includes the launch command', function()
+    local buf = vim.api.nvim_get_current_buf()
+    local channel = vim.api.nvim_open_term(buf, {})
+    vim.api.nvim_chan_send(channel, 'private output')
+    vim.wait(500, function()
+      return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false)):find('private output')
+    end)
+    local source = context.get_source(Window.get_current())
+    local items = context.get_items(source)
+    vim.api.nvim_buf_delete(buf, { force = true })
+    eq('@terminal', items[1].label)
+    assert.is_nil(context.capture_source(source).where:find('private output', 1, true))
+    items[2].disabled = false
+    assert.is_truthy(context.capture_source(source, nil, nil, items).where:find('private output', 1, true))
+    items[1].disabled, items[2].disabled = true, true
+    assert.is_nil(context.capture_source(source, nil, nil, items))
+  end)
+
+  it('selects the quickfix row under the cursor', function()
+    vim.fn.setqflist({
+      { bufnr = vim.api.nvim_get_current_buf(), lnum = 1, text = 'first' },
+      { bufnr = vim.api.nvim_get_current_buf(), lnum = 3, text = 'second' },
+    })
+    vim.cmd('copen')
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    local source = context.get_source(Window.get_current())
+    vim.cmd('cclose')
+    assert.is_truthy(source.items[1].text:find('second', 1, true))
+  end)
+
+  it('limits the diff excerpt to the selected hunk', function()
+    vim.bo.filetype = 'diff'
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { '@@ first', '+chosen', '@@ next', '+other' })
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    local items = providers.capture(Window.get_current())
+    eq('Diff hunk:\n@@ first\n+chosen', items[2].text)
+  end)
+
+  it('uses the selected Telescope path and row', function()
+    local previous = package.loaded['telescope.actions.state']
+    package.loaded['telescope.actions.state'] = {
+      get_selected_entry = function()
+        return { filename = '/w/example.lua', lnum = 12 }
+      end,
+    }
+    vim.bo.filetype = 'TelescopePrompt'
+    local items = providers.capture(Window.get_current())
+    package.loaded['telescope.actions.state'] = previous
+    eq('@example.lua', items[1].label)
+    assert.is_truthy(items[1].text:find('/w/example.lua:12', 1, true))
+  end)
+
+  it('captures only the transcript block at the cursor', function()
+    local view = {
+      document = {
+        block_at = function(_, row)
+          if row == 1 then return { start = 1, lines = { 'selected message' } } end
+        end,
+      },
+    }
+    local item = require('agent_ui.context.transcript').capture(Window.get_current(), view)
+    eq('@message', item.label)
+    assert.is_truthy(item.text:find('selected message', 1, true))
+  end)
+
+  it('uses a tracked VGit hunk only on the cursor line', function()
+    local previous = package.loaded['vgit.git.git_buffer_store']
+    package.loaded['vgit.git.git_buffer_store'] = {
+      current = function()
+        return {
+          get_hunks = function()
+            return { { top = 2, bot = 2, diff = { '-old', '+new' } } }
+          end,
+        }
+      end,
+    }
+    local items = providers.capture(Window.get_current())
+    package.loaded['vgit.git.git_buffer_store'] = previous
+    assert.is_truthy(items[2].text:find('-old\n+new', 1, true))
+  end)
+
+  it('falls back to metadata without copying arbitrary plugin text', function()
+    vim.bo.buftype = 'nofile'
+    vim.bo.filetype = 'unknown_plugin'
+    local source = context.get_source(Window.get_current())
+    local where = context.capture_source(source).where
+    assert.is_truthy(where:find('unknown_plugin', 1, true))
+    assert.is_nil(where:find('two', 1, true))
+  end)
+end)

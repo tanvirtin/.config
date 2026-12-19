@@ -19,6 +19,7 @@ local Window = lazy('core.editor.Window')
 local keymap = lazy('core.editor.keymap')
 local settings = lazy('agent_ui.settings')
 local Element = lazy('ui.elements.Element')
+local chips = lazy('agent_ui.composer.chips')
 local Renderer = lazy('ui.markdown.Renderer')
 local theme = lazy('agent_ui.transcript.theme')
 local session_types = lazy('agent_ui.types.session')
@@ -27,7 +28,6 @@ local PromptHistory = lazy('agent_ui.composer.PromptHistory')
 local Animator = lazy('agent_ui.transcript.effects.Animator')
 local AnswerDestination = lazy('agent_ui.composer.AnswerDestination')
 local PromptDestination = lazy('agent_ui.composer.PromptDestination')
-
 local ComposerView = Object:extend()
 
 ComposerView.NAME = 'agent://composer'
@@ -165,6 +165,10 @@ function ComposerView:winbar()
     end
   end
 
+  for _, chip in ipairs(chips.render(self.items)) do
+    parts[#parts + 1] = '%#UiChip#' .. chip[1]:gsub('%%', '%%%%') .. '%* '
+  end
+
   if #session.queue > 0 then
     parts[#parts + 1] = string.format('%%#UiMuted#%s%d queued ', theme.QUEUE_ICON[1], #session.queue)
   end
@@ -233,6 +237,8 @@ function ComposerView:chrome()
 
   if mode then title[#title + 1] = { theme.MODE_FORMAT:format(mode.name or mode.id) .. ' ', 'UiAccent' } end
 
+  list.extend(title, chips.render(self.items))
+
   if #session.queue > 0 then
     footer[#footer + 1] = { string.format('%s%d queued ', theme.QUEUE_ICON[1], #session.queue), 'UiMuted' }
   end
@@ -262,6 +268,12 @@ function ComposerView:_header()
   return self
 end
 
+function ComposerView:set_source(source, items)
+  self.source = source
+  self.items = self.destination:answers() and {} or items or context.get_items(source)
+  if self.element then self:_header() end
+end
+
 function ComposerView:hints()
   local session = self.session
   local keys = settings.keymaps:get('composer')
@@ -279,6 +291,7 @@ function ComposerView:hints()
 
   self.destination:hints(key, { keys = keys, send = send, inserting = inserting })
 
+  if self.items and #self.items > 0 then key(keys.context, 'context') end
   key(keys.slash, 'commands')
   if self.destination:history_hint() then key(keys.history, 'history') end
   if session:mode() then key(keys.cycle_mode, 'mode') end
@@ -522,6 +535,7 @@ function ComposerView:_outgoing()
     session = self.session,
     lines = self:lines(),
     source = self.source,
+    items = self.items,
     origin = self.origin,
     from = self.moved_from,
   }
@@ -696,6 +710,15 @@ function ComposerView:_bind(keys)
   end, 'Send, or queue while the agent works')
 
   for _, mode in ipairs({ 'n', 'i' }) do
+    element:set_keymap(mode, keys.context, function()
+      if #self.items == 0 then return end
+      Window.stop_insert()
+      chips.open(self.items, function()
+        if not self:is_open() then return end
+        self:_header()
+        self:focus(true)
+      end)
+    end, 'Include or remove prompt context')
     element:set_keymap(mode, keys.steer, function()
       Window.stop_insert()
       self:send({ steer = true })
@@ -804,7 +827,7 @@ function ComposerView:_listen()
   return self
 end
 
-function ComposerView:mount(insert)
+function ComposerView:mount(insert, source, items)
   local session = self.session
   local place = self.place
   local view = not place and self.display and self.display.view_of(session) or nil
@@ -853,7 +876,7 @@ function ComposerView:mount(insert)
 
   self.anchor = anchor
   self.origin = place and place.window.win_id or Window.get_current().win_id
-  self.source = { win = view and view.source_win, buf = view and view.source_buf }
+  self:set_source(source or (view and view.source) or {}, items)
   self.element = element
 
   if view then view:watch() end

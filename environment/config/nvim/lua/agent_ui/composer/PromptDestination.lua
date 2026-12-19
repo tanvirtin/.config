@@ -63,7 +63,7 @@ function PromptDestination:submit(text, message, opts)
   if session.state == 'closed' then return false, 'this session has ended; your text is kept' end
 
   local notes = scene.notes(session, { win = source.win, from = message.from })
-  local where = Buffer.exists(source.buf) and context.capture_buffer(source.buf, nil, notes) or nil
+  local where = context.capture_source(source, nil, notes, message.items)
 
   local problems
   where, problems =
@@ -78,7 +78,7 @@ function PromptDestination:submit(text, message, opts)
   store:clear(session.key)
   store:remember(text)
 
-  if source.buf then tools.set_focus(source.win, source.buf) end
+  if Buffer.exists(source.buf) then tools.set_focus(source.win, source.buf) end
 
   if sent.task then
     async.detach(function()
