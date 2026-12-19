@@ -1,4 +1,7 @@
 local Object = require('core.Object')
+local str = require('core.utils.str')
+local object = require('core.utils.object')
+local json = require('core.utils.json')
 local render = require('agent.messages.render')
 local tokens = require('agent.tokens')
 
@@ -30,7 +33,7 @@ function ChatCompletions:constructor(options)
 end
 
 function ChatCompletions:_format_text(value)
-  if value == nil or value == vim.NIL then return '' end
+  if value == nil or value == json.null then return '' end
 
   if type(value) == 'string' then return value end
 
@@ -45,7 +48,7 @@ function ChatCompletions:_extract_image(block)
   if content.kind == 'binary' and content.data ~= nil and content.media_type ~= nil then
     return {
       type = 'image_url',
-      image_url = { url = 'data:' .. content.media_type .. ';base64,' .. vim.base64.encode(content.data) },
+      image_url = { url = 'data:' .. content.media_type .. ';base64,' .. str.encode_base64(content.data) },
     }
   end
 
@@ -163,7 +166,7 @@ function ChatCompletions:build_body(history, options)
   if body.stream and self.include_usage then body.stream_options = { include_usage = true } end
 
   if options.tools and #options.tools > 0 then
-    body.tools = vim.tbl_map(function(tool)
+    body.tools = object.map(function(tool)
       return { type = 'function', ['function'] = tool }
     end, options.tools)
   end
@@ -176,7 +179,7 @@ function ChatCompletions:build_body(history, options)
 end
 
 function ChatCompletions:decode_event(payload)
-  local ok, event = pcall(vim.json.decode, payload)
+  local ok, event = pcall(json.decode, payload)
 
   if not ok or type(event) ~= 'table' then return nil end
 

@@ -1,4 +1,5 @@
 local errors = require('agent.errors')
+local list = require('core.utils.list')
 local types = require('agent.schema.types')
 local Model = require('agent.models.Model')
 local attempt = require('agent.messages.attempt')
@@ -38,7 +39,7 @@ function FallbackModel:request(history, settings, options)
     local ok, response = pcall(model.request, model, history, settings, options)
 
     if ok then
-      if #failures > 0 then response.failed_attempts = vim.list_extend(failures, response.failed_attempts or {}) end
+      if #failures > 0 then response.failed_attempts = list.extend(failures, response.failed_attempts or {}) end
 
       return response
     end
@@ -51,7 +52,7 @@ function FallbackModel:request(history, settings, options)
       error(response, 0)
     end
 
-    vim.list_extend(failures, response.failed_attempts or {})
+    list.extend(failures, response.failed_attempts or {})
     failures[#failures + 1] = self:_build_failed_attempt(model, response)
   end
 

@@ -1,6 +1,6 @@
 local lazy = require('core.lazy')
 
-local utils = lazy('core.utils')
+local object = require('core.utils.object')
 local Element = lazy('ui.elements.Element')
 local Component = lazy('ui.Component')
 local LayoutSpec = lazy('ui.layout.LayoutSpec')
@@ -39,9 +39,9 @@ end
 
 function ElementComponent:_create_element()
   local props = self.props
-  local buf_options = utils.object.extend(DEFAULT_BUF_OPTIONS, self:get_buf_options() or {})
+  local buf_options = object.extend(DEFAULT_BUF_OPTIONS, self:get_buf_options() or {})
 
-  if props.buf_options then buf_options = utils.object.extend(buf_options, props.buf_options) end
+  if props.buf_options then buf_options = object.extend(buf_options, props.buf_options) end
   if props.filetype then buf_options.filetype = props.filetype end
 
   local config = { buf_options = buf_options }
@@ -49,11 +49,11 @@ function ElementComponent:_create_element()
   local win_plot = self:get_win_plot()
 
   if win_options or props.win_options then
-    config.win_options = utils.object.extend(win_options or {}, props.win_options or {})
+    config.win_options = object.extend(win_options or {}, props.win_options or {})
   end
 
-  if win_plot then config.win_plot = utils.object.clone(win_plot) end
-  if props.win_plot then config.win_plot = utils.object.extend(config.win_plot or {}, props.win_plot) end
+  if win_plot then config.win_plot = object.clone(win_plot) end
+  if props.win_plot then config.win_plot = object.extend(config.win_plot or {}, props.win_plot) end
   if props.plot then config.plot = props.plot end
 
   return Element(config)

@@ -1,3 +1,6 @@
+local json = require('core.utils.json')
+local core_str = require('core.utils.str')
+
 local wire = {}
 
 wire.CLIENT_META = { terminal_output = true, terminal_output_delta = true }
@@ -7,13 +10,13 @@ local function str(value)
 end
 
 local function null(value)
-  return value == vim.NIL
+  return value == json.null
 end
 
 local function decode(data)
   if type(data) ~= 'string' then return nil end
 
-  local ok, bytes = pcall(vim.base64.decode, data)
+  local ok, bytes = pcall(core_str.decode_base64, data)
 
   return ok and bytes or nil
 end

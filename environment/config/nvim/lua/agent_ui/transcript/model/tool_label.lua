@@ -1,5 +1,7 @@
 local text = require('core.text')
 local compact = require('compact')
+local str = require('core.utils.str')
+local json = require('core.utils.json')
 local settings = require('agent_ui.settings.transcript')
 
 local tool_label = {}
@@ -55,7 +57,7 @@ tool_label.CATEGORY_NAMES = {
 }
 
 local function title_name(state, argument)
-  local title = state.title and vim.trim(state.title)
+  local title = state.title and str.trim(state.title)
 
   if not title or title == '' then return nil end
   if argument and argument:sub(1, #title) == title then return nil end
@@ -69,7 +71,7 @@ function tool_label.label(state, id, dir)
   for _, key in ipairs(ARGUMENT_KEYS) do
     local value = state.input[key]
 
-    if value ~= nil and value ~= vim.NIL and value ~= '' then
+    if value ~= nil and value ~= json.null and value ~= '' then
       argument = argument_text(key, value, dir)
       break
     end
@@ -86,7 +88,7 @@ function tool_label.label(state, id, dir)
   if server then name = server:gsub('_h%d+$', '') .. ':' .. tool end
 
   if not argument and state.title and state.title:find('%s') then
-    argument = state.title:gsub('^' .. vim.pesc(raw) .. '%s*', '')
+    argument = state.title:gsub('^' .. str.escape_pattern(raw) .. '%s*', '')
   end
 
   if not argument and not state.name and not state.title then argument = id end

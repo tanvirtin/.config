@@ -1,5 +1,6 @@
 local lazy = require('core.lazy')
 
+local object = lazy('core.utils.object')
 local LayoutSpec = lazy('ui.layout.LayoutSpec')
 local LayoutBounds = lazy('ui.layout.LayoutBounds')
 
@@ -21,7 +22,7 @@ function LayoutCalculator.apply_mode_wrapping(spec, context)
   if context:is_lens_mode() then
     if spec.type and spec.width == nil then
       local dims = context:get_dimensions()
-      spec = vim.tbl_extend('force', spec, {
+      spec = object.extend(spec, {
         width = dims.width,
         height = dims.height,
       })

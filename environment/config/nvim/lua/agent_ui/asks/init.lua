@@ -2,6 +2,7 @@ local lazy = require('core.lazy')
 
 local Timer = lazy('core.Timer')
 local client = lazy('agent_ui.client')
+local object = lazy('core.utils.object')
 local NOTICE = require('agent_ui.types.events').NOTICE
 
 local asks = {}
@@ -11,7 +12,7 @@ asks.KEYS = { '1', '2', '3', '4', '5', '6', '7', '8', '9' }
 local open = setmetatable({}, { __mode = 'k' })
 
 function asks.asks_of(session)
-  return vim.tbl_filter(function(prompt)
+  return object.filter(function(prompt)
     return prompt:is_open()
   end, open[session] or {})
 end

@@ -7,9 +7,12 @@ local motion = lazy('ui.motion')
 local surfaces = lazy('surfaces')
 local asks = lazy('agent_ui.asks')
 local Object = lazy('core.Object')
+local str = lazy('core.utils.str')
 local core_text = lazy('core.text')
+local list = lazy('core.utils.list')
 local layer = lazy('ui.design.layer')
 local context = lazy('agent_ui.context')
+local object = lazy('core.utils.object')
 local notice = lazy('agent_ui.ui.notice')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
@@ -50,7 +53,7 @@ local function visible_width(value)
 end
 
 function ComposerView.has_text(lines)
-  return vim.trim(table.concat(lines, '\n')) ~= ''
+  return str.trim(table.concat(lines, '\n')) ~= ''
 end
 
 function ComposerView.warn(message)
@@ -69,7 +72,7 @@ function ComposerView.anchor_for(view)
   local tab = Window.current_tab()
   local candidates = { Window.get_current() }
 
-  vim.list_extend(candidates, view:windows())
+  list.extend(candidates, view:windows())
 
   for _, window in ipairs(candidates) do
     if
@@ -244,7 +247,7 @@ function ComposerView:chrome()
     footer[#footer + 1] = { theme.WAITING_ICON[1] .. 'answer in the transcript ', 'UiWarn' }
   end
 
-  vim.list_extend(footer, self:hints())
+  list.extend(footer, self:hints())
 
   return title, footer
 end
@@ -254,7 +257,7 @@ function ComposerView:_header()
 
   local title, footer = self:chrome()
 
-  self.place:header(Lens.band(vim.list_extend(vim.list_extend(title, { { ' ' } }), footer)))
+  self.place:header(Lens.band(list.extend(list.extend(title, { { ' ' } }), footer)))
 
   return self
 end
@@ -287,7 +290,7 @@ function ComposerView:hints()
 end
 
 function ComposerView:hints_text()
-  return table.concat(vim.tbl_map(function(chunk)
+  return table.concat(object.map(function(chunk)
     return chunk[1]
   end, self:hints()))
 end
@@ -525,7 +528,7 @@ function ComposerView:_outgoing()
 end
 
 function ComposerView:_deliver(message, opts)
-  return self.destination:submit(vim.trim(table.concat(message.lines, '\n')), message, opts)
+  return self.destination:submit(str.trim(table.concat(message.lines, '\n')), message, opts)
 end
 
 function ComposerView:_sent(message, request)
@@ -571,12 +574,12 @@ function ComposerView:_send_after_write()
 end
 
 function ComposerView:restore(texts)
-  local lines = vim.split(table.concat(texts, '\n\n'), '\n', { plain = true })
+  local lines = str.split(table.concat(texts, '\n\n'), '\n', { plain = true })
   local existing = self:is_open() and self:lines() or self.store:draft(self.session.key)
 
   if existing and ComposerView.has_text(existing) then
     lines[#lines + 1] = ''
-    vim.list_extend(lines, existing)
+    list.extend(lines, existing)
   end
 
   self.store:set_draft(self.session.key, lines)
@@ -596,7 +599,7 @@ function ComposerView:_history()
 end
 
 function ComposerView:_replace(text)
-  local lines = vim.split(text, '\n', { plain = true })
+  local lines = str.split(text, '\n', { plain = true })
 
   self.shown = text
   self.element:set_lines(lines)
@@ -628,7 +631,7 @@ function ComposerView:pick_history()
   local items = {}
 
   for i = #entries, 1, -1 do
-    local lines = vim.split(entries[i], '\n', { plain = true })
+    local lines = str.split(entries[i], '\n', { plain = true })
 
     items[#items + 1] = {
       label = lines[1],

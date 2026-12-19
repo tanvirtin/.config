@@ -1,4 +1,6 @@
 local lazy = require('core.lazy')
+local str = lazy('core.utils.str')
+local core_list = lazy('core.utils.list')
 local object = require('core.utils.object')
 local TurnIndex = require('agent_ui.session.TurnIndex')
 
@@ -107,7 +109,7 @@ function History:_prompts(list)
   local out = {}
 
   for i, event in ipairs(list) do
-    if USER[event.kind] then out[#out + 1] = { index = i, text = vim.trim(context.strip(event.text or '')) } end
+    if USER[event.kind] then out[#out + 1] = { index = i, text = str.trim(context.strip(event.text or '')) } end
   end
 
   return out
@@ -176,7 +178,7 @@ function History:_later(ours, theirs)
   local extra = {}
 
   for i, event in ipairs(ours) do
-    if not vim.deep_equal(event, theirs[i]) then
+    if not object.deep_equal(event, theirs[i]) then
       if i < #ours or not self:_grown(event, theirs[i]) then return nil end
 
       local rest = object.deep_copy(theirs[i])
@@ -236,9 +238,9 @@ function History:_adopt(shadow)
       return events.NOTICE.appended
     end
 
-    local tail = vim.list_slice(shadow.events, source)
+    local tail = core_list.slice(shadow.events, source)
 
-    if vim.deep_equal(tail, vim.list_slice(list, from)) then return nil end
+    if object.deep_equal(tail, core_list.slice(list, from)) then return nil end
 
     local now = Timer.now()
 

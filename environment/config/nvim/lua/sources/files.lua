@@ -1,5 +1,6 @@
 local fs = require('core.system.fs')
 local sources = require('sources')
+local list = require('core.utils.list')
 
 local function cwd(opts)
   return fs.normalize(opts.cwd or fs.local_cwd())
@@ -18,7 +19,7 @@ return {
 
     return sources.lines({ 'rg', '--files', '--hidden', '--glob', '!.git' }, { cwd = root }, parse, function(batch)
       if query == '' then return emit(batch) end
-      vim.list_extend(items, batch)
+      list.extend(items, batch)
     end, function(err)
       if query ~= '' then emit(sources.filter(items, query)) end
       done(err)

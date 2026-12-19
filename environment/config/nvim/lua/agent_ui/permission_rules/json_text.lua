@@ -1,3 +1,5 @@
+local json = require('core.utils.json')
+
 local json_text = {}
 
 local function skip(text, i)
@@ -62,7 +64,7 @@ local function member(text, open, key)
 
     if not key_end then return nil end
 
-    local name = vim.json.decode(text:sub(i, key_end))
+    local name = json.decode(text:sub(i, key_end))
 
     i = skip(text, key_end + 1)
     if text:sub(i, i) ~= ':' then return nil end
@@ -115,7 +117,7 @@ function json_text.remove(text, keys, value)
   if not list then return nil, 'the file is not valid JSON' end
 
   for n, element in ipairs(list) do
-    local ok, decoded = pcall(vim.json.decode, text:sub(element.start, element.finish))
+    local ok, decoded = pcall(json.decode, text:sub(element.start, element.finish))
 
     if ok and decoded == value then
       if #list == 1 then return text:sub(1, start) .. text:sub(close) end

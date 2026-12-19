@@ -1,3 +1,5 @@
+local list = require('core.utils.list')
+
 local help = {}
 
 help.HEADER = { '| Key | Does |', '| --- | --- |' }
@@ -27,7 +29,7 @@ function help.rows(bindings)
 end
 
 function help.markdown(bindings)
-  local lines = vim.list_extend({}, help.HEADER)
+  local lines = list.extend({}, help.HEADER)
 
   for _, row in ipairs(help.rows(bindings)) do
     lines[#lines + 1] = string.format('| `%s` | %s |', escape(row.lhs), escape(row.desc))

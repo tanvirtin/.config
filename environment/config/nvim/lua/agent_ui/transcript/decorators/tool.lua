@@ -1,5 +1,6 @@
 local text = require('core.text')
 local MarkSpec = require('ui.MarkSpec')
+local list = require('core.utils.list')
 local layer = require('ui.design.layer')
 local glyph = require('ui.design.glyph')
 local theme = require('agent_ui.transcript.theme')
@@ -133,7 +134,7 @@ return function(block, ctx)
   MarkSpec.add(out, row, 0, { end_col = math.min(hidden, #block.lines[1]), conceal = '', line_hl_group = surface })
   local named = live and not waiting and theme.shimmer(verb, 'Accent', ctx.now, 'UiToolName')
     or { { verb, 'UiToolName' } }
-  local head_chunks = vim.list_extend(vim.list_slice(icon), named)
+  local head_chunks = list.extend(list.slice(icon), named)
 
   MarkSpec.add(out, row, 0, { virt_text = head_chunks, virt_text_pos = 'inline' })
 

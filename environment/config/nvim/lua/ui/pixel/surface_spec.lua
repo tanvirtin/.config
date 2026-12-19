@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Bitmap = require('ui.pixel.Bitmap')
 local hl = require('ui.hl')
 local surface = require('ui.pixel.surface')
@@ -7,8 +8,7 @@ local eq = assert.are.same
 local WIDTH, HEIGHT = 160, 96
 
 local function card(overrides)
-  return vim.tbl_extend(
-    'force',
+  return object.extend(
     { fill = 'SurfaceSpecFill', border = false, shadow = 0, radius = surface.RADIUS },
     overrides or {}
   )

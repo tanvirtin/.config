@@ -1,4 +1,5 @@
 local tone = require('ui.tone')
+local object = require('core.utils.object')
 local highlight = require('core.editor.highlight')
 local palette = require('ui.design.color')
 
@@ -480,7 +481,7 @@ end
 local overrides = {}
 
 function hl.override(groups)
-  overrides = vim.tbl_extend('force', overrides, groups or {})
+  overrides = object.extend(overrides, groups or {})
   hl.define()
 end
 
@@ -586,7 +587,7 @@ local function lift()
       local _, ratio = worst_contrast(fg, surfaces)
 
       if ratio < hl.LEGIBLE then
-        highlight.set(group, vim.tbl_extend('force', spec, { fg = legible_on(fg, surfaces, text) }))
+        highlight.set(group, object.extend(spec, { fg = legible_on(fg, surfaces, text) }))
         lifted[group] = true
       end
     end

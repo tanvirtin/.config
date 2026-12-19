@@ -1,15 +1,17 @@
+local str = require('core.utils.str')
+
 local mail = {}
 
 mail.PATTERN = '^<mail from="([^"]+)">\n(.-)\n</mail>$'
 
 function mail.wrap(from, text)
-  return string.format('<mail from="%s">\n%s\n</mail>', from, vim.trim(text))
+  return string.format('<mail from="%s">\n%s\n</mail>', from, str.trim(text))
 end
 
 function mail.parse(text)
   if type(text) ~= 'string' then return nil end
 
-  local from, body = vim.trim(text):match(mail.PATTERN)
+  local from, body = str.trim(text):match(mail.PATTERN)
 
   if not from then return nil end
 

@@ -1,3 +1,5 @@
+local object = require('core.utils.object')
+
 local fuzz = {}
 
 local MODULUS = 2147483648
@@ -73,7 +75,7 @@ function fuzz.dump(steps)
   local lines = { 'return {' }
 
   for _, step in ipairs(steps) do
-    lines[#lines + 1] = '  ' .. vim.inspect(step, { newline = '', indent = '' }) .. ','
+    lines[#lines + 1] = '  ' .. object.inspect(step, { newline = '', indent = '' }) .. ','
   end
 
   lines[#lines + 1] = '}'

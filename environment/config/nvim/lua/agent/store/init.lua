@@ -1,5 +1,7 @@
 local fs = require('core.system.fs')
-local journal = require('agent.store.journal')
+local str = require('core.utils.str')
+local json = require('core.utils.json')
+local session_records = require('agent.store.session_records')
 local process = require('core.system.process')
 
 local store = {}
@@ -67,7 +69,7 @@ end
 function store.make_title(text)
   if type(text) ~= 'string' then return nil end
 
-  text = vim.trim((text:gsub('%s+', ' ')))
+  text = str.trim((text:gsub('%s+', ' ')))
 
   if text == '' then return nil end
 
@@ -100,7 +102,7 @@ function store.read_session_meta(id)
 
   if not text then return nil end
 
-  local ok, meta = pcall(vim.json.decode, text)
+  local ok, meta = pcall(json.decode, text)
 
   if not ok or type(meta) ~= 'table' then return nil end
   if meta.schema ~= nil and meta.schema ~= 1 then return nil, 'unsupported session schema' end
@@ -111,7 +113,7 @@ end
 function store.write_session_meta(id, meta)
   if not store._is_valid_id(id) then return nil, 'invalid session ID' end
 
-  local ok, text = pcall(vim.json.encode, meta)
+  local ok, text = pcall(json.encode, meta)
 
   if not ok then return nil, 'could not encode the session' end
 
@@ -148,15 +150,15 @@ function store._get_legacy_pause_path(id)
   return fs.joinpath(store._get_dir(id), 'pause.json')
 end
 
-function store._read_journal(id)
+function store._read_records(id)
   local path = store._get_history_path(id)
-  local snapshot, problem = journal.load(store._read_text(path), id)
+  local snapshot, problem = session_records.load(store._read_text(path), id)
   if not snapshot then return nil, problem end
   if snapshot.has_pause_records then return snapshot end
 
   local legacy = store._read_text(store._get_legacy_pause_path(id))
   if legacy then
-    local paused, pause_error = journal.load_legacy_pause(legacy, snapshot.history, id)
+    local paused, pause_error = session_records.load_legacy_pause(legacy, snapshot.history, id)
     if not paused then return nil, pause_error end
 
     snapshot.paused = paused
@@ -166,10 +168,10 @@ function store._read_journal(id)
   return snapshot
 end
 
-function store._write_journal(id, snapshot, records)
+function store._write_records(id, snapshot, records)
   local lines = snapshot.text and { snapshot.text } or {}
   for _, record in ipairs(records) do
-    local ok, text = pcall(vim.json.encode, record)
+    local ok, text = pcall(json.encode, record)
     if not ok then return nil, 'could not encode a history record for ' .. id end
 
     lines[#lines + 1] = text
@@ -178,7 +180,7 @@ function store._write_journal(id, snapshot, records)
   return store._put(store._get_history_path(id), table.concat(lines, '\n') .. '\n')
 end
 
-function store._run_with_journal_lock(id, update)
+function store._run_with_session_lock(id, update)
   local lock = store._get_history_path(id) .. '.lock'
   if not fs.is_dir(store._get_dir(id)) then return nil, 'no stored session ' .. id end
   if not fs.make_dir(lock, true) then return nil, 'another process is updating history for ' .. id end
@@ -190,15 +192,15 @@ function store._run_with_journal_lock(id, update)
   return value, problem
 end
 
-function store._append_journal_record(id, history, from, paused)
-  local snapshot, problem = store._read_journal(id)
+function store._append_record(id, history, from, paused)
+  local snapshot, problem = store._read_records(id)
   if not snapshot then return nil, problem end
   if snapshot.paused then return nil, 'a pause is already saved for ' .. id end
   if snapshot.claim and snapshot.claim.owner_pid ~= process.pid() then
     return nil, 'another process claimed the pause for ' .. id
   end
 
-  local batch, batch_error = journal.build_message_batch(history, snapshot.history, from)
+  local batch, batch_error = session_records.build_message_batch(history, snapshot.history, from)
   if not batch then
     if paused and batch_error == 'history has changed' then
       return nil, 'the pause does not match the stored history of ' .. id
@@ -207,12 +209,12 @@ function store._append_journal_record(id, history, from, paused)
     return nil, batch_error
   end
 
-  local valid, tool_call_id = journal.validate_tool_references(history)
+  local valid, tool_call_id = session_records.validate_tool_references(history)
   if not valid then return nil, 'unmatched tool return ' .. tool_call_id .. ' for ' .. id end
 
-  local record = paused and journal.build_pause_record(paused, batch)
-    or { record_kind = journal.RECORD.messages_appended, messages = batch }
-  return store._write_journal(id, snapshot, { record })
+  local record = paused and session_records.build_pause_record(paused, batch)
+    or { record_kind = session_records.RECORD.messages_appended, messages = batch }
+  return store._write_records(id, snapshot, { record })
 end
 
 function store.append_history(id, history, from)
@@ -221,13 +223,13 @@ function store.append_history(id, history, from)
   from = from or 0
   if type(history) ~= 'table' or #history <= from then return true end
 
-  return store._run_with_journal_lock(id, function()
-    return store._append_journal_record(id, history, from)
+  return store._run_with_session_lock(id, function()
+    return store._append_record(id, history, from)
   end)
 end
 
 function store._finalize_interrupted_run(id, expected_pause_id)
-  local snapshot, problem = store._read_journal(id)
+  local snapshot, problem = store._read_records(id)
   if not snapshot then return nil, problem end
 
   local claim = snapshot.claim
@@ -240,17 +242,17 @@ function store._finalize_interrupted_run(id, expected_pause_id)
     return snapshot
   end
 
-  local record = journal.build_interrupted_record(claim.paused)
-  local saved, save_error = store._write_journal(id, snapshot, { record })
+  local record = session_records.build_interrupted_record(claim.paused)
+  local saved, save_error = store._write_records(id, snapshot, { record })
   if not saved then return nil, save_error end
 
-  return store._read_journal(id)
+  return store._read_records(id)
 end
 
 function store.interrupt_pause(id, pause_id)
   if not store._is_valid_id(id) then return nil, 'invalid session ID' end
 
-  return store._run_with_journal_lock(id, function()
+  return store._run_with_session_lock(id, function()
     return store._finalize_interrupted_run(id, pause_id)
   end)
 end
@@ -258,10 +260,10 @@ end
 function store.read_history(id)
   if not store._is_valid_id(id) then return nil, 'invalid session ID' end
 
-  local snapshot, problem = store._read_journal(id)
+  local snapshot, problem = store._read_records(id)
   if not snapshot then return nil, problem end
   if snapshot.claim and (not snapshot.claim.owner_pid or not process.is_running(snapshot.claim.owner_pid)) then
-    snapshot, problem = store._run_with_journal_lock(id, function()
+    snapshot, problem = store._run_with_session_lock(id, function()
       return store._finalize_interrupted_run(id)
     end)
     if not snapshot then return nil, problem end
@@ -287,18 +289,18 @@ end
 function store.save_pause(id, paused, from)
   if not store._is_valid_id(id) then return nil, 'invalid session ID' end
 
-  local valid, problem = journal.validate_pause(paused)
+  local valid, problem = session_records.validate_pause(paused)
   if not valid then return nil, problem end
 
-  return store._run_with_journal_lock(id, function()
-    return store._append_journal_record(id, paused.history, from or #paused.history, paused)
+  return store._run_with_session_lock(id, function()
+    return store._append_record(id, paused.history, from or #paused.history, paused)
   end)
 end
 
 function store.read_pause(id)
   if not store._is_valid_id(id) then return nil, 'invalid session ID' end
 
-  local snapshot, problem = store._read_journal(id)
+  local snapshot, problem = store._read_records(id)
   if not snapshot then return nil, problem end
   if not snapshot.paused then return nil, 'no pause for ' .. id end
 
@@ -308,12 +310,12 @@ end
 function store.has_pause(id)
   if not store._is_valid_id(id) then return false, 'invalid session ID' end
 
-  local snapshot, problem = store._read_journal(id)
+  local snapshot, problem = store._read_records(id)
   return snapshot ~= nil and snapshot.paused ~= nil, problem
 end
 
 function store._take_saved_pause(id, expected_pause_id)
-  local snapshot, problem = store._read_journal(id)
+  local snapshot, problem = store._read_records(id)
   if not snapshot then return nil, problem end
 
   local paused = snapshot.paused
@@ -323,14 +325,14 @@ function store._take_saved_pause(id, expected_pause_id)
   if expected_pause_id and pause_id ~= expected_pause_id then return nil, 'the saved pause changed for ' .. id end
 
   local records = {}
-  if snapshot.legacy_pause then records[1] = journal.build_pause_record(paused, {}) end
+  if snapshot.legacy_pause then records[1] = session_records.build_pause_record(paused, {}) end
   records[#records + 1] = {
-    record_kind = journal.RECORD.pause_consumed,
+    record_kind = session_records.RECORD.pause_consumed,
     pause_id = pause_id,
     owner_pid = process.pid(),
   }
 
-  local written, err = store._write_journal(id, snapshot, records)
+  local written, err = store._write_records(id, snapshot, records)
   if not written then return nil, err end
   if snapshot.legacy_pause then os.remove(store._get_legacy_pause_path(id)) end
 
@@ -341,7 +343,7 @@ function store.take_pause(id, expected_pause_id)
   if not store._is_valid_id(id) then return nil, 'invalid session ID' end
   if not store.has_session(id) then return nil, 'no pause for ' .. id end
 
-  return store._run_with_journal_lock(id, function()
+  return store._run_with_session_lock(id, function()
     return store._take_saved_pause(id, expected_pause_id)
   end)
 end

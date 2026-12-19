@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local event = lazy('core.event')
+local str = lazy('core.utils.str')
 local keymaps = lazy('agent_ui.settings.keymaps')
 
 local keys = {}
@@ -148,7 +149,7 @@ function keys:bind_keys(body)
       local line = (input:get_lines()[1] or '')
       local prompt = self:_prompt()
 
-      if not vim.startswith(line, prompt) then
+      if not str.starts_with(line, prompt) then
         input:set_lines({ prompt })
         input:set_cursor({ 1, #prompt })
 

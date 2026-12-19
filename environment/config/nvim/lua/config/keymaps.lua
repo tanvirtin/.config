@@ -8,6 +8,24 @@ end
 map('n', '<Space>', '<NOP>')
 map('n', ',', '<NOP>')
 
+map('n', '<CR>', function()
+  local presence = package.loaded['agent_ui.presence']
+  local session = presence and presence.find_at_cursor()
+
+  if not session then return '<CR>' end
+
+  vim.schedule(function()
+    if presence.find_at_cursor() == session then
+      require('agent_ui.ui.display').open(session, {
+        source_win = vim.api.nvim_get_current_win(),
+        source_buf = vim.api.nvim_get_current_buf(),
+      })
+    end
+  end)
+
+  return ''
+end, { expr = true, desc = 'Open the inline agent session' })
+
 map('v', '<', '<gv', { desc = 'Indent, keeping the selection' })
 map('v', '>', '>gv', { desc = 'Outdent, keeping the selection' })
 
@@ -145,14 +163,12 @@ map('n', '<leader>sc', '<Cmd>lua require("core.editor.selection").clear()<CR>', 
 
 map('n', '<leader>.', '<Cmd>lua require("agent_ui").switch()<CR>', { desc = 'Sessions' })
 
-map('n', '<leader>an', function()
-  require('agent_ui').new({ choose = true })
-end, { desc = 'New session, choosing the agent' })
-
-map('n', '<leader>aw', function()
+map('n', '<leader>w', function()
   require('agent_ui').waiting()
 end, { desc = 'Go to the waiting request' })
 
-map({ 'n', 'v' }, '<leader>aa', function()
-  require('agent_ui').compose()
-end, { desc = 'Compose a prompt, with the selection attached' })
+for _, key in ipairs({ '<leader>a', '<leader>i' }) do
+  map({ 'n', 'v', 't' }, key, function()
+    require('agent_ui').compose()
+  end, { desc = 'Compose a prompt, with the selection attached' })
+end

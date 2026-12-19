@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local messages = require('agent.messages')
 
 local eq = assert.are.same
@@ -26,7 +27,7 @@ local function build_env()
 end
 
 local function build_capability(overrides)
-  return vim.tbl_extend('force', {
+  return object.extend({
     block_kind = 'capability',
     source = { source_kind = 'operator' },
     rendering = { voice = 'data', tag = 'notes' },

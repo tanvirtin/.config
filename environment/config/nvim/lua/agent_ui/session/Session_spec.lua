@@ -54,7 +54,7 @@ describe('agent_ui.session.Session:', function()
       session:emit(events.new({ kind = K.prompt, text = 'go' }))
 
       for _, tool in ipairs(tools) do
-        session:emit(events.new(vim.tbl_extend('force', { kind = K.tool_call }, tool)))
+        session:emit(events.new(object.extend({ kind = K.tool_call }, tool)))
       end
 
       return session

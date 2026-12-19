@@ -3,6 +3,8 @@ local object = require('core.utils.object')
 local list = {}
 
 list.is_list = vim.islist
+list.extend = vim.list_extend
+list.slice = vim.list_slice
 
 list.is_empty = vim.tbl_isempty
 
@@ -39,20 +41,13 @@ function list.concat(a, ...)
 end
 
 function list.merge(t, ...)
-  local a = object.deep_copy(t)
-  local lists = { ... }
-
-  for i = 1, #lists do
-    local b = lists[i]
-
-    for _, value in ipairs(b) do
-      a[#a + 1] = value
-    end
-  end
-
-  return a
+  return list.concat(object.deep_copy(t), ...)
 end
 
+---@generic T, U
+---@param l T[]
+---@param callback fun(item: T, index: integer): U
+---@return U[]
 function list.map(l, callback)
   local new_list = {}
 
@@ -63,6 +58,10 @@ function list.map(l, callback)
   return new_list
 end
 
+---@generic T
+---@param l T[]
+---@param callback fun(item: T, index: integer): boolean
+---@return T[]
 function list.filter(l, callback)
   local new_list = {}
 

@@ -1,5 +1,6 @@
 local async = require('agent_ui.async')
 local servers = require('agent_ui.servers')
+local object = require('core.utils.object')
 local events = require('agent_ui.types.events')
 local Session = require('agent_ui.session.Session')
 local VirtualClock = require('core.testing.VirtualClock')
@@ -122,7 +123,9 @@ local STEPS = {
       error('unknown expectation ' .. tostring(what))
     end
 
-    if got ~= want then error(string.format('expected %s = %s, got %s', what, vim.inspect(want), vim.inspect(got))) end
+    if got ~= want then
+      error(string.format('expected %s = %s, got %s', what, object.inspect(want), object.inspect(got)))
+    end
   end,
 }
 

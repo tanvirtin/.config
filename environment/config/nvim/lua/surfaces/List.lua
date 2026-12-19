@@ -1,6 +1,7 @@
 local Window = require('core.editor.Window')
 local Surface = require('surfaces.Surface')
 local View = require('ui.View')
+local list = require('core.utils.list')
 local LinesComponent = require('ui.components.LinesComponent')
 local compact = require('compact')
 local schema = require('core.schema')
@@ -10,7 +11,7 @@ local List = Surface:extend()
 function List:constructor(opts)
   local instance = Surface.constructor(self, { kind = 'list', title = opts.title or 'List', owner = opts.owner })
 
-  instance._items = vim.list_extend({}, opts.items or {})
+  instance._items = list.extend({}, opts.items or {})
   instance._height = opts.height
   instance._rows = {}
 
@@ -147,7 +148,7 @@ List.COMMANDS = {
     summary = 'Add locations to the list, to build it up as results arrive.',
     params = { { name = 'items', type = schema.list(LOCATION) } },
     run = function(self, args)
-      vim.list_extend(self._items, args.items)
+      list.extend(self._items, args.items)
       self:_refresh()
     end,
   },

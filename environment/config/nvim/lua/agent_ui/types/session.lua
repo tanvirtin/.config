@@ -1,3 +1,4 @@
+local str = require('core.utils.str')
 local dataclass = require('core.dataclass')
 
 local session = {}
@@ -30,7 +31,7 @@ end
 function session.title(text)
   if type(text) ~= 'string' then return nil end
 
-  text = vim.trim((text:gsub('%s+', ' ')))
+  text = str.trim((text:gsub('%s+', ' ')))
 
   local starts = {}
 

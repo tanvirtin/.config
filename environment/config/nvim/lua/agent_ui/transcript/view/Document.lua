@@ -2,7 +2,9 @@ local text = require('core.text')
 local Timer = require('core.Timer')
 local Object = require('core.Object')
 local MarkSpec = require('ui.MarkSpec')
+local object = require('core.utils.object')
 local Buffer = require('core.editor.Buffer')
+local core_list = require('core.utils.list')
 local Renderer = require('ui.markdown.Renderer')
 local Block = require('agent_ui.transcript.model.Block')
 local settings = require('agent_ui.settings.transcript')
@@ -123,15 +125,15 @@ function Document:_decorate(block, ctx)
   local marks = decorators.decorate(block, decorate_ctx)
   local extra = content.decorate(block, decorate_ctx)
 
-  if extra then vim.list_extend(marks, extra) end
+  if extra then core_list.extend(marks, extra) end
 
   local treesitter = content.option(block, 'treesitter')
 
-  if treesitter then vim.list_extend(marks, Renderer.content(block, treesitter)) end
+  if treesitter then core_list.extend(marks, Renderer.content(block, treesitter)) end
 
   local table_spec = content.option(block, 'table')
 
-  if table_spec then vim.list_extend(marks, content_table.render(block, table_spec, decorate_ctx)) end
+  if table_spec then core_list.extend(marks, content_table.render(block, table_spec, decorate_ctx)) end
 
   self:_links(marks, block)
 
@@ -284,7 +286,7 @@ function Document.edits(old, new, offset, splice)
     local from = offset + (old_count == 0 and old_start or old_start - 1)
 
     out[#out + 1] = {
-      lines = new_count == 0 and {} or vim.list_slice(new, new_start, new_start + new_count - 1),
+      lines = new_count == 0 and {} or core_list.slice(new, new_start, new_start + new_count - 1),
       from = from,
       to = from + old_count,
     }
@@ -354,7 +356,7 @@ function Document:write(list, state)
       self.lines[from + j] = line
     end
 
-    if first then self:_set_lines(vim.list_slice(tail, first), from + first - 1) end
+    if first then self:_set_lines(core_list.slice(tail, first), from + first - 1) end
 
     self.touched = first and { from = from + first - 1, to = #self.lines - 1 } or nil
 
@@ -655,7 +657,7 @@ function Document:refresh_status()
   if
     shown
     and buffer:get_extmark_row(Document.STATUS_NAMESPACE, shown.id) == last
-    and vim.deep_equal(shown.lines, lines)
+    and object.deep_equal(shown.lines, lines)
   then
     return
   end

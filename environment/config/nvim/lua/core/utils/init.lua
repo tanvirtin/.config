@@ -1,12 +1,11 @@
-local lazy = require('core.lazy')
-
 local utils = {
-  str = lazy('core.utils.str'),
-  list = lazy('core.utils.list'),
-  date = lazy('core.utils.date'),
-  math = lazy('core.utils.math'),
-  value = lazy('core.utils.value'),
-  object = lazy('core.utils.object'),
+  date = require('core.utils.date'),
+  json = require('core.utils.json'),
+  list = require('core.utils.list'),
+  math = require('core.utils.math'),
+  object = require('core.utils.object'),
+  str = require('core.utils.str'),
+  value = require('core.utils.value'),
 }
 
 return utils

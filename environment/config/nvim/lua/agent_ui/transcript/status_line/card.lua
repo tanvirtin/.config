@@ -1,4 +1,5 @@
 local tone = require('ui.tone')
+local list = require('core.utils.list')
 local glyph = require('ui.design.glyph')
 local indicators = require('ui.pixel.indicators')
 local theme = require('agent_ui.transcript.theme')
@@ -11,7 +12,7 @@ local SURFACE = tone.surface(tone.WARN)
 local rows = setmetatable({}, { __mode = 'k' })
 
 local function shaded(group)
-  if type(group) == 'table' then return vim.list_extend(vim.list_slice(group), { SURFACE }) end
+  if type(group) == 'table' then return list.extend(list.slice(group), { SURFACE }) end
 
   return { group or 'UiMuted', SURFACE }
 end

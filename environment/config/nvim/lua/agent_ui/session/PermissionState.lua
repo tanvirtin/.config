@@ -2,6 +2,8 @@ local lazy = require('core.lazy')
 
 local Timer = lazy('core.Timer')
 local Object = lazy('core.Object')
+local object = lazy('core.utils.object')
+local core_list = lazy('core.utils.list')
 local permission = require('agent_ui.types.permission')
 
 local PermissionState = Object:extend()
@@ -47,7 +49,7 @@ end
 function PermissionState:record(entry)
   local list = self._decisions
 
-  list[#list + 1] = permission.Entry(vim.tbl_extend('keep', entry, { time = Timer.now() }))
+  list[#list + 1] = permission.Entry(object.extend({ time = Timer.now() }, entry))
 
   if #list > PermissionState.MAX_DECISIONS then table.remove(list, 1) end
 
@@ -55,7 +57,7 @@ function PermissionState:record(entry)
 end
 
 function PermissionState:decisions()
-  return vim.list_slice(self._decisions)
+  return core_list.slice(self._decisions)
 end
 
 return PermissionState

@@ -1,3 +1,5 @@
+local json = require('core.utils.json')
+
 local jsonrpc = {}
 
 jsonrpc.METHOD_NOT_FOUND = -32601
@@ -25,7 +27,7 @@ function jsonrpc.result(id, result)
   return {
     jsonrpc = VERSION,
     id = id,
-    result = result == nil and vim.empty_dict() or result,
+    result = result == nil and json.empty_object() or result,
   }
 end
 
@@ -42,11 +44,11 @@ function jsonrpc.is_response(message)
 end
 
 function jsonrpc.encode(message)
-  return vim.json.encode(message)
+  return json.encode(message)
 end
 
 function jsonrpc.decode(text)
-  return vim.json.decode(text)
+  return json.decode(text)
 end
 
 return jsonrpc

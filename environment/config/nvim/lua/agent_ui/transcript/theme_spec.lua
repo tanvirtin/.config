@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local text = require('core.text')
 local glyph = require('ui.design.glyph')
 local Tile = require('ui.pixel.Tile')
@@ -91,11 +92,11 @@ describe('agent_ui.transcript.theme:', function()
     local settings = require('agent_ui.settings.theme')
 
     before_each(function()
-      settings:assign({ motion = vim.tbl_extend('force', settings:get('motion'), { reduced = true }) })
+      settings:assign({ motion = object.extend(settings:get('motion'), { reduced = true }) })
     end)
 
     after_each(function()
-      settings:assign({ motion = vim.tbl_extend('force', settings:get('motion'), { reduced = false }) })
+      settings:assign({ motion = object.extend(settings:get('motion'), { reduced = false }) })
     end)
 
     it('holds the loaders and the working line still, whatever the time', function()

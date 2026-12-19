@@ -1,6 +1,9 @@
 local lazy = require('core.lazy')
 
+local str = lazy('core.utils.str')
+local list = lazy('core.utils.list')
 local Component = lazy('ui.Component')
+local object = lazy('core.utils.object')
 local Element = lazy('ui.elements.Element')
 local LayoutSpec = lazy('ui.layout.LayoutSpec')
 
@@ -16,7 +19,7 @@ function LinesComponent:mount()
       bufhidden = 'wipe',
       filetype = self.props.filetype,
     },
-    win_options = vim.tbl_extend('force', {
+    win_options = object.extend({
       winhl = 'Normal:UiNormal,FloatBorder:UiBorder,CursorLine:UiSelected',
       cursorline = self.props.cursorline ~= false,
       number = false,
@@ -53,7 +56,7 @@ function LinesComponent:set_content(lines, highlights)
     local split = {}
 
     for _, line in ipairs(lines) do
-      vim.list_extend(split, vim.split(line, '\n', { plain = true }))
+      list.extend(split, str.split(line, '\n', { plain = true }))
     end
 
     lines, highlights = split, nil

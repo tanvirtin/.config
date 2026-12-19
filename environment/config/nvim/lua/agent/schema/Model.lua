@@ -1,9 +1,10 @@
 local Object = require('core.Object')
+local json = require('core.utils.json')
 local types = require('agent.schema.types')
 local errors = require('agent.schema.errors')
 local default_env = require('agent.schema.env')
 
-local NIL = vim.NIL
+local NIL = json.null
 local NO_OPTIONS = {}
 
 ---@class agent.schema.FieldOptions
@@ -248,7 +249,7 @@ function Model:dump(value)
     end
   end
 
-  if next(out) == nil then return vim.empty_dict() end
+  if next(out) == nil then return json.empty_object() end
 
   return out
 end

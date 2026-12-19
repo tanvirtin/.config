@@ -3,10 +3,12 @@ local compact = require('compact')
 local vt = require('core.system.vt')
 local Object = require('core.Object')
 local fences = require('core.fences')
+local str = require('core.utils.str')
 local client = require('agent_ui.client')
 local context = require('agent_ui.context')
 local object = require('core.utils.object')
 local mail = require('agent_ui.types.mail')
+local core_list = require('core.utils.list')
 local swarm = require('agent_ui.types.swarm')
 local EVENT = require('agent_ui.types.events').KIND
 local Block = require('agent_ui.transcript.model.Block')
@@ -90,7 +92,7 @@ function TurnBuilder:_event_indices()
     if not self:_foreign(self.history[i]) then indices[#indices + 1] = i end
   end
 
-  vim.list_extend(indices, self.late)
+  core_list.extend(indices, self.late)
 
   return indices
 end
@@ -144,7 +146,7 @@ function TurnBuilder:_collect_states()
       end
 
       if event.diffs and #event.diffs > 0 then state.diffs = event.diffs end
-      if event.terminals then state.terminals = vim.list_extend(state.terminals or {}, event.terminals) end
+      if event.terminals then state.terminals = core_list.extend(state.terminals or {}, event.terminals) end
       state.parent = state.parent or event.parent
 
       for key, value in pairs(event.input or {}) do
@@ -291,8 +293,8 @@ function TurnBuilder:on_prompt(event, i)
   if goal then body = '/' .. swarm.COMMAND.name .. (goal ~= '' and (' ' .. goal) or '') end
 
   local text, found = context.selections_in(body or stripped)
-  local selections = vim.list_extend(object.deep_copy(event.selections or {}), found)
-  local lines = block_text.quoted(vim.trim(text))
+  local selections = core_list.extend(object.deep_copy(event.selections or {}), found)
+  local lines = block_text.quoted(str.trim(text))
 
   for _, label in ipairs(selections) do
     lines[#lines + 1] = '> + ' .. label
@@ -330,7 +332,7 @@ end
 function TurnBuilder.tail(terminal, output, count)
   local lines = terminal and terminal:render() or block_text.split(vt.plain(output))
 
-  while #lines > 0 and vim.trim(lines[#lines]) == '' do
+  while #lines > 0 and str.trim(lines[#lines]) == '' do
     lines[#lines] = nil
   end
 
@@ -338,7 +340,7 @@ function TurnBuilder.tail(terminal, output, count)
 
   local out = { string.format('─ %d earlier lines', #lines - count) }
 
-  return vim.list_extend(out, lines, #lines - count + 1)
+  return core_list.extend(out, lines, #lines - count + 1)
 end
 
 function TurnBuilder:on_tool_call(event)
@@ -360,7 +362,7 @@ function TurnBuilder:on_tool_call(event)
       lang = not ansi and state.status ~= Block.STATUS.failed and output_style.language(state.input.command, body)
         or nil
 
-      vim.list_extend(lines, fences.wrap(body, output_style.label(lang, TurnBuilder.SURFACE[category])))
+      core_list.extend(lines, fences.wrap(body, output_style.label(lang, TurnBuilder.SURFACE[category])))
 
       local preview = settings:get('preview_lines')
       local has_tail = #body > preview + 1
@@ -380,7 +382,7 @@ function TurnBuilder:on_tool_call(event)
       local body = TurnBuilder.tail(terminal, output, opts.output_tail)
 
       if #body > 0 then
-        vim.list_extend(lines, fences.wrap(body, output_style.label(nil, TurnBuilder.SURFACE[category])))
+        core_list.extend(lines, fences.wrap(body, output_style.label(nil, TurnBuilder.SURFACE[category])))
       end
     end
   end

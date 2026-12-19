@@ -1,6 +1,7 @@
 local Object = require('core.Object')
 local errors = require('agent.errors')
 local tokens = require('agent.tokens')
+local json = require('core.utils.json')
 local types = require('agent.schema.types')
 local TextBlock = require('agent.messages.TextBlock')
 local RequestUsage = require('agent.messages.RequestUsage')
@@ -121,7 +122,7 @@ function ResponseAssembler:accept_payload(payload)
   if not event or self.stream_error then return end
 
   local delta = self.model.protocol:parse_delta(event)
-  if delta.error ~= nil and delta.error ~= vim.NIL then
+  if delta.error ~= nil and delta.error ~= json.null then
     self.stream_error = delta.error
     return
   end

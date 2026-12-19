@@ -1,5 +1,7 @@
+local json = require('core.utils.json')
 local Tool = require('agent.tools.Tool')
 local tools = require('nvim_mcp.tools')
+local object = require('core.utils.object')
 local Declaration = require('agent.tools.Declaration')
 
 local agent_tools = {}
@@ -16,7 +18,7 @@ function agent_tools.build(options)
   local out = {}
 
   for _, entry in ipairs(tools.entries()) do
-    local wanted = options.names == nil or vim.tbl_contains(options.names, entry.name)
+    local wanted = options.names == nil or object.contains(options.names, entry.name)
 
     if wanted then
       out[#out + 1] = Tool({
@@ -25,7 +27,7 @@ function agent_tools.build(options)
         run = function(args)
           local value = tools.run(entry.name, args, options.caller or '', options.waited)
 
-          if value == nil or value == vim.NIL then return 'ok' end
+          if value == nil or value == json.null then return 'ok' end
 
           return value
         end,
@@ -58,7 +60,7 @@ function agent_tools.lua()
 end
 
 function agent_tools.names()
-  return vim.tbl_map(function(entry)
+  return object.map(function(entry)
     return entry.name
   end, tools.entries())
 end

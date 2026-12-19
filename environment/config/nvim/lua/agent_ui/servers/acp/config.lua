@@ -1,3 +1,5 @@
+local object = require('core.utils.object')
+local core_list = require('core.utils.list')
 local paused_turn = require('acp.paused_turn')
 local config = require('agent_ui.types.config')
 local session = require('agent_ui.types.session')
@@ -15,7 +17,7 @@ local function choices(list)
 
   for _, choice in ipairs(type(list) == 'table' and list or {}) do
     if type(choice) == 'table' and type(choice.options) == 'table' then
-      vim.list_extend(out, choices(choice.options))
+      core_list.extend(out, choices(choice.options))
     elseif type(choice) == 'table' and str(choice.value) then
       out[#out + 1] =
         config.Choice({ value = choice.value, name = str(choice.name), description = str(choice.description) })
@@ -56,11 +58,11 @@ function acp_config.options(config_options, modes)
       category = config.MODE,
       kind = 'select',
       current = str(modes.currentModeId),
-      choices = vim.tbl_map(
+      choices = object.map(
         function(mode)
           return config.Choice({ value = mode.id, name = str(mode.name), description = str(mode.description) })
         end,
-        vim.tbl_filter(function(mode)
+        object.filter(function(mode)
           return type(mode) == 'table' and str(mode.id) ~= nil
         end, modes.availableModes)
       ),

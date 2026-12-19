@@ -6,18 +6,16 @@ local async = lazy('agent_ui.async')
 local tools = lazy('nvim_mcp.tools')
 local client = lazy('agent_ui.client')
 local context = lazy('agent_ui.context')
+local object = lazy('core.utils.object')
 local notice = lazy('agent_ui.ui.notice')
 local status = lazy('agent_ui.ui.status')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
-local keymap = lazy('core.editor.keymap')
 local composer = lazy('agent_ui.composer')
+local compose = lazy('agent_ui.ui.compose')
 local display = lazy('agent_ui.ui.display')
-local geometry = lazy('agent_ui.composer.geometry')
 local transcript = lazy('agent_ui.transcript.view')
-local global_keys = lazy('agent_ui.ui.global_keys')
 local edits = lazy('agent_ui.transcript.view.edits')
-local session_types = lazy('agent_ui.types.session')
 
 local actions = {}
 
@@ -148,83 +146,6 @@ function actions.quickfix(scope)
   return transcript.report(scoped('quickfix', scope))
 end
 
-local function referenceable(buf)
-  local name = Buffer(buf):get_name()
-
-  return name ~= '' and not name:match('^%w+://')
-end
-
-local function inline_request(line)
-  local window = Window.get_current()
-
-  if not geometry.inline_fits(window) then return nil end
-
-  return { win = window.win_id, line = line or window:get_cursor()[1] }
-end
-
-local function attach_to(session, buf, range, inline)
-  if inline or not composer.is_open(session) then
-    composer.open(session, {
-      display = display,
-      insert = true,
-      source = inline and { win = inline.win, buf = Window(inline.win):get_buffer().bufnr } or nil,
-      inline = inline,
-    })
-  end
-
-  return composer.attach(buf, range, session)
-end
-
-local function choose_session(shown, buf, range, inline)
-  local items = {}
-
-  for _, view in ipairs(shown) do
-    if view.session.state ~= 'closed' then
-      items[#items + 1] = {
-        label = view.session.key .. ' ' .. session_types.label(view.session),
-        description = view.session:running() and 'running' or 'idle',
-        view = view,
-      }
-    end
-  end
-
-  if #items == 0 then
-    return transcript.report(false, 'no session to attach this to; start one with ' .. global_keys.sessions())
-  end
-
-  keymap.feed('<Esc>', 'nx')
-
-  surfaces.pick({
-    title = 'Attach the selection to',
-    items = items,
-    width = '50vw',
-    max_height = 10,
-    hints = choice_hints('attach'),
-    on_select = function(item)
-      Timer.schedule(function()
-        display.set_current(item.view)
-        attach_to(item.view.session, buf, range, inline)
-      end)
-    end,
-  })
-
-  return true
-end
-
-local function attach_range(buf, range, inline)
-  if not referenceable(buf) then return transcript.report(false, 'select lines in a file to reference them') end
-
-  local view, shown = display.target()
-
-  if shown then return choose_session(shown, buf, range, inline) end
-
-  if not view or view.session.state == 'closed' then
-    return transcript.report(false, 'no session to attach this to; start one with ' .. global_keys.sessions())
-  end
-
-  return attach_to(view.session, buf, range, inline)
-end
-
 function actions.permissions()
   local view = transcript.view() or display.last()
 
@@ -248,7 +169,7 @@ local function choose_agent()
   surfaces.pick({
     title = 'New session with',
     hints = choice_hints('start'),
-    items = vim.tbl_map(function(name)
+    items = object.map(function(name)
       return { label = name, description = client.agent(name).description, agent = name }
     end, names),
     width = '50vw',
@@ -275,76 +196,12 @@ function actions.new(opts)
   return start(opts.agent)
 end
 
-local function pick_session(title, current, on_pick)
-  local items = {}
-
-  for _, session in ipairs(client.sessions(client.dir())) do
-    if session.state ~= 'closed' then
-      items[#items + 1] = {
-        label = session.key .. ' ' .. session_types.label(session),
-        description = (session:running() and 'running' or 'idle') .. (session.key == current and ', current' or ''),
-        session = session,
-      }
-    end
-  end
-
-  items[#items + 1] = { label = 'New session', description = client.agent().name, new = true }
-
-  surfaces.pick({
-    title = title,
-    items = items,
-    width = '50vw',
-    max_height = 10,
-    hints = choice_hints('choose'),
-    on_select = function(item)
-      Timer.schedule(function()
-        if not item.new then return on_pick(item.session) end
-
-        local operation = start()
-        async.detach(function()
-          local session, err = async.await(operation)
-          if not err and session then on_pick(session) end
-        end)
-      end)
-    end,
-  })
-
-  return true
-end
-
-local function compose_for(session, from, inline)
-  local view = display.view_of(session)
-
-  if view then display.set_current(view) end
-
-  return composer.open(session, { display = display, insert = true, source = from, inline = inline })
-end
-
 function actions.compose()
-  local window = Window.get_current()
-  local range = window:visual_lines()
-
-  if range then return attach_range(window:get_buffer().bufnr, range, inline_request(range[1])) end
-
-  local from = source()
-  local inline = inline_request()
-  local view = display.target()
-
-  if view and view.session.state ~= 'closed' then return compose_for(view.session, from, inline) end
-
-  return pick_session('Compose for', nil, function(session)
-    compose_for(session, from, inline)
-  end)
+  return compose.open(source())
 end
 
 function actions.retarget(view)
-  return pick_session('Send this to', view.session.key, function(session)
-    local shown = display.view_of(session)
-
-    if shown then display.set_current(shown) end
-
-    composer.retarget(view, session)
-  end)
+  return compose.pick_destination(view, start)
 end
 
 function actions.switch()

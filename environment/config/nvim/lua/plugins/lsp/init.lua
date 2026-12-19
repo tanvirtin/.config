@@ -1,6 +1,8 @@
+local list = require('core.utils.list')
 local mason = require('plugins.lsp.mason')
+local object = require('core.utils.object')
 
-return vim.list_extend({
+return list.extend({
   {
     'neovim/nvim-lspconfig',
     event = { 'BufReadPre', 'BufNewFile' },
@@ -29,7 +31,7 @@ return vim.list_extend({
         vim.lsp.config(server_name, server_config)
       end
 
-      vim.lsp.enable(vim.tbl_keys(servers))
+      vim.lsp.enable(object.keys(servers))
     end,
   },
 }, mason)

@@ -1,4 +1,6 @@
 local schema = require('core.schema')
+local object = require('core.utils.object')
+local json = require('core.utils.json')
 
 local server = {}
 
@@ -29,9 +31,9 @@ local ALWAYS_LOAD = {
 }
 
 local function text_result(value, is_error)
-  if value == nil then value = vim.NIL end
+  if value == nil then value = json.null end
 
-  local text = type(value) == 'string' and value or vim.json.encode(value)
+  local text = type(value) == 'string' and value or json.encode(value)
 
   return { content = { { type = 'text', text = text } }, isError = is_error == true }
 end
@@ -52,7 +54,7 @@ local function fix_objects(node)
 
   for key, value in pairs(node) do
     if SCHEMA_KEYS[key] and type(value) == 'table' and next(value) == nil then
-      node[key] = vim.empty_dict()
+      node[key] = json.empty_object()
     else
       fix_objects(value)
     end
@@ -62,7 +64,7 @@ local function fix_objects(node)
 end
 
 function server.encode(message)
-  return vim.json.encode(fix_objects(message))
+  return json.encode(fix_objects(message))
 end
 
 local function annotations(entry)
@@ -139,11 +141,11 @@ function server.new(entries, call_editor, opts)
     end,
 
     ping = function()
-      return vim.empty_dict()
+      return json.empty_object()
     end,
 
     ['tools/list'] = function()
-      return { tools = vim.tbl_map(server.tool_definition, entries) }
+      return { tools = object.map(server.tool_definition, entries) }
     end,
 
     ['tools/call'] = function(params)
@@ -191,7 +193,7 @@ function server.connect(addr)
   local caller = vim.env.AGENT_SESSION or ''
 
   local function call_editor(name, args, waited)
-    if next(args) == nil then args = vim.empty_dict() end
+    if next(args) == nil then args = json.empty_object() end
 
     return vim.rpcrequest(
       chan,
@@ -210,7 +212,7 @@ function server.main(addr)
   local protocol = server.new(server.connect(addr))
 
   for line in io.lines() do
-    local ok, message = pcall(vim.json.decode, line)
+    local ok, message = pcall(json.decode, line)
     local reply = ok and protocol:handle(message)
 
     if reply then

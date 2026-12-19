@@ -1,9 +1,12 @@
+local json = require('core.utils.json')
+local str = require('core.utils.str')
+local object = require('core.utils.object')
 local errors = require('agent.schema.errors')
 local datetime = require('agent.schema.datetime')
 
 local types = {}
 
-local NIL = vim.NIL
+local NIL = json.null
 
 function types._fail(errs, path)
   errors.add(errs, path)
@@ -119,12 +122,12 @@ types.duration = types._build_converted('duration', datetime.parse_duration, dat
 function types._decode_base64(doc)
   if type(doc) ~= 'string' then return nil end
 
-  local ok, decoded = pcall(vim.base64.decode, (doc:gsub('-', '+'):gsub('_', '/')))
+  local ok, decoded = pcall(str.decode_base64, (doc:gsub('-', '+'):gsub('_', '/')))
 
   return ok and decoded or nil
 end
 
-types.bytes = types._build_converted('bytes', types._decode_base64, vim.base64.encode, types._is_string)
+types.bytes = types._build_converted('bytes', types._decode_base64, str.encode_base64, types._is_string)
 
 function types.literal(...)
   local allowed = {}
@@ -217,7 +220,7 @@ function types.dict(inner)
   end, function(value)
     local out = types._dump_items(value, inner, pairs)
 
-    if next(out) == nil then return vim.empty_dict() end
+    if next(out) == nil then return json.empty_object() end
 
     return out
   end, function(value)
@@ -266,7 +269,7 @@ function types.union(...)
       if arm:is_instance(value) then return arm:dump(value) end
     end
 
-    error('no union arm owns ' .. vim.inspect(value))
+    error('no union arm owns ' .. object.inspect(value))
   end, function(value)
     for _, arm in ipairs(arms) do
       if arm:is_instance(value) then return true end

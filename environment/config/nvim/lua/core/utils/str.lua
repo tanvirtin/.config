@@ -1,6 +1,12 @@
 local str = {}
 
 str.split = vim.split
+str.trim = vim.trim
+str.starts_with = vim.startswith
+str.ends_with = vim.endswith
+str.escape_pattern = vim.pesc
+str.encode_base64 = vim.base64.encode
+str.decode_base64 = vim.base64.decode
 
 function str.length(s)
   local _, count = string.gsub(s, '[^\128-\193]', '')

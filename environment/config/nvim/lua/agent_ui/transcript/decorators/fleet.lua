@@ -1,5 +1,6 @@
 local text = require('core.text')
 local MarkSpec = require('ui.MarkSpec')
+local list = require('core.utils.list')
 local glyph = require('ui.design.glyph')
 local theme = require('agent_ui.transcript.theme')
 local FleetMember = require('agent_ui.transcript.model.FleetMember')
@@ -147,7 +148,7 @@ local function header(block, ctx, out)
     or { { 'fleet', 'UiToolName' } }
   local head = { icon }
 
-  vim.list_extend(head, name)
+  list.extend(head, name)
   head[#head + 1] = { '  ' .. fleet.summary(counts), waiting and theme.breath('Warn', ctx.now, 'UiWarn') or 'UiMuted' }
   local tail = {}
   local cost = cost_text(counts.cost)
@@ -175,7 +176,7 @@ local function member_row(block, index, ctx, out)
     { detail, group },
   }
 
-  vim.list_extend(head, body)
+  list.extend(head, body)
 
   local tail = {}
   local cost = cost_text(member and member.cost)

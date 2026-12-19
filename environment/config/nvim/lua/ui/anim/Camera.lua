@@ -1,4 +1,5 @@
 local motion = require('ui.motion')
+local object = require('core.utils.object')
 
 local Camera = {}
 
@@ -13,7 +14,7 @@ end
 function Camera.new(spec, window)
   local move = spec.move
 
-  if not vim.tbl_contains(Camera.MOVES, move) then
+  if not object.contains(Camera.MOVES, move) then
     error(string.format('unknown camera move %s (%s)', tostring(move), table.concat(Camera.MOVES, ', ')), 0)
   end
 

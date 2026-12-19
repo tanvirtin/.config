@@ -1,11 +1,13 @@
 local async = require('core.async')
-local Agent = require('agent.Agent')
+local lazy = require('core.lazy')
 local Object = require('core.Object')
+local str = require('core.utils.str')
 local TextBatch = require('core.TextBatch')
-local bridge = require('nvim_mcp.agent_tools')
 local default_env = require('agent.schema.env')
 local notifier = require('ui.notifier')
-local providers = require('agent.providers')
+local Agent = lazy('agent.Agent')
+local bridge = lazy('nvim_mcp.agent_tools')
+local providers = lazy('agent.providers')
 
 local AgentFeature = Object:extend()
 
@@ -23,7 +25,7 @@ end
 
 function AgentFeature:parse(args)
   local options, words = { args = {} }, {}
-  local list = type(args) == 'string' and vim.split(args, '%s+', { trimempty = true }) or args
+  local list = type(args) == 'string' and str.split(args, '%s+', { trimempty = true }) or args
   local index = 1
 
   while index <= #list do
@@ -83,7 +85,7 @@ end
 function AgentFeature:_append(text)
   if self.buf == nil or not vim.api.nvim_buf_is_valid(self.buf) then return end
 
-  local lines = vim.split(self.pending .. text, '\n', { plain = true })
+  local lines = str.split(self.pending .. text, '\n', { plain = true })
 
   self.pending = table.remove(lines)
 

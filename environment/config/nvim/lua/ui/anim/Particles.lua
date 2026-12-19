@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Window = require('core.editor.Window')
 local Emitter = require('ui.anim.Emitter')
 local Float = require('ui.anim.Float')
@@ -13,7 +14,7 @@ Particles.TRAIL = 0.04
 
 function Particles.new(spec, layer)
   if layer then
-    spec = vim.tbl_extend('force', spec, {
+    spec = object.extend(spec, {
       burst = spec.burst and spec.burst * Particles.DENSITY,
       rate = spec.rate and spec.rate * Particles.DENSITY,
       max = spec.max or Particles.MAX,

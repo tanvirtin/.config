@@ -3,6 +3,7 @@ local Timer = require('core.Timer')
 local Tile = require('ui.pixel.Tile')
 local paint = require('ui.pixel.paint')
 local Tiles = require('ui.pixel.Tiles')
+local object = require('core.utils.object')
 local Animation = require('ui.pixel.Animation')
 local tokens = require('ui.design.motion')
 
@@ -113,7 +114,7 @@ function catalog.animation(name, props)
       self.cols, self.rows = next_cols, next_rows
     end
 
-    if not vim.deep_equal(next_props, self.props) then self:invalidate() end
+    if not object.deep_equal(next_props, self.props) then self:invalidate() end
 
     self.props = next_props
     self.frames, self.period_ms = catalog.frames(component, next_props)

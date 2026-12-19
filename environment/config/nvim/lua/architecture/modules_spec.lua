@@ -6,6 +6,42 @@ local project = require('architecture.support.project')
 local source = require('architecture.support.source')
 
 describe('modules:', function()
+  it('keeps named helpers out of function bodies', function()
+    local modules = { project.load('init.lua') }
+    vim.list_extend(modules, project.scan('lua'))
+    eq(
+      {},
+      check.modules(modules, function(module, report)
+        if module.path:match('^lua/architecture/') then return end
+        for _, helper in ipairs(source.find_nested_helpers(module.root, module.source)) do
+          report(
+            helper.line,
+            'move ' .. helper.name .. ' onto the owning module or class',
+            module.path .. ':' .. helper.name
+          )
+        end
+      end, { allow = rules.NESTED_HELPERS, allowlist_name = 'NESTED_HELPERS' })
+    )
+  end)
+
+  it('finds named and assigned helpers inside methods and callbacks but allows inline callbacks', function()
+    local text = [[
+function M:run()
+  local function parse() end
+  local fn = function() end
+  queue(function()
+    self.finish = function() end
+  end)
+end
+local top = function() end
+]]
+    eq({
+      { name = 'parse', line = 2 },
+      { name = 'fn', line = 3 },
+      { name = 'self.finish', line = 5 },
+    }, source.find_nested_helpers(source.tree(text), text))
+  end)
+
   it('keeps module-scope helpers on the module table and removes unused exceptions', function()
     local modules = project.scan('lua')
     local classes = project.names(project.class_modules(modules))

@@ -1,5 +1,6 @@
 local dataclass = require('core.dataclass')
 local glyph = require('ui.design.glyph')
+local object = require('core.utils.object')
 
 local LEVEL = dataclass.enum({ 'debug', 'info', 'warn', 'error' })
 
@@ -41,7 +42,9 @@ end
 
 function Notification.text_of(message)
   if message == nil then return '' end
-  if type(message) ~= 'string' then message = type(message) == 'table' and vim.inspect(message) or tostring(message) end
+  if type(message) ~= 'string' then
+    message = type(message) == 'table' and object.inspect(message) or tostring(message)
+  end
 
   return (message:gsub('%s+$', ''))
 end

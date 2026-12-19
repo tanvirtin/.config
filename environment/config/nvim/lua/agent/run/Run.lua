@@ -1,5 +1,6 @@
 local Usage = require('agent.Usage')
 local Object = require('core.Object')
+local str = require('core.utils.str')
 local errors = require('agent.errors')
 local pause = require('agent.run.pause')
 local Stream = require('agent.run.Stream')
@@ -424,7 +425,7 @@ end
 function Run:_find_image_output(files)
   for _, file in ipairs(files) do
     if file.media_type:match('^image/') then
-      return { kind = 'image', media_type = file.media_type, data = vim.base64.encode(file.data) }
+      return { kind = 'image', media_type = file.media_type, data = str.encode_base64(file.data) }
     end
   end
 end

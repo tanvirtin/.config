@@ -1,4 +1,7 @@
 local errors = require('agent.errors')
+local list = require('core.utils.list')
+local json = require('core.utils.json')
+local object = require('core.utils.object')
 
 ---@alias agent.tools.AnswerSchema { type?: 'string'|'number'|'integer'|'boolean'|'object', enum?: any[], properties?: table<string, agent.tools.AnswerSchema>, required?: string[] }
 
@@ -22,7 +25,7 @@ function deferral._check_schema(schema, path, allow_object)
 
   if schema.type == 'object' and not allow_object then return false, path .. ' cannot nest an object' end
 
-  if schema.enum ~= nil and (not vim.islist(schema.enum) or #schema.enum == 0) then
+  if schema.enum ~= nil and (not list.is_list(schema.enum) or #schema.enum == 0) then
     return false, path .. '.enum must be a non-empty list'
   end
 
@@ -43,7 +46,7 @@ end
 function deferral._has_type(value, schema_type)
   if schema_type == nil then return true end
   if schema_type == 'integer' then return type(value) == 'number' and value % 1 == 0 end
-  if schema_type == 'object' then return type(value) == 'table' and (next(value) == nil or not vim.islist(value)) end
+  if schema_type == 'object' then return type(value) == 'table' and (next(value) == nil or not list.is_list(value)) end
 
   return PRIMITIVE_TYPES[schema_type] and type(value) == schema_type
 end
@@ -51,8 +54,8 @@ end
 function deferral._check_answer(schema, value, path)
   if not deferral._has_type(value, schema.type) then return false, path .. ' must be of type ' .. schema.type end
 
-  if schema.enum and not vim.tbl_contains(schema.enum, value) then
-    return false, path .. ' must be one of ' .. vim.json.encode(schema.enum)
+  if schema.enum and not object.contains(schema.enum, value) then
+    return false, path .. ' must be one of ' .. json.encode(schema.enum)
   end
 
   if schema.type ~= 'object' then return true end

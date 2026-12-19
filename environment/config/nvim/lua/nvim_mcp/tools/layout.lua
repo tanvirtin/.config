@@ -5,6 +5,7 @@ local panes = require('core.editor.panes')
 local schema = require('core.schema')
 local spots = require('nvim_mcp.spots')
 local util = require('nvim_mcp.tools.util')
+local list = require('core.utils.list')
 
 local layout = {}
 
@@ -82,7 +83,7 @@ local function show(args, ctx)
     )
   end
 
-  vim.list_extend(lines, failed)
+  list.extend(lines, failed)
 
   return #lines == 0 and 'nothing to show' or table.concat(lines, '\n')
 end
@@ -149,4 +150,4 @@ layout.TOOLS = {
   },
 }
 
-return vim.list_extend(layout, layout.TOOLS)
+return list.extend(layout, layout.TOOLS)

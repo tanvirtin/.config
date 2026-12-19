@@ -1,3 +1,4 @@
+local json = require('core.utils.json')
 local permission = require('agent_ui.types.permission')
 local json_text = require('agent_ui.permission_rules.json_text')
 
@@ -14,7 +15,7 @@ function claude.parse(text)
 end
 
 function claude.read(text)
-  local ok, decoded = pcall(vim.json.decode, text)
+  local ok, decoded = pcall(json.decode, text)
 
   if not ok or type(decoded) ~= 'table' then return nil, 'the file is not valid JSON' end
 

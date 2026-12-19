@@ -1,6 +1,8 @@
 local fs = require('core.system.fs')
 local fences = require('core.fences')
 local wire = require('acp.terminal.wire')
+local core_str = require('core.utils.str')
+local core_json = require('core.utils.json')
 local types = require('agent_ui.types.events')
 local acp_config = require('agent_ui.servers.acp.config')
 
@@ -62,7 +64,7 @@ local function language_of(resource)
 end
 
 local function fenced(text, language)
-  local body = vim.split((text:gsub('\n$', '')), '\n', { plain = true })
+  local body = core_str.split((text:gsub('\n$', '')), '\n', { plain = true })
 
   return '\n' .. table.concat(fences.wrap(body, language), '\n') .. '\n'
 end
@@ -94,7 +96,7 @@ end
 local function raw_output(raw)
   if type(raw) == 'string' then return str(raw) end
   if type(raw) == 'table' and next(raw) ~= nil then
-    local ok, encoded = pcall(vim.json.encode, raw)
+    local ok, encoded = pcall(core_json.encode, raw)
     return ok and encoded or nil
   end
 end

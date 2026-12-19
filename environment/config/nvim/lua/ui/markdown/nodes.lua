@@ -1,3 +1,4 @@
+local str = require('core.utils.str')
 local treesitter = require('core.editor.treesitter')
 local MarkSpec = require('ui.MarkSpec')
 local table_layout = require('ui.markdown.table')
@@ -234,7 +235,7 @@ local function cells(row, src)
   local out = {}
 
   for child in row:iter_children() do
-    if child:type() == 'pipe_table_cell' then out[#out + 1] = vim.trim(src:node_text(child)) end
+    if child:type() == 'pipe_table_cell' then out[#out + 1] = str.trim(src:node_text(child)) end
   end
 
   return out

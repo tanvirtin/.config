@@ -3,6 +3,7 @@ local lazy = require('core.lazy')
 local fs = lazy('core.system.fs')
 local Object = lazy('core.Object')
 local console = lazy('core.console')
+local object = lazy('core.utils.object')
 local events = lazy('agent_ui.types.events')
 local session_store = lazy('agent_ui.session.store')
 
@@ -19,7 +20,7 @@ function StaleRunNotice.applies(session, event)
 end
 
 function StaleRunNotice.message(run)
-  local names = vim.tbl_map(fs.basename, run.paths)
+  local names = object.map(fs.basename, run.paths)
 
   return string.format(
     'Agent: `%s` ran while %s %s unsaved, so it saw the old text; :wa saves them',

@@ -64,7 +64,7 @@ return {
   ['lua/agent_ui/transcript/view/objects.lua'] = 'block_range last_row owner turn_range',
   ['lua/agent_ui/transcript/view/winbar.lua'] = 'escape last_usage render status',
   ['lua/agent_ui/types/instructions.lua'] = 'any matches',
-  ['lua/agent_ui/ui/actions.lua'] = 'attach_range attach_to choice_hints choose_agent choose_session compose_for current_view inline_request pick_session referenceable scoped source start warn',
+  ['lua/agent_ui/ui/actions.lua'] = 'choice_hints choose_agent current_view scoped source start warn',
   ['lua/agent_ui/ui/display.lua'] = 'create',
   ['lua/agent_ui/ui/status.lua'] = 'active',
   ['lua/agent_ui/vgit.lua'] = 'add_word cells_of changes_for context numbered padded range_width split_row unified_range unified_row visible void_text words_by_change',

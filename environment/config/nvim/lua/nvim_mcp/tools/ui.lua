@@ -2,6 +2,7 @@ local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local Timer = require('core.Timer')
 local Window = require('core.editor.Window')
+local list = require('core.utils.list')
 local buffers = require('core.editor.buffers')
 local editor = require('core.editor.editor')
 local graphics = require('core.editor.graphics')
@@ -69,9 +70,9 @@ local function render(items, args)
 
   if located then return (compact.locations(items, { budget = args.budget, offset = args.offset })) end
 
-  local rows = vim.tbl_map(function(item)
+  local rows = object.map(function(item)
     return { label = item.label or compact.path(item.path) }
-  end, vim.list_slice(items, (args.offset or 0) + 1))
+  end, list.slice(items, (args.offset or 0) + 1))
 
   if #items == 0 then return 'no results' end
 
@@ -103,7 +104,7 @@ local function search(args, ctx)
 end
 
 local function ui_pick(args, ctx)
-  local items = args.items and vim.tbl_map(function(label)
+  local items = args.items and object.map(function(label)
     return { label = label }
   end, args.items)
 
@@ -169,7 +170,7 @@ local function ui_surfaces()
   if #all == 0 then return 'no surfaces open' end
 
   return table.concat(
-    vim.tbl_map(function(s)
+    object.map(function(s)
       return s:describe()
     end, all),
     '\n'
@@ -190,7 +191,7 @@ local function ui_command(args)
 
   local out = target:snapshot(args.budget)
 
-  if result ~= nil then out = vim.inspect(result) .. '\n' .. out end
+  if result ~= nil then out = object.inspect(result) .. '\n' .. out end
 
   return out
 end

@@ -1,13 +1,14 @@
 local lazy = require('core.lazy')
 
-local utils = lazy('core.utils')
+local object = require('core.utils.object')
 local Object = lazy('core.Object')
+local json = lazy('core.utils.json')
 
 local Component = Object:extend()
 
 local function clean_nil_values(props)
   for k, v in pairs(props) do
-    if v == vim.NIL then props[k] = nil end
+    if v == json.null then props[k] = nil end
   end
 end
 
@@ -37,7 +38,7 @@ function Component:on_unmount() end
 
 function Component:set_state(updates)
   if not updates then return end
-  self.state = utils.object.extend(self.state, updates)
+  self.state = object.extend(self.state, updates)
   if self._mounted then self:render() end
 end
 

@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local FleetMember = require('agent_ui.transcript.model.FleetMember')
 
 local eq = assert.are.same
@@ -7,7 +8,7 @@ describe('agent_ui.transcript.model.FleetMember:', function()
   local STOP = { kind = 'stop', reason = 'end_turn' }
 
   local function session(fields)
-    return vim.tbl_extend('force', {
+    return object.extend({
       key = 'h2',
       dir = '/w',
       state = 'open',

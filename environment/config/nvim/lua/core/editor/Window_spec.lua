@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Window = require('core.editor.Window')
 local Buffer = require('core.editor.Buffer')
 
@@ -87,7 +88,7 @@ describe('Window:', function()
     end)
 
     it('should focus the new window if focus option is true', function()
-      win = Window:open(buffer, vim.tbl_extend('force', default_float_opts, { focus = true }))
+      win = Window:open(buffer, object.extend(default_float_opts, { focus = true }))
 
       assert.are.equal(win.win_id, vim.api.nvim_get_current_win())
     end)
@@ -296,13 +297,13 @@ describe('Window:', function()
 
   describe('is_focused', function()
     it('should return true if window is focused', function()
-      win = Window:open(buffer, vim.tbl_extend('force', default_float_opts, { focus = true }))
+      win = Window:open(buffer, object.extend(default_float_opts, { focus = true }))
 
       assert.is_true(win:is_focused())
     end)
 
     it('should return false if window is not focused', function()
-      win = Window:open(buffer, vim.tbl_extend('force', default_float_opts, { focus = false }))
+      win = Window:open(buffer, object.extend(default_float_opts, { focus = false }))
 
       assert.is_false(win:is_focused())
     end)
@@ -310,7 +311,7 @@ describe('Window:', function()
 
   describe('focus', function()
     it('should focus the window', function()
-      win = Window:open(buffer, vim.tbl_extend('force', default_float_opts, { focus = false }))
+      win = Window:open(buffer, object.extend(default_float_opts, { focus = false }))
       win:focus()
 
       assert.is_true(win:is_focused())
@@ -353,7 +354,7 @@ describe('Window:', function()
     end)
 
     it('should scroll to the center and preserve cursor line', function()
-      win = Window:open(big_buffer, vim.tbl_extend('force', default_float_opts, { focus = true }))
+      win = Window:open(big_buffer, object.extend(default_float_opts, { focus = true }))
       win:set_cursor({ 50, 0 })
       win:scroll_to('center')
 
@@ -362,7 +363,7 @@ describe('Window:', function()
     end)
 
     it('should scroll to the top and preserve cursor line', function()
-      win = Window:open(big_buffer, vim.tbl_extend('force', default_float_opts, { focus = true }))
+      win = Window:open(big_buffer, object.extend(default_float_opts, { focus = true }))
       win:set_cursor({ 50, 0 })
       win:scroll_to('top')
 
@@ -371,7 +372,7 @@ describe('Window:', function()
     end)
 
     it('should scroll to the bottom and preserve cursor line', function()
-      win = Window:open(big_buffer, vim.tbl_extend('force', default_float_opts, { focus = true }))
+      win = Window:open(big_buffer, object.extend(default_float_opts, { focus = true }))
       win:set_cursor({ 50, 0 })
       win:scroll_to('bottom')
 
@@ -593,16 +594,13 @@ describe('Window:', function()
     end)
 
     it('takes in the border of a float, one cell on each bordered side', function()
-      win = Window:open(buffer, vim.tbl_extend('force', default_float_opts, { border = 'rounded' }))
+      win = Window:open(buffer, object.extend(default_float_opts, { border = 'rounded' }))
 
       eq({ row = 5, col = 5, width = 22, height = 12 }, win:get_screen_rect())
     end)
 
     it('reads a border list, where an empty item means no border on that side', function()
-      win = Window:open(
-        buffer,
-        vim.tbl_extend('force', default_float_opts, { border = { '', '', '', '|', '', '', '', '' } })
-      )
+      win = Window:open(buffer, object.extend(default_float_opts, { border = { '', '', '', '|', '', '', '', '' } }))
 
       eq({ row = 5, col = 5, width = 21, height = 10 }, win:get_screen_rect())
     end)
@@ -643,7 +641,7 @@ describe('Window:', function()
   describe('get_zindex', function()
     it('is 50 for a float unless it says otherwise, and 0 for a normal window', function()
       win = Window:open(buffer, default_float_opts)
-      local high = Window:open(buffer, vim.tbl_extend('force', default_float_opts, { zindex = 200 }))
+      local high = Window:open(buffer, object.extend(default_float_opts, { zindex = 200 }))
 
       eq(50, win:get_zindex())
       eq(200, high:get_zindex())

@@ -1,3 +1,5 @@
+local json = require('core.utils.json')
+
 local errors = {}
 
 function errors.add(list, path)
@@ -48,7 +50,7 @@ function errors.convert_paths(list)
       converted[index] = type(key) == 'number' and key - 1 or key
     end
 
-    local identity = vim.json.encode(converted)
+    local identity = json.encode(converted)
 
     if not seen[identity] then
       seen[identity] = true

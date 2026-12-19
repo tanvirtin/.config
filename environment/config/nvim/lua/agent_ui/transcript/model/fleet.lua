@@ -1,3 +1,4 @@
+local json = require('core.utils.json')
 local Block = require('agent_ui.transcript.model.Block')
 
 local fleet = {}
@@ -21,7 +22,7 @@ end
 local function decoded(output)
   if type(output) ~= 'string' or output == '' then return nil end
 
-  local ok, value = pcall(vim.json.decode, output)
+  local ok, value = pcall(json.decode, output)
 
   return ok and type(value) == 'table' and value or nil
 end

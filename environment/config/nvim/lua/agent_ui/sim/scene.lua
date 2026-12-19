@@ -1,5 +1,6 @@
 local hl = require('ui.hl')
 local asks = require('agent_ui.asks')
+local str = require('core.utils.str')
 local async = require('agent_ui.async')
 local hub = require('agent_ui.session.hub')
 local servers = require('agent_ui.servers')
@@ -100,7 +101,7 @@ function Scene.compose(text)
 
   if text then
     local view = composer.view(session)
-    local lines = vim.split(text, '\n', { plain = true })
+    local lines = str.split(text, '\n', { plain = true })
 
     view.element:set_lines(lines)
     view.element:set_cursor({ #lines, #lines[#lines] })

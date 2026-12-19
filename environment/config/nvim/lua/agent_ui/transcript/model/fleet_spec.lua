@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local fleet = require('agent_ui.transcript.model.fleet')
 local Block = require('agent_ui.transcript.model.Block')
 
@@ -8,7 +9,7 @@ describe('agent_ui.transcript.model.fleet:', function()
     return Block.make(
       Block.KIND.tool,
       { '-> x' },
-      vim.tbl_extend('force', {
+      object.extend({
         id = id,
         name = 'nvim:session_' .. verb,
         tool = 'mcp__nvim__session_' .. verb,
@@ -24,7 +25,7 @@ describe('agent_ui.transcript.model.fleet:', function()
     return call(
       'new',
       id,
-      vim.tbl_extend('force', {
+      object.extend({
         input = { agent = 'codex', prompt = 'review it' },
         output = vim.json.encode({ session = key, state = 'starting' }),
       }, fields or {})
@@ -32,7 +33,7 @@ describe('agent_ui.transcript.model.fleet:', function()
   end
 
   local function read(id, key, fields)
-    return call('read', id, vim.tbl_extend('force', { input = { session = key } }, fields or {}))
+    return call('read', id, object.extend({ input = { session = key } }, fields or {}))
   end
 
   local function message(id)

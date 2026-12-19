@@ -63,6 +63,15 @@ describe('list:', function()
   end)
 
   describe('list.merge', function()
+    it('copies the initial list before appending items', function()
+      local original = { { id = 1 } }
+      local merged = list.merge(original, { { id = 2 } })
+
+      merged[1].id = 3
+      eq({ { id = 1 } }, original)
+      eq({ { id = 3 }, { id = 2 } }, merged)
+    end)
+
     it('should merge multiple lists into one', function()
       local t = { 1, 2 }
       local a = { 3, 4 }

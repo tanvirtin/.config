@@ -2,9 +2,9 @@ local lazy = require('core.lazy')
 
 local fs = lazy('core.system.fs')
 local console = lazy('core.console')
-local panes = lazy('core.editor.panes')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
+local buffers = lazy('core.editor.buffers')
 local INLINE = require('ui.markdown.Renderer').INLINE
 
 local links = {}
@@ -104,7 +104,7 @@ function links.icon(target)
   return links.ICONS.path
 end
 
-function links.open(target, from)
+function links.open(target, window)
   if not target or target.missing then return false end
 
   if target.url then
@@ -114,16 +114,11 @@ function links.open(target, from)
 
   if target.path and fs.is_dir(target.path) then return false end
 
-  if from then
-    panes.show(from.owner, from.anchor, 'code', target.bufnr and Buffer(target.bufnr) or target.path, {
-      line = target.line,
-      focus = true,
-    })
-
-    return true
+  if window then
+    window:set_buffer(target.bufnr and Buffer(target.bufnr) or buffers.load(target.path))
+  else
+    window = target.bufnr and Window.tab_with(Buffer(target.bufnr)) or Window.tab_edit(target.path)
   end
-
-  local window = target.bufnr and Window.tab_with(Buffer(target.bufnr)) or Window.tab_edit(target.path)
 
   if target.line then
     window:set_cursor({ math.min(target.line, window:get_buffer():get_line_count()), 0 })

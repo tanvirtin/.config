@@ -1,3 +1,4 @@
+local list = require('core.utils.list')
 local Buffer = require('core.editor.Buffer')
 local Timer = require('core.Timer')
 local text_utils = require('core.text')
@@ -337,7 +338,7 @@ function Renderer.complete(lines)
 
   if closers == '' then return lines end
 
-  local out = vim.list_slice(lines)
+  local out = list.slice(lines)
 
   out[#out] = last .. closers
 

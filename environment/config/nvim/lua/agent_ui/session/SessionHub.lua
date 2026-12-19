@@ -65,7 +65,7 @@ function SessionHub:register_events()
 end
 
 function SessionHub:configure(overrides)
-  self.config = vim.tbl_extend('force', self.config, overrides)
+  self.config = object.extend(self.config, overrides)
 
   return self
 end
@@ -142,7 +142,7 @@ function SessionHub:_resolve_allow_exec(parent, requested)
 end
 
 function SessionHub:_session_opts(a, extra)
-  return vim.tbl_extend('force', {
+  return object.extend({
     approve = self:_approve_for(a, extra),
     elicit = self.config.elicit,
     admit = self._admit,

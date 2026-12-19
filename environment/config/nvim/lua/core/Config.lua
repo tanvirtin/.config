@@ -1,6 +1,6 @@
 local lazy = require('core.lazy')
 
-local utils = lazy('core.utils')
+local object = require('core.utils.object')
 local Object = lazy('core.Object')
 local console = lazy('core.console')
 
@@ -56,7 +56,7 @@ function Config:assign(config)
     if self.data[key] == nil then
       console.debug.warn(string.format('Unknown config key "%s" will be ignored', key))
     elseif type(self.data[key]) == 'table' and type(value) == 'table' and not vim.islist(value) then
-      self.data[key] = utils.object.assign(self.data[key], value)
+      self.data[key] = object.assign(self.data[key], value)
     else
       self.data[key] = value
     end

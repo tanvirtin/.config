@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local Object = lazy('core.Object')
+local object = lazy('core.utils.object')
 local assertion = lazy('core.testing.assertion')
 
 local Window = Object:extend()
@@ -285,7 +286,7 @@ function Window:open(buffer, opts)
   local mode = opts.mode or 'floating'
   local focus = opts.focus
 
-  opts = vim.tbl_extend('force', opts, {})
+  opts = object.extend(opts, {})
   opts.mode = nil
   opts.focus = nil
 
@@ -387,7 +388,7 @@ function Window:set_width(width)
 end
 
 function Window:set_config(config)
-  config = vim.tbl_extend('force', config, {})
+  config = object.extend(config, {})
   config.focus = nil
   vim.api.nvim_win_set_config(self.win_id, config)
   return self

@@ -1,4 +1,5 @@
 local fences = require('core.fences')
+local list = require('core.utils.list')
 local Block = require('agent_ui.transcript.model.Block')
 local settings = require('agent_ui.settings.transcript')
 local tool_label = require('agent_ui.transcript.model.tool_label')
@@ -75,7 +76,7 @@ function block_text.cap(lines)
   local hidden = #lines - settings:get('output_max')
 
   if hidden > 0 then
-    lines = vim.list_slice(lines, 1, settings:get('output_max'))
+    lines = list.slice(lines, 1, settings:get('output_max'))
     lines[#lines + 1] = string.format('─ %d more lines', hidden)
   end
 
@@ -92,7 +93,7 @@ function block_text.diff(edit, path, text, layout)
   local label = text and 'diff' or (layout == 'split' and 'split' or 'edit')
   local lines = { fence .. label, '--- ' .. tostring(path) }
 
-  vim.list_extend(lines, body)
+  list.extend(lines, body)
   lines[#lines + 1] = fence
 
   return lines

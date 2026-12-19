@@ -1,5 +1,6 @@
 local async = require('core.async')
 local Agent = require('agent.Agent')
+local json = require('core.utils.json')
 local observe = require('agent.testing.observe')
 local history = require('agent.testing.history')
 local registry = require('agent.testing.outputs')
@@ -126,7 +127,7 @@ function testing.play(scenario, env)
     local task = async.run(function()
       local prompt = spec.prompt
 
-      if prompt == vim.NIL then prompt = nil end
+      if prompt == json.null then prompt = nil end
 
       if spec.deferred_results and previous and previous.pending_tool_calls then
         options.prompt = prompt

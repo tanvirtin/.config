@@ -1,5 +1,6 @@
 local lazy = require('core.lazy')
 local compact = require('compact')
+local str = lazy('core.utils.str')
 
 local Timer = lazy('core.Timer')
 local vt = lazy('core.system.vt')
@@ -151,7 +152,7 @@ function Watch:_text(items)
   for i = 1, math.min(#items, limit) do
     local item = items[i]
     local detail = item.kind == Watch.KIND.subagent and item.stop or item.status
-    local body = compact.line(vim.trim((item.summary or vt.plain(item.output or '')):gsub('%s+', ' ')), preview)
+    local body = compact.line(str.trim((item.summary or vt.plain(item.output or '')):gsub('%s+', ' ')), preview)
     local label = compact.line(item.title or item.name or item.id or '?', 60)
 
     lines[#lines + 1] = string.format(

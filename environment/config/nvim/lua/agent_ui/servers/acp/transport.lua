@@ -1,6 +1,7 @@
 local Timer = require('core.Timer')
 local jsonrpc = require('acp.jsonrpc')
 local console = require('core.console')
+local object = require('core.utils.object')
 local process = require('core.system.process')
 
 local transport = {}
@@ -24,7 +25,7 @@ end
 
 local function same_fields(left, right, except)
   for key, value in pairs(left) do
-    if key ~= except and not vim.deep_equal(value, right[key]) then return false end
+    if key ~= except and not object.deep_equal(value, right[key]) then return false end
   end
   for key in pairs(right) do
     if key ~= except and left[key] == nil then return false end

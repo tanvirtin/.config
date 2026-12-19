@@ -1,10 +1,11 @@
+local object = require('core.utils.object')
 local Element = require('ui.elements.Element')
 
 local eq = assert.are.same
 
 local function create_element(overrides)
   overrides = overrides or {}
-  return Element(vim.tbl_deep_extend('force', {
+  return Element(object.assign({
     win_plot = {
       relative = 'editor',
       width = 40,
@@ -60,7 +61,7 @@ describe('Element:', function()
     it('fits a bordered view inside its slot of a row or column, border and all', function()
       local el = create_element({ win_plot = { border = 'rounded' } })
 
-      el:apply_layout_win_plot(vim.tbl_extend('force', slot, { slot = true }))
+      el:apply_layout_win_plot(object.extend(slot, { slot = true }))
       el:mount()
 
       local rect = el:get_window():get_screen_rect()
@@ -80,7 +81,7 @@ describe('Element:', function()
     it('leaves a borderless view in a slot its full size', function()
       local el = create_element()
 
-      el:apply_layout_win_plot(vim.tbl_extend('force', slot, { slot = true }))
+      el:apply_layout_win_plot(object.extend(slot, { slot = true }))
 
       eq({ 20, 8 }, { el._plot.win_plot.width, el._plot.win_plot.height })
     end)
@@ -470,7 +471,7 @@ describe('Element:', function()
     local original, drawn
 
     local function floating(opts)
-      return create_element(vim.tbl_deep_extend('force', {
+      return create_element(object.assign({
         window_mode = 'floating',
         win_plot = { relative = 'editor', row = 2, col = 2, width = 30, height = 6, border = 'rounded' },
         win_options = { winhl = 'Normal:UiNormal,FloatBorder:UiMuted', wrap = false },
@@ -478,7 +479,7 @@ describe('Element:', function()
     end
 
     local function splitting(opts)
-      return Element(vim.tbl_deep_extend('force', {
+      return Element(object.assign({
         win_plot = { split = 'below', win = vim.api.nvim_get_current_win(), height = 6 },
         win_options = { winhl = 'Normal:UiComposer,EndOfBuffer:UiComposer', winbar = 'HEADER', wrap = false },
         surface = { elevation = 'raised', fill = 'UiComposer', focus = 'UiAccent' },

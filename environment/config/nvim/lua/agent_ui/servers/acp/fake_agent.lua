@@ -1,4 +1,5 @@
 local jsonrpc = require('acp.jsonrpc')
+local object = require('core.utils.object')
 
 local fake_agent = {}
 
@@ -53,7 +54,7 @@ function fake_agent.elicitation(session_id, params, id)
   return jsonrpc.request(
     id or 'ask-1',
     'elicitation/create',
-    vim.tbl_extend('force', params or fake_agent.QUESTION, { sessionId = session_id })
+    object.extend(params or fake_agent.QUESTION, { sessionId = session_id })
   )
 end
 
@@ -119,7 +120,7 @@ function fake_agent.new(script)
     ['session/delete'] = function(message)
       local id = message.params.sessionId
 
-      agent.stored = vim.tbl_filter(function(stored)
+      agent.stored = object.filter(function(stored)
         return stored.sessionId ~= id
       end, agent.stored)
 

@@ -22,7 +22,7 @@ local function workspace(script, opts)
   local spawned = {}
   local ws = Workspace(
     '/w',
-    vim.tbl_extend('force', {
+    object.extend({
       spawn = function(a, dir)
         local fake = fake_agent.new(script)
         spawned[#spawned + 1] = { agent = a.name, dir = dir, fake = fake }

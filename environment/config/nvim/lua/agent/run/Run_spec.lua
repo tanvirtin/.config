@@ -30,7 +30,7 @@ local function call_turn(...)
 end
 
 local function build_scenario(overrides)
-  return vim.tbl_deep_extend('force', {
+  return object.assign({
     agent = { output = { mode = 'text' }, parallel = 'parallel' },
     tools = {},
     model = { turns = { build_text_turn('done') } },
@@ -352,7 +352,7 @@ describe('Run:', function()
 
   describe('tools', function()
     local function build_tool(overrides)
-      return vim.tbl_extend('force', { name = 't', schema = {}, calls = { { ['return'] = 'ok' } } }, overrides or {})
+      return object.extend({ name = 't', schema = {}, calls = { { ['return'] = 'ok' } } }, overrides or {})
     end
 
     it('answers every call in call order and continues', function()
@@ -557,7 +557,7 @@ end)
 
 describe('Run outputs:', function()
   local function build_output_scenario(mode, turns, extra)
-    return build_scenario(vim.tbl_deep_extend('force', {
+    return build_scenario(object.assign({
       agent = { output = { mode = mode }, retries = { tools = 1, output = 1 } },
       tools = { { name = 'f1', schema = { a = 'int' }, calls = { { ['return'] = 'ok' } } } },
       model = { turns = turns },
@@ -890,7 +890,7 @@ describe('Run deferred tools:', function()
   end)
 
   local function build_deferred_scenario(extra)
-    return build_scenario(vim.tbl_deep_extend('force', {
+    return build_scenario(object.assign({
       agent = { output = { mode = 'text', deferred = true } },
       tools = {
         { name = 'ap', schema = { a = 'int' }, requires_approval = true, calls = { { ['return'] = 'approved' } } },

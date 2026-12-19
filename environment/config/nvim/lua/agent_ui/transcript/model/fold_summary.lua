@@ -1,4 +1,5 @@
 local compact = require('compact')
+local str = require('core.utils.str')
 local glyph = require('ui.design.glyph')
 
 local fold_summary = {}
@@ -13,7 +14,7 @@ function fold_summary.preview(lines, max, from_end)
   end
 
   for index = first, last, step do
-    local trimmed = vim.trim(lines[index])
+    local trimmed = str.trim(lines[index])
 
     if trimmed ~= '' and not trimmed:find('^```') then return compact.line(trimmed, max or fold_summary.PREVIEW) end
   end

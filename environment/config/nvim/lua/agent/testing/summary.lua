@@ -1,4 +1,6 @@
+local list = require('core.utils.list')
 local object = require('core.utils.object')
+local json = require('core.utils.json')
 
 local summary = {}
 
@@ -21,17 +23,17 @@ summary.LEADING_KEYS = {
 }
 
 function summary.normalize(value)
-  if value == nil then return vim.NIL end
+  if value == nil then return json.null end
 
-  return vim.json.decode(vim.json.encode(value), { luanil = { object = false, array = false } })
+  return json.decode(json.encode(value), { luanil = { object = false, array = false } })
 end
 
 function summary.is_empty(value)
-  return value == vim.NIL or (type(value) == 'table' and next(value) == nil)
+  return value == json.null or (type(value) == 'table' and next(value) == nil)
 end
 
 function summary.encode(value)
-  if value == vim.NIL or value == nil then return 'null' end
+  if value == json.null or value == nil then return 'null' end
 
   if type(value) == 'number' then
     if value == math.floor(value) and math.abs(value) < 1e15 then return string.format('%d', value) end
@@ -39,9 +41,9 @@ function summary.encode(value)
     return string.format('%.14g', value)
   end
 
-  if type(value) ~= 'table' then return vim.json.encode(value) end
+  if type(value) ~= 'table' then return json.encode(value) end
 
-  if vim.islist(value) and next(value) ~= nil then
+  if list.is_list(value) and next(value) ~= nil then
     local items = {}
 
     for index, item in ipairs(value) do
@@ -82,7 +84,7 @@ function summary.collect_fields(record, skip)
   end
 
   table.sort(rest)
-  vim.list_extend(leading, rest)
+  list.extend(leading, rest)
 
   local fields = {}
 
@@ -124,7 +126,7 @@ function summary.render_message(message)
   if type(record.usage) == 'table' then record.usage = summary.render_usage(record.usage) end
 
   for key in pairs(summary.DEFAULTS) do
-    if record[key] == nil then record[key] = vim.NIL end
+    if record[key] == nil then record[key] = json.null end
   end
 
   local fields = summary.collect_fields(record, { kind = true, state = true, blocks = true })
@@ -144,7 +146,7 @@ function summary.render_history(history)
   local lines = {}
 
   for _, message in ipairs(history) do
-    vim.list_extend(lines, summary.render_message(message))
+    list.extend(lines, summary.render_message(message))
   end
 
   return lines
@@ -188,7 +190,7 @@ function summary.merge_delta(previous, event)
 end
 
 function summary.render_events(events)
-  if events == vim.NIL then return nil end
+  if events == json.null then return nil end
 
   local merged = {}
 
@@ -255,17 +257,17 @@ function summary.fold_repeats(lines)
 end
 
 function summary.render_error(failure)
-  if failure == vim.NIL then return nil end
+  if failure == json.null then return nil end
 
   local text = failure.type
 
-  if failure.message ~= vim.NIL and failure.message ~= nil then text = text .. ': ' .. failure.message end
+  if failure.message ~= json.null and failure.message ~= nil then text = text .. ': ' .. failure.message end
 
   return text
 end
 
 function summary.render_run_usage(usage, with_tokens)
-  if usage == vim.NIL then return nil end
+  if usage == json.null then return nil end
 
   if not with_tokens then return { requests = usage.requests, tool_calls = usage.tool_calls } end
 
@@ -284,7 +286,7 @@ function summary.build_run(run, options)
   return {
     history = summary.fold_repeats(summary.render_history(normalized.history)),
     events = summary.fold_repeats(summary.render_events(normalized.events)),
-    output = output ~= vim.NIL and summary.encode(output) or nil,
+    output = output ~= json.null and summary.encode(output) or nil,
     error = summary.render_error(normalized.error),
     usage = summary.render_run_usage(normalized.usage, options and options.tokens),
   }

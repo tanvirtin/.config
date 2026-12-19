@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Tile = require('ui.pixel.Tile')
 local graphics = require('core.editor.graphics')
 local indicators = require('ui.pixel.indicators')
@@ -549,7 +550,7 @@ describe('agent_ui.transcript.decorators:', function()
   it('marks a tool its turn left unfinished, and one whose permission was refused or cancelled', function()
     local function tail(fields, ctx)
       local marks = decorators.decorate(
-        make(Block.KIND.tool, { '-> Bash ls' }, vim.tbl_extend('force', { name = 'Bash', argument = 'ls' }, fields)),
+        make(Block.KIND.tool, { '-> Bash ls' }, object.extend({ name = 'Bash', argument = 'ls' }, fields)),
         ctx or { running = false }
       )
       local found = find(marks, function(opts)
@@ -597,9 +598,9 @@ describe('agent_ui.transcript.decorators:', function()
     local base = { name = 'Read', status = Block.STATUS.completed }
 
     eq({ true, false, false }, {
-      hidden(vim.tbl_extend('force', base, { tight = true })),
+      hidden(object.extend(base, { tight = true })),
       hidden(base),
-      hidden(vim.tbl_extend('force', base, { tight = true, depth = 1, last_child = true })),
+      hidden(object.extend(base, { tight = true, depth = 1, last_child = true })),
     })
   end)
 
@@ -624,9 +625,9 @@ describe('agent_ui.transcript.decorators:', function()
 
     local base = { name = 'Task', nested = 3, started = 0, finished = 4000 }
 
-    eq('  4s · 3 tools', tail(vim.tbl_extend('force', base, { status = Block.STATUS.completed })))
-    eq('  4s · 3 tools', tail(vim.tbl_extend('force', base, { status = Block.STATUS.failed })))
-    assert.truthy(tail(vim.tbl_extend('force', base, { status = Block.STATUS.in_progress, finished = nil }), {
+    eq('  4s · 3 tools', tail(object.extend(base, { status = Block.STATUS.completed })))
+    eq('  4s · 3 tools', tail(object.extend(base, { status = Block.STATUS.failed })))
+    assert.truthy(tail(object.extend(base, { status = Block.STATUS.in_progress, finished = nil }), {
       running = true,
       now = 2000,
     }):find('^  3 tools', 1))
@@ -658,7 +659,7 @@ describe('agent_ui.transcript.decorators:', function()
       return make(
         Block.KIND.tool,
         all,
-        vim.tbl_extend('force', {
+        object.extend({
           name = 'Bash',
           argument = 'make',
           category = 'execute',

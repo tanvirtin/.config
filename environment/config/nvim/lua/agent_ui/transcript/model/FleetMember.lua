@@ -1,5 +1,8 @@
 local compact = require('compact')
+local str = require('core.utils.str')
+local list = require('core.utils.list')
 local dataclass = require('core.dataclass')
+local object = require('core.utils.object')
 local events = require('agent_ui.types.events')
 local terminals = require('agent_ui.transcript.model.terminals')
 local tool_label = require('agent_ui.transcript.model.tool_label')
@@ -67,7 +70,7 @@ local function scan(history)
           if state[field] == nil and event[field] ~= nil then state[field] = event[field] end
         end
 
-        if event.input then state.input = vim.tbl_extend('keep', state.input, event.input) end
+        if event.input then state.input = object.extend(event.input, state.input) end
 
         if event.terminals then
           state.terminal_updates = state.terminal_updates or {}
@@ -86,14 +89,14 @@ local function terminal_preview(history, id, groups)
   local updates = {}
 
   for i = #groups, 1, -1 do
-    vim.list_extend(updates, groups[i])
+    list.extend(updates, groups[i])
   end
 
   local terminal = terminals.of(history, id, updates)
   local lines = terminal:render()
 
   for i = #(lines or {}), 1, -1 do
-    local line = vim.trim(lines[i])
+    local line = str.trim(lines[i])
 
     if line ~= '' then return compact.line(line, FleetMember.RESULT_WIDTH) end
   end
@@ -132,7 +135,7 @@ end
 
 local function reply_of(session, found)
   local event = found.message and session.history[found.message]
-  local text = event and event.text and vim.trim(event.text) or ''
+  local text = event and event.text and str.trim(event.text) or ''
 
   return text ~= '' and text or nil
 end

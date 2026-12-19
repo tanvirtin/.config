@@ -1,5 +1,6 @@
 local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
+local list = require('core.utils.list')
 local buffers = require('core.editor.buffers')
 local compact = require('compact')
 local editor = require('core.editor.editor')
@@ -73,7 +74,7 @@ local function editor_state(_, ctx)
 
   local layout = require('nvim_mcp.tools.layout')
 
-  vim.list_extend(lines, layout.describe(layout.owner(ctx)))
+  list.extend(lines, layout.describe(layout.owner(ctx)))
 
   local text = table.concat(lines, '\n')
 

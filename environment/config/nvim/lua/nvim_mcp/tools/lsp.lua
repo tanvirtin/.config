@@ -2,6 +2,7 @@ local compact = require('compact')
 local lsp = require('core.editor.lsp')
 local sources = require('sources')
 local util = require('nvim_mcp.tools.util')
+local object = require('core.utils.object')
 
 local function diagnostics(args, ctx)
   local buf = (args.path or args.bufnr) and util.resolve(args) or nil
@@ -47,7 +48,7 @@ end
 
 local function request_at(args, method, extra)
   local buf = util.resolve(args)
-  local params = vim.tbl_extend('force', {
+  local params = object.extend({
     textDocument = { uri = lsp.uri_from_bufnr(buf) },
     position = { line = args.line - 1, character = (args.col or 1) - 1 },
   }, extra or {})

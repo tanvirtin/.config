@@ -2,7 +2,9 @@ local lazy = require('core.lazy')
 
 local Lens = lazy('ui.Lens')
 local fs = lazy('core.system.fs')
+local str = lazy('core.utils.str')
 local console = lazy('core.console')
+local list = lazy('core.utils.list')
 local client = lazy('agent_ui.client')
 local object = lazy('core.utils.object')
 local notice = lazy('agent_ui.ui.notice')
@@ -205,7 +207,7 @@ function composer.retarget(view, session)
     local existing = store:draft(session.key)
 
     if existing and ComposerView.has_text(existing) then
-      lines = vim.list_extend(vim.list_extend(object.deep_copy(existing), { '' }), lines)
+      lines = list.extend(list.extend(object.deep_copy(existing), { '' }), lines)
     end
 
     store:set_draft(session.key, lines)
@@ -316,7 +318,7 @@ function composer.complete(findstart, base)
   end
 
   for _, command in ipairs(commands) do
-    if vim.startswith(command.name, prefix) then
+    if str.starts_with(command.name, prefix) then
       items[#items + 1] = {
         word = '/' .. command.name .. (command.hint and ' ' or ''),
         abbr = '/' .. command.name .. (command.hint and (' ' .. command.hint) or ''),

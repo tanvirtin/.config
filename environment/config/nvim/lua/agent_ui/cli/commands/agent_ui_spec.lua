@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local agent_ui = require('agent_ui')
 local command = require('agent_ui.cli.commands.agent_ui').command
 
@@ -7,7 +8,7 @@ describe('agent_ui.cli.commands.agent_ui:', function()
   local called, saved
 
   local function run(text, extra)
-    command.execute(vim.tbl_extend('force', { args = text, range = 0 }, extra or {}))
+    command.execute(object.extend({ args = text, range = 0 }, extra or {}))
   end
 
   before_each(function()

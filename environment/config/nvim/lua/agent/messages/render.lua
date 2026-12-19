@@ -1,8 +1,9 @@
 local schema = require('agent.schema')
+local json = require('core.utils.json')
 
 local render = {}
 
-local NIL = vim.NIL
+local NIL = json.null
 
 function render.sort_keys(object)
   local keys = {}
@@ -38,7 +39,7 @@ function render._encode(value, out)
   elseif kind == 'number' then
     out[#out + 1] = (render.format_number(value):gsub('e%+', 'e'):gsub('e(%-?)0+(%d)', 'e%1%2'))
   elseif kind == 'string' then
-    out[#out + 1] = vim.json.encode(value)
+    out[#out + 1] = json.encode(value)
   elseif schema.is_array(value) then
     out[#out + 1] = '['
 
@@ -55,7 +56,7 @@ function render._encode(value, out)
     for index, key in ipairs(render.sort_keys(value)) do
       if index > 1 then out[#out + 1] = ',' end
 
-      out[#out + 1] = vim.json.encode(key) .. ':'
+      out[#out + 1] = json.encode(key) .. ':'
       render._encode(value[key], out)
     end
 

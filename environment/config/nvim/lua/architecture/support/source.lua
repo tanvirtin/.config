@@ -194,6 +194,19 @@ function source.vim_accesses(root, text)
   source.walk(root, function(node, ancestors)
     local kind = node:type()
 
+    if kind == 'identifier' and source.text(node, text) == 'vim' then
+      local parent = ancestors[#ancestors]
+      if
+        parent
+        and first(parent, 'table') ~= node
+        and first(parent, 'field') ~= node
+        and first(parent, 'name') ~= node
+      then
+        out[#out + 1] = { name = '<global>', path = 'vim', line = source.line(node) }
+      end
+      return
+    end
+
     if kind ~= 'dot_index_expression' and kind ~= 'bracket_index_expression' and kind ~= 'method_index_expression' then
       return
     end
@@ -430,6 +443,20 @@ local function enclosing_function_name(node)
   for i = 0, values:named_child_count() - 1 do
     if values:named_child(i) == node then return variables:named_child(i) end
   end
+end
+
+function source.find_nested_helpers(root, text)
+  local helpers = {}
+
+  source.walk(root, function(node, ancestors)
+    local name = enclosing_function_name(node)
+    if not name then return end
+    if source.inside(ancestors, 'function_declaration') or source.inside(ancestors, 'function_definition') then
+      helpers[#helpers + 1] = { name = source.text(name, text), line = source.line(node) }
+    end
+  end)
+
+  return helpers
 end
 
 function source.named_functions(root, text)

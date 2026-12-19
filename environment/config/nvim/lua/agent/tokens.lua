@@ -1,3 +1,4 @@
+local json = require('core.utils.json')
 local feedback = require('agent.run.feedback')
 local render = require('agent.messages.render')
 local arguments = require('agent.tools.arguments')
@@ -21,7 +22,7 @@ function tokens.count_text(text)
 end
 
 function tokens.format_value(value)
-  if value == nil or value == vim.NIL then return '' end
+  if value == nil or value == json.null then return '' end
 
   if type(value) == 'string' then return value end
 

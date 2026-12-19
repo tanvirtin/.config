@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local inbox = require('agent_ui.picker.inbox')
 local display = require('agent_ui.ui.display')
 
@@ -7,7 +8,7 @@ describe('agent_ui.picker.inbox:', function()
   local showing
 
   local function session(fields)
-    return vim.tbl_extend('force', {
+    return object.extend({
       key = 'h9',
       turn_ended = 100,
       running = function(self)

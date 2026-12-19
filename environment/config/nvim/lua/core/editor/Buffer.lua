@@ -2,6 +2,7 @@ local lazy = require('core.lazy')
 
 local fs = lazy('core.system.fs')
 local event = lazy('core.event')
+local object = lazy('core.utils.object')
 local Extmark = lazy('core.editor.Extmark')
 local Object = lazy('core.Object')
 local keymap = lazy('core.editor.keymap')
@@ -292,7 +293,7 @@ end
 
 function Buffer:delete(opts)
   opts = opts or {}
-  opts = vim.tbl_extend('keep', opts, { force = true })
+  opts = object.extend({ force = true }, opts)
   vim.api.nvim_buf_delete(self.bufnr, opts)
 
   return self

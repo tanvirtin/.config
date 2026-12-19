@@ -3,10 +3,13 @@ local lazy = require('core.lazy')
 local guides = lazy('ui.guides')
 local Timer = lazy('core.Timer')
 local schema = lazy('core.schema')
+local str = lazy('core.utils.str')
 local tools = lazy('nvim_mcp.tools')
 local async = lazy('agent_ui.async')
+local list = lazy('core.utils.list')
 local mail = lazy('agent_ui.types.mail')
 local hub = lazy('agent_ui.session.hub')
+local object = lazy('core.utils.object')
 local Diff = lazy('agent_ui.session.diff')
 local store = lazy('agent_ui.session.store')
 local tool_util = lazy('nvim_mcp.tools.util')
@@ -91,7 +94,7 @@ local function prompt(session, text)
 end
 
 local function session_list(_, ctx)
-  return vim.tbl_map(function(session)
+  return object.map(function(session)
     return describe(session, ctx)
   end, hub.sessions(scope(ctx)))
 end
@@ -157,7 +160,7 @@ local function session_read(args, ctx)
 
   local session = target(args.session, ctx)
   local since = args.since or 0
-  local events = vim.list_slice(session.history, since + 1)
+  local events = list.slice(session.history, since + 1)
   local lines = text_renderer.render(
     events,
     session.title,
@@ -200,7 +203,7 @@ local function replies(session, caller)
     local event = session.history[i]
 
     if not event.parent then
-      if event.kind == 'message' and event.text and vim.trim(event.text) ~= '' then last = vim.trim(event.text) end
+      if event.kind == 'message' and event.text and str.trim(event.text) ~= '' then last = str.trim(event.text) end
       if event.kind == 'prompt' then last = nil end
 
       if event.kind == 'stop' and last then

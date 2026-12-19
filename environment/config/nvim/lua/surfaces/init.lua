@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
 
@@ -54,7 +55,7 @@ function surfaces.all()
     if surface then out[#out + 1] = surface end
   end
 
-  order = vim.tbl_map(function(surface)
+  order = object.map(function(surface)
     return surface.id
   end, out)
 

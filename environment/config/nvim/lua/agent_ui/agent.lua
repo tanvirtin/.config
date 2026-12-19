@@ -4,6 +4,7 @@ local fs = lazy('core.system.fs')
 local Object = lazy('core.Object')
 local env = lazy('core.system.env')
 local console = lazy('core.console')
+local json = lazy('core.utils.json')
 local object = lazy('core.utils.object')
 
 local agent = {}
@@ -167,7 +168,7 @@ local function read_exported(path)
   local text = file:read('*a')
   file:close()
 
-  local ok, decoded = pcall(vim.json.decode, text)
+  local ok, decoded = pcall(json.decode, text)
 
   if not ok or type(decoded) ~= 'table' or type(decoded.agents) ~= 'table' then
     console.notify_now('Agent: ignoring unreadable agents file ' .. path, 'warn')
@@ -181,15 +182,15 @@ function agent.load(path)
   local specs, default = read_exported(path or agent.PATH)
 
   if specs.tin then
-    specs.native = vim.tbl_extend('force', specs.tin, specs.native or {})
+    specs.native = object.extend(specs.tin, specs.native or {})
     specs.tin = nil
   end
   if default == 'tin' then default = 'native' end
 
   loaded = {}
 
-  for name, spec in pairs(vim.tbl_extend('force', agent.BUILTIN, specs)) do
-    loaded[name] = Agent(name, vim.tbl_extend('force', agent.BUILTIN[name] or {}, spec))
+  for name, spec in pairs(object.extend(agent.BUILTIN, specs)) do
+    loaded[name] = Agent(name, object.extend(agent.BUILTIN[name] or {}, spec))
   end
 
   agent.default_name = type(default) == 'string' and default or nil
@@ -206,7 +207,7 @@ function agent.get(name)
 end
 
 function agent.names()
-  local names = vim.tbl_keys(loaded or agent.load())
+  local names = object.keys(loaded or agent.load())
 
   table.sort(names)
 

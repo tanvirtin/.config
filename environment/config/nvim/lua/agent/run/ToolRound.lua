@@ -1,5 +1,8 @@
 local Object = require('core.Object')
 local errors = require('agent.errors')
+local list = require('core.utils.list')
+local object = require('core.utils.object')
+local json = require('core.utils.json')
 local deadline = require('agent.run.deadline')
 local status = require('agent.run.status')
 local types = require('agent.schema.types')
@@ -236,7 +239,7 @@ function ToolRound:_find_duplicates(calls)
   for _, call in ipairs(calls) do
     local id = call.tool_call_id
 
-    if seen[id] and not vim.tbl_contains(found, id) then found[#found + 1] = id end
+    if seen[id] and not object.contains(found, id) then found[#found + 1] = id end
 
     seen[id] = true
   end
@@ -253,12 +256,12 @@ function ToolRound:_can_validate_output()
 end
 
 function ToolRound:_check_function_call_ids(indices)
-  local duplicates = self:_find_duplicates(vim.tbl_map(function(index)
+  local duplicates = self:_find_duplicates(object.map(function(index)
     return self.calls[index]
   end, indices))
   if #duplicates == 0 then return end
 
-  local quoted = vim.tbl_map(vim.json.encode, duplicates)
+  local quoted = object.map(json.encode, duplicates)
   errors.raise(
     'ModelMisbehaved',
     'Function tool calls must have unique `tool_call_id` values; duplicate `tool_call_id`s: ['
@@ -442,15 +445,15 @@ function ToolRound:_process_segment(segment, settle, group)
 end
 
 function ToolRound:_append_remaining(results)
-  local indexes = vim.tbl_keys(results.request_blocks_by_index)
+  local indexes = object.keys(results.request_blocks_by_index)
 
   table.sort(indexes)
 
   for _, index in ipairs(indexes) do
-    vim.list_extend(self.request_blocks, results.request_blocks_by_index[index])
+    list.extend(self.request_blocks, results.request_blocks_by_index[index])
   end
 
-  local prompt_indices = vim.tbl_keys(results.prompt_blocks_by_index)
+  local prompt_indices = object.keys(results.prompt_blocks_by_index)
 
   table.sort(prompt_indices)
 
@@ -475,7 +478,7 @@ function ToolRound:_append_pending_call(call, validated, raised)
 end
 
 function ToolRound:_append_execution_deferrals(results, validated)
-  local indexes = vim.tbl_keys(results.deferrals)
+  local indexes = object.keys(results.deferrals)
 
   table.sort(indexes)
 
@@ -574,7 +577,7 @@ function ToolRound:_append_call(results, index)
 
   if request_blocks then
     results.request_blocks_by_index[index] = nil
-    vim.list_extend(self.request_blocks, request_blocks)
+    list.extend(self.request_blocks, request_blocks)
   end
 end
 
@@ -599,7 +602,7 @@ function ToolRound:_run_exhaustive()
 
   self:_validate_function_calls(self.function_call_indices, validated)
 
-  local executable = vim.list_extend(vim.list_slice(self.output_call_indices), self.function_call_indices)
+  local executable = list.extend(list.slice(self.output_call_indices), self.function_call_indices)
 
   table.sort(executable)
 
@@ -688,7 +691,7 @@ function ToolRound:_sort_pending_calls()
 end
 
 function ToolRound:_build_pending_calls()
-  local calls = vim.tbl_map(function(entry)
+  local calls = object.map(function(entry)
     return entry.call
   end, self.deferred_entries)
   local duplicates = self:_find_duplicates(calls)
@@ -696,7 +699,7 @@ function ToolRound:_build_pending_calls()
   if #duplicates > 0 then
     errors.raise(
       'ModelMisbehaved',
-      'Deferred tool calls must have unique tool_call_id values; duplicate ids: ' .. vim.json.encode(duplicates)
+      'Deferred tool calls must have unique tool_call_id values; duplicate ids: ' .. json.encode(duplicates)
     )
   end
 
@@ -708,7 +711,7 @@ function ToolRound:_build_pending_calls()
     )
   end
 
-  self.pending_tool_calls = vim.tbl_map(function(entry)
+  self.pending_tool_calls = object.map(function(entry)
     return entry.pending_tool_call
   end, self.deferred_entries)
 end

@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Tile = require('ui.pixel.Tile')
 local glyph = require('ui.design.glyph')
 local graphics = require('core.editor.graphics')
@@ -59,7 +60,7 @@ describe('agent_ui.transcript.status_line:', function()
     local settings = require('agent_ui.settings.theme')
     local motion = settings:get('motion')
 
-    settings:assign({ motion = vim.tbl_extend('force', motion, { reduced = true }) })
+    settings:assign({ motion = object.extend(motion, { reduced = true }) })
 
     local lines = status_line.lines({ running = false, loading = true, queue = {} })
 

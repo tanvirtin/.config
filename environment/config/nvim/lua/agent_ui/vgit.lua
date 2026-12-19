@@ -4,6 +4,7 @@ local api = lazy('vgit.api')
 local text = require('core.text')
 local event = require('core.event')
 local fs = require('core.system.fs')
+local object = lazy('core.utils.object')
 local scene = lazy('vgit.settings.scene')
 local symbols = lazy('vgit.settings.symbols')
 
@@ -303,7 +304,7 @@ function vgit.split(file, opts)
       fits[r] = range_width(cells, range) <= limit
     end
 
-    if not vim.tbl_contains(fits, true) then return nil end
+    if not object.contains(fits, true) then return nil end
   end
 
   for r, range in ipairs(ranges) do
@@ -333,7 +334,7 @@ function vgit.patch(file, opts)
     if split then return split end
   end
 
-  return api.patch({ file }, vim.tbl_extend('force', { syntax = false, groups = true }, opts))
+  return api.patch({ file }, object.extend({ syntax = false, groups = true }, opts))
 end
 
 function vgit.stat(file)
@@ -347,8 +348,8 @@ end
 function vgit.show(files, opts)
   opts = opts or {}
 
-  local relative = vim.tbl_map(function(file)
-    return vim.tbl_extend('force', file, { filename = file.filename and fs.relative_filename(file.filename) })
+  local relative = object.map(function(file)
+    return object.extend(file, { filename = file.filename and fs.relative_filename(file.filename) })
   end, files)
   local ok, shown = pcall(api.show, { files = relative, layout = opts.layout, keymaps = opts.keymaps })
 

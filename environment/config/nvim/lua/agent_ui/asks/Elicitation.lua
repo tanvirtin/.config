@@ -2,8 +2,10 @@ local lazy = require('core.lazy')
 
 local asks = lazy('agent_ui.asks')
 local Object = lazy('core.Object')
+local str = lazy('core.utils.str')
 local async = lazy('agent_ui.async')
 local console = lazy('core.console')
+local object = lazy('core.utils.object')
 local settings = lazy('agent_ui.settings')
 local ASK = require('agent_ui.types.events').ASK
 local presenter = lazy('agent_ui.asks.presenter')
@@ -22,7 +24,7 @@ function Elicitation:_steps_of(request)
 
   local companion = elicitation.companions(request)
 
-  return vim.tbl_filter(function(field)
+  return object.filter(function(field)
     return not companion[field.key]
   end, request.fields)
 end
@@ -325,7 +327,7 @@ function Elicitation:submit_text(text)
 
   if not field or not self:is_open() then return nil, 'nothing is waiting for an answer' end
 
-  local value, why = self:_parse(field, vim.trim(text))
+  local value, why = self:_parse(field, str.trim(text))
 
   if value == nil then return nil, why end
 

@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Timer = require('core.Timer')
 local Tile = require('ui.pixel.Tile')
 local graphics = require('core.editor.graphics')
@@ -93,7 +94,7 @@ describe('ui.pixel.catalog:', function()
 
   it('keeps the props given and fills the rest from the defaults', function()
     eq(
-      vim.tbl_extend('force', BAR_DEFAULTS, { value = 0.5, color = '#ff0000' }),
+      object.extend(BAR_DEFAULTS, { value = 0.5, color = '#ff0000' }),
       catalog.resolve('bar', { value = 0.5, color = '#ff0000' })
     )
   end)

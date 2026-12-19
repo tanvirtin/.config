@@ -1,8 +1,10 @@
 local hl = require('ui.hl')
 local compact = require('compact')
 local motion = require('ui.motion')
+local list = require('core.utils.list')
 local glyph = require('ui.design.glyph')
 local tokens = require('ui.design.motion')
+local object = require('core.utils.object')
 local theme = require('agent_ui.transcript.theme')
 local keymaps = require('agent_ui.settings.keymaps')
 local settings = require('agent_ui.settings.transcript')
@@ -32,7 +34,7 @@ local function crossfade(chunks, since, now)
 
   local group = 'UiFade' .. motion.steps(hl.FADE_STEPS, progress)
 
-  return vim.tbl_map(function(chunk)
+  return object.map(function(chunk)
     return { chunk[1], group }
   end, chunks)
 end
@@ -49,12 +51,12 @@ function working.lines(state, now)
   if request then
     local line = { { ' ' } }
 
-    vim.list_extend(line, theme.working(now, state.started, 'wait', state.owner))
+    list.extend(line, theme.working(now, state.started, 'wait', state.owner))
     line[#line + 1] = { ' ' }
-    vim.list_extend(line, crossfade({ { 'waiting for you: ', theme.breath('Warn', now, 'UiWarn') } }, since, now))
+    list.extend(line, crossfade({ { 'waiting for you: ', theme.breath('Warn', now, 'UiWarn') } }, since, now))
 
     return {
-      vim.list_extend(line, {
+      list.extend(line, {
         { compact.line(request.title or request.tool or 'a tool', settings:get('request_preview')), 'UiPromptBar' },
         { ' · answer the prompt, or ', 'UiMuted' },
         { keymaps:get('transcript').interrupt, 'UiAccent' },
@@ -66,15 +68,15 @@ function working.lines(state, now)
   local elapsed = state.started and now and theme.duration(now - state.started)
   local line = { { ' ' } }
 
-  vim.list_extend(line, theme.working(now, state.started, mood, state.owner))
+  list.extend(line, theme.working(now, state.started, mood, state.owner))
 
   if mood == 'work' then
     line[#line + 1] = { ' ' }
-    vim.list_extend(line, crossfade(theme.shimmer('working', 'Accent', now, 'UiMuted'), since, now))
+    list.extend(line, crossfade(theme.shimmer('working', 'Accent', now, 'UiMuted'), since, now))
   end
 
   return {
-    vim.list_extend(line, {
+    list.extend(line, {
       { elapsed and glyph.SEPARATOR .. elapsed or '', 'UiMuted' },
       { glyph.SEPARATOR, 'UiMuted' },
       { keymaps:get('transcript').interrupt, 'UiAccent' },

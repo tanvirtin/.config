@@ -1,6 +1,8 @@
 local lazy = require('core.lazy')
 
 local fs = lazy('core.system.fs')
+local str = lazy('core.utils.str')
+local list = lazy('core.utils.list')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
 local buffers = lazy('core.editor.buffers')
@@ -159,7 +161,7 @@ local function token_attachment(token, dir, max_lines)
         source = path,
         path = full,
         range = { from, to },
-        lines = vim.list_slice(lines, from, to),
+        lines = list.slice(lines, from, to),
         language = fs.detect_filetype(full),
       }),
         note
@@ -251,7 +253,7 @@ end
 function context.strip_echoed(text)
   if not text:find('\n%[/') and not text:find('^%[/') then return text end
 
-  local lines = vim.split(text, '\n', { plain = true })
+  local lines = str.split(text, '\n', { plain = true })
   local out = {}
   local i = 1
 
@@ -322,7 +324,7 @@ end
 
 function context.strip(text)
   for _, name in ipairs({ context.INSTRUCTIONS, context.TAG }) do
-    local tag = vim.pesc(name)
+    local tag = str.escape_pattern(name)
 
     text = text:gsub('<' .. tag .. '>.-</' .. tag .. '>%s*', '')
   end

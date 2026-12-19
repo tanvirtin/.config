@@ -1,5 +1,7 @@
+local object = require('core.utils.object')
 local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
+local core_list = require('core.utils.list')
 local buffers = require('core.editor.buffers')
 local editor = require('core.editor.editor')
 local fs = require('core.system.fs')
@@ -150,7 +152,7 @@ function util.params(...)
   local out = {}
 
   for _, list in ipairs({ ... }) do
-    vim.list_extend(out, list)
+    core_list.extend(out, list)
   end
 
   return out
@@ -204,7 +206,7 @@ function util.screen(budget_chars)
   if #open > 0 then
     parts[#parts + 1] = 'surfaces: '
       .. table.concat(
-        vim.tbl_map(function(s)
+        object.map(function(s)
           return s.id .. ' ' .. s.kind
         end, open),
         ', '

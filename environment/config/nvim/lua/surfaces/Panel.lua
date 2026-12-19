@@ -1,3 +1,5 @@
+local list = require('core.utils.list')
+local str = require('core.utils.str')
 local object = require('core.utils.object')
 local Window = require('core.editor.Window')
 local Surface = require('surfaces.Surface')
@@ -14,7 +16,7 @@ Panel.MARKDOWN = 'markdown_surface'
 function Panel:constructor(opts)
   local instance = Surface.constructor(self, { kind = 'panel', title = opts.title or 'Panel', owner = opts.owner })
 
-  instance._lines = opts.lines or vim.split(opts.markdown or '', '\n', { plain = true })
+  instance._lines = opts.lines or str.split(opts.markdown or '', '\n', { plain = true })
   instance._filetype = opts.filetype or Panel.MARKDOWN
   instance._width = opts.width or '70vw'
   instance._height = opts.height
@@ -23,7 +25,7 @@ function Panel:constructor(opts)
 end
 
 function Panel:_content()
-  return vim.list_extend({ '# ' .. self.title, '' }, object.deep_copy(self._lines))
+  return list.extend({ '# ' .. self.title, '' }, object.deep_copy(self._lines))
 end
 
 function Panel:open()
@@ -82,9 +84,9 @@ Panel.COMMANDS = {
       { name = 'append', type = schema.bool(), optional = true },
     },
     run = function(self, args)
-      local lines = vim.split(args.markdown, '\n', { plain = true })
+      local lines = str.split(args.markdown, '\n', { plain = true })
 
-      self:set_markdown(args.append and vim.list_extend(self._lines, lines) or lines)
+      self:set_markdown(args.append and list.extend(self._lines, lines) or lines)
     end,
   },
 }

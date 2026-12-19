@@ -1,8 +1,9 @@
 local lazy = require('core.lazy')
+local list = lazy('core.utils.list')
+local object = lazy('core.utils.object')
 require('ui.hl')
 
 local event = lazy('core.event')
-local utils = lazy('core.utils')
 local Object = lazy('core.Object')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
@@ -27,7 +28,7 @@ function Element:constructor(props)
     _surface = nil,
     _backdrop = nil,
     _plot = props.plot or {
-      win_plot = utils.object.assign(props.win_plot or {}),
+      win_plot = object.assign(props.win_plot or {}),
     },
     _config = {
       window_mode = props.window_mode,
@@ -53,14 +54,14 @@ function Element:mount()
   self._buffer = Buffer():create()
   self._buffer:assign_options(self._config.buf_options)
 
-  local win_plot = utils.object.assign(self._plot.win_plot or {})
+  local win_plot = object.assign(self._plot.win_plot or {})
   local window_mode = self._config.window_mode or 'popup'
 
   if win_plot.width then win_plot.width = LayoutBounds.convert_dimension(win_plot.width) end
   if win_plot.height then win_plot.height = LayoutBounds.convert_dimension(win_plot.height) end
 
   if window_mode == 'screen' or window_mode == 'split' then
-    win_plot = vim.tbl_extend('force', win_plot, {
+    win_plot = object.extend(win_plot, {
       win_options = self._config.win_options,
     })
   end
@@ -399,7 +400,7 @@ function Element:on_click(clicks, opts)
   if not self:is_valid() then
     return function() end
   end
-  return mouse.attach(self._buffer, vim.tbl_extend('force', opts or {}, { clicks = clicks }))
+  return mouse.attach(self._buffer, object.extend(opts or {}, { clicks = clicks }))
 end
 
 function Element:attach_to_changes(opts)
@@ -466,7 +467,7 @@ function Element:_window_options()
 
   if not self._surface then return options end
 
-  if self:_is_float() then return vim.tbl_extend('force', options, { winhl = surface.winhl(options.winhl) }) end
+  if self:_is_float() then return object.extend(options, { winhl = surface.winhl(options.winhl) }) end
 
   local extra = {}
 
@@ -476,9 +477,9 @@ function Element:_window_options()
     end
   end
 
-  local winhl = table.concat(vim.list_extend({ options.winhl or '' }, extra), ',')
+  local winhl = table.concat(list.extend({ options.winhl or '' }, extra), ',')
 
-  return vim.tbl_extend('force', options, { winhl = surface.winhl(winhl), statuscolumn = ' ' })
+  return object.extend(options, { winhl = surface.winhl(winhl), statuscolumn = ' ' })
 end
 
 function Element:_apply_win_options()
@@ -495,7 +496,7 @@ function Element:set_config(config)
   if not self:is_valid() then return self end
 
   if self._surface and self:_is_float() then
-    config = vim.tbl_extend('force', config, { border = surface.window_border(self._surface) })
+    config = object.extend(config, { border = surface.window_border(self._surface) })
   end
 
   self._window:set_config(config)
@@ -513,7 +514,7 @@ function Element:apply_layout_win_plot(win_plot)
   local border = self._plot.win_plot and self._plot.win_plot.border
   local slot = win_plot.slot
 
-  win_plot = utils.object.assign({}, win_plot)
+  win_plot = object.assign({}, win_plot)
   win_plot.slot = nil
 
   if slot and border and win_plot.width and win_plot.height then
@@ -525,7 +526,7 @@ function Element:apply_layout_win_plot(win_plot)
 
   if self._plot.win_plot then
     local component_focusable = self._plot.win_plot.focusable
-    self._plot.win_plot = utils.object.assign(self._plot.win_plot, win_plot)
+    self._plot.win_plot = object.assign(self._plot.win_plot, win_plot)
     if component_focusable ~= nil then self._plot.win_plot.focusable = component_focusable end
   else
     self._plot.win_plot = win_plot

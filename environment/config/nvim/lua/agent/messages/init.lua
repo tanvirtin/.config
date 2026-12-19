@@ -1,4 +1,5 @@
 local schema = require('agent.schema')
+local json = require('core.utils.json')
 local unions = require('agent.messages.unions')
 local ModelRequest = require('agent.messages.ModelRequest')
 local ModelResponse = require('agent.messages.ModelResponse')
@@ -17,7 +18,7 @@ function messages.dump(history)
 end
 
 function messages.load_json(text, env)
-  local ok, doc = pcall(vim.json.decode, text)
+  local ok, doc = pcall(json.decode, text)
 
   if not ok then return nil, { {} } end
 
@@ -25,7 +26,7 @@ function messages.load_json(text, env)
 end
 
 function messages.dump_json(history)
-  return vim.json.encode(messages.dump(history))
+  return json.encode(messages.dump(history))
 end
 
 return messages

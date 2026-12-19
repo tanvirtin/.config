@@ -1,3 +1,4 @@
+local list = require('core.utils.list')
 local object = require('core.utils.object')
 local Window = require('core.editor.Window')
 local Camera = require('ui.anim.Camera')
@@ -33,7 +34,7 @@ local function resolve(value, name)
 
   if percent then return math.floor(axis(name) * tonumber(percent) / 100 + 0.5) end
 
-  error(string.format('%s is not a number or a percentage like "50%%"', vim.inspect(value)), 0)
+  error(string.format('%s is not a number or a percentage like "50%%"', object.inspect(value)), 0)
 end
 
 local function point(value, what)
@@ -43,7 +44,7 @@ local function point(value, what)
 end
 
 local function keys(raw, name)
-  return vim.tbl_map(function(key)
+  return object.map(function(key)
     if type(key) ~= 'table' then error('a keyframe is [ms, value] or [ms, value, ease]', 0) end
 
     return { key[1], resolve(key[2], name), key[3] }
@@ -80,7 +81,7 @@ local function sprite_tracks(actor, at)
     end
 
     if actor.fade == 'out' or actor.fade == 'inout' then
-      vim.list_extend(frames, { { math.max(last - fade_ms, fade_ms), 0 }, { last, 100 } })
+      list.extend(frames, { { math.max(last - fade_ms, fade_ms), 0 }, { last, 100 } })
     end
 
     tracks.blend = Track.new(frames)
@@ -95,7 +96,7 @@ function BUILD.sprite(actor)
   if not actor.lines and not actor.frames then error('a sprite needs lines or frames', 0) end
 
   local at = point(actor.at or { '50%', '50%' }, 'at')
-  local copy = vim.tbl_extend('force', actor, { at = at, blend = type(actor.blend) == 'number' and actor.blend or nil })
+  local copy = object.extend(actor, { at = at, blend = type(actor.blend) == 'number' and actor.blend or nil })
 
   return Sprite.new(copy, sprite_tracks(actor, at))
 end
@@ -104,8 +105,8 @@ function BUILD.shape(actor, _, layer)
   if not layer then error('shapes need a terminal that speaks the kitty graphics protocol, outside tmux', 0) end
 
   local at = point(actor.at or { '50%', '50%' }, 'at')
-  local copy = vim.tbl_extend('force', actor, { at = at })
-  local tracks = sprite_tracks(vim.tbl_extend('force', actor, { blend = false, fade = false }), at)
+  local copy = object.extend(actor, { at = at })
+  local tracks = sprite_tracks(object.extend(actor, { blend = false, fade = false }), at)
 
   if actor['end'] then
     local last = point(actor['end'], 'end')
@@ -121,7 +122,7 @@ function BUILD.shape(actor, _, layer)
 end
 
 function BUILD.emitter(actor, scene_ms, layer)
-  local copy = vim.tbl_extend('force', actor, { at = point(actor.at or { '50%', '50%' }, 'at') })
+  local copy = object.extend(actor, { at = point(actor.at or { '50%', '50%' }, 'at') })
 
   if copy.spread then copy.spread = resolve(copy.spread, 'x') end
   if copy.rate and copy.rate > 0 and not copy.stop_ms then copy.stop_ms = scene_ms end
@@ -130,7 +131,7 @@ function BUILD.emitter(actor, scene_ms, layer)
 end
 
 function BUILD.text(actor)
-  if not vim.tbl_contains(TextFx.EFFECTS, actor.effect) then
+  if not object.contains(TextFx.EFFECTS, actor.effect) then
     error(string.format('unknown text effect %s (%s)', tostring(actor.effect), table.concat(TextFx.EFFECTS, ', ')), 0)
   end
 

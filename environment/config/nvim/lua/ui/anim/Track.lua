@@ -1,4 +1,5 @@
 local motion = require('ui.motion')
+local object = require('core.utils.object')
 
 local Track = {}
 
@@ -19,7 +20,7 @@ local function key_of(raw)
 end
 
 function Track.eases()
-  local names = vim.tbl_keys(motion.ease)
+  local names = object.keys(motion.ease)
 
   table.sort(names)
 
@@ -29,7 +30,7 @@ end
 function Track.new(raw, opts)
   if type(raw) ~= 'table' or #raw == 0 then error('a track needs at least one keyframe', 0) end
 
-  local keys = vim.tbl_map(key_of, raw)
+  local keys = object.map(key_of, raw)
 
   table.sort(keys, function(a, b)
     return a.at < b.at

@@ -1,5 +1,6 @@
 local lazy = require('core.lazy')
 local console = require('core.console')
+local core_list = lazy('core.utils.list')
 local Window = require('core.editor.Window')
 local keymap = require('core.editor.keymap')
 local settings = require('agent_ui.settings')
@@ -289,9 +290,9 @@ function bindings.bindings(view)
     },
   }
 
-  vim.list_extend(list, motion_bindings(view, keys))
-  vim.list_extend(list, object_bindings(view, keys))
-  vim.list_extend(list, fold_bindings(view, keys))
+  core_list.extend(list, motion_bindings(view, keys))
+  core_list.extend(list, object_bindings(view, keys))
+  core_list.extend(list, fold_bindings(view, keys))
 
   return list
 end

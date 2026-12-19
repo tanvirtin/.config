@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Tile = require('ui.pixel.Tile')
 local Block = require('agent_ui.transcript.model.Block')
 local indicators = require('ui.pixel.indicators')
@@ -6,7 +7,7 @@ local Bursts = require('agent_ui.transcript.effects.Bursts')
 local eq = assert.are.same
 
 local function tool(fields)
-  return vim.tbl_extend('force', { kind = Block.KIND.tool, id = 't1', finished = 1000 }, fields)
+  return object.extend({ kind = Block.KIND.tool, id = 't1', finished = 1000 }, fields)
 end
 
 describe('agent_ui.transcript.effects.Bursts:', function()

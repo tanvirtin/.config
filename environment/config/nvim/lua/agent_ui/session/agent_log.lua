@@ -1,4 +1,6 @@
 local fs = require('core.system.fs')
+local str = require('core.utils.str')
+local json = require('core.utils.json')
 
 local agent_log = {}
 
@@ -58,7 +60,7 @@ local function item_of(block)
   if type(block) ~= 'table' then return nil end
 
   if block.type == 'text' and type(block.text) == 'string' then
-    local text = vim.trim(block.text)
+    local text = str.trim(block.text)
 
     return text ~= '' and { kind = 'text', text = text } or nil
   end
@@ -80,7 +82,7 @@ local function item_of(block)
 end
 
 function agent_log.parse(line)
-  local ok, entry = pcall(vim.json.decode, line, { luanil = { object = true, array = true } })
+  local ok, entry = pcall(json.decode, line, { luanil = { object = true, array = true } })
 
   if not ok or type(entry) ~= 'table' then return nil end
   if entry.type ~= 'user' and entry.type ~= 'assistant' then return nil end
@@ -91,7 +93,7 @@ function agent_log.parse(line)
   local items = {}
 
   if type(content) == 'string' then
-    items[1] = { kind = 'text', text = vim.trim(content) }
+    items[1] = { kind = 'text', text = str.trim(content) }
   elseif type(content) == 'table' then
     for _, block in ipairs(content) do
       items[#items + 1] = item_of(block)

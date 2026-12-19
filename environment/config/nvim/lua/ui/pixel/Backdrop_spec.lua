@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Window = require('core.editor.Window')
 local graphics = require('core.editor.graphics')
 local Backdrop = require('ui.pixel.Backdrop')
@@ -22,7 +23,7 @@ describe('ui.pixel.Backdrop:', function()
     local win = vim.api.nvim_open_win(
       buf,
       false,
-      vim.tbl_extend('force', { relative = 'editor', row = 2, col = 2, width = 20, height = 8 }, opts)
+      object.extend({ relative = 'editor', row = 2, col = 2, width = 20, height = 8 }, opts)
     )
 
     floats[#floats + 1] = win

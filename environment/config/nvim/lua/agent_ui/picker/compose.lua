@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local Timer = lazy('core.Timer')
+local str = lazy('core.utils.str')
 local async = lazy('agent_ui.async')
 local client = lazy('agent_ui.client')
 local notice = lazy('agent_ui.ui.notice')
@@ -70,7 +71,7 @@ function composer:send(text)
 
   if not compose then return self end
 
-  text = vim.trim(text or compose.draft)
+  text = str.trim(text or compose.draft)
 
   if text == '' then return self end
 

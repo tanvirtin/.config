@@ -1,3 +1,4 @@
+local json = require('core.utils.json')
 local Block = require('agent.messages.Block')
 local types = require('agent.schema.types')
 local schema = require('agent.schema')
@@ -69,7 +70,7 @@ function CapabilityBlock:_has_valid_attributes()
     local value = (self.data or {})[name]
     local kind = type(value)
 
-    if value ~= nil and value ~= vim.NIL and kind ~= 'string' and not (kind == 'number' and value % 1 == 0) then
+    if value ~= nil and value ~= json.null and kind ~= 'string' and not (kind == 'number' and value % 1 == 0) then
       return false
     end
   end

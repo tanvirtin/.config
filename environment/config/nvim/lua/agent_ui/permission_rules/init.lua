@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local fs = lazy('core.system.fs')
+local str = lazy('core.utils.str')
 local permission = require('agent_ui.types.permission')
 local claude = require('agent_ui.permission_rules.claude')
 
@@ -90,7 +91,7 @@ function permission_rules.remove(rule)
 
   if not edited then return nil, why end
 
-  local _, err = fs.write_file(rule.path, vim.split(edited, '\n', { plain = true }))
+  local _, err = fs.write_file(rule.path, str.split(edited, '\n', { plain = true }))
 
   if err then return nil, table.concat(err, '; ') end
 

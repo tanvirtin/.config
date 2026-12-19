@@ -2,6 +2,7 @@ local lazy = require('core.lazy')
 
 local Object = lazy('core.Object')
 local async = lazy('agent_ui.async')
+local object = lazy('core.utils.object')
 local config = lazy('agent_ui.types.config')
 local events = lazy('agent_ui.types.events')
 
@@ -56,7 +57,7 @@ end
 function SessionConfig:mode_choices()
   local option = self:option(SessionConfig.MODE)
 
-  return vim.tbl_map(function(choice)
+  return object.map(function(choice)
     return { id = choice.value, name = choice.name, description = choice.description }
   end, option and option.choices or {})
 end

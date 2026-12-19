@@ -1,3 +1,5 @@
+local str = require('core.utils.str')
+
 local swarm = {}
 
 swarm.COMMAND = {
@@ -25,7 +27,7 @@ swarm.BRIEF = table.concat({
 }, '\n')
 
 function swarm.brief(goal)
-  goal = vim.trim(goal or '')
+  goal = str.trim(goal or '')
 
   return string.format(swarm.BRIEF, goal ~= '' and goal or swarm.CONVERSATION)
 end
@@ -35,19 +37,19 @@ function swarm.parse(text)
 
   local head, tail = swarm.BRIEF:match('^(.-)%%s(.*)$')
 
-  text = vim.trim(text)
+  text = str.trim(text)
 
   if #text < #head + #tail or text:sub(1, #head) ~= head or text:sub(-#tail) ~= tail then return nil end
 
-  local goal = vim.trim(text:sub(#head + 1, #text - #tail))
+  local goal = str.trim(text:sub(#head + 1, #text - #tail))
 
   return goal == swarm.CONVERSATION and '' or goal
 end
 
 function swarm.expand(text)
-  local goal = vim.trim(text or ''):match('^/' .. swarm.COMMAND.name .. '(%s.*)$')
+  local goal = str.trim(text or ''):match('^/' .. swarm.COMMAND.name .. '(%s.*)$')
 
-  if not goal and vim.trim(text or '') ~= '/' .. swarm.COMMAND.name then return nil end
+  if not goal and str.trim(text or '') ~= '/' .. swarm.COMMAND.name then return nil end
 
   return swarm.brief(goal)
 end

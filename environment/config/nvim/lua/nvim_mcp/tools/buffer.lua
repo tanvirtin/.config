@@ -1,9 +1,12 @@
+local json = require('core.utils.json')
+local str = require('core.utils.str')
 local Buffer = require('core.editor.Buffer')
 local compact = require('compact')
 local fs = require('core.system.fs')
 local outline = require('nvim_mcp.outline')
 local schema = require('core.schema')
 local util = require('nvim_mcp.tools.util')
+local core_list = require('core.utils.list')
 
 local MAX_READ_LINES = 2000
 
@@ -92,7 +95,7 @@ local function treesitter_node(args)
   local buf = util.resolve(args)
   local node = Buffer(buf):node_at(args.line - 1, (args.col or 1) - 1)
 
-  if not node then return vim.NIL end
+  if not node then return json.null end
 
   local srow, scol, erow, ecol = node:range()
   local parent = node:parent()
@@ -178,7 +181,7 @@ local function changed_span(old, new)
     bottom = bottom + 1
   end
 
-  return top, #old - bottom, vim.list_slice(new, top + 1, #new - bottom)
+  return top, #old - bottom, core_list.slice(new, top + 1, #new - bottom)
 end
 
 local function buffer_edit(args, ctx)
@@ -197,7 +200,7 @@ local function buffer_edit(args, ctx)
     text, replacements = result, replacements + count
   end
 
-  local new_lines = vim.split(text, '\n', { plain = true })
+  local new_lines = str.split(text, '\n', { plain = true })
   local top, bottom, middle = changed_span(lines, new_lines)
 
   if bottom > top or #middle > 0 then
@@ -224,7 +227,7 @@ end
 
 local function buffer_write(args, ctx)
   local buf = util.resolve(args, true)
-  local new_lines = vim.split(args.content, '\n', { plain = true })
+  local new_lines = str.split(args.content, '\n', { plain = true })
 
   if #new_lines > 1 and new_lines[#new_lines] == '' then new_lines[#new_lines] = nil end
 

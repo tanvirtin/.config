@@ -1,3 +1,4 @@
+local json = require('core.utils.json')
 local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local async = require('core.async')
@@ -10,6 +11,7 @@ local Object = require('core.Object')
 local TextBatch = require('core.TextBatch')
 local suspend = require('agent.suspend')
 local jsonrpc = require('acp.jsonrpc')
+local list = require('core.utils.list')
 local paused_turn = require('acp.paused_turn')
 local SessionUpdateEncoder = require('agent.acp.SessionUpdateEncoder')
 
@@ -19,7 +21,7 @@ local SESSION_LIST_CACHE_SIZE = 8
 math.randomseed(os.time() + tonumber(tostring({}):match('0x(%x+)') or '0', 16))
 
 function Acp:_extract_prompt_text(blocks)
-  if not vim.islist(blocks) or #blocks == 0 then return nil end
+  if not list.is_list(blocks) or #blocks == 0 then return nil end
 
   local parts = {}
 
@@ -179,7 +181,7 @@ function Acp:_initialize(id, params)
     agentCapabilities = {
       _meta = { [paused_turn.CAPABILITY] = true },
       loadSession = true,
-      sessionCapabilities = { list = vim.empty_dict(), delete = vim.empty_dict() },
+      sessionCapabilities = { list = json.empty_object(), delete = json.empty_object() },
     },
   }))
 end
@@ -202,7 +204,9 @@ function Acp:_open(id, params)
     return self.send(jsonrpc.error(id, -32602, 'cwd must be an absolute directory'))
   end
 
-  if not vim.islist(mcp) or #mcp > 0 then return self.send(jsonrpc.error(id, -32602, 'MCP servers are unsupported')) end
+  if not list.is_list(mcp) or #mcp > 0 then
+    return self.send(jsonrpc.error(id, -32602, 'MCP servers are unsupported'))
+  end
 
   local model, err = self.model()
 
@@ -434,7 +438,7 @@ function Acp:_resume_pause(session_id, turn, paused, agent, tools, options)
   local resolutions = self:_collect_tool_resolutions(session_id, paused, tools)
   if not resolutions then return end
 
-  local resume_options = vim.tbl_extend('force', options, {
+  local resume_options = object.extend(options, {
     consume_pause = function(pause_id)
       local claimed, problem = store.take_pause(session_id, pause_id)
       if not claimed then errors.raise('PausePersistenceFailed', problem) end

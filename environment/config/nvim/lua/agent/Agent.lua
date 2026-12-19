@@ -3,6 +3,7 @@ local Run = require('agent.run.Run')
 local Usage = require('agent.Usage')
 local Object = require('core.Object')
 local outputs = require('agent.output')
+local object = require('core.utils.object')
 local Scheduler = require('agent.Scheduler')
 local default_env = require('agent.schema.env')
 local errors = require('agent.errors')
@@ -57,7 +58,7 @@ function Agent:collect_declarations()
 end
 
 function Agent:run(prompt, options)
-  local run_options = vim.tbl_extend('force', {}, options or {})
+  local run_options = object.extend({}, options or {})
   run_options.prompt = prompt
   run_options.resume = nil
 
@@ -108,7 +109,7 @@ function Agent:resume(paused, resolutions, options)
     end
   end
 
-  local run_options = vim.tbl_extend('force', {}, options or {}, { resume = plan, history = paused.history })
+  local run_options = object.extend({}, options or {}, { resume = plan, history = paused.history })
   run_options.consume_pause = nil
 
   return Run(self, run_options):execute()

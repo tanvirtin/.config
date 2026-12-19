@@ -1,7 +1,9 @@
+local str = require('core.utils.str')
 local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local Buffer = require('core.editor.Buffer')
 local editor = require('core.editor.editor')
+local list = require('core.utils.list')
 local buffers = require('core.editor.buffers')
 local process = require('core.system.process')
 local compact = require('compact')
@@ -12,7 +14,7 @@ local function git(args, opts)
   opts = opts or {}
 
   local out = process
-    .system(vim.list_extend({ 'git' }, args), {
+    .system(list.extend({ 'git' }, args), {
       cwd = opts.cwd or fs.local_cwd(),
       text = true,
       stdin = opts.stdin,
@@ -20,7 +22,7 @@ local function git(args, opts)
     :wait()
 
   if out.code ~= 0 and not opts.allow_failure then
-    util.fail('git ' .. table.concat(args, ' ') .. ': ' .. vim.trim(out.stderr ~= '' and out.stderr or out.stdout))
+    util.fail('git ' .. table.concat(args, ' ') .. ': ' .. str.trim(out.stderr ~= '' and out.stderr or out.stdout))
   end
 
   return out.stdout or ''
@@ -32,7 +34,7 @@ end
 
 local function git_status(_, ctx)
   local raw = git({ 'status', '--porcelain=v1', '--branch' })
-  local lines = vim.split(vim.trim(raw), '\n', { plain = true })
+  local lines = str.split(str.trim(raw), '\n', { plain = true })
   local branch = table.remove(lines, 1) or ''
   local rows = {}
 
@@ -55,7 +57,7 @@ local function git_log(args, ctx)
   local cmd = { 'log', '--format=%h%x09%an%x09%ar%x09%s', '-n', tostring(args.limit or 20) }
 
   if args.rev then cmd[#cmd + 1] = args.rev end
-  if args.path then vim.list_extend(cmd, { '--', relative(args.path) }) end
+  if args.path then list.extend(cmd, { '--', relative(args.path) }) end
 
   local raw = git(cmd)
   local rows = {}
@@ -77,12 +79,12 @@ local function git_diff(args, ctx)
   if args.rev then base[#base + 1] = args.rev end
 
   local tail = args.path and { '--', relative(args.path) } or {}
-  local stat = git(vim.list_extend(vim.list_extend(object.deep_copy(base), { '--stat' }), tail))
-  local patch = git(vim.list_extend(vim.list_extend(object.deep_copy(base), { '--unified=2' }), tail))
+  local stat = git(list.extend(list.extend(object.deep_copy(base), { '--stat' }), tail))
+  local patch = git(list.extend(list.extend(object.deep_copy(base), { '--unified=2' }), tail))
 
-  if vim.trim(patch) == '' then return compact.reply(ctx.caller, patch, 'no changes') end
+  if str.trim(patch) == '' then return compact.reply(ctx.caller, patch, 'no changes') end
 
-  local text = vim.trim(stat) .. '\n\n' .. compact.text(patch, args.budget or compact.BUDGET)
+  local text = str.trim(stat) .. '\n\n' .. compact.text(patch, args.budget or compact.BUDGET)
 
   return compact.reply(ctx.caller, patch, text)
 end
@@ -103,8 +105,13 @@ local function git_blame(args, ctx)
     local hash, author, date, lnum, text = line:match('^(%S+) .-%((.-)%s+(%d%d%d%d%-%d%d%-%d%d)%s+(%d+)%) ?(.*)$')
 
     if hash then
-      rows[#rows + 1] =
-        { line = lnum, commit = hash:gsub('^%^', ''):sub(1, 8), date = date, author = vim.trim(author), text = text }
+      rows[#rows + 1] = {
+        line = lnum,
+        commit = hash:gsub('^%^', ''):sub(1, 8),
+        date = date,
+        author = str.trim(author),
+        text = text,
+      }
     end
   end
 
@@ -120,7 +127,7 @@ local VGIT_TIMEOUT_MS = 10000
 
 local function vgit(command, args)
   local ok, api = pcall(require, 'vgit')
-  local fargs = vim.list_extend({ command }, object.deep_copy(args or {}))
+  local fargs = list.extend({ command }, object.deep_copy(args or {}))
 
   if not ok or type(api) ~= 'table' or type(api.run) ~= 'function' then
     if not editor.command_exists('VGit') then
@@ -161,11 +168,11 @@ local function hunk_patch(path, line, cached)
 
   if cached then cmd[#cmd + 1] = '--cached' end
 
-  vim.list_extend(cmd, { '--', path })
+  list.extend(cmd, { '--', path })
 
   local header, hunk = {}, nil
 
-  for _, text in ipairs(vim.split(git(cmd), '\n', { plain = true })) do
+  for _, text in ipairs(str.split(git(cmd), '\n', { plain = true })) do
     local start, count = text:match('^@@ %-%d+,?%d* %+(%d+),?(%d*) @@')
 
     if start then
@@ -189,7 +196,7 @@ local function hunk_patch(path, line, cached)
     hunk[#hunk] = nil
   end
 
-  return table.concat(vim.list_extend(header, hunk), '\n') .. '\n'
+  return table.concat(list.extend(header, hunk), '\n') .. '\n'
 end
 
 local function file_of(args)
@@ -216,7 +223,7 @@ local function apply_hunk(args, cached, flags)
     )
   end
 
-  git(vim.list_extend({ 'apply', '--unidiff-zero' }, flags), { stdin = patch })
+  git(list.extend({ 'apply', '--unidiff-zero' }, flags), { stdin = patch })
 
   return buf
 end

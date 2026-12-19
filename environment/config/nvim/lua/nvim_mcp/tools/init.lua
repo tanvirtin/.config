@@ -1,6 +1,9 @@
 local console = require('core.console')
 local schema = require('core.schema')
 local util = require('nvim_mcp.tools.util')
+local object = require('core.utils.object')
+local list = require('core.utils.list')
+local json = require('core.utils.json')
 
 local tools = {}
 
@@ -37,15 +40,15 @@ local function with_notes(value, caller)
     if not ok then
       console.warn(string.format('a note source (%s) failed: %s', name, tostring(found)))
     else
-      vim.list_extend(attached, found or {})
+      list.extend(attached, found or {})
     end
   end
 
   if #attached == 0 then return value end
 
-  if value == nil then value = vim.NIL end
+  if value == nil then value = json.null end
 
-  local text = type(value) == 'string' and value or vim.json.encode(value)
+  local text = type(value) == 'string' and value or json.encode(value)
 
   return text .. '\n\n' .. table.concat(attached, '\n\n')
 end
@@ -111,7 +114,7 @@ function tools.unregister(set)
   if not sets[set] then return end
 
   sets[set] = nil
-  order = vim.tbl_filter(function(name)
+  order = object.filter(function(name)
     return name ~= set
   end, order)
   by_name = nil
@@ -123,14 +126,14 @@ function tools.entries()
   local out = {}
 
   for _, set in ipairs(order) do
-    vim.list_extend(out, sets[set])
+    list.extend(out, sets[set])
   end
 
   return out
 end
 
 function tools.definitions()
-  return vim.tbl_map(function(entry)
+  return object.map(function(entry)
     return {
       name = entry.name,
       kind = entry.kind,

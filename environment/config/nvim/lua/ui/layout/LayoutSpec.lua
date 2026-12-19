@@ -1,3 +1,5 @@
+local object = require('core.utils.object')
+
 local LayoutSpec = {}
 
 LayoutSpec.Type = {
@@ -33,7 +35,7 @@ end
 
 function LayoutSpec.horizontal(children, opts)
   opts = opts or {}
-  return LayoutSpec.flex(vim.tbl_extend('force', opts, {
+  return LayoutSpec.flex(object.extend(opts, {
     direction = LayoutSpec.Direction.HORIZONTAL,
     children = children or {},
   }))
@@ -41,7 +43,7 @@ end
 
 function LayoutSpec.vertical(children, opts)
   opts = opts or {}
-  return LayoutSpec.flex(vim.tbl_extend('force', opts, {
+  return LayoutSpec.flex(object.extend(opts, {
     direction = LayoutSpec.Direction.VERTICAL,
     children = children or {},
   }))

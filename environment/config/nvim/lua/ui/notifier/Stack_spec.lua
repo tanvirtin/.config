@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local eq = assert.are.same
 local clock = require('ui.clock')
 local Timer = require('core.Timer')
@@ -9,7 +10,7 @@ describe('ui.notifier.Stack:', function()
   local stack, time, reduced, config
 
   local function item(fields)
-    local value = vim.tbl_extend('force', {
+    local value = object.extend({
       id = 1,
       message = 'hello',
       level = 'info',

@@ -1,7 +1,9 @@
+local list = require('core.utils.list')
 local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local env = require('core.system.env')
 local Timer = require('core.Timer')
+local json = require('core.utils.json')
 local process = require('core.system.process')
 local ChatModel = require('agent.models.ChatModel')
 local Transport = require('agent.providers.Transport')
@@ -189,7 +191,7 @@ function providers._read_opencode_key()
 
   file:close()
 
-  local ok, auth = pcall(vim.json.decode, raw)
+  local ok, auth = pcall(json.decode, raw)
 
   if not ok or type(auth) ~= 'table' then return nil end
 
@@ -273,8 +275,8 @@ function providers.fetch_models(options)
   if (result.code and result.code ~= 0) or not result.status then return nil, 'model discovery connection failed' end
   if result.status >= 400 then return nil, 'model discovery failed (HTTP ' .. result.status .. ')' end
 
-  local ok, decoded = pcall(vim.json.decode, result.body)
-  if not ok or type(decoded) ~= 'table' or not vim.islist(decoded.data) then
+  local ok, decoded = pcall(json.decode, result.body)
+  if not ok or type(decoded) ~= 'table' or not list.is_list(decoded.data) then
     return nil, 'invalid model discovery response'
   end
 
@@ -282,7 +284,7 @@ function providers.fetch_models(options)
   for _, model in ipairs(decoded.data) do
     if type(model) == 'table' and type(model.id) == 'string' and model.id ~= '' then ids[model.id] = true end
   end
-  local names = vim.tbl_keys(ids)
+  local names = object.keys(ids)
   table.sort(names)
   return names
 end

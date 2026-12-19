@@ -178,71 +178,8 @@ rules.CLASS_HELPERS = {
 
 rules.ROOTS = { 'lua/acp', 'lua/agent', 'lua/nvim_mcp', 'lua/surfaces', 'lua/sources', 'lua/ui' }
 
-rules.RAW_BY_DESIGN = {
-  ['lua/nvim_mcp/script.lua'] = 'wraps the raw API to track what a script creates',
-  ['lua/nvim_mcp/server.lua'] = 'runs in the headless child Neovim as the RPC bridge',
-  ['lua/nvim_mcp/run.lua'] = 'starts the bridge in the child Neovim',
-  ['lua/core/editor/Extmark.lua'] = 'is the extmark wrapper, as it is in vgit',
-  ['lua/ui/mount.lua'] = 'mounts and tears down real windows for specs',
-}
-
-rules.NEOVIM = {
-  'api',
-  'fn',
-  'bo',
-  'wo',
-  'cmd',
-  'uv',
-  'loop',
-  'keymap',
-  'treesitter',
-  'v',
-  'o',
-  'g',
-  'b',
-  'w',
-  'schedule',
-  'schedule_wrap',
-  'defer_fn',
-  'notify',
-  'ui',
-  'wait',
-  'system',
-  'filetype',
-  'keycode',
-}
-
-rules.UTILITY = {
-  NIL = true,
-  deep_equal = true,
-  empty_dict = true,
-  inspect = true,
-  json = true,
-  islist = true,
-  base64 = true,
-  list_extend = true,
-  list_slice = true,
-  pesc = true,
-  split = true,
-  startswith = true,
-  tbl_contains = true,
-  tbl_extend = true,
-  tbl_filter = true,
-  tbl_keys = true,
-  tbl_map = true,
-  trim = true,
-}
-
-rules.NEOVIM_SET = {}
-
-for _, name in ipairs(rules.NEOVIM) do
-  rules.NEOVIM_SET[name] = true
-end
-
-rules.ROOT_ALLOWED = {
-  ['lua/nvim_mcp/outline.lua'] = { endswith = 2 },
-  ['lua/ui/notifier/init.lua'] = { notify = 3 },
-}
+rules.NESTED_HELPERS = require('architecture.support.nested_helper_allowlist')
+rules.VIM_ACCESSES = rules._load_allowlist('architecture.support.vim_access_allowlist')
 
 rules.NAMESPACE_LAYERS = {
   compact = 0,
@@ -273,8 +210,6 @@ rules.NO_EXPORT = {
   ['agent_ui.transcript.model.content.json'] = 'binds a hit test on load',
   ['agent_ui.transcript.model.content.markdown'] = 'binds a hit test on load',
 }
-
-rules.NEOVIM_ALLOWED = {}
 
 rules.LAYERS = {
   { 'agent_ui.types', 1 },

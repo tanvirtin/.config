@@ -3,6 +3,7 @@ local clock = require('ui.clock')
 local event = require('core.event')
 local Timer = require('core.Timer')
 local Object = require('core.Object')
+local str = require('core.utils.str')
 local glyph = require('ui.design.glyph')
 local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
@@ -113,7 +114,7 @@ function Stack:_lines(item)
   local width = self.config.width - 6
   local body = {}
 
-  for _, paragraph in ipairs(vim.split(item.message or '', '\n', { plain = true })) do
+  for _, paragraph in ipairs(str.split(item.message or '', '\n', { plain = true })) do
     for _, line in ipairs(wrap(paragraph, width)) do
       body[#body + 1] = line
     end

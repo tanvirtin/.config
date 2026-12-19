@@ -1,5 +1,6 @@
 local clock = require('ui.clock')
 local Object = require('core.Object')
+local list = require('core.utils.list')
 
 local Animator = Object:extend()
 
@@ -92,7 +93,7 @@ function Animator:cancel(key)
 end
 
 function Animator:step(now)
-  for _, key in ipairs(vim.list_slice(self.order)) do
+  for _, key in ipairs(list.slice(self.order)) do
     local animation = self.animations[key]
 
     if animation and not animation(now) and self.animations[key] == animation then self:cancel(key) end

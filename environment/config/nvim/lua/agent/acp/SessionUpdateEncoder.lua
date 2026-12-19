@@ -1,3 +1,4 @@
+local json = require('core.utils.json')
 local render = require('agent.messages.render')
 local Object = require('core.Object')
 
@@ -39,7 +40,7 @@ end
 function SessionUpdateEncoder:_decode_tool_arguments(args)
   if type(args) ~= 'string' then return args end
 
-  local ok, decoded = pcall(vim.json.decode, args)
+  local ok, decoded = pcall(json.decode, args)
 
   return ok and decoded or nil
 end

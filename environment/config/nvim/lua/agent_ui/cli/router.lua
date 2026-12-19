@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local event = lazy('core.event')
+local object = lazy('core.utils.object')
 
 local router = {}
 
@@ -9,7 +10,7 @@ router.COMMANDS = { 'agent_ui' }
 local disposers = {}
 
 function router.commands()
-  return vim.tbl_map(function(name)
+  return object.map(function(name)
     return require('agent_ui.cli.commands.' .. name)
   end, router.COMMANDS)
 end

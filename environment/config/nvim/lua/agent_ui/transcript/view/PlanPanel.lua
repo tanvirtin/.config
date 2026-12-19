@@ -6,6 +6,7 @@ local Timer = lazy('core.Timer')
 local motion = lazy('ui.motion')
 local Object = lazy('core.Object')
 local layer = lazy('ui.design.layer')
+local object = lazy('core.utils.object')
 local settings = lazy('agent_ui.settings')
 local Element = lazy('ui.elements.Element')
 local Buffer = require('core.editor.Buffer')
@@ -190,7 +191,7 @@ function PlanPanel:update(history, window)
   if self:is_shown() then
     local plotted = self:_plot(window, summary)
 
-    if not vim.deep_equal(plotted, self.plotted) then
+    if not object.deep_equal(plotted, self.plotted) then
       self.plotted = plotted
       self.element:set_config(plotted)
     end
@@ -198,7 +199,7 @@ function PlanPanel:update(history, window)
     self:_mount(window, summary)
   end
 
-  if not vim.deep_equal(self.lines, summary.lines) or not self.painted then
+  if not object.deep_equal(self.lines, summary.lines) or not self.painted then
     self:_paint(summary)
     self.painted = true
   end

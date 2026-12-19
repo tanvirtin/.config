@@ -1,3 +1,5 @@
+local json = require('core.utils.json')
+
 local arguments = {}
 
 local WHITESPACE = '[ \t\r\n]'
@@ -192,9 +194,9 @@ function arguments.decode(raw)
 
   if message then return nil, { type = 'json_invalid', loc = {}, msg = message, input = text } end
 
-  local value = vim.json.decode(text)
+  local value = json.decode(text)
 
-  if type(value) ~= 'table' or value == vim.NIL or (value[1] ~= nil) then
+  if type(value) ~= 'table' or value == json.null or (value[1] ~= nil) then
     return nil, { type = 'dict_type', loc = {}, msg = 'Input should be a valid dictionary', input = value }
   end
 

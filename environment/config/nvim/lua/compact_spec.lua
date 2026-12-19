@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local compact = require('compact')
 
 local eq = assert.are.same
@@ -64,7 +65,7 @@ describe('compact:', function()
     local function excerpts(items, opts)
       return compact.excerpts(
         items,
-        vim.tbl_extend('force', {
+        object.extend({
           context = 1,
           lines_of = function()
             return FILE

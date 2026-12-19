@@ -1,14 +1,16 @@
 local lazy = require('core.lazy')
 
 local agent_ui = lazy('agent_ui')
+local str = lazy('core.utils.str')
 local agent = lazy('agent_ui.agent')
+local object = lazy('core.utils.object')
 local notice = lazy('agent_ui.ui.notice')
 local edits = lazy('agent_ui.transcript.view.edits')
 
 local command = {}
 
 local function scopes()
-  local names = vim.tbl_keys(edits.SCOPE)
+  local names = object.keys(edits.SCOPE)
 
   table.sort(names)
 
@@ -117,31 +119,31 @@ function command.find(name)
 end
 
 function command.names()
-  return vim.tbl_map(function(sub)
+  return object.map(function(sub)
     return sub.name
   end, command.SUBCOMMANDS)
 end
 
 function command.complete(lead, line)
-  local words = vim.split(vim.trim(line:gsub('^%S+', '')), '%s+', { trimempty = true })
+  local words = str.split(str.trim(line:gsub('^%S+', '')), '%s+', { trimempty = true })
   local typing_first = #words == 0 or (#words == 1 and not line:match('%s$'))
 
   if typing_first then
-    return vim.tbl_filter(function(name)
-      return vim.startswith(name, lead)
+    return object.filter(function(name)
+      return str.starts_with(name, lead)
     end, command.names())
   end
 
   local sub = command.find(words[1])
   local options = sub and (type(sub.arguments) == 'function' and sub.arguments() or sub.arguments) or {}
 
-  return vim.tbl_filter(function(name)
-    return vim.startswith(name, lead)
+  return object.filter(function(name)
+    return str.starts_with(name, lead)
   end, options)
 end
 
 function command.execute(args)
-  local text = vim.trim(args.args or '')
+  local text = str.trim(args.args or '')
   local name, rest = text:match('^(%S+)%s*(.*)$')
 
   if not name then return agent_ui.switch() end

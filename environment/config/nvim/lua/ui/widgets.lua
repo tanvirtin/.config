@@ -1,3 +1,6 @@
+local str = require('core.utils.str')
+local object = require('core.utils.object')
+
 local widgets = {}
 
 widgets.CYCLE = 20
@@ -28,7 +31,7 @@ widgets.BUILD = {
       top = math.max(top, values[#values])
     end
 
-    return table.concat(vim.tbl_map(function(value)
+    return table.concat(object.map(function(value)
       local level = top > 0 and math.max(1, math.ceil(value / top * #widgets.LEVELS)) or 1
 
       return widgets.LEVELS[level]
@@ -54,7 +57,7 @@ function widgets.expand(line, tick)
 
       if not build or (rest ~= '' and rest:sub(1, 1) ~= ':') then return nil end
 
-      return build(vim.split(rest:sub(2), ':', { plain = true }), tick or 0)
+      return build(str.split(rest:sub(2), ':', { plain = true }), tick or 0)
     end)
   )
 end

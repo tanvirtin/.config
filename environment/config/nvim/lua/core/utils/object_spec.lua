@@ -4,6 +4,21 @@ local eq = assert.are.same
 local object = utils.object
 
 describe('utils.object:', function()
+  it('exposes the same helper modules through the utility index', function()
+    eq(require('core.utils.object'), utils.object)
+    eq(require('core.utils.json'), utils.json)
+    eq(require('core.utils.list'), utils.list)
+  end)
+
+  it('replaces nested tables on extend and combines them on merge', function()
+    local base = { theme = { bold = true } }
+    local override = { theme = { color = 'red' } }
+
+    eq(override, object.extend(base, override))
+    eq({ theme = { bold = true, color = 'red' } }, object.merge(base, override))
+    eq({ theme = { bold = true } }, base)
+  end)
+
   describe('object.assign', function()
     it('should assign attributes in b into a regardless of if a has any of the attributes', function()
       local a = {}

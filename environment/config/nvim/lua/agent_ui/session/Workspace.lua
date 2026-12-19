@@ -5,6 +5,7 @@ local Object = lazy('core.Object')
 local console = lazy('core.console')
 local async = lazy('agent_ui.async')
 local servers = lazy('agent_ui.servers')
+local object = lazy('core.utils.object')
 local events = lazy('agent_ui.types.events')
 local Session = lazy('agent_ui.session.Session')
 local session_types = lazy('agent_ui.types.session')
@@ -284,9 +285,9 @@ function Workspace:new_session(agent, opts)
     console.warn('Agent: ' .. model_err)
   end
 
-  opts = vim.tbl_extend('force', opts, { on_lost = self:_lost_hook(opts) })
+  opts = object.extend(opts, { on_lost = self:_lost_hook(opts) })
 
-  local session = Session(vim.tbl_extend('force', opts, {
+  local session = Session(object.extend(opts, {
     id = opened.id,
     agent = agent,
     dir = self.dir,
@@ -304,7 +305,7 @@ function Workspace:load_session(agent, id, opts)
 
   if err then return nil, err end
 
-  local session = Session(vim.tbl_extend('force', opts, {
+  local session = Session(object.extend(opts, {
     id = id,
     agent = agent,
     dir = self.dir,
@@ -335,7 +336,7 @@ end
 
 function Workspace:fork(session, message_id, opts)
   local agent = session.agent
-  local params = vim.tbl_extend('force', self:_session_opts(agent, opts.key), { message_id = message_id })
+  local params = object.extend(self:_session_opts(agent, opts.key), { message_id = message_id })
   local forked, err = session.connection:fork_session(session.id, params)
 
   if err then return nil, err end

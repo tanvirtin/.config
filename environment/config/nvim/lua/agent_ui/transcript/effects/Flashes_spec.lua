@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Buffer = require('core.editor.Buffer')
 local Flashes = require('agent_ui.transcript.effects.Flashes')
 local Block = require('agent_ui.transcript.model.Block')
@@ -18,11 +19,7 @@ describe('agent_ui.transcript.effects.Flashes:', function()
   end)
 
   local function tool(fields)
-    return vim.tbl_extend(
-      'force',
-      { kind = Block.KIND.tool, id = 't', start = 1, status = Block.STATUS.completed },
-      fields
-    )
+    return object.extend({ kind = Block.KIND.tool, id = 't', start = 1, status = Block.STATUS.completed }, fields)
   end
 
   local function cells()

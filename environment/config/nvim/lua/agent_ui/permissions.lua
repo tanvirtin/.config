@@ -3,8 +3,11 @@ local lazy = require('core.lazy')
 local text = lazy('core.text')
 local compact = lazy('compact')
 local fs = lazy('core.system.fs')
+local str = lazy('core.utils.str')
 local async = lazy('agent_ui.async')
 local tools = lazy('nvim_mcp.tools')
+local json = lazy('core.utils.json')
+local object = lazy('core.utils.object')
 local permission = require('agent_ui.types.permission')
 local read_only = lazy('agent_ui.permission_rules.read_only')
 
@@ -98,8 +101,8 @@ function permissions.describe(request)
     local code = input.code or input.command
 
     if type(code) == 'string' then
-      local lines = count_lines(vim.trim(code))
-      detail = vim.split(vim.trim(code), '\n', { plain = true })[1]
+      local lines = count_lines(str.trim(code))
+      detail = str.split(str.trim(code), '\n', { plain = true })[1]
         .. (lines > 1 and ' (+' .. text.plural(lines - 1, 'line') .. ')' or '')
     elseif type(input.file_path) == 'string' then
       local content = input.content or input.new_string
@@ -113,9 +116,9 @@ function permissions.describe(request)
 
       detail = path .. (size and (' (' .. size .. ')') or '')
     else
-      detail = vim.inspect(input, { newline = ' ', indent = '' })
+      detail = object.inspect(input, { newline = ' ', indent = '' })
     end
-  elseif input ~= nil and input ~= vim.NIL then
+  elseif input ~= nil and input ~= json.null then
     detail = tostring(input)
   end
 

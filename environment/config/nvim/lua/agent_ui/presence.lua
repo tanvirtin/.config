@@ -6,9 +6,12 @@ local compact = lazy('compact')
 local Timer = lazy('core.Timer')
 local guides = lazy('ui.guides')
 local Object = lazy('core.Object')
+local str = lazy('core.utils.str')
 local console = lazy('core.console')
+local list = lazy('core.utils.list')
 local glyph = lazy('ui.design.glyph')
 local tokens = lazy('ui.design.motion')
+local object = lazy('core.utils.object')
 local Window = lazy('core.editor.Window')
 local events = lazy('agent_ui.types.events')
 local theme = lazy('agent_ui.transcript.theme')
@@ -53,7 +56,7 @@ function Presence.tail(text, width)
 
   if not last then return '' end
 
-  last = vim.trim((last:gsub('%s+', ' ')))
+  last = str.trim((last:gsub('%s+', ' ')))
 
   local chars = {}
 
@@ -76,7 +79,7 @@ function Presence.detail(event)
 end
 
 function Presence.sentence(reply)
-  local text = vim.trim(reply or '')
+  local text = str.trim(reply or '')
 
   return text:match('^(.-[%.%?!])%s') or text:match('^([^\n]+)') or ''
 end
@@ -212,7 +215,7 @@ function Presence:restart()
 end
 
 function Presence:queued()
-  return vim.tbl_map(function(item)
+  return object.map(function(item)
     return item.text or ''
   end, self.session.queue or {})
 end
@@ -231,10 +234,10 @@ function Presence:chunks(now)
     local request = (session:waiting() or {})[1]
 
     if request then
-      vim.list_extend(line, theme.working(clock, self.started, 'wait', session.key))
+      list.extend(line, theme.working(clock, self.started, 'wait', session.key))
       add(' waiting for you: ', 'UiWarn')
       add(compact.line(request.title or request.tool or 'a tool', Presence.ACTIVITY_WIDTH), 'UiPromptBar')
-      add(glyph.SEPARATOR .. '<leader>aw', 'UiAccent')
+      add(glyph.SEPARATOR .. '<leader>w', 'UiAccent')
 
       return line
     end
@@ -249,7 +252,7 @@ function Presence:chunks(now)
       return line
     end
 
-    vim.list_extend(line, theme.working(clock, self.started, 'work', session.key))
+    list.extend(line, theme.working(clock, self.started, 'work', session.key))
     add(' ' .. compact.line(self.activity, Presence.ACTIVITY_WIDTH), 'UiMuted')
 
     if self.step_count > 0 then add(glyph.SEPARATOR .. Presence.count(self.step_count, 'step'), 'UiMuted') end
@@ -336,7 +339,7 @@ function Presence:draw(now)
     self.lens:reserve(#rows)
   end
 
-  self.lens:header(Lens.band(head), vim.tbl_map(Lens.band, rows))
+  self.lens:header(Lens.band(head), object.map(Lens.band, rows))
 
   return true
 end
@@ -375,6 +378,18 @@ function presence.show(session, request)
   return shown
 end
 
+function presence.find_at_cursor()
+  local window = Window.get_current()
+
+  for _, shown in pairs(active) do
+    local lens = shown.lens
+
+    if lens and lens.window:is_same(window) and lens.buffer.bufnr == window:get_buffer().bufnr then
+      if lens:current() == window:get_cursor()[1] then return shown.session end
+    end
+  end
+end
+
 function presence.get(key)
   return active[key]
 end
@@ -384,7 +399,7 @@ function presence.clear(key)
 end
 
 function presence.clear_all()
-  for _, key in ipairs(vim.tbl_keys(active)) do
+  for _, key in ipairs(object.keys(active)) do
     presence.clear(key)
   end
 end

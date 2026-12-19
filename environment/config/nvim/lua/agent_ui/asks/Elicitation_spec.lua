@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local console = require('core.console')
 local elicitation = require('agent_ui.types.elicitation')
 local translate = require('agent_ui.servers.acp.translate')
@@ -100,7 +101,7 @@ describe('agent_ui.asks.Elicitation:', function()
   describe('a multi-select', function()
     local function multi(extra)
       return prompt_for(form({
-        many = vim.tbl_extend('force', {
+        many = object.extend({
           type = 'array',
           items = {
             anyOf = { { const = 'a', title = 'A' }, { const = 'b', title = 'B' }, { const = 'c', title = 'C' } },

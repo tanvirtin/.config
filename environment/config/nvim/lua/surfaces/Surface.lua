@@ -1,6 +1,7 @@
 local Object = require('core.Object')
 local console = require('core.console')
 local schema = require('core.schema')
+local object = require('core.utils.object')
 
 local Surface = Object:extend()
 
@@ -69,7 +70,7 @@ function Surface:command(name, args)
   local command = self:_find_command(name)
 
   if not command then
-    local names = vim.tbl_map(function(c)
+    local names = object.map(function(c)
       return c.name
     end, self:commands())
     error(string.format('%s has no command %s (commands: %s)', self.kind, tostring(name), table.concat(names, ', ')), 0)
@@ -86,8 +87,8 @@ end
 
 function Surface:usage()
   return table.concat(
-    vim.tbl_map(function(command)
-      local args = vim.tbl_map(function(field)
+    object.map(function(command)
+      local args = object.map(function(field)
         return field.name .. (field.optional and '?' or '')
       end, command.params)
 

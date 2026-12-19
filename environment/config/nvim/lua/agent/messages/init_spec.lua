@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local messages = require('agent.messages')
 
 local eq = assert.are.same
@@ -7,7 +8,7 @@ local function request(block)
 end
 
 local function encode_response(block, extra)
-  return vim.json.encode({ vim.tbl_extend('force', { kind = 'response', blocks = { block } }, extra or {}) })
+  return vim.json.encode({ object.extend({ kind = 'response', blocks = { block } }, extra or {}) })
 end
 
 local function build_env()
@@ -32,7 +33,7 @@ local function load_block(text)
 end
 
 local function build_capability(overrides)
-  return vim.tbl_extend('force', {
+  return object.extend({
     block_kind = 'capability',
     source = { source_kind = 'user' },
     content = 'x',
@@ -162,10 +163,7 @@ describe('agent.messages envelope:', function()
 
   it('rejects a request compaction that names a provider, at the message', function()
     for _, extra in ipairs({ { provider_name = 'p' }, { id = 'i' }, { provider_details = vim.empty_dict() } }) do
-      eq(
-        { { 0 } },
-        select(2, messages.load_json(request(vim.tbl_extend('force', { block_kind = 'compaction' }, extra))))
-      )
+      eq({ { 0 } }, select(2, messages.load_json(request(object.extend({ block_kind = 'compaction' }, extra)))))
     end
 
     assert.is_not_nil(messages.load_json(request({ block_kind = 'compaction', content = 'summary' })))
@@ -179,7 +177,7 @@ describe('agent.messages capability load delta:', function()
       { loaded = {}, tool_call_id = vim.NIL },
       { loaded = { 'null', '🙂' }, tool_call_id = [[quote"back\slash]] },
     }) do
-      local block = vim.tbl_extend('force', fields, { block_kind = 'capability-load-delta', unexpected_field = 1 })
+      local block = object.extend(fields, { block_kind = 'capability-load-delta', unexpected_field = 1 })
       local history = assert(messages.load_json(request(block), build_env()))
       local expected = { block_kind = block.block_kind, loaded = fields.loaded }
       if fields.tool_call_id ~= vim.NIL then expected.tool_call_id = fields.tool_call_id end

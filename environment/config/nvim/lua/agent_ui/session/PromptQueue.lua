@@ -2,6 +2,7 @@ local lazy = require('core.lazy')
 
 local Object = lazy('core.Object')
 local console = lazy('core.console')
+local object = lazy('core.utils.object')
 local events = lazy('agent_ui.types.events')
 local content = lazy('agent_ui.types.content')
 
@@ -27,7 +28,7 @@ function PromptQueue:_changed()
 end
 
 function PromptQueue:queued()
-  return vim.tbl_map(function(item)
+  return object.map(function(item)
     return item.text
   end, self.items)
 end

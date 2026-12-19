@@ -5,6 +5,7 @@ local Timer = lazy('core.Timer')
 local tools = lazy('agent_ui.tools')
 local notifier = lazy('ui.notifier')
 local hub = lazy('agent_ui.session.hub')
+local object = lazy('core.utils.object')
 local Window = lazy('core.editor.Window')
 local router = lazy('agent_ui.cli.router')
 local settings = lazy('agent_ui.settings')
@@ -68,7 +69,7 @@ local function configure_settings(opts)
   local rest = settings.assign(opts)
 
   hl.override(settings.theme:get('highlights'))
-  hub.configure(vim.tbl_extend('force', { ask = ask, elicit = elicit }, rest))
+  hub.configure(object.extend({ ask = ask, elicit = elicit }, rest))
 end
 
 local function anchor(key)
@@ -83,7 +84,9 @@ end
 
 local function register_modules()
   tools.register(anchor)
-  tools.on_show(transcript.opener)
+  tools.on_show(function()
+    return transcript.opener()
+  end)
   instructions.register('agent_ui', instructions.AGENT)
   router.setup()
 end

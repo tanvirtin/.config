@@ -1,5 +1,6 @@
 local fs = require('core.system.fs')
 local Timer = require('core.Timer')
+local str = require('core.utils.str')
 local Window = require('core.editor.Window')
 local lsp = require('core.editor.lsp')
 
@@ -70,7 +71,7 @@ return {
               line = entry.lnum,
               col = entry.col,
               text = entry.text,
-              label = string.format('%s:%d  %s', fs.display(entry.filename), entry.lnum, vim.trim(entry.text or '')),
+              label = string.format('%s:%d  %s', fs.display(entry.filename), entry.lnum, str.trim(entry.text or '')),
             }
           end
         end

@@ -1,4 +1,5 @@
 local text_utils = require('core.text')
+local list = require('core.utils.list')
 local glyph = require('ui.design.glyph')
 
 local table_layout = {}
@@ -62,7 +63,7 @@ end
 function table_layout.lines(header, rows, aligns)
   local all = { header }
 
-  vim.list_extend(all, rows)
+  list.extend(all, rows)
 
   local widths = table_layout.widths(all)
   local lines = { rule(widths, table_layout.BORDER.top), row_chunks(header, widths, aligns, table_layout.HL.header) }

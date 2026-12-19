@@ -1,3 +1,5 @@
+local object = require('core.utils.object')
+
 local servers = {}
 
 servers.DEFAULT = 'acp'
@@ -15,7 +17,7 @@ servers.SIMULATORS = {
 function servers.simulators()
   local out = {}
 
-  for _, name in ipairs(vim.tbl_keys(servers.SIMULATORS)) do
+  for _, name in ipairs(object.keys(servers.SIMULATORS)) do
     out[#out + 1] = require(servers.SIMULATORS[name])
   end
 

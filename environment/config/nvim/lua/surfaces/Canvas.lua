@@ -1,4 +1,5 @@
 local Timer = require('core.Timer')
+local object = require('core.utils.object')
 local Window = require('core.editor.Window')
 local console = require('core.console')
 local text = require('core.text')
@@ -96,7 +97,7 @@ local function rows_of(component)
 end
 
 local function summarize(id, component)
-  local keys = vim.tbl_keys(component.props)
+  local keys = object.keys(component.props)
   local parts = { id, component.type }
 
   table.sort(keys)
@@ -320,7 +321,7 @@ Canvas.COMMANDS = {
         error(string.format('no component %s (ids: %s)', args.id, table.concat(self._ids, ', ')), 0)
       end
 
-      local props = vim.tbl_extend('force', component.props, args.props)
+      local props = object.extend(component.props, args.props)
       local resolved = checked(args.id, component.type, props)
 
       component.props = props

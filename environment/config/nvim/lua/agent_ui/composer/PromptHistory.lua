@@ -1,4 +1,6 @@
 local Object = require('core.Object')
+local str = require('core.utils.str')
+local list = require('core.utils.list')
 local mail = require('agent_ui.types.mail')
 local swarm = require('agent_ui.types.swarm')
 local EVENT = require('agent_ui.types.events').KIND
@@ -8,13 +10,13 @@ local PromptHistory = Object:extend()
 PromptHistory.LIMIT = 200
 
 function PromptHistory.collect(session, sent)
-  local all = vim.list_extend({}, sent or {})
+  local all = list.extend({}, sent or {})
 
   for _, event in ipairs(session.history) do
     if event.kind == EVENT.prompt and not event.steered and not mail.parse(event.text) then
       local goal = swarm.parse(event.text)
 
-      all[#all + 1] = goal and vim.trim('/' .. swarm.COMMAND.name .. ' ' .. goal) or event.text
+      all[#all + 1] = goal and str.trim('/' .. swarm.COMMAND.name .. ' ' .. goal) or event.text
     end
   end
 
@@ -23,7 +25,7 @@ function PromptHistory.collect(session, sent)
   for i = #all, 1, -1 do
     local text = all[i]
 
-    if type(text) == 'string' and vim.trim(text) ~= '' and not seen[text] then
+    if type(text) == 'string' and str.trim(text) ~= '' and not seen[text] then
       seen[text] = true
       newest[#newest + 1] = text
     end

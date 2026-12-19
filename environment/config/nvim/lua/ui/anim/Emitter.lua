@@ -1,3 +1,5 @@
+local object = require('core.utils.object')
+
 local Emitter = {}
 
 Emitter.__index = Emitter
@@ -122,7 +124,7 @@ local function pick(items, fraction)
 end
 
 function Emitter:particles()
-  return vim.tbl_map(function(p)
+  return object.map(function(p)
     local fraction = p.life > 0 and p.age / p.life or 1
 
     return {
@@ -135,7 +137,7 @@ function Emitter:particles()
 end
 
 function Emitter:motes()
-  return vim.tbl_map(function(p)
+  return object.map(function(p)
     local fraction = p.life > 0 and p.age / p.life or 1
 
     return {

@@ -130,6 +130,17 @@ function display.open(session, opts)
   return view.bufnr
 end
 
+function display.select_session(session, source)
+  local view = display.view_of(session)
+
+  if not view and source then
+    local buf = display.open(session, { background = true, source_win = source.win, source_buf = source.buf })
+    view = display.view(buf)
+  end
+
+  if view then display.set_current(view) end
+end
+
 function display.target()
   local shown = display.shown()
   local view = display.last()

@@ -3,6 +3,7 @@ local lazy = require('core.lazy')
 local event = lazy('core.event')
 local Object = lazy('core.Object')
 local layer = lazy('ui.design.layer')
+local object = lazy('core.utils.object')
 local Buffer = lazy('core.editor.Buffer')
 
 local Lens = Object:extend()
@@ -111,7 +112,7 @@ function Lens:config()
 end
 
 function Lens:plot(height)
-  return vim.tbl_extend('force', self:config(), {
+  return object.extend(self:config(), {
     height = height,
     border = 'none',
     focus = true,

@@ -1,3 +1,4 @@
+local str = require('core.utils.str')
 local treesitter = require('core.editor.treesitter')
 local hit_test = require('agent_ui.transcript.model.content.hit_test')
 
@@ -28,7 +29,7 @@ local function cell(block, row, col)
 
   if not node then return nil end
 
-  return { text = vim.trim(treesitter.node_text(node, text)), kind = 'cell' }
+  return { text = str.trim(treesitter.node_text(node, text)), kind = 'cell' }
 end
 
 hit_test.bind('markdown', cell)

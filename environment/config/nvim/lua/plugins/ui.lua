@@ -25,10 +25,6 @@ return {
               if h then return string.format('Hunk %d/%d', h.index, h.count) end
               return ''
             end,
-            cond = function()
-              local ok, sl = pcall(require, 'vgit.statusline')
-              return ok and sl.get_hunk() ~= nil
-            end,
             color = { fg = '#e0af68' },
           },
           {
@@ -86,8 +82,11 @@ return {
           },
           {
             function()
-              local ok, result = pcall(vim.fn.searchcount, { maxcount = 999, timeout = 250 })
-              if ok and result.total > 0 then return string.format(' %d/%d', result.current, result.total) end
+              if vim.v.hlsearch == 0 then return '' end
+              local ok, result = pcall(vim.fn.searchcount, { maxcount = 999, timeout = 10 })
+              if ok and result.incomplete ~= 1 and (result.total or 0) > 0 then
+                return string.format(' %d/%d', result.current, result.total)
+              end
               return ''
             end,
           },

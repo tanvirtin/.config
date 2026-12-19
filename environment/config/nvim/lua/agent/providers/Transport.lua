@@ -1,5 +1,7 @@
 local Timer = require('core.Timer')
 local Object = require('core.Object')
+local str = require('core.utils.str')
+local object = require('core.utils.object')
 local process = require('core.system.process')
 local suspend = require('agent.suspend')
 
@@ -29,7 +31,7 @@ function Transport:_read_header_lines(path)
 
   fd:close()
 
-  return vim.split(text or '', '\n', { plain = true })
+  return str.split(text or '', '\n', { plain = true })
 end
 
 function Transport:build_config(request, body_path, headers_path)
@@ -44,7 +46,7 @@ function Transport:build_config(request, body_path, headers_path)
     lines[#lines + 1] = flag
   end
 
-  local names = vim.tbl_keys(request.headers or {})
+  local names = object.keys(request.headers or {})
 
   table.sort(names)
 

@@ -1,3 +1,8 @@
+local str = require('core.utils.str')
+local list = require('core.utils.list')
+local object = require('core.utils.object')
+local json = require('core.utils.json')
+
 local compact = {}
 
 compact.BUDGET = 6000
@@ -12,7 +17,7 @@ function compact.path(path)
 end
 
 function compact.raw(text)
-  return vim.trim(tostring(text or ''):gsub('%s+', ' '))
+  return str.trim(tostring(text or ''):gsub('%s+', ' '))
 end
 
 function compact.line(text, width)
@@ -51,7 +56,7 @@ function compact.order(items)
     table.sort(groups[key], function(a, b)
       return (a.line or 0) < (b.line or 0)
     end)
-    vim.list_extend(out, groups[key])
+    list.extend(out, groups[key])
   end
 
   return out, groups
@@ -111,7 +116,7 @@ function compact.locations(items, opts)
       files[ordered[i].path or '[No Name]'] = true
     end
 
-    add(more(total - stopped_at + 1, vim.tbl_count(files), stopped_at - 1))
+    add(more(total - stopped_at + 1, object.size(files), stopped_at - 1))
   end
 
   return table.concat(out, '\n'), { shown = shown, total = total }
@@ -169,7 +174,7 @@ function compact.excerpts(items, opts)
       break
     end
 
-    vim.list_extend(out, chunk)
+    list.extend(out, chunk)
     size = size + cost
     current, covered = key, math.max(covered, last)
     shown = shown + 1
@@ -182,7 +187,7 @@ function compact.excerpts(items, opts)
       files[ordered[i].path or '[No Name]'] = true
     end
 
-    out[#out + 1] = more(total - stopped_at + 1, vim.tbl_count(files), stopped_at - 1)
+    out[#out + 1] = more(total - stopped_at + 1, object.size(files), stopped_at - 1)
   end
 
   return table.concat(out, '\n'), { shown = shown, total = total }
@@ -222,7 +227,7 @@ function compact.text(text, budget)
 
   if #text <= budget then return text end
 
-  local lines = vim.split(text, '\n', { plain = true })
+  local lines = str.split(text, '\n', { plain = true })
   local head, tail = {}, {}
   local size = 0
   local first, last = 1, #lines
@@ -249,7 +254,7 @@ end
 local stats = {}
 
 function compact.reply(caller, raw, text)
-  local raw_size = type(raw) == 'string' and #raw or #vim.json.encode(raw == nil and vim.NIL or raw)
+  local raw_size = type(raw) == 'string' and #raw or #json.encode(raw == nil and json.null or raw)
   local entry = stats[caller or ''] or { calls = 0, raw = 0, compact = 0 }
 
   entry.calls = entry.calls + 1

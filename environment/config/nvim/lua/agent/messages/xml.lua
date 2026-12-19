@@ -1,4 +1,5 @@
 local schema = require('agent.schema')
+local json = require('core.utils.json')
 local render = require('agent.messages.render')
 
 local xml = {}
@@ -69,7 +70,7 @@ function xml._is_name(key)
 end
 
 function xml._format_scalar(value)
-  if value == nil or value == vim.NIL then return 'null' end
+  if value == nil or value == json.null then return 'null' end
   if value == true then return 'True' end
   if value == false then return 'False' end
   if type(value) == 'number' then return render.format_number(value) end

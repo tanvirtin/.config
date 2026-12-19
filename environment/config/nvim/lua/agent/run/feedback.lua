@@ -1,3 +1,4 @@
+local json = require('core.utils.json')
 local render = require('agent.messages.render')
 
 local FRAMING =
@@ -30,9 +31,7 @@ function feedback.format_json(value)
     local fields = {}
 
     for _, key in ipairs(DETAIL_KEYS) do
-      if detail[key] ~= nil then
-        fields[#fields + 1] = vim.json.encode(key) .. ':' .. render.format_json(detail[key])
-      end
+      if detail[key] ~= nil then fields[#fields + 1] = json.encode(key) .. ':' .. render.format_json(detail[key]) end
     end
 
     items[index] = '{' .. table.concat(fields, ',') .. '}'

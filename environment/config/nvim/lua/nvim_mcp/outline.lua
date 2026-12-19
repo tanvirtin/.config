@@ -1,4 +1,6 @@
 local compact = require('compact')
+local str = require('core.utils.str')
+local object = require('core.utils.object')
 local treesitter = require('core.editor.treesitter')
 
 local outline = {}
@@ -34,7 +36,7 @@ local WHOLE = { method = true, class = true, module = true, section = true }
 local function defines(kind)
   if WHOLE[kind] then return true end
 
-  local words = vim.split(kind, '_', { plain = true })
+  local words = str.split(kind, '_', { plain = true })
 
   if not FORMS[words[#words]] then return false end
 
@@ -96,7 +98,7 @@ end
 local function member(entry, symbol)
   local name = entry.name
 
-  return name ~= nil and (vim.endswith(name, '.' .. symbol) or vim.endswith(name, ':' .. symbol))
+  return name ~= nil and (str.ends_with(name, '.' .. symbol) or str.ends_with(name, ':' .. symbol))
 end
 
 local function mentions(entry, symbol)
@@ -105,7 +107,7 @@ end
 
 function outline.find(entries, symbol)
   for _, matches in ipairs({ named, member, mentions }) do
-    local found = vim.tbl_filter(function(entry)
+    local found = object.filter(function(entry)
       return matches(entry, symbol)
     end, entries)
 

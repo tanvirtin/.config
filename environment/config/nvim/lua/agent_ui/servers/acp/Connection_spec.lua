@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local Connection = require('agent_ui.servers.acp.Connection')
 local async = require('agent_ui.async')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
@@ -661,7 +662,7 @@ describe('agent_ui.servers.acp.Connection:', function()
       local conn, agent = connected({
         ['session/prompt'] = function(message)
           return {
-            fake_agent.elicitation(nil, vim.tbl_extend('force', fake_agent.QUESTION, { requestId = message.id })),
+            fake_agent.elicitation(nil, object.extend(fake_agent.QUESTION, { requestId = message.id })),
           }
         end,
       })

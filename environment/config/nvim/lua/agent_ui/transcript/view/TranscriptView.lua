@@ -9,6 +9,7 @@ local Object = require('core.Object')
 local client = lazy('agent_ui.client')
 local console = require('core.console')
 local notice = lazy('agent_ui.ui.notice')
+local core_list = lazy('core.utils.list')
 local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
 local keymap = require('core.editor.keymap')
@@ -424,7 +425,7 @@ function TranscriptView:write(history, state)
     end
   end
 
-  vim.list_extend(list, BlockBuilder.queued(state.queue))
+  core_list.extend(list, BlockBuilder.queued(state.queue))
 
   self.document:write(list, state)
   self:fold_fleets(state)
@@ -742,7 +743,7 @@ function TranscriptView:bind(actions)
     self:map(binding[1], binding[2], binding[3], binding[4])
   end
 
-  local keys = vim.list_extend({ settings.keymaps:get('transcript').decline }, asks.KEYS)
+  local keys = core_list.extend({ settings.keymaps:get('transcript').decline }, asks.KEYS)
 
   for _, key in ipairs(keys) do
     self:map(key, function()

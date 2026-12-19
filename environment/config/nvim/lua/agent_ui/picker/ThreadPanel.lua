@@ -2,6 +2,8 @@ local lazy = require('core.lazy')
 
 local text = lazy('core.text')
 local Timer = lazy('core.Timer')
+local str = lazy('core.utils.str')
+local list = lazy('core.utils.list')
 local client = lazy('agent_ui.client')
 local Panel = require('surfaces.Panel')
 local mail = lazy('agent_ui.types.mail')
@@ -80,7 +82,7 @@ function ThreadPanel.markdown(session, now)
       targets[#lines] = message.to
       lines[#lines + 1] = ''
 
-      vim.list_extend(lines, vim.split(message.text, '\n', { plain = true }))
+      list.extend(lines, str.split(message.text, '\n', { plain = true }))
     end
   end
 

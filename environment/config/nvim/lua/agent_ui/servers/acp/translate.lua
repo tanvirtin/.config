@@ -1,6 +1,9 @@
 local fs = require('core.system.fs')
 local fences = require('core.fences')
+local json = require('core.utils.json')
 local dataclass = require('core.dataclass')
+local object = require('core.utils.object')
+local core_list = require('core.utils.list')
 local permission = require('agent_ui.types.permission')
 local updates = require('agent_ui.servers.acp.updates')
 local elicitation = require('agent_ui.types.elicitation')
@@ -91,7 +94,7 @@ function translate.prompt(prompt, prompt_capabilities)
   local text = prompt.text or ''
 
   if text ~= '' then
-    vim.list_extend(blocks, inline_blocks(text, inline, prompt_capabilities))
+    core_list.extend(blocks, inline_blocks(text, inline, prompt_capabilities))
   else
     blocks[#blocks + 1] = { type = 'text', text = text }
   end
@@ -266,7 +269,7 @@ local function pair_others(specs)
     end
   end
 
-  return vim.tbl_map(elicitation.Field, specs)
+  return object.map(elicitation.Field, specs)
 end
 
 function translate.elicitation_request(params)
@@ -297,7 +300,7 @@ function translate.elicitation_request(params)
     required[key] = true
   end
 
-  local keys = vim.tbl_keys(properties)
+  local keys = object.keys(properties)
 
   table.sort(keys, natural)
 
@@ -330,7 +333,7 @@ function translate.elicitation_response(answer)
     if not (type(value) == 'table' and #value == 0) then content[key] = value end
   end
 
-  return { action = answer.action, content = next(content) and content or vim.empty_dict() }
+  return { action = answer.action, content = next(content) and content or json.empty_object() }
 end
 
 return translate

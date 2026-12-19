@@ -4,6 +4,7 @@ local vgit = lazy('agent_ui.vgit')
 local core_text = lazy('core.text')
 local console = lazy('core.console')
 local client = lazy('agent_ui.client')
+local object = lazy('core.utils.object')
 local Window = lazy('core.editor.Window')
 local settings = lazy('agent_ui.settings')
 local buffers = lazy('core.editor.buffers')
@@ -87,7 +88,7 @@ function edits.scoped(view, scope)
   if scope == edits.SCOPE.edit then
     local _, id = edits.at(view)
 
-    return vim.tbl_filter(function(edit)
+    return object.filter(function(edit)
       return edit.id == id
     end, id and client.edit_tools(history) or {})
   end

@@ -1,7 +1,9 @@
 local Object = require('core.Object')
+local json = require('core.utils.json')
+local core_object = require('core.utils.object')
 local arguments = require('agent.tools.arguments')
 
-local NIL = vim.NIL
+local NIL = json.null
 
 ---@class agent.tools.Validator : core.Object
 ---@field model agent.schema.Model
@@ -126,7 +128,7 @@ function Validator:_dedupe_details(details)
     if #entry.loc <= 1 then
       if not seen then
         root, seen = entry.input, true
-      elseif vim.deep_equal(entry.input, root) then
+      elseif core_object.deep_equal(entry.input, root) then
         entry.input = nil
       end
     end
@@ -161,7 +163,7 @@ function Validator:check(raw)
     end
   end
 
-  local extras = vim.tbl_keys(object)
+  local extras = core_object.keys(object)
 
   table.sort(extras)
 

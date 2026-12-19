@@ -214,7 +214,7 @@ function ToolManager:validate(call, options)
     end
   end
 
-  if approved_arguments and not vim.deep_equal(approved_arguments, validated_arguments) then
+  if approved_arguments and not object.deep_equal(approved_arguments, validated_arguments) then
     local message = 'Tool arguments changed after approval. Request approval again.'
     return { call = call, failure = self:_build_tool_return(call, 'denied', message) }
   end

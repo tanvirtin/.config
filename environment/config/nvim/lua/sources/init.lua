@@ -1,5 +1,8 @@
 local Timer = require('core.Timer')
 local text = require('core.text')
+local str = require('core.utils.str')
+local list = require('core.utils.list')
+local object = require('core.utils.object')
 local process = require('core.system.process')
 
 local sources = {}
@@ -38,7 +41,7 @@ end
 function sources.names()
   load()
 
-  local names = vim.tbl_keys(registry)
+  local names = object.keys(registry)
 
   table.sort(names)
 
@@ -52,7 +55,7 @@ function sources.collect(name, query, opts, timeout_ms)
 
   local items, finished, failure = {}, false, nil
   local cancel = source.collect(query or '', opts or {}, function(batch)
-    vim.list_extend(items, batch)
+    list.extend(items, batch)
   end, function(err)
     failure = err
     finished = true
@@ -84,7 +87,7 @@ function sources.lines(cmd, opts, parse, emit, done)
 
   local function flush(chunk, final)
     local buffered = pending .. (chunk or '')
-    local lines = vim.split(buffered, '\n', { plain = true })
+    local lines = str.split(buffered, '\n', { plain = true })
 
     pending = final and '' or table.remove(lines)
 
@@ -113,7 +116,7 @@ function sources.lines(cmd, opts, parse, emit, done)
     flush(nil, true)
     Timer.schedule(function()
       if cancelled then return end
-      done((out.code ~= 0 and out.code ~= 1 and out.signal == 0) and vim.trim(out.stderr or '') or nil)
+      done((out.code ~= 0 and out.code ~= 1 and out.signal == 0) and str.trim(out.stderr or '') or nil)
     end)
   end)
 

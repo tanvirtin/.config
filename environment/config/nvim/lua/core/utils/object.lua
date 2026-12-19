@@ -2,6 +2,11 @@ local object = {}
 
 object.is_empty = vim.tbl_isempty
 object.deep_copy = vim.deepcopy
+object.deep_equal = vim.deep_equal
+object.map = vim.tbl_map
+object.filter = vim.tbl_filter
+object.contains = vim.tbl_contains
+object.inspect = vim.inspect
 
 function object.first(o)
   o = o or {}
@@ -61,14 +66,7 @@ function object.extend(o, ...)
 end
 
 function object.merge(...)
-  local o = {}
-  local objects = { ... }
-
-  for i = 1, #objects do
-    o = vim.tbl_deep_extend('force', o, objects[i])
-  end
-
-  return o
+  return object.assign({}, ...)
 end
 
 function object.keys(o)

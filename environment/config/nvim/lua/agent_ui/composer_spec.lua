@@ -87,6 +87,32 @@ describe('agent_ui.composer:', function()
     end
   end)
 
+  it('starts the default session behind the file and keeps the selection', function()
+    vim.api.nvim_win_set_buf(0, code)
+    transcript.forget(session)
+    hub.shutdown()
+    local host = vim.api.nvim_get_current_win()
+
+    vim.api.nvim_buf_set_name(code, '/w/fresh-compose.lua')
+    vim.api.nvim_buf_set_lines(code, 0, -1, false, { 'one', 'two' })
+    press('Vj')
+    actions.compose()
+    async.drain()
+
+    assert.is_true(composer.is_open())
+    local target = composer.target()
+
+    eq(code, vim.api.nvim_win_get_buf(host))
+    eq(code, composer.view(target).source.buf)
+    assert.is_truthy(table.concat(input(target), '\n'):find('fresh-compose.lua:1-2', 1, true))
+    local existing = composer.view(target)
+
+    actions.compose()
+    eq(existing, composer.view(target))
+    composer.close(true)
+    vim.api.nvim_buf_delete(code, { force = true })
+  end)
+
   describe('dressing', function()
     local function chunks(buf)
       local out = {}
@@ -1498,7 +1524,7 @@ describe('agent_ui.composer:', function()
       assert.is_nil(table.concat(input(session), '\n'):find('@', 1, true))
 
       local chosen = vim.tbl_filter(function(item)
-        return item.view.session == other
+        return item.session == other
       end, asked.items)[1]
 
       asked.on_select(chosen)

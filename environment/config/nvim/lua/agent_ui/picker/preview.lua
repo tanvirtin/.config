@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local Timer = lazy('core.Timer')
+local list = lazy('core.utils.list')
 local client = lazy('agent_ui.client')
 local EVENT = require('agent_ui.types.events').KIND
 local settings = lazy('agent_ui.settings.transcript')
@@ -240,7 +241,7 @@ function preview:_draw_preview()
     if block.kind ~= Block.KIND.title and block.kind ~= Block.KIND.collapsed then blocks[#blocks + 1] = block end
   end
 
-  vim.list_extend(blocks, BlockBuilder.queued(state.queue))
+  list.extend(blocks, BlockBuilder.queued(state.queue))
 
   document:write(blocks, state)
   document:tick(state)

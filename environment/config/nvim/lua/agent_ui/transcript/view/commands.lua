@@ -6,6 +6,8 @@ local fences = lazy('core.fences')
 local Timer = require('core.Timer')
 local async = lazy('agent_ui.async')
 local console = lazy('core.console')
+local list = lazy('core.utils.list')
+local object = lazy('core.utils.object')
 local notice = lazy('agent_ui.ui.notice')
 local client = require('agent_ui.client')
 local Window = require('core.editor.Window')
@@ -160,7 +162,7 @@ function commands.activate(view)
     return true
   end
 
-  if links.open(commands.target_at(view, window), { owner = view.session.key, anchor = window }) then return true end
+  if links.open(commands.target_at(view, window), window) then return true end
 
   if thought then
     view:toggle_reveal(head)
@@ -205,7 +207,7 @@ end
 function commands.open_target(view)
   local window = Window.get_current()
 
-  return links.open(commands.target_at(view, window), { owner = view.session.key, anchor = window }) or false
+  return links.open(commands.target_at(view, window), window) or false
 end
 
 function commands.run_block_action(view, key)
@@ -302,10 +304,10 @@ function commands.yank_block(view, block, name)
 
   local lines = link_text.restore(block.lines, block.links)
   local first, last = fences.fenced_at(lines, row - block.start + 1)
-  local text = vim.list_slice(lines, first or 1, last or #lines)
+  local text = list.slice(lines, first or 1, last or #lines)
 
   if not first and lines[1] and lines[1]:match('^>') then
-    text = vim.tbl_map(function(line)
+    text = object.map(function(line)
       return (line:gsub('^> ?', ''))
     end, text)
   end

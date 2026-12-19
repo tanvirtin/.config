@@ -1,4 +1,5 @@
 local MarkSpec = require('ui.MarkSpec')
+local list = require('core.utils.list')
 local glyph = require('ui.design.glyph')
 local theme = require('agent_ui.transcript.theme')
 local BlockBuilder = require('agent_ui.transcript.model.BlockBuilder')
@@ -27,7 +28,7 @@ return function(block, ctx)
   local summary = { { ' ' .. glyph.join(parts), REASON_HL[block.reason] or 'UiWarn' } }
 
   if block.files then
-    vim.list_extend(summary, {
+    list.extend(summary, {
       { glyph.SEPARATOR, 'UiMuted' },
       { '+' .. (block.added or 0), 'UiAdded' },
       { ' ' },
@@ -36,7 +37,7 @@ return function(block, ctx)
     })
   end
 
-  vim.list_extend(summary, { { ' ' }, { string.rep(theme.RULE, 2), 'UiTurnSeparator' } })
+  list.extend(summary, { { ' ' }, { string.rep(theme.RULE, 2), 'UiTurnSeparator' } })
 
   MarkSpec.add(out, block.start, 0, {
     virt_text = summary,

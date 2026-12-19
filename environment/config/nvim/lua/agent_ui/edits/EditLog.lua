@@ -1,5 +1,6 @@
 local compact = require('compact')
 local Object = require('core.Object')
+local str = require('core.utils.str')
 local glyph = require('ui.design.glyph')
 local Edit = require('agent_ui.edits.Edit')
 local context = require('agent_ui.context')
@@ -233,7 +234,7 @@ function EditLog:_prompt_before(history, index)
     local event = history[i]
 
     if (event.kind == EVENT.prompt or event.kind == EVENT.user) and not event.steered then
-      local text = vim.trim(context.strip(event.text or ''))
+      local text = str.trim(context.strip(event.text or ''))
 
       return compact.line((text:match('^[^\n]*')), EditLog.PROMPT_WIDTH)
     end

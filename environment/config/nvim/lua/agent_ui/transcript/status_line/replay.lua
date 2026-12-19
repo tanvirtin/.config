@@ -1,3 +1,4 @@
+local list = require('core.utils.list')
 local glyph = require('ui.design.glyph')
 local theme = require('agent_ui.transcript.theme')
 
@@ -10,7 +11,7 @@ end
 function loading.lines(state, now)
   local line = { theme.loader('loading', now) }
 
-  vim.list_extend(line, theme.shimmer('loading', 'Accent', now, 'UiAccent'))
+  list.extend(line, theme.shimmer('loading', 'Accent', now, 'UiAccent'))
   line[#line + 1] = { glyph.SEPARATOR .. 'the agent is replaying this session', 'UiMuted' }
 
   return { line }

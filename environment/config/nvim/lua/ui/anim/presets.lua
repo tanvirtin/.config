@@ -1,7 +1,9 @@
+local object = require('core.utils.object')
+
 local presets = {}
 
 local function burst(at, start_ms, extra)
-  return vim.tbl_extend('force', {
+  return object.extend({
     type = 'emitter',
     at = at,
     start_ms = start_ms,
@@ -135,9 +137,9 @@ presets.ripple = {
 }
 
 function presets.names()
-  local names = vim.tbl_filter(function(name)
+  local names = object.filter(function(name)
     return type(presets[name]) == 'table'
-  end, vim.tbl_keys(presets))
+  end, object.keys(presets))
 
   table.sort(names)
 

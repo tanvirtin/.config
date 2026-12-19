@@ -5,6 +5,7 @@ local keymap = require('core.editor.keymap')
 local console = require('core.console')
 local Surface = require('surfaces.Surface')
 local View = require('ui.View')
+local list = require('core.utils.list')
 local SearchComponent = require('ui.components.SearchComponent')
 local compact = require('compact')
 local sources = require('sources')
@@ -71,9 +72,9 @@ function Picker:_show(items, live)
   if not (self._search and self._search:is_mounted()) then return end
 
   if live then
-    self._search:set_items(vim.tbl_map(entry, items))
+    self._search:set_items(object.map(entry, items))
   else
-    self._search:update_items(vim.tbl_map(entry, items))
+    self._search:update_items(object.map(entry, items))
   end
 end
 
@@ -87,7 +88,7 @@ function Picker:_collect(query)
 
   self:set_state('loading')
   self._cancel = source.collect(source.live and query or '', self._opts.source_opts or {}, function(batch)
-    vim.list_extend(items, batch)
+    list.extend(items, batch)
 
     if scheduled then return end
 
@@ -126,7 +127,7 @@ function Picker:_choose(how)
 end
 
 function Picker:_send_to_list()
-  local items = vim.tbl_map(function(e)
+  local items = object.map(function(e)
     return e.value
   end, self._search and self._search.state.filtered_items or {})
 
@@ -145,7 +146,7 @@ function Picker:open()
   self._origin = Window.get_current().win_id
   self._search = SearchComponent({
     prompt = (self.title or '') .. ' > ',
-    items = self._opts.items and vim.tbl_map(entry, self._opts.items) or {},
+    items = self._opts.items and object.map(entry, self._opts.items) or {},
     width = self._opts.width,
     max_height = self._opts.max_height,
     page_size = Picker.PAGE_SIZE,
@@ -284,7 +285,7 @@ function Picker:snapshot(budget)
 
   if selected then lines[#lines + 1] = 'selected: ' .. selected.label end
 
-  local labels = vim.tbl_map(function(e)
+  local labels = object.map(function(e)
     return { label = e.label }
   end, matches)
 

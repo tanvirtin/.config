@@ -2,6 +2,7 @@ local lazy = require('core.lazy')
 
 local event = lazy('core.event')
 local console = lazy('core.console')
+local list = lazy('core.utils.list')
 local dataclass = require('core.dataclass')
 
 local session_store = {}
@@ -43,7 +44,7 @@ function session_store.on(names, callback)
 end
 
 function session_store.dispatch(name, session, payload)
-  for _, entry in ipairs(vim.list_slice(listeners[name])) do
+  for _, entry in ipairs(list.slice(listeners[name])) do
     local ok, err = pcall(entry.fn, session, payload)
 
     if not ok then console.warn(string.format('Agent: a %s listener failed: %s', name, tostring(err))) end

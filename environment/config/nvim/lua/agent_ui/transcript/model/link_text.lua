@@ -1,3 +1,5 @@
+local core_list = require('core.utils.list')
+
 local link_text = {}
 
 local FENCE = '^[>%s]*([`~][`~][`~])'
@@ -76,7 +78,7 @@ function link_text.strip(lines)
 end
 
 function link_text.restore(lines, links)
-  local out = vim.list_slice(lines)
+  local out = core_list.slice(lines)
   local by_row = {}
 
   for _, link in ipairs(links or {}) do

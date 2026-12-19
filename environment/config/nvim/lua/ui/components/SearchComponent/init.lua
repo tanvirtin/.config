@@ -2,7 +2,9 @@ local lazy = require('core.lazy')
 
 local Timer = lazy('core.Timer')
 local event = lazy('core.event')
+local str = lazy('core.utils.str')
 local glyph = lazy('ui.design.glyph')
+local list = lazy('core.utils.list')
 local Element = lazy('ui.elements.Element')
 local Component = lazy('ui.Component')
 local SearchFilter = lazy('core.SearchFilter')
@@ -224,7 +226,7 @@ function SearchComponent:_restore_forced_query()
 
   local prompt = self.props.prompt or '> '
   local line = (self.elements.input:get_lines() or {})[1] or ''
-  local query = vim.startswith(line, prompt) and line:sub(#prompt + 1) or nil
+  local query = str.starts_with(line, prompt) and line:sub(#prompt + 1) or nil
 
   if query == forced then return end
 
@@ -344,8 +346,8 @@ function SearchComponent:_load_more_items()
       return
     end
 
-    local items = vim.list_extend({}, self.props.items or {})
-    vim.list_extend(items, new_items)
+    local items = list.extend({}, self.props.items or {})
+    list.extend(items, new_items)
     self.props.items = items
 
     local prev_visible = self.state.visible_count or 0
@@ -432,7 +434,7 @@ function SearchComponent:_setup_input_tracking()
       local lines = self.elements.input:get_lines()
       local line = lines[1] or ''
 
-      if not vim.startswith(line, prompt) then
+      if not str.starts_with(line, prompt) then
         if self._forced_query then
           self:_restore_forced_query()
         else

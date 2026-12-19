@@ -1,4 +1,5 @@
 local lazy = require('core.lazy')
+local list = lazy('core.utils.list')
 local glyph = require('ui.design.glyph')
 
 local fences = lazy('core.fences')
@@ -58,7 +59,7 @@ end
 function FoldText:_line_summary(first, last)
   local block = self.document:block_at(first - 1)
 
-  local lines = vim.list_slice(self.document.lines, first, last)
+  local lines = list.slice(self.document.lines, first, last)
   local count = core_text.plural(#lines, 'more line')
   if block and block.kind == Block.KIND.tool and first == block.start + 2 then
     local spans = fences.fences(lines)

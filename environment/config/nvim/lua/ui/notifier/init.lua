@@ -1,6 +1,7 @@
 local Timer = require('core.Timer')
 local console = require('core.console')
 local motion = require('ui.design.motion')
+local object = require('core.utils.object')
 local Notification = require('ui.notifier.Notification')
 
 local notifier = {}
@@ -16,7 +17,7 @@ notifier.DEFAULTS = {
   end,
 }
 
-notifier.config = vim.tbl_extend('force', {}, notifier.DEFAULTS)
+notifier.config = object.extend({}, notifier.DEFAULTS)
 
 local stack, original, last, next_id = nil, nil, nil, 0
 local by_key = {}

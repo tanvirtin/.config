@@ -1,6 +1,8 @@
 local text = require('core.text')
 local compact = require('compact')
+local str = require('core.utils.str')
 local MarkSpec = require('ui.MarkSpec')
+local list = require('core.utils.list')
 local layer = require('ui.design.layer')
 local glyph = require('ui.design.glyph')
 local nodes = require('ui.markdown.nodes')
@@ -37,7 +39,7 @@ local function preview(block, width, count)
 
     if room <= 0 then break end
 
-    rows = vim.list_extend(text.wrap_tail(plain(body(block.lines[index])), limit, room), rows)
+    rows = list.extend(text.wrap_tail(plain(body(block.lines[index])), limit, room), rows)
   end
 
   local lines = {}
@@ -51,7 +53,7 @@ end
 
 local function gist(block, ctx)
   for index = 2, #block.lines do
-    local line = vim.trim((block.lines[index]:gsub('^[%s>]*', '')))
+    local line = str.trim((block.lines[index]:gsub('^[%s>]*', '')))
 
     if line ~= '' then
       local heading = line:match('^%*%*(.-)%*%*')

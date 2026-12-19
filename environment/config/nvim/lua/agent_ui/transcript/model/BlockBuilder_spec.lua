@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local EditLog = require('agent_ui.edits.EditLog')
 local blocks = require('agent_ui.transcript.model.BlockBuilder')
 local events = require('agent_ui.servers.acp.updates')
@@ -1028,8 +1029,7 @@ describe('agent_ui.transcript.model.BlockBuilder:', function()
 
         local id = 't' .. tool
 
-        out[#out + 1] = vim.tbl_extend(
-          'force',
+        out[#out + 1] = object.extend(
           { kind = 'tool_call', id = id, name = name, category = category, status = 'completed', diffs = {} },
           fields or {}
         )

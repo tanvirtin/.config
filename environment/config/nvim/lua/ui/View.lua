@@ -3,6 +3,7 @@ local lazy = require('core.lazy')
 local event = lazy('core.event')
 local console = lazy('core.console')
 local Object = lazy('core.Object')
+local object = lazy('core.utils.object')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
 local LayoutSpec = lazy('ui.layout.LayoutSpec')
@@ -59,7 +60,7 @@ function View:_resolve_layout_spec(layout_spec)
           resolved_children[i] = child
         end
       end
-      layout_spec = vim.tbl_extend('force', layout_spec, { children = resolved_children })
+      layout_spec = object.extend(layout_spec, { children = resolved_children })
     elseif layout_spec.child then
       local resolved_child
       if layout_spec.child.view and type(layout_spec.child.view.get_layout_spec) == 'function' then
@@ -76,7 +77,7 @@ function View:_resolve_layout_spec(layout_spec)
       else
         resolved_child = layout_spec.child
       end
-      layout_spec = vim.tbl_extend('force', layout_spec, { child = resolved_child })
+      layout_spec = object.extend(layout_spec, { child = resolved_child })
     end
     return layout_spec
   end

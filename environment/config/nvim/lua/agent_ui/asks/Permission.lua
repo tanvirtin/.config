@@ -3,6 +3,7 @@ local lazy = require('core.lazy')
 local Object = lazy('core.Object')
 local async = lazy('agent_ui.async')
 local client = lazy('agent_ui.client')
+local object = lazy('core.utils.object')
 local ASK = require('agent_ui.types.events').ASK
 local presenter = lazy('agent_ui.asks.presenter')
 local permission = require('agent_ui.types.permission')
@@ -21,10 +22,10 @@ function Permission.choices_for(request)
 
   if not (session and session.parent) then return choices end
 
-  return vim.tbl_map(function(choice)
+  return object.map(function(choice)
     if choice.kind ~= permission.DECISION.allow_always or choice.option then return choice end
 
-    return vim.tbl_extend('force', choice, { label = Permission.FLEET_ALWAYS })
+    return object.extend(choice, { label = Permission.FLEET_ALWAYS })
   end, choices)
 end
 

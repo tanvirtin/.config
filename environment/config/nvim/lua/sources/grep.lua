@@ -1,6 +1,7 @@
 local fs = require('core.system.fs')
 local Timer = require('core.Timer')
 local sources = require('sources')
+local str = require('core.utils.str')
 
 return {
   name = 'grep',
@@ -41,7 +42,7 @@ return {
         line = tonumber(lnum),
         col = tonumber(col),
         text = text,
-        label = string.format('%s:%s  %s', path, lnum, vim.trim(text)),
+        label = string.format('%s:%s  %s', path, lnum, str.trim(text)),
       }
     end, emit, done)
   end,

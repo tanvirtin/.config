@@ -1,8 +1,10 @@
 local Timer = require('core.Timer')
 local Object = require('core.Object')
+local str = require('core.utils.str')
 local jsonrpc = require('acp.jsonrpc')
 local async = require('agent_ui.async')
 local console = require('core.console')
+local json = require('core.utils.json')
 local wire = require('acp.terminal.wire')
 local object = require('core.utils.object')
 local paused_turn = require('acp.paused_turn')
@@ -89,7 +91,7 @@ end
 
 function Connection:_closed(out)
   local reason = Connection.exit_reason(out)
-  local stderr = vim.trim(table.concat(self.transport.stderr or {}))
+  local stderr = str.trim(table.concat(self.transport.stderr or {}))
 
   if stderr ~= '' then reason = reason .. ': ' .. stderr:sub(-500) end
 
@@ -477,7 +479,7 @@ function Connection.permission_outcome(options, value)
 end
 
 function Connection:_failure(err)
-  local text = type(err.message) == 'string' and err.message or vim.inspect(err)
+  local text = type(err.message) == 'string' and err.message or object.inspect(err)
   local auth = err.code == Connection.AUTH_REQUIRED or text:lower():find('authentication required', 1, true)
 
   if not auth then return text end
@@ -504,8 +506,8 @@ function Connection:initialize()
     clientCapabilities = {
       fs = { readTextFile = true, writeTextFile = true },
       terminal = true,
-      subagents = vim.empty_dict(),
-      elicitation = { form = vim.empty_dict(), url = vim.empty_dict() },
+      subagents = json.empty_object(),
+      elicitation = { form = json.empty_object(), url = json.empty_object() },
       _meta = wire.CLIENT_META,
     },
   }))

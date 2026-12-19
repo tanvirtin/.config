@@ -1,3 +1,4 @@
+local list = require('core.utils.list')
 local ask = require('agent_ui.transcript.status_line.ask')
 local card = require('agent_ui.transcript.status_line.card')
 local queue = require('agent_ui.transcript.status_line.queue')
@@ -38,7 +39,7 @@ function status_line.unregister(id)
 end
 
 function status_line.sections()
-  return vim.list_slice(sections)
+  return list.slice(sections)
 end
 
 for _, section in ipairs({ closing, ask, replay, subagents, queue.held, working }) do
@@ -50,7 +51,7 @@ function status_line.lines(state, now)
 
   for _, section in ipairs(sections) do
     if not (claimed and section.exclusive) and section.applies(state) then
-      vim.list_extend(rows, section.lines(state, now))
+      list.extend(rows, section.lines(state, now))
       claimed = claimed or section.exclusive
     end
   end

@@ -4,6 +4,7 @@ local Timer = require('core.Timer')
 local console = lazy('core.console')
 local Object = require('core.Object')
 local async = require('agent_ui.async')
+local core_list = lazy('core.utils.list')
 local dataclass = require('core.dataclass')
 local buffers = require('core.editor.buffers')
 local events = require('agent_ui.types.events')
@@ -138,7 +139,7 @@ function Session:subscribe(fn)
 end
 
 function Session:notify(event)
-  for _, listener in ipairs(vim.list_slice(self._listeners)) do
+  for _, listener in ipairs(core_list.slice(self._listeners)) do
     local ok, err = pcall(listener.fn, event, self)
 
     if not ok then console.warn('Agent: a session listener failed: ' .. tostring(err)) end
@@ -479,7 +480,7 @@ function Session:queued()
 end
 
 function Session:waiting()
-  return vim.list_extend(self.permissions:waiting(), self.elicitations:waiting())
+  return core_list.extend(self.permissions:waiting(), self.elicitations:waiting())
 end
 
 function Session:usage()

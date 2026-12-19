@@ -1,6 +1,8 @@
+local list = require('core.utils.list')
 local Model = require('agent.models.Model')
 local errors = require('agent.errors')
 local types = require('agent.schema.types')
+local object = require('core.utils.object')
 local attempt = require('agent.messages.attempt')
 local deadline = require('agent.run.deadline')
 local Scheduler = require('agent.Scheduler')
@@ -74,8 +76,8 @@ function RetryModel:request(history, settings, options)
     local remaining = context.remaining_time()
     if delay == nil or (remaining and delay >= remaining) then
       if #failures > 0 and errors.is_provider(outcome) then
-        outcome = vim.tbl_extend('force', outcome, {
-          failed_attempts = vim.list_extend(failures, outcome.failed_attempts or {}),
+        outcome = object.extend(outcome, {
+          failed_attempts = list.extend(failures, outcome.failed_attempts or {}),
         })
       end
       error(outcome, 0)
@@ -93,7 +95,7 @@ function RetryModel:request(history, settings, options)
     self.scheduler:sleep(delay)
   end
 
-  if #failures > 0 then response.failed_attempts = vim.list_extend(failures, response.failed_attempts or {}) end
+  if #failures > 0 then response.failed_attempts = list.extend(failures, response.failed_attempts or {}) end
   return response
 end
 

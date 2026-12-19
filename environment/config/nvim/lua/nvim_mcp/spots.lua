@@ -1,3 +1,4 @@
+local str = require('core.utils.str')
 local Buffer = require('core.editor.Buffer')
 local outline = require('nvim_mcp.outline')
 
@@ -6,9 +7,9 @@ local spots = {}
 spots.SCHEME = 'nvim://file/'
 
 function spots.parse(at, previous)
-  at = vim.trim(at or '')
+  at = str.trim(at or '')
 
-  if vim.startswith(at, spots.SCHEME) then at = at:sub(#spots.SCHEME + 1) end
+  if str.starts_with(at, spots.SCHEME) then at = at:sub(#spots.SCHEME + 1) end
 
   local path, rest = at:match('^(.-)#(.+)$')
   local spot

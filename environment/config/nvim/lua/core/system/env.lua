@@ -1,6 +1,6 @@
 local lazy = require('core.lazy')
 
-local utils = lazy('core.utils')
+local object = require('core.utils.object')
 local assertion = lazy('core.testing.assertion')
 
 local is_registered = false
@@ -18,7 +18,7 @@ function env.register_module()
   if is_registered then return end
   is_registered = true
 
-  state = utils.object.assign({}, vim.fn.environ())
+  state = object.assign({}, vim.fn.environ())
   state['LC_ALL'] = 'C'
   state['LANGUAGE'] = 'C'
 end

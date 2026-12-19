@@ -1,23 +1,26 @@
 local errors = require('agent.errors')
+local list = require('core.utils.list')
 local messages = require('agent.messages')
 local pause = require('agent.run.pause')
+local object = require('core.utils.object')
+local json = require('core.utils.json')
 local ModelRequest = require('agent.messages.ModelRequest')
 local ToolReturnBlock = require('agent.messages.ToolReturnBlock')
 
-local journal = {}
+local session_records = {}
 
-journal.RECORD = {
+session_records.RECORD = {
   messages_appended = 'messages_appended',
   run_paused = 'run_paused',
   pause_consumed = 'pause_consumed',
   run_interrupted = 'run_interrupted',
 }
 
-function journal._load_messages(document)
-  if not vim.islist(document) then return nil end
+function session_records._load_messages(document)
+  if not list.is_list(document) then return nil end
 
   for _, message in ipairs(document) do
-    if type(message) ~= 'table' or not vim.islist(message.blocks) then return nil end
+    if type(message) ~= 'table' or not list.is_list(message.blocks) then return nil end
 
     for _, block in ipairs(message.blocks) do
       if type(block) ~= 'table' then return nil end
@@ -30,7 +33,7 @@ function journal._load_messages(document)
   return messages.load(document)
 end
 
-function journal.validate_tool_references(history)
+function session_records.validate_tool_references(history)
   local pending = {}
 
   for _, message in ipairs(history) do
@@ -47,15 +50,15 @@ function journal.validate_tool_references(history)
   return true
 end
 
-function journal.validate_pause(paused)
+function session_records.validate_pause(paused)
   local ok, problem = pcall(pause.validate, paused)
   if ok then return true end
 
   return nil, errors.is(problem) and problem.message or tostring(problem)
 end
 
-function journal._normalize_pending_tool_calls(history, pending_tool_calls)
-  if not vim.islist(pending_tool_calls) then return nil, 'unreadable pending tool calls' end
+function session_records._normalize_pending_tool_calls(history, pending_tool_calls)
+  if not list.is_list(pending_tool_calls) then return nil, 'unreadable pending tool calls' end
 
   local _, response = pause.find_last_response(history)
   if not response then return nil, 'a pause needs a model response in its history' end
@@ -73,10 +76,10 @@ function journal._normalize_pending_tool_calls(history, pending_tool_calls)
   return pending_tool_calls
 end
 
-function journal._restore_pause(history, pending_tool_calls, resume_state, usage)
+function session_records._restore_pause(history, pending_tool_calls, resume_state, usage)
   if type(resume_state) ~= 'table' then return nil, 'unreadable pause' end
 
-  local pending, problem = journal._normalize_pending_tool_calls(history, pending_tool_calls)
+  local pending, problem = session_records._normalize_pending_tool_calls(history, pending_tool_calls)
   if not pending then return nil, problem end
 
   usage = usage or resume_state.usage
@@ -88,14 +91,14 @@ function journal._restore_pause(history, pending_tool_calls, resume_state, usage
     resume_state = resume_state,
     usage = usage,
   }
-  local valid, validation_error = journal.validate_pause(paused)
+  local valid, validation_error = session_records.validate_pause(paused)
   if not valid then return nil, validation_error end
 
   return paused
 end
 
-function journal.load_legacy_pause(text, history, id)
-  local ok, record = pcall(vim.json.decode, text)
+function session_records.load_legacy_pause(text, history, id)
+  local ok, record = pcall(json.decode, text)
   if not ok or type(record) ~= 'table' or type(record.resume_state) ~= 'table' then
     return nil, 'unreadable pause for ' .. id
   end
@@ -107,15 +110,17 @@ function journal.load_legacy_pause(text, history, id)
   state.tools_succeeded_this_round = state.tools_succeeded_this_round or state.succeeded_tools
   state.failed_tools, state.succeeded_tools = nil, nil
 
-  return journal._restore_pause(history, record.pending_tool_calls or record.pending, state)
+  return session_records._restore_pause(history, record.pending_tool_calls or record.pending, state)
 end
 
-function journal._apply_record(snapshot, record)
+function session_records._apply_record(snapshot, record)
   if type(record) ~= 'table' then return false end
-  if vim.islist(record) then record = { record_kind = journal.RECORD.messages_appended, messages = record } end
+  if list.is_list(record) then
+    record = { record_kind = session_records.RECORD.messages_appended, messages = record }
+  end
 
   local kind = record.record_kind
-  if kind == journal.RECORD.pause_consumed then
+  if kind == session_records.RECORD.pause_consumed then
     if not snapshot.paused or record.pause_id ~= snapshot.paused.resume_state.pause_id then return false end
 
     local pid = record.owner_pid
@@ -126,20 +131,22 @@ function journal._apply_record(snapshot, record)
     return true
   end
 
-  if kind == journal.RECORD.run_interrupted then
+  if kind == session_records.RECORD.run_interrupted then
     if not snapshot.claim or record.pause_id ~= snapshot.claim.paused.resume_state.pause_id then return false end
-  elseif snapshot.paused or (kind ~= journal.RECORD.messages_appended and kind ~= journal.RECORD.run_paused) then
+  elseif
+    snapshot.paused or (kind ~= session_records.RECORD.messages_appended and kind ~= session_records.RECORD.run_paused)
+  then
     return false
   end
 
-  local loaded = journal._load_messages(record.messages)
+  local loaded = session_records._load_messages(record.messages)
   if not loaded then return false end
 
-  vim.list_extend(snapshot.history, loaded)
+  list.extend(snapshot.history, loaded)
   snapshot.claim = nil
-  if kind == journal.RECORD.run_paused then
+  if kind == session_records.RECORD.run_paused then
     local paused =
-      journal._restore_pause(snapshot.history, record.pending_tool_calls, record.resume_state, record.usage)
+      session_records._restore_pause(snapshot.history, record.pending_tool_calls, record.resume_state, record.usage)
     if not paused then return false end
 
     snapshot.paused = paused
@@ -149,28 +156,28 @@ function journal._apply_record(snapshot, record)
   return true
 end
 
-function journal.load(text, id)
+function session_records.load(text, id)
   local snapshot = { history = {}, text = text }
   if not text then return snapshot end
 
   local index = 0
   for line in (text .. '\n'):gmatch('(.-)\n') do
     index = index + 1
-    local ok, record = pcall(vim.json.decode, line)
-    if not ok or not journal._apply_record(snapshot, record) then
+    local ok, record = pcall(json.decode, line)
+    if not ok or not session_records._apply_record(snapshot, record) then
       return nil, string.format('invalid history record %d for %s', index, id)
     end
   end
 
   if #snapshot.history == 0 then return nil, 'unreadable history for ' .. id end
 
-  local valid, tool_call_id = journal.validate_tool_references(snapshot.history)
+  local valid, tool_call_id = session_records.validate_tool_references(snapshot.history)
   if not valid then return nil, 'unmatched tool return ' .. tool_call_id .. ' for ' .. id end
 
   return snapshot
 end
 
-function journal.build_message_batch(history, stored_history, from)
+function session_records.build_message_batch(history, stored_history, from)
   if from ~= #stored_history or from > #history then return nil, 'history has changed' end
 
   local stored, new = {}, {}
@@ -181,15 +188,17 @@ function journal.build_message_batch(history, stored_history, from)
 
   local ok, document = pcall(messages.dump, new)
   if not ok then return nil, 'could not encode the history' end
-  if not journal._load_messages(document) then return nil, 'history does not match the session schema' end
-  if not vim.deep_equal(messages.dump(stored), messages.dump(stored_history)) then return nil, 'history has changed' end
+  if not session_records._load_messages(document) then return nil, 'history does not match the session schema' end
+  if not object.deep_equal(messages.dump(stored), messages.dump(stored_history)) then
+    return nil, 'history has changed'
+  end
 
   return document
 end
 
-function journal.build_pause_record(paused, batch)
+function session_records.build_pause_record(paused, batch)
   return {
-    record_kind = journal.RECORD.run_paused,
+    record_kind = session_records.RECORD.run_paused,
     messages = batch,
     pending_tool_calls = paused.pending_tool_calls,
     resume_state = paused.resume_state,
@@ -197,7 +206,7 @@ function journal.build_pause_record(paused, batch)
   }
 end
 
-function journal.build_interrupted_record(paused)
+function session_records.build_interrupted_record(paused)
   local _, response = pause.find_last_response(paused.history)
   local calls = pause.collect_tool_calls(response)
   local blocks = {}
@@ -213,7 +222,7 @@ function journal.build_interrupted_record(paused)
   end
 
   return {
-    record_kind = journal.RECORD.run_interrupted,
+    record_kind = session_records.RECORD.run_interrupted,
     pause_id = paused.resume_state.pause_id,
     messages = messages.dump({
       ModelRequest({
@@ -226,4 +235,4 @@ function journal.build_interrupted_record(paused)
   }
 end
 
-return journal
+return session_records

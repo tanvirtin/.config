@@ -1,6 +1,8 @@
 local Object = require('core.Object')
 local pty = require('core.system.pty')
 local async = require('agent_ui.async')
+local json = require('core.utils.json')
+local list = require('core.utils.list')
 
 local Terminal = Object:extend()
 
@@ -61,7 +63,7 @@ function Terminal:finish(code)
 end
 
 local function joined(params)
-  return table.concat(vim.list_extend({ params.command }, type(params.args) == 'table' and params.args or {}), ' ')
+  return table.concat(list.extend({ params.command }, type(params.args) == 'table' and params.args or {}), ' ')
 end
 
 local Terminals = Object:extend()
@@ -99,7 +101,7 @@ function Terminals:create(params, notify)
     end
   end
 
-  local command = vim.list_extend({ params.command }, type(params.args) == 'table' and params.args or {})
+  local command = list.extend({ params.command }, type(params.args) == 'table' and params.args or {})
   local job, why = pty.start(command, {
     cwd = params.cwd,
     env = next(env) and env or nil,
@@ -169,7 +171,7 @@ function Terminals:wait(id)
   local waiter = async.Future.new()
 
   function waiter:cancel()
-    self:set_result(vim.empty_dict())
+    self:set_result(json.empty_object())
   end
 
   terminal.waiters[#terminal.waiters + 1] = waiter
@@ -182,7 +184,7 @@ function Terminals:kill(id)
 
   if terminal.job and not terminal.exit then pty.kill(terminal.job) end
 
-  return vim.empty_dict()
+  return json.empty_object()
 end
 
 function Terminals:release(id)
@@ -195,7 +197,7 @@ function Terminals:release(id)
 
   self.by_id[id] = nil
 
-  return vim.empty_dict()
+  return json.empty_object()
 end
 
 function Terminals:close()

@@ -1,7 +1,9 @@
+local str = require('core.utils.str')
 local errors = require('agent.errors')
 local tokens = require('agent.tokens')
 local types = require('agent.schema.types')
 local Model = require('agent.models.Model')
+local object = require('core.utils.object')
 local render = require('agent.messages.render')
 local TextBlock = require('agent.messages.TextBlock')
 local FileBlock = require('agent.messages.FileBlock')
@@ -70,12 +72,12 @@ function FakeModel:_build_block(spec)
   end
 
   if spec.image then
-    local data = vim.base64.decode(spec.image.data)
+    local data = str.decode_base64(spec.image.data)
 
     return FileBlock({ content = BinaryContent({ data = data, media_type = spec.image.media_type }, env) }, env)
   end
 
-  error('unknown block spec ' .. vim.inspect(spec))
+  error('unknown block spec ' .. object.inspect(spec))
 end
 
 local function split_pieces(text, spec)

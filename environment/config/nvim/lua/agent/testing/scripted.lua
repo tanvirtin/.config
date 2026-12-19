@@ -2,6 +2,7 @@ local errors = require('agent.errors')
 local Tool = require('agent.tools.Tool')
 local types = require('agent.schema.types')
 local Model = require('agent.schema.Model')
+local json = require('core.utils.json')
 local Validator = require('agent.tools.Validator')
 local ToolReturn = require('agent.tools.ToolReturn')
 local deferral = require('agent.tools.deferral')
@@ -36,7 +37,7 @@ local function raise_deferral(kind, metadata, call, options)
 
   if kind == 'external' then deferral.request_external_result() end
 
-  if kind == 'question' then deferral.request_user_answer(vim.json.encode(metadata or vim.empty_dict())) end
+  if kind == 'question' then deferral.request_user_answer(json.encode(metadata or json.empty_object())) end
 
   error('Unknown scripted deferral kind: ' .. tostring(kind), 0)
 end

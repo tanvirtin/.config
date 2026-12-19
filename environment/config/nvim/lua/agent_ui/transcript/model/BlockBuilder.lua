@@ -1,8 +1,10 @@
 local compact = require('compact')
 local Object = require('core.Object')
 local fences = require('core.fences')
+local str = require('core.utils.str')
 local glyph = require('ui.design.glyph')
 local client = require('agent_ui.client')
+local core_list = require('core.utils.list')
 local theme = require('agent_ui.transcript.theme')
 local keymaps = require('agent_ui.settings.keymaps')
 local Block = require('agent_ui.transcript.model.Block')
@@ -91,7 +93,7 @@ function BlockBuilder.nest(list, times)
           BlockBuilder.settle(child, block)
         end
 
-        vim.list_extend(out, children[block.id])
+        core_list.extend(out, children[block.id])
       end
     end
   end
@@ -157,7 +159,7 @@ function BlockBuilder.group(list, live)
   local function flush(at_end)
     if #run >= 2 and not (at_end and live) then out[#out + 1] = BlockBuilder.make_group(run) end
 
-    vim.list_extend(out, run)
+    core_list.extend(out, run)
     run = {}
   end
 
@@ -312,7 +314,7 @@ function BlockBuilder:run(history, title)
       if cache and not last_turn then cache[from] = { to = to, blocks = turn } end
     end
 
-    vim.list_extend(list, turn)
+    core_list.extend(list, turn)
   end
 
   return BlockBuilder.frame(BlockBuilder.tighten(list))
@@ -322,7 +324,7 @@ function BlockBuilder.queued(texts)
   local out = {}
 
   for slot, text in ipairs(texts or {}) do
-    out[#out + 1] = Block.make(Block.KIND.queued, block_text.quoted(vim.trim(text)), { slot = slot, text = text })
+    out[#out + 1] = Block.make(Block.KIND.queued, block_text.quoted(str.trim(text)), { slot = slot, text = text })
   end
 
   return out

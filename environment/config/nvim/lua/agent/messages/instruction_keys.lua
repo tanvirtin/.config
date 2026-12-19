@@ -1,8 +1,9 @@
 local schema = require('agent.schema')
+local json = require('core.utils.json')
 local InstructionId = require('agent.messages.InstructionId')
 local instruction_sources = require('agent.messages.instruction_sources')
 
-local NIL = vim.NIL
+local NIL = json.null
 local instruction_keys = {}
 
 function instruction_keys._has_unknown_kind(doc)

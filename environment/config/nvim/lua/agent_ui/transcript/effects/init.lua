@@ -1,4 +1,5 @@
 local Timer = require('core.Timer')
+local list = require('core.utils.list')
 local Fades = require('agent_ui.transcript.effects.Fades')
 local Bursts = require('agent_ui.transcript.effects.Bursts')
 local Flashes = require('agent_ui.transcript.effects.Flashes')
@@ -27,7 +28,7 @@ function transcript_motion.register(effect)
 end
 
 function transcript_motion.effects()
-  return vim.list_slice(effects)
+  return list.slice(effects)
 end
 
 local function run(view, id)

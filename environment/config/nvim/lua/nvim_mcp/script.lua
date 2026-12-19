@@ -1,3 +1,4 @@
+local str = require('core.utils.str')
 local object = require('core.utils.object')
 
 local script = {}
@@ -10,7 +11,7 @@ local function render(values, count)
   local out = {}
 
   for i = 1, count do
-    out[i] = type(values[i]) == 'string' and values[i] or vim.inspect(values[i])
+    out[i] = type(values[i]) == 'string' and values[i] or object.inspect(values[i])
   end
 
   return table.concat(out, '\n')
@@ -93,7 +94,7 @@ local api = overlay(vim.api, {
     local id
 
     opts = object.deep_copy(opts or {})
-    opts.callback = guard('an autocmd (' .. vim.inspect(event) .. ')', opts.callback, function()
+    opts.callback = guard('an autocmd (' .. object.inspect(event) .. ')', opts.callback, function()
       vim.api.nvim_del_autocmd(id)
     end)
     id = vim.api.nvim_create_autocmd(event, opts)
@@ -173,7 +174,7 @@ local RUNNER = debug.getinfo(1, 'S').short_src
 local function traceback(err)
   local out = {}
 
-  for _, line in ipairs(vim.split(debug.traceback(tostring(err), 2), '\n', { plain = true })) do
+  for _, line in ipairs(str.split(debug.traceback(tostring(err), 2), '\n', { plain = true })) do
     if line:find('in function \'xpcall\'', 1, true) then break end
 
     if not line:find(RUNNER, 1, true) and not line:find('[C]: in function \'error\'', 1, true) then

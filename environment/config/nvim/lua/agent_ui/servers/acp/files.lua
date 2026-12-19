@@ -1,4 +1,6 @@
 local fs = require('core.system.fs')
+local str = require('core.utils.str')
+local json = require('core.utils.json')
 local buffers = require('core.editor.buffers')
 
 local files = {}
@@ -59,7 +61,7 @@ end
 local function slice(text, line, limit)
   if line == nil and limit == nil then return text end
 
-  local lines = vim.split(text, '\n', { plain = true })
+  local lines = str.split(text, '\n', { plain = true })
 
   if #lines > 0 and lines[#lines] == '' then table.remove(lines) end
 
@@ -79,7 +81,7 @@ local function lines_of(text)
 
   local eol = text:sub(-1) == '\n'
 
-  return vim.split(eol and text:sub(1, -2) or text, '\n', { plain = true }), eol
+  return str.split(eol and text:sub(1, -2) or text, '\n', { plain = true }), eol
 end
 
 local function write_disk(path, text)
@@ -132,7 +134,7 @@ function files.write(params, dir)
     write_disk(params.path, params.content)
   end
 
-  return vim.empty_dict()
+  return json.empty_object()
 end
 
 return files

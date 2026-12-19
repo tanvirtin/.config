@@ -1,3 +1,4 @@
+local Window = require('core.editor.Window')
 local links = require('agent_ui.transcript.view.links')
 
 local eq = assert.are.same
@@ -40,6 +41,22 @@ describe('agent_ui.transcript.view.links:', function()
   it('never resolves or opens a directory as a file', function()
     assert.is_nil(links.resolve('link', 'lua', dir))
     eq(false, links.open({ path = dir .. '/lua' }))
+  end)
+
+  it('opens transcript file and buffer links in the same window', function()
+    vim.cmd('tabnew')
+    local window = Window.get_current()
+    local original = window:get_buffer()
+    local tabs = #vim.api.nvim_list_tabpages()
+
+    eq(true, links.open({ path = dir .. '/lua/a.lua', line = 2 }, window))
+    eq(2, window:get_cursor()[1])
+    eq(vim.uv.fs_realpath(dir .. '/lua/a.lua'), vim.uv.fs_realpath(vim.api.nvim_buf_get_name(0)))
+    eq(true, links.open({ bufnr = original.bufnr }, window))
+    eq(original.bufnr, vim.api.nvim_get_current_buf())
+    eq({ window.win_id }, vim.api.nvim_tabpage_list_wins(0))
+    eq(tabs, #vim.api.nvim_list_tabpages())
+    vim.cmd('tabclose')
   end)
 
   it('opens a file in a new tab at its line', function()

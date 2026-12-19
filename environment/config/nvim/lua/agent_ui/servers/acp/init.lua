@@ -1,3 +1,4 @@
+local list = require('core.utils.list')
 local transport = require('agent_ui.servers.acp.transport')
 local Connection = require('agent_ui.servers.acp.Connection')
 
@@ -6,10 +7,7 @@ local AcpServer = {}
 AcpServer.NAME = 'acp'
 
 function AcpServer.spawn(agent, dir)
-  return transport.process(
-    vim.list_extend({ agent:executable() }, agent.args),
-    { cwd = dir, env = agent:environment() }
-  )
+  return transport.process(list.extend({ agent:executable() }, agent.args), { cwd = dir, env = agent:environment() })
 end
 
 function AcpServer.connect(agent, dir, opts)
