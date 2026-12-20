@@ -15,7 +15,6 @@ return {
   ['lua/agent/testing/init.lua:options.on_event'] = 1,
   ['lua/agent_ui/asks/Elicitation.lua:add'] = 1,
   ['lua/agent_ui/asks/presenter.lua:future.dismiss'] = 1,
-  ['lua/agent_ui/composer/View.lua:key'] = 1,
   ['lua/agent_ui/composer/View.lua:leave'] = 2,
   ['lua/agent_ui/edits/Edit.lua:highlights'] = 1,
   ['lua/agent_ui/edits/EditLog.lua:text_of'] = 1,

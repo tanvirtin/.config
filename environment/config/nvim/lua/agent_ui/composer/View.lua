@@ -5,10 +5,8 @@ local Timer = lazy('core.Timer')
 local event = lazy('core.event')
 local motion = lazy('ui.motion')
 local surfaces = lazy('surfaces')
-local asks = lazy('agent_ui.asks')
 local Object = lazy('core.Object')
 local str = lazy('core.utils.str')
-local core_text = lazy('core.text')
 local list = lazy('core.utils.list')
 local layer = lazy('ui.design.layer')
 local context = lazy('agent_ui.context')
@@ -22,12 +20,14 @@ local Element = lazy('ui.elements.Element')
 local chips = lazy('agent_ui.composer.chips')
 local Renderer = lazy('ui.markdown.Renderer')
 local theme = lazy('agent_ui.transcript.theme')
-local session_types = lazy('agent_ui.types.session')
+local header = lazy('agent_ui.composer.header')
+local references = lazy('agent_ui.context.references')
 local composer_geometry = lazy('agent_ui.composer.geometry')
 local PromptHistory = lazy('agent_ui.composer.PromptHistory')
 local Animator = lazy('agent_ui.transcript.effects.Animator')
 local AnswerDestination = lazy('agent_ui.composer.AnswerDestination')
 local PromptDestination = lazy('agent_ui.composer.PromptDestination')
+
 local ComposerView = Object:extend()
 
 ComposerView.NAME = 'agent://composer'
@@ -47,10 +47,6 @@ end
 ComposerView.WINBAR = '%!v:lua.require\'agent_ui.composer\'.winbar()'
 
 ComposerView.OMNIFUNC = 'v:lua.require\'agent_ui.composer\'.complete'
-
-local function visible_width(value)
-  return core_text.width((value:gsub('%%#[^#]*#', ''):gsub('%%%%', '%%'):gsub('%%[<=*]', '')))
-end
 
 function ComposerView.has_text(lines)
   return str.trim(table.concat(lines, '\n')) ~= ''
@@ -126,6 +122,7 @@ function ComposerView:constructor(session, store, opts)
     height = nil,
     origin = nil,
     source = {},
+    chips = {},
     recall = nil,
     shown = nil,
   }
@@ -149,48 +146,51 @@ function ComposerView:focus(insert)
   return self
 end
 
-function ComposerView:winbar()
+function ComposerView:hints()
   local session = self.session
-  local title = session_types.label(session):gsub('%%', '%%%%')
-  local anchored = self.anchor ~= nil and self.anchor:is_valid()
-  local parts = {}
+  local keys = settings.keymaps:get('composer')
+  local chunks = {}
 
-  if not anchored then
-    parts[#parts + 1] = '%#UiTitle# ' .. session.key .. ' ' .. title .. ' %*'
+  local inserting = self:is_open()
+    and Window.get_current().win_id == self.element:get_window().win_id
+    and Window.inserting()
+  local send = inserting and ('<Esc>' .. keys.send) or keys.send
 
-    local mode = session:mode()
+  self.destination:hints(function(key, label)
+    header.add_hint(chunks, key, label)
+  end, { keys = keys, send = send, inserting = inserting })
 
-    if mode then
-      parts[#parts + 1] = '%#UiAccent#' .. theme.MODE_FORMAT:format(mode.name or mode.id):gsub('%%', '%%%%') .. ' '
-    end
-  end
+  if self.selection and self.selection:count() > 0 then header.add_hint(chunks, keys.context, 'context') end
+  header.add_hint(chunks, keys.slash, 'commands')
+  if self.destination:history_hint() then header.add_hint(chunks, keys.history, 'history') end
+  if session:mode() then header.add_hint(chunks, keys.cycle_mode, 'mode') end
+  if not inserting and session:choice('model') then header.add_hint(chunks, keys.model, 'model') end
+  if not inserting then header.add_hint(chunks, keys.retarget, 'session') end
+  if not inserting then header.add_hint(chunks, keys.close, 'close') end
 
-  for _, chip in ipairs(chips.render(self.items)) do
-    parts[#parts + 1] = '%#UiChip#' .. chip[1]:gsub('%%', '%%%%') .. '%* '
-  end
+  return chunks
+end
 
-  if #session.queue > 0 then
-    parts[#parts + 1] = string.format('%%#UiMuted#%s%d queued ', theme.QUEUE_ICON[1], #session.queue)
-  end
+function ComposerView:get_stats()
+  if not self:is_open() then return '' end
+  local tick = self.element:get_buffer():get_changedtick()
+  if self.stats_tick == tick then return self.stats end
 
-  if session.external then parts[#parts + 1] = '%#UiWarn#⇄ also driven elsewhere: sending forks it ' end
-
-  local answering = self.destination:label()
-
-  if answering then
-    parts[#parts + 1] = '%#UiWarn#' .. theme.WAITING_ICON[1] .. 'answering: ' .. answering:gsub('%%', '%%%%') .. ' '
-  elseif #asks.asks_of(session) > 0 then
-    parts[#parts + 1] = '%#UiWarn#' .. theme.WAITING_ICON[1] .. 'answer in the transcript '
-  end
-
-  local written = self:lines()
+  local lines = self:lines()
+  local draft = table.concat(lines, '\n')
   local stats = ''
-
-  if ComposerView.has_text(written) then
-    local chars = select(2, table.concat(written, '\n'):gsub('[^\128-\191]', ''))
-
-    stats = string.format('%%#UiMuted#%dc %dl  ', chars, #written)
+  if draft:find('%S') then
+    local chars = select(2, draft:gsub('[^\128-\191]', ''))
+    stats = string.format('%dc %dl  ', chars, #lines)
   end
+
+  self.stats_tick, self.stats = tick, stats
+  return stats
+end
+
+function ComposerView:winbar()
+  local anchored = self.anchor ~= nil and self.anchor:is_valid()
+  local chunks = header.build(self.session, self.chips, self.destination:label(), anchored)
 
   local drawn = Window.drawn()
   local width = Window.screen_width()
@@ -201,105 +201,48 @@ function ComposerView:winbar()
     if window:is_valid() then width = window:get_width() end
   end
 
-  local used = visible_width(table.concat(parts)) + visible_width(stats)
-  local chunks = self:hints()
-
-  for index = 1, #chunks, 2 do
-    local encoded = {}
-    local last = chunks[index + 1] and index + 1 or index
-
-    for at = index, last do
-      local chunk = chunks[at]
-
-      encoded[#encoded + 1] = '%#' .. chunk[2] .. '#' .. chunk[1]:gsub('%%', '%%%%')
-    end
-
-    local text = table.concat(encoded)
-    local room = visible_width(text)
-
-    if used + room > width then break end
-
-    parts[#parts + 1] = text
-    used = used + room
-  end
-
-  parts[#parts + 1] = '%=%<'
-  parts[#parts + 1] = stats
-
-  return table.concat(parts)
-end
-
-function ComposerView:chrome()
-  local session = self.session
-  local title = { { ' ' .. session.key .. ' ' .. session_types.label(session) .. ' ', 'UiTitle' } }
-  local footer = {}
-  local mode = session:mode()
-
-  if mode then title[#title + 1] = { theme.MODE_FORMAT:format(mode.name or mode.id) .. ' ', 'UiAccent' } end
-
-  list.extend(title, chips.render(self.items))
-
-  if #session.queue > 0 then
-    footer[#footer + 1] = { string.format('%s%d queued ', theme.QUEUE_ICON[1], #session.queue), 'UiMuted' }
-  end
-
-  if session.external then footer[#footer + 1] = { '⇄ also driven elsewhere: sending forks it ', 'UiWarn' } end
-
-  local answering = self.destination:label()
-
-  if answering then
-    footer[#footer + 1] = { theme.WAITING_ICON[1] .. 'answering: ' .. answering .. ' ', 'UiWarn' }
-  elseif #asks.asks_of(session) > 0 then
-    footer[#footer + 1] = { theme.WAITING_ICON[1] .. 'answer in the transcript ', 'UiWarn' }
-  end
-
-  list.extend(footer, self:hints())
-
-  return title, footer
+  return header.render_bar(chunks, self:hints(), self:get_stats(), width)
 end
 
 function ComposerView:_header()
   if not (self.place and self:is_open()) then return self end
 
-  local title, footer = self:chrome()
-
-  self.place:header(Lens.band(list.extend(list.extend(title, { { ' ' } }), footer)))
+  local chunks = header.build(self.session, self.chips, self.destination:label())
+  chunks[#chunks + 1] = { ' ' }
+  self.place:header(Lens.band(list.extend(chunks, self:hints())))
 
   return self
 end
 
-function ComposerView:set_source(source, items)
-  self.source = source
-  self.items = self.destination:answers() and {} or items or context.get_items(source)
-  if self.element then self:_header() end
+function ComposerView:refresh_context()
+  self.chips = self.selection and chips.render(self.selection) or {}
+  if self:is_open() then
+    self:_header()
+    Window.redraw_bars()
+  end
 end
 
-function ComposerView:hints()
-  local session = self.session
-  local keys = settings.keymaps:get('composer')
-  local chunks = {}
+function ComposerView:set_source(source, selection)
+  self.source = source
+  if not self.destination:answers() then self.selection = selection or context.select(source) end
+  self:refresh_context()
+end
 
-  local function key(lhs, label)
-    chunks[#chunks + 1] = { lhs, 'UiAccent' }
-    chunks[#chunks + 1] = { ' ' .. label .. '  ', 'UiMuted' }
-  end
+function ComposerView:edit_context()
+  local selection = self.selection
+  if not selection or selection:count() == 0 then return end
 
-  local inserting = self:is_open()
-    and Window.get_current().win_id == self.element:get_window().win_id
-    and Window.inserting()
-  local send = inserting and ('<Esc>' .. keys.send) or keys.send
-
-  self.destination:hints(key, { keys = keys, send = send, inserting = inserting })
-
-  if self.items and #self.items > 0 then key(keys.context, 'context') end
-  key(keys.slash, 'commands')
-  if self.destination:history_hint() then key(keys.history, 'history') end
-  if session:mode() then key(keys.cycle_mode, 'mode') end
-  if not inserting and session:choice('model') then key(keys.model, 'model') end
-  if not inserting then key(keys.retarget, 'session') end
-  if not inserting then key(keys.close, 'close') end
-
-  return chunks
+  Window.stop_insert()
+  chips.open(selection, function(index)
+    if not self:is_open() or self.selection ~= selection then return end
+    local changed, why = selection:toggle(index)
+    if changed then
+      self:refresh_context()
+    else
+      notice.info(why)
+    end
+    self:focus(true)
+  end)
 end
 
 function ComposerView:hints_text()
@@ -346,8 +289,8 @@ function ComposerView:_decorate()
   self.renderer:render(first, last)
 
   for row = first + 1, last do
-    for _, found in ipairs(context.tokens(drawn[row])) do
-      if context.names_file(found.token, self.session.dir) then
+    for _, found in ipairs(references.scan(drawn[row])) do
+      if references.is_file(found.token, self.session.dir) then
         buffer:set_extmark(ComposerView.NAMESPACE, row - 1, found.start - 1, {
           end_col = found.finish,
           hl_group = 'UiChip',
@@ -357,7 +300,7 @@ function ComposerView:_decorate()
     end
   end
 
-  if not ComposerView.has_text(self:lines()) then
+  if not ComposerView.has_text(drawn) then
     buffer:set_extmark(ComposerView.NAMESPACE, 0, 0, {
       virt_text = { { self:placeholder(), 'UiMuted' } },
       virt_text_pos = 'eol',
@@ -401,7 +344,7 @@ function ComposerView:attach(buf, range)
 
   if name == '' or name:match('^%w+://') then return false, 'select lines in a file to reference them' end
 
-  self:_insert(context.token(name, range))
+  self:_insert(references.format(name, range))
   self:_header()
   Window.redraw_bars()
 
@@ -535,7 +478,7 @@ function ComposerView:_outgoing()
     session = self.session,
     lines = self:lines(),
     source = self.source,
-    items = self.items,
+    snapshot = self.selection and self.selection:snapshot(),
     origin = self.origin,
     from = self.moved_from,
   }
@@ -554,6 +497,7 @@ function ComposerView:_sent(message, request)
 end
 
 function ComposerView:send(opts)
+  if self.write_pending then return self end
   local message = self:_outgoing()
   local request = self.place and self.place:request()
   local sent, why = self:_deliver(message, opts)
@@ -566,11 +510,20 @@ function ComposerView:send(opts)
 end
 
 function ComposerView:_send_after_write()
+  if self.write_pending then return self end
   local message = self:_outgoing()
   local request = self.place and self.place:request()
+  local tick = self.element:get_buffer():get_changedtick()
+  self.write_pending = true
 
   Timer.schedule(function()
+    self.write_pending = false
     local sent, why = self:_deliver(message)
+    if self:is_open() and self.element:get_buffer():get_changedtick() ~= tick then
+      self:_keep()
+      if not sent then ComposerView.warn(why) end
+      return
+    end
 
     if not sent then
       if self.destination:keeps_draft() then self.store:set_draft(message.session.key, message.lines) end
@@ -711,13 +664,7 @@ function ComposerView:_bind(keys)
 
   for _, mode in ipairs({ 'n', 'i' }) do
     element:set_keymap(mode, keys.context, function()
-      if #self.items == 0 then return end
-      Window.stop_insert()
-      chips.open(self.items, function()
-        if not self:is_open() then return end
-        self:_header()
-        self:focus(true)
-      end)
+      self:edit_context()
     end, 'Include or remove prompt context')
     element:set_keymap(mode, keys.steer, function()
       Window.stop_insert()
@@ -776,7 +723,10 @@ function ComposerView:_listen()
 
   element:attach_to_changes({
     on_lines = function()
+      if self.refresh_pending then return end
+      self.refresh_pending = true
       Timer.schedule(function()
+        self.refresh_pending = false
         self:_keep()
         self:_decorate()
       end)
@@ -827,7 +777,7 @@ function ComposerView:_listen()
   return self
 end
 
-function ComposerView:mount(insert, source, items)
+function ComposerView:mount(insert, source, selection)
   local session = self.session
   local place = self.place
   local view = not place and self.display and self.display.view_of(session) or nil
@@ -876,7 +826,7 @@ function ComposerView:mount(insert, source, items)
 
   self.anchor = anchor
   self.origin = place and place.window.win_id or Window.get_current().win_id
-  self:set_source(source or (view and view.source) or {}, items)
+  self:set_source(source or (view and view.source) or {}, selection)
   self.element = element
 
   if view then view:watch() end

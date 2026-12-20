@@ -89,8 +89,9 @@ function Connection.exit_reason(out)
   return 'agent exited' .. (out and out.code and (' with code ' .. out.code) or '')
 end
 
-function Connection:_closed(out)
-  local reason = Connection.exit_reason(out)
+function Connection:_closed(out, reason)
+  if self.closed then return end
+  reason = reason or Connection.exit_reason(out)
   local stderr = str.trim(table.concat(self.transport.stderr or {}))
 
   if stderr ~= '' then reason = reason .. ': ' .. stderr:sub(-500) end
@@ -151,7 +152,7 @@ function Connection:request(method, params)
   if type(params) == 'table' and params.sessionId then self._scopes[id] = params.sessionId end
   self.transport:send(jsonrpc.request(id, method, params))
 
-  if method ~= 'session/prompt' then
+  if self._pending[id] and method ~= 'session/prompt' then
     local why = string.format('the agent did not answer %s within %d ms', method, self.REQUEST_TIMEOUT_MS)
     self:_expire(id, self.REQUEST_TIMEOUT_MS, why)
   end
@@ -232,6 +233,7 @@ function Connection:detach(session_id)
 end
 
 function Connection:_dispatch(message)
+  if self.closed then return end
   if jsonrpc.is_response(message) then
     local future = self._pending[message.id]
 
@@ -777,8 +779,8 @@ function Connection:delete_session(session_id)
 end
 
 function Connection:close()
-  self.closed = true
-  self._terminal_manager:close()
+  if self.closed then return end
+  self:_closed(nil, 'agent connection closed')
   self.transport:close()
 end
 

@@ -965,6 +965,35 @@ describe('agent_ui.composer:', function()
     eq({}, prompts(fake))
   end)
 
+  it('submits once and keeps newer text when a write is pending', function()
+    open_composer(session)
+    local view = composer.view(session)
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'first' })
+    vim.cmd('write')
+    view:send()
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'second' })
+    vim.wait(1000, function()
+      return #prompts(fake) >= 1
+    end)
+    async.drain()
+    eq({ 'first' }, prompts(fake))
+    eq(true, composer.is_open(session))
+    eq({ 'second' }, input(session))
+    composer.close(false, session)
+    open_composer(session)
+    eq({ 'second' }, input(session))
+  end)
+
+  it('updates cached character counts immediately after a change or undo', function()
+    open_composer(session)
+    local view = composer.view(session)
+    press('ihéllo<Esc>')
+    eq('5c 1l  ', view:get_stats())
+    eq('5c 1l  ', view:get_stats())
+    press('u')
+    eq('', view:get_stats())
+  end)
+
   it('sends on :w', function()
     open_composer(session)
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'hello' })
@@ -989,6 +1018,29 @@ describe('agent_ui.composer:', function()
     local blocks = fake:sent_method('session/prompt').params.prompt
 
     assert.is_truthy(blocks[1].text:find('(bufnr ' .. code .. ')', 1, true))
+  end)
+
+  it('freezes enabled context at write time before deferred delivery', function()
+    local source = {
+      buf = code,
+      items = {
+        { label = '@100% done', text = 'captured at write' },
+        { label = '@private', text = 'enabled later', disabled = true },
+      },
+    }
+    open_composer(session, { source = source })
+    local view = composer.view(session)
+    assert.is_truthy(view:winbar():find('@100%% done', 1, true))
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'go' })
+    vim.cmd('write')
+    view.selection:toggle(1)
+    view.selection:toggle(2)
+    vim.wait(1000, function()
+      return #prompts(fake) == 1
+    end)
+    local blocks = fake:sent_method('session/prompt').params.prompt
+    assert.is_truthy(blocks[#blocks - 1].text:find('captured at write', 1, true))
+    assert.is_nil(vim.inspect(blocks):find('enabled later', 1, true))
   end)
 
   it('removes just the selected chip from the actual outgoing prompt', function()
@@ -1063,10 +1115,10 @@ describe('agent_ui.composer:', function()
       open_composer(session, { source = { win = first_win, buf = code } })
       vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'mine' })
 
-      composer.view(session).items[1].disabled = true
+      composer.view(session).selection:toggle(1)
       composer.retarget(composer.view(session), other)
 
-      eq(true, composer.view(other).items[1].disabled)
+      eq({}, composer.view(other).selection:snapshot())
       eq(false, composer.is_open(session))
       eq({ 'theirs', '', 'mine' }, input(other))
       eq(code, composer.view(other).source.buf)

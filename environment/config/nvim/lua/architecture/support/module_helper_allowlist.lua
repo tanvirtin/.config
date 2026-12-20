@@ -3,7 +3,7 @@ return {
   ['lua/agent_ui/init.lua'] = 'anchor ask configure_settings elicit register_events register_modules',
   ['lua/agent_ui/cli/commands/agent_ui.lua'] = 'scopes',
   ['lua/agent_ui/composer/init.lua'] = 'active reference_start references release',
-  ['lua/agent_ui/context.lua'] = 'candidates describe echoed_limit next_token parse tagged token_attachment',
+  ['lua/agent_ui/context.lua'] = 'describe echoed_limit tagged',
   ['lua/agent_ui/follow.lua'] = 'own_writes poll visible watch_file',
   ['lua/agent_ui/permission_rules/init.lua'] = 'read spec_of',
   ['lua/agent_ui/permission_rules/json_text.lua'] = 'elements member skip string_end value_end',

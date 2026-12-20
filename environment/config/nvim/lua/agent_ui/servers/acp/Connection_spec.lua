@@ -467,6 +467,30 @@ describe('agent_ui.servers.acp.Connection:', function()
     eq('this agent cannot load stored sessions', err)
   end)
 
+  it('settles a pending turn once even if the transport never confirms close', function()
+    local conn, agent = connected({
+      ['session/prompt'] = function()
+        return {}
+      end,
+    })
+    local log = {}
+    local delegate = listener(log)
+    delegate.close = function(reason)
+      log[#log + 1] = reason
+    end
+    conn:attach('s1', delegate)
+    local pending = conn:request('session/prompt', { sessionId = 's1' })
+    eq(false, pending.done)
+    conn:close()
+    eq(true, pending.done)
+    eq('agent connection closed', pending.err)
+    eq(true, agent.closed)
+    conn:close()
+    agent:push(fake_agent.chunk('s1', 'late'))
+    agent:exit(0)
+    eq({ 'agent connection closed' }, log)
+  end)
+
   it('fails pending requests and tells listeners when the agent exits', function()
     local conn, agent = connected({
       ['session/prompt'] = function()

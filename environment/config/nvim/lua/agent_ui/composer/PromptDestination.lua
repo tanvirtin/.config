@@ -10,6 +10,7 @@ local notice = lazy('agent_ui.ui.notice')
 local Buffer = lazy('core.editor.Buffer')
 local settings = lazy('agent_ui.settings')
 local swarm = lazy('agent_ui.types.swarm')
+local references = lazy('agent_ui.context.references')
 
 local PromptDestination = Object:extend()
 
@@ -63,11 +64,11 @@ function PromptDestination:submit(text, message, opts)
   if session.state == 'closed' then return false, 'this session has ended; your text is kept' end
 
   local notes = scene.notes(session, { win = source.win, from = message.from })
-  local where = context.capture_source(source, nil, notes, message.items)
+  local where = context.build_prompt(message.snapshot, notes)
 
   local problems
   where, problems =
-    context.attach_tokens(where, text, session.dir, { max_lines = settings.composer:get('reference_lines') })
+    references.attach(where, text, session.dir, { max_lines = settings.composer:get('reference_lines') })
 
   if #problems > 0 then PromptDestination.warn(table.concat(problems, '; ')) end
 

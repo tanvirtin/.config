@@ -1,0 +1,53 @@
+local Window = require('core.editor.Window')
+local context = require('agent_ui.context')
+local composer = require('agent_ui.composer')
+local Session = require('agent_ui.session.Session')
+local Connection = require('agent_ui.servers.acp.Connection')
+local fake_agent = require('agent_ui.servers.acp.fake_agent')
+
+vim.o.columns, vim.o.lines = 160, 50
+local session =
+  Session({ key = 'bench', id = 'bench', dir = vim.fn.getcwd(), connection = Connection(fake_agent.new()) })
+local window = Window.get_current()
+local source = context.get_source(window)
+local samples = {}
+
+local function print_summary(label)
+  table.sort(samples)
+  print(
+    string.format(
+      '%s median %.3f ms p95 %.3f ms',
+      label,
+      samples[math.ceil(#samples / 2)],
+      samples[math.ceil(#samples * 0.95)]
+    )
+  )
+  samples = {}
+end
+
+for run = 1, 31 do
+  local start = vim.uv.hrtime()
+  composer.open(session, { source = context.get_source(window) })
+  vim.cmd('redraw')
+  if run > 1 then samples[#samples + 1] = (vim.uv.hrtime() - start) / 1e6 end
+  composer.close(true, session)
+  vim.wait(5)
+end
+print_summary('Composer open with context and first redraw')
+
+composer.open(session, { source = source })
+local view = composer.view(session)
+local lines = {}
+for i = 1, 1000 do
+  lines[i] = string.rep('sample ', 12)
+end
+vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+vim.wait(50)
+for _ = 1, 100 do
+  local start = vim.uv.hrtime()
+  view:winbar()
+  samples[#samples + 1] = (vim.uv.hrtime() - start) / 1e6
+end
+print_summary('Unchanged 1000-line draft winbar')
+composer.close(true, session)
+vim.cmd('qa!')

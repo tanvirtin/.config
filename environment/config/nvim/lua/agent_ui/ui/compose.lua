@@ -13,7 +13,6 @@ local display = lazy('agent_ui.ui.display')
 local target = lazy('agent_ui.composer.target')
 local geometry = lazy('agent_ui.composer.geometry')
 local transcript = lazy('agent_ui.transcript.view')
-local excerpt = lazy('agent_ui.context.transcript')
 local session_types = lazy('agent_ui.types.session')
 
 local compose = {}
@@ -59,7 +58,7 @@ function compose._open(session, request)
       display = display,
       insert = true,
       source = from,
-      items = request.items,
+      selection = request.selection,
       inline = request.inline,
     })
     if not range then return element end
@@ -95,12 +94,7 @@ function compose.open(from)
     end
   end
 
-  local request = { source = from, range = range }
-  local current = display.view()
-  if current then
-    request.items = context.get_items(from)
-    request.items[#request.items + 1] = excerpt.capture(window, current)
-  end
+  local request = { source = from, range = range, selection = context.select(from, window, display.view()) }
   if geometry.inline_fits(window) then
     request.inline = { win = window.win_id, line = range and range[1] or window:get_cursor()[1] }
   end

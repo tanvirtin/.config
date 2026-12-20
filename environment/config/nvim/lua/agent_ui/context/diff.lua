@@ -8,7 +8,7 @@ function diff.capture(window)
 
   for _, hunk in ipairs(vgit.get_hunks(buffer.bufnr)) do
     if row >= math.max(1, hunk.top) and row <= math.max(1, hunk.bot) then
-      return { label = '@hunk', text = 'Git hunk at line ' .. row .. ':\n' .. table.concat(hunk.diff, '\n') }
+      return { { label = '@hunk', text = 'Git hunk at line ' .. row .. ':\n' .. table.concat(hunk.diff, '\n') } }
     end
   end
 
@@ -28,7 +28,7 @@ function diff.capture(window)
     last = last + 1
   end
 
-  return { label = '@hunk', text = 'Diff hunk:\n' .. table.concat(lines, '\n', start, last) }
+  return { { label = '@hunk', text = 'Diff hunk:\n' .. table.concat(lines, '\n', start, last) } }
 end
 
 return diff

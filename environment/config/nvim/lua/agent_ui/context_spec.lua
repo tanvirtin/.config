@@ -1,4 +1,5 @@
 local context = require('agent_ui.context')
+local references = require('agent_ui.context.references')
 
 local eq = assert.are.same
 
@@ -131,15 +132,15 @@ describe('agent_ui.context:', function()
     end)
 
     it('writes a path relative to the editor, quoted when it has spaces', function()
-      eq('@a.lua:2-3', context.token(dir .. '/a.lua', { 2, 3 }))
-      eq('@a.lua:2', context.token(dir .. '/a.lua', { 2, 2 }))
-      eq('@"my dir/b.lua":1', context.token(dir .. '/my dir/b.lua', { 1, 1 }))
+      eq('@a.lua:2-3', references.format(dir .. '/a.lua', { 2, 3 }))
+      eq('@a.lua:2', references.format(dir .. '/a.lua', { 2, 2 }))
+      eq('@"my dir/b.lua":1', references.format(dir .. '/my dir/b.lua', { 1, 1 }))
     end)
 
     it('reads the token from where the editor stands before the session dir', function()
       vim.fn.writefile({ 'decoy', 'decoy', 'decoy' }, dir .. '/sub/a.lua')
 
-      local attachments = context.resolve_tokens('see @a.lua:2-3.', dir .. '/sub')
+      local attachments = references.resolve('see @a.lua:2-3.', dir .. '/sub')
 
       eq(1, #attachments)
       eq({ 'two', 'three' }, attachments[1].lines)
@@ -149,7 +150,7 @@ describe('agent_ui.context:', function()
     it('falls back to the session dir', function()
       vim.fn.writefile({ 'only here' }, dir .. '/sub/b.lua')
 
-      eq({ 'only here' }, context.resolve_tokens('@b.lua:1', dir .. '/sub')[1].lines)
+      eq({ 'only here' }, references.resolve('@b.lua:1', dir .. '/sub')[1].lines)
     end)
 
     it('takes unsaved edits from an open buffer', function()
@@ -158,7 +159,7 @@ describe('agent_ui.context:', function()
       vim.fn.bufload(buf)
       vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'edited', 'lines' })
 
-      eq({ 'edited', 'lines' }, context.resolve_tokens('@a.lua:1-2', dir)[1].lines)
+      eq({ 'edited', 'lines' }, references.resolve('@a.lua:1-2', dir)[1].lines)
       vim.api.nvim_buf_delete(buf, { force = true })
     end)
 
@@ -166,14 +167,14 @@ describe('agent_ui.context:', function()
       vim.fn.mkdir(dir .. '/my dir', 'p')
       vim.fn.writefile({ 'spaced' }, dir .. '/my dir/b.lua')
 
-      local attachments = context.resolve_tokens('fix @"my dir/b.lua":1 now', dir)
+      local attachments = references.resolve('fix @"my dir/b.lua":1 now', dir)
 
       eq({ 'spaced' }, attachments[1].lines)
       eq('@"my dir/b.lua":1', attachments[1].token)
     end)
 
     it('reports a token it cannot resolve and ignores prose', function()
-      local attachments, problems = context.resolve_tokens('@a.lua:9 and @nope.lua:1 to @someone, user@x', dir)
+      local attachments, problems = references.resolve('@a.lua:9 and @nope.lua:1 to @someone, user@x', dir)
 
       eq({}, attachments)
       eq({
@@ -183,7 +184,7 @@ describe('agent_ui.context:', function()
     end)
 
     it('sends at most the first lines of a long reference, and says so', function()
-      local attachments, problems = context.resolve_tokens('@a.lua', dir, { max_lines = 2 })
+      local attachments, problems = references.resolve('@a.lua', dir, { max_lines = 2 })
 
       eq({ 'one', 'two' }, attachments[1].lines)
       eq({ 1, 2 }, attachments[1].range)
@@ -193,7 +194,7 @@ describe('agent_ui.context:', function()
     it('takes a path without lines as the whole file, and leaves other words alone', function()
       vim.fn.writefile({ 'x' }, dir .. '/someone')
 
-      local attachments, problems = context.resolve_tokens('read @a.lua, ask @nobody, mail me@someone', dir)
+      local attachments, problems = references.resolve('read @a.lua, ask @nobody, mail me@someone', dir)
 
       eq(1, #attachments)
       eq({ 'one', 'two', 'three' }, attachments[1].lines)
@@ -203,7 +204,7 @@ describe('agent_ui.context:', function()
       vim.fn.mkdir(dir .. '/my dir', 'p')
       vim.fn.writefile({ 'a', 'b' }, dir .. '/my dir/b.lua')
 
-      eq({ 'a', 'b' }, context.resolve_tokens('see @"my dir/b.lua" here', dir)[1].lines)
+      eq({ 'a', 'b' }, references.resolve('see @"my dir/b.lua" here', dir)[1].lines)
     end)
 
     it('takes back the file an agent wrote into its echo of a prompt', function()
@@ -228,13 +229,13 @@ describe('agent_ui.context:', function()
       eq({
         { token = '@a.lua:2', start = 5, finish = 12 },
         { token = '@"my dir/b.lua"', start = 18, finish = 32 },
-      }, context.tokens('see @a.lua:2, or @"my dir/b.lua" (me@x)'))
-      eq(true, context.names_file('@a.lua', dir))
-      eq(false, context.names_file('@nope.lua', dir))
+      }, references.scan('see @a.lua:2, or @"my dir/b.lua" (me@x)'))
+      eq(true, references.is_file('@a.lua', dir))
+      eq(false, references.is_file('@nope.lua', dir))
     end)
 
     it('puts each file a message names on its context, and says what it could not', function()
-      local where, problems = context.attach_tokens(nil, 'see @a.lua:1 and @nope.lua:1', dir)
+      local where, problems = references.attach(nil, 'see @a.lua:1 and @nope.lua:1', dir)
 
       eq({ 'one' }, where.attachments[1].lines)
       eq(1, #where.attachments)
@@ -242,7 +243,7 @@ describe('agent_ui.context:', function()
     end)
 
     it('resolves a repeated token once', function()
-      eq(1, #context.resolve_tokens('@a.lua:1 and @a.lua:1', dir))
+      eq(1, #references.resolve('@a.lua:1 and @a.lua:1', dir))
     end)
   end)
 

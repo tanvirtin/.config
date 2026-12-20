@@ -11,6 +11,43 @@ describe('composer context providers', function()
     vim.api.nvim_win_set_cursor(0, { 2, 0 })
   end)
 
+  it('adds a file chip without replacing the file or affecting plugin panels', function()
+    local window = Window.get_current()
+    local remove = providers.register({
+      scope = 'file',
+      capture = function()
+        return { { label = '@extra', text = 'extra' } }
+      end,
+    })
+    local items = providers.capture(window)
+    vim.bo.buftype = 'nofile'
+    local panel = providers.capture(window)
+    remove()
+    vim.bo.buftype = ''
+    eq('@extra', items[2].label)
+    eq(1, #panel)
+    eq(1, #providers.capture(window))
+  end)
+
+  it('falls through broken integrations and can unregister a provider', function()
+    local window = Window.get_current()
+    local remove = providers.register({
+      capture = function()
+        return { { label = '@custom', text = 'custom' } }
+      end,
+    })
+    local broken = providers.register({
+      capture = function()
+        error('integration unavailable')
+      end,
+    })
+    local items = providers.capture(window)
+    broken()
+    remove()
+    eq('@custom', items[1].label)
+    assert.are_not.equal('@custom', providers.capture(window)[1].label)
+  end)
+
   it('snapshots cursor diagnostics with the offending line', function()
     local ns = vim.api.nvim_create_namespace('context.test')
     vim.diagnostic.set(ns, 0, {
@@ -34,14 +71,15 @@ describe('composer context providers', function()
       return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false)):find('private output')
     end)
     local source = context.get_source(Window.get_current())
-    local items = context.get_items(source)
+    local selection = context.select(source)
     vim.api.nvim_buf_delete(buf, { force = true })
-    eq('@terminal', items[1].label)
+    eq('@terminal', selection:get(1))
     assert.is_nil(context.capture_source(source).where:find('private output', 1, true))
-    items[2].disabled = false
-    assert.is_truthy(context.capture_source(source, nil, nil, items).where:find('private output', 1, true))
-    items[1].disabled, items[2].disabled = true, true
-    assert.is_nil(context.capture_source(source, nil, nil, items))
+    selection:toggle(2)
+    assert.is_truthy(context.build_prompt(selection:snapshot()).where:find('private output', 1, true))
+    selection:toggle(1)
+    selection:toggle(2)
+    assert.is_nil(context.build_prompt(selection:snapshot()))
   end)
 
   it('selects the quickfix row under the cursor', function()

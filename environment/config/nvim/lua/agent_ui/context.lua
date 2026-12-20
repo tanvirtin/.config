@@ -1,16 +1,16 @@
 local lazy = require('core.lazy')
 
-local text = lazy('core.text')
 local fs = lazy('core.system.fs')
 local str = lazy('core.utils.str')
 local list = lazy('core.utils.list')
-local object = lazy('core.utils.object')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
 local file = lazy('agent_ui.context.file')
 local buffers = lazy('core.editor.buffers')
 local content = lazy('agent_ui.types.content')
+local Selection = lazy('agent_ui.context.Selection')
 local providers = lazy('agent_ui.context.providers')
+local transcript = lazy('agent_ui.context.transcript')
 
 local context = {}
 
@@ -32,7 +32,8 @@ function context.selection(buffer, range)
 end
 
 local function tagged(text)
-  return string.format('<%s>%s</%s>', context.TAG, text, context.TAG)
+  local escaped = text:gsub('<', '\\u003c'):gsub('>', '\\u003e')
+  return string.format('<%s>%s</%s>', context.TAG, escaped, context.TAG)
 end
 
 local function describe(buffer, line, col, range, notes)
@@ -48,172 +49,12 @@ local function describe(buffer, line, col, range, notes)
   })
 end
 
-local TRAILING = '[,;:.!?%)%]]'
-
 function context.absolute(path, dir)
   local expanded = fs.expand(path)
 
   if expanded:sub(1, 1) ~= '/' then expanded = fs.absolute_path(dir or fs.cwd(), expanded) end
 
   return fs.normalize(expanded)
-end
-
-function context.token(path, range)
-  local source = fs.display(path)
-  local span = range[1] == range[2] and tostring(range[1]) or (range[1] .. '-' .. range[2])
-
-  if source:find('%s') then source = '"' .. source .. '"' end
-
-  return '@' .. source .. ':' .. span
-end
-
-local function parse(token)
-  local path, from, to = token:match('^@"([^"]+)":(%d+)%-(%d+)$')
-
-  if not path then
-    path, from = token:match('^@"([^"]+)":(%d+)$')
-  end
-
-  if not path then
-    path, from, to = token:match('^@([^"]+):(%d+)%-(%d+)$')
-  end
-
-  if not path then
-    path, from = token:match('^@([^"]+):(%d+)$')
-  end
-
-  if not path then
-    path = token:match('^@"([^"]+)"$') or token:match('^@([^"]+)$')
-
-    if path then return path, 1, math.huge, true end
-  end
-
-  if not path then return nil end
-
-  from = tonumber(from)
-
-  return path, from, tonumber(to) or from, false
-end
-
-local function candidates(path, dir)
-  local expanded = fs.expand(path)
-
-  if expanded:sub(1, 1) == '/' then return { expanded } end
-
-  local out = { fs.absolute_path(fs.cwd(), expanded) }
-
-  if dir and dir ~= '' then
-    local from_dir = fs.absolute_path(dir, expanded)
-
-    if from_dir ~= out[1] then out[2] = from_dir end
-  end
-
-  return out
-end
-
-local function token_attachment(token, dir, max_lines)
-  local path, from, to, whole = parse(token)
-
-  if not path then return nil end
-
-  for _, full in ipairs(candidates(path, dir)) do
-    local lines = buffers.lines_of(full)
-
-    if #lines > 0 then
-      if from < 1 or from > #lines then
-        return nil, string.format('%s is past the end of the file, so it was sent as text', token)
-      end
-
-      to = math.min(math.max(to, from), #lines)
-
-      local note
-
-      if max_lines and to - from + 1 > max_lines then
-        note = string.format('%s has %d lines; only the first %d were sent', token, to - from + 1, max_lines)
-        to = from + max_lines - 1
-      end
-
-      return content.Attachment({
-        token = token,
-        label = token:sub(2),
-        source = path,
-        path = full,
-        range = { from, to },
-        lines = list.slice(lines, from, to),
-        language = fs.detect_filetype(full),
-      }),
-        note
-    end
-  end
-
-  if whole then return nil end
-
-  return nil, string.format('%s does not name a file, so it was sent as text', token)
-end
-
-local function next_token(text, at)
-  local start = text:find('@', at, true)
-
-  if not start then return nil end
-  if start > 1 and not text:sub(start - 1, start - 1):match('[%s%(%[{"\'`]') then return '@', start + 1, start end
-
-  local quoted = text:match('^@"[^"\n]+":%d+%-%d+', start)
-    or text:match('^@"[^"\n]+":%d+', start)
-    or text:match('^@"[^"\n]+"', start)
-
-  if quoted then return quoted, start + #quoted, start end
-
-  local plain = text:match('^@%S+', start)
-
-  if not plain then return '@', start + 1, start end
-
-  return (plain:gsub(TRAILING .. '+$', '')), start + #plain, start
-end
-
-function context.tokens(text)
-  local out = {}
-  local token, at, start = next_token(text, 1)
-
-  while token do
-    if parse(token) then out[#out + 1] = { token = token, start = start, finish = start + #token - 1 } end
-
-    token, at, start = next_token(text, at)
-  end
-
-  return out
-end
-
-function context.names_file(token, dir)
-  local path = parse(token)
-
-  if not path then return false end
-
-  for _, full in ipairs(candidates(path, dir)) do
-    if buffers.find(full) or fs.exists(full) then return not fs.is_dir(full) end
-  end
-
-  return false
-end
-
-function context.resolve_tokens(text, dir, opts)
-  opts = opts or {}
-  local out, problems, seen = {}, {}, {}
-  local token, at = next_token(text, 1)
-
-  while token do
-    if parse(token) and not seen[token] then
-      seen[token] = true
-
-      local attachment, problem = token_attachment(token, dir, opts.max_lines)
-
-      if attachment then out[#out + 1] = attachment end
-      if problem then problems[#problems + 1] = problem end
-    end
-
-    token, at = next_token(text, at)
-  end
-
-  return out, problems
 end
 
 local function echoed_limit(before, path, start)
@@ -264,16 +105,6 @@ function context.strip_echoed(text)
   return table.concat(out, '\n')
 end
 
-function context.attach_tokens(where, text, dir, opts)
-  local attachments, problems = context.resolve_tokens(text, dir, opts)
-
-  for _, attachment in ipairs(attachments) do
-    where = context.attach(where, attachment)
-  end
-
-  return where, problems
-end
-
 function context.capture(win, range, notes)
   local window = Window(win)
   local cursor = window:get_cursor()
@@ -297,13 +128,14 @@ function context.get_source(window)
 end
 
 function context.get_items(source)
-  if source.items then return object.deep_copy(source.items) end
+  if source.items then return source.items end
   if not Buffer.exists(source.buf) then return {} end
 
   local window = Window.find(source.win)
   if window and window:get_buffer().bufnr == source.buf then return providers.capture(window) end
 
   local buffer = Buffer(source.buf)
+  if buffer:get_option('buftype') == 'terminal' then return {} end
   local mark = buffer:get_mark('"')
   local name = buffer:get_name()
   return {
@@ -314,18 +146,24 @@ function context.get_items(source)
   }
 end
 
-function context.capture_source(source, range, notes, items)
-  if not range and (items or source.items) then
-    local parts = {}
-    for _, item in ipairs(items or source.items) do
-      if not item.disabled then
-        parts[#parts + 1] = text.clip_bytes(item.text, 4096):gsub('<', '\\u003c'):gsub('>', '\\u003e')
-      end
-    end
-    if #parts == 0 then return nil end
-    list.extend(parts, notes or {})
-    return content.context({ where = tagged(table.concat(parts, ' ')) })
-  end
+function context.select(source, window, view)
+  local items = context.get_items(source)
+  if not view then return Selection(items) end
+
+  local combined = list.extend({}, items)
+  local message = transcript.capture(window, view)
+  if message then table.insert(combined, math.min(2, #combined + 1), message) end
+  return Selection(combined)
+end
+
+function context.build_prompt(snapshot, notes)
+  local parts = list.extend({}, snapshot or {})
+  list.extend(parts, notes or {})
+  if #parts > 0 then return content.context({ where = tagged(table.concat(parts, ' ')) }) end
+end
+
+function context.capture_source(source, range, notes)
+  if not range and source.items then return context.build_prompt(Selection(source.items):snapshot(), notes) end
 
   if not Buffer.exists(source.buf) then return nil end
 

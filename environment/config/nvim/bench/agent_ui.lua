@@ -155,7 +155,7 @@ local function tool(kind)
 end
 
 local function turn()
-  session:_emit(events.prompt('please do task ' .. tool_id))
+  session:emit(events.prompt('please do task ' .. tool_id))
   update({ sessionUpdate = 'agent_thought_chunk', content = text('Thinking about it.\nMore thoughts.') })
 
   for i = 1, 10 do
@@ -169,7 +169,7 @@ local function turn()
     })
   end
 
-  session:_emit(events.stop('end_turn'))
+  session:emit(events.stop('end_turn'))
 end
 
 local function time(label, n, fn)
@@ -287,7 +287,7 @@ time('BlockBuilder.build (cached)', 20, function()
 end)
 spent = {}
 
-session:_emit(events.prompt('stream test'))
+session:emit(events.prompt('stream test'))
 session.state = 'running'
 
 local prompted = now()

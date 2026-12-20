@@ -97,7 +97,6 @@ rules.CLASS_HELPERS = {
   ['lua/agent_ui/async.lua:drain'] = true,
   ['lua/agent_ui/async.lua:enqueue'] = true,
   ['lua/agent_ui/composer/View.lua:eases'] = true,
-  ['lua/agent_ui/composer/View.lua:visible_width'] = true,
   ['lua/agent_ui/picker/SessionPicker.lua:active_agent'] = true,
   ['lua/agent_ui/picker/SessionPicker.lua:row_id'] = true,
   ['lua/agent_ui/picker/ThreadPanel.lua:panel_height'] = true,

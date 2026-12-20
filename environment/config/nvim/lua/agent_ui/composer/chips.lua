@@ -3,23 +3,24 @@ local surfaces = require('surfaces')
 
 local chips = {}
 
-function chips.render(items)
+function chips.render(selection)
   local chunks = {}
-  for _, item in ipairs(items or {}) do
-    if not item.disabled then
-      chunks[#chunks + 1] = { ' ' .. text.truncate(item.label:gsub('%c', ' '), 36) .. ' ', 'UiChip' }
-    end
+  for i = 1, selection:count() do
+    local label, value = selection:get(i)
+    if value then chunks[#chunks + 1] = { ' ' .. text.truncate(label, 36) .. ' ', 'UiChip' } end
   end
   return chunks
 end
 
-function chips.open(items, refresh)
+function chips.open(selection, on_toggle)
   local choices = {}
-  for _, item in ipairs(items) do
-    choices[#choices + 1] = {
-      label = (item.disabled and 'Include ' or 'Remove ') .. item.label,
-      description = item.disabled and '' or text.truncate(text.clip_bytes(item.text, 256):gsub('%c', ' '), 90),
-      item = item,
+  for i = 1, selection:count() do
+    local label, value, limited = selection:get(i)
+    choices[i] = {
+      label = (value and 'Remove ' or 'Include ') .. label,
+      description = limited and 'Skipped by context budget'
+        or (value and text.truncate(text.clip_bytes(value, 256):gsub('%c', ' '), 90) or ''),
+      index = i,
     }
   end
 
@@ -27,8 +28,7 @@ function chips.open(items, refresh)
     title = 'Prompt context',
     items = choices,
     on_select = function(choice)
-      choice.item.disabled = not choice.item.disabled
-      refresh()
+      on_toggle(choice.index)
     end,
   })
 end

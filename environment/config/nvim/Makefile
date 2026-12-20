@@ -1,4 +1,4 @@
-.PHONY: look sim test architecture test-filter test-file bench bench-picker bench-check coverage lint format format-check fix-requires check ci install-deps clean
+.PHONY: look sim test architecture test-filter test-file bench bench-picker bench-composer bench-check coverage lint format format-check fix-requires check ci install-deps clean
 
 LUA_VERSION ?= 5.1
 
@@ -32,14 +32,17 @@ test-file:
 	$(GIT_ENV) vusted $(FILE)
 
 bench:
-	nvim --headless -c 'luafile bench/agent_ui.lua'
+	$(NVIM_BIN) --headless -i NONE -c 'luafile bench/agent_ui.lua' -c 'cquit 1'
+
+bench-composer:
+	$(NVIM_BIN) --headless -i NONE -c 'luafile bench/composer.lua' -c 'cquit 1'
 
 bench-picker:
 	nvim --headless -c 'luafile bench/picker_preview.lua'
 
 bench-check:
 	@test -n "$(BENCH_BUDGET_MS)" || (echo "set BENCH_BUDGET_MS to a millisecond budget" && exit 1)
-	BENCH_BUDGET_MS=$(BENCH_BUDGET_MS) nvim --headless -c 'luafile bench/agent_ui.lua'
+	BENCH_BUDGET_MS=$(BENCH_BUDGET_MS) $(NVIM_BIN) --headless -i NONE -c 'luafile bench/agent_ui.lua' -c 'cquit 1'
 
 coverage:
 	$(GIT_ENV) vusted --coverage
