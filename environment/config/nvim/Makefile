@@ -1,4 +1,4 @@
-.PHONY: look sim test architecture test-filter test-file bench bench-picker bench-composer bench-check coverage lint format format-check fix-requires check ci install-deps clean
+.PHONY: look sim test architecture test-filter test-file bench bench-picker bench-composer bench-check quality quality-composer quality-lifecycle quality-stream coverage lint format format-check fix-requires check ci install-deps clean
 
 LUA_VERSION ?= 5.1
 
@@ -43,6 +43,15 @@ bench-picker:
 bench-check:
 	@test -n "$(BENCH_BUDGET_MS)" || (echo "set BENCH_BUDGET_MS to a millisecond budget" && exit 1)
 	BENCH_BUDGET_MS=$(BENCH_BUDGET_MS) $(NVIM_BIN) --headless -i NONE -c 'luafile bench/agent_ui.lua' -c 'cquit 1'
+
+quality-composer: SCRIPT := composer
+quality-lifecycle: SCRIPT := lifecycle
+quality-stream: SCRIPT := agent_ui
+
+quality-composer quality-lifecycle quality-stream:
+	QUALITY_CHECK=1 $(NVIM_BIN) --headless -u NONE -i NONE --cmd 'set rtp^=.' -c 'luafile bench/$(SCRIPT).lua' -c 'cquit 1'
+
+quality: test quality-composer quality-lifecycle quality-stream
 
 coverage:
 	$(GIT_ENV) vusted --coverage
@@ -95,4 +104,4 @@ install-deps:
 clean:
 	rm -rf luacov.stats.out luacov.report.out
 
-ci: check test
+ci: check quality

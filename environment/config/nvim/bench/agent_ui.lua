@@ -2,7 +2,8 @@ local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 
 package.path = root .. '/lua/?.lua;' .. root .. '/lua/?/init.lua;' .. package.path
 
-local object = require('core.utils.object')
+local quality = require('bench.quality')
+local budgets = require('bench.budgets')
 local Connection = require('agent_ui.servers.acp.Connection')
 local Session = require('agent_ui.session.Session')
 local BlockBuilder = require('agent_ui.transcript.model.BlockBuilder')
@@ -13,12 +14,8 @@ local fake_agent = require('agent_ui.servers.acp.fake_agent')
 
 local TURNS = tonumber(os.getenv('TURNS') or 30)
 local CHUNKS = tonumber(os.getenv('CHUNKS') or 1500)
-local BUDGET_MS = tonumber(os.getenv('BENCH_BUDGET_MS') or '')
+local enforce = os.getenv('QUALITY_CHECK') == '1' or os.getenv('BENCH_BUDGET_MS') ~= nil
 local TICKS = tonumber(os.getenv('TICKS') or 300)
-local TICK_BUDGET_MS = tonumber(os.getenv('TICK_BUDGET_MS') or 33)
-local TTFT_BUDGET_MS = tonumber(os.getenv('TTFT_BUDGET_MS') or 0.5)
-local TOOL_BUDGET_MS = tonumber(os.getenv('TOOL_BUDGET_MS') or 1)
-local STREAM_GROWTH = tonumber(os.getenv('STREAM_GROWTH') or 2)
 
 vim.o.columns, vim.o.lines = 160, 50
 
@@ -27,7 +24,7 @@ local function now()
 end
 
 local out = {}
-local failed = false
+local metrics = {}
 
 local function log(...)
   out[#out + 1] = string.format(...)
@@ -196,22 +193,6 @@ log(
 
 local RUNS = tonumber(os.getenv('RUNS') or 5)
 
-local function median(values)
-  local sorted = object.deep_copy(values)
-
-  table.sort(sorted)
-
-  return sorted[math.ceil(#sorted / 2)]
-end
-
-local function percentile(values, p)
-  local sorted = object.deep_copy(values)
-
-  table.sort(sorted)
-
-  return sorted[math.max(1, math.min(#sorted, math.ceil(#sorted * p)))]
-end
-
 local function open_once()
   local started = now()
 
@@ -259,19 +240,16 @@ local view = display.view_of(session)
 log('open warm (%d runs after the cold one, median / min)', RUNS)
 log(
   '  mount %.1f / %.1f ms, show+redraw %.1f / %.1f ms, total %.1f / %.1f ms, %d lines',
-  median(mounts),
+  quality.get_median(mounts),
   math.min(unpack(mounts)),
-  median(shows),
+  quality.get_median(shows),
   math.min(unpack(shows)),
-  median(totals),
+  quality.get_median(totals),
   math.min(unpack(totals)),
   vim.api.nvim_buf_line_count(view.bufnr)
 )
 
-if BUDGET_MS and median(totals) > BUDGET_MS then
-  failed = true
-  log('  budget %.1f ms exceeded by %.1f ms', BUDGET_MS, median(totals) - BUDGET_MS)
-end
+metrics.transcript_open = quality.get_median(totals)
 
 report()
 
@@ -348,9 +326,10 @@ local function stream(label, kind, chunks)
 
   log('  early %.2f ms, late %.2f ms, growth %.1fx', early, late, growth)
 
-  if BUDGET_MS and growth > STREAM_GROWTH then
-    failed = true
-    log('  growth %.1fx exceeds %.1fx: a chunk costs more as the block grows', growth, STREAM_GROWTH)
+  if kind == 'agent_message_chunk' then
+    metrics.reply_late, metrics.reply_growth = late, growth
+  else
+    metrics.thought_growth = growth
   end
 
   report()
@@ -401,11 +380,9 @@ stream_tool('stream tool output', 300)
 stream('stream thought', 'agent_thought_chunk', math.floor(CHUNKS / 2))
 log('  thought folded away: %s', tostring(view.document:folded(view.document.blocks[#view.document.blocks])))
 stream('stream reply', 'agent_message_chunk', CHUNKS)
-
-log(
-  'buffer matches the document: %s',
-  tostring(vim.deep_equal(vim.api.nvim_buf_get_lines(view.bufnr, 0, -1, false), view.document.lines))
-)
+local matches = vim.deep_equal(vim.api.nvim_buf_get_lines(view.bufnr, 0, -1, false), view.document.lines)
+metrics.render_mismatch = matches and 0 or 1
+log('buffer matches the document: %s', tostring(matches))
 
 local function animate()
   local total, worst = 0, 0
@@ -425,10 +402,7 @@ local function animate()
   log('animate (%d ticks of a running session)', TICKS)
   log('  per tick avg %.2f ms, worst %.2f ms', total / TICKS, worst)
 
-  if BUDGET_MS and total / TICKS > TICK_BUDGET_MS then
-    failed = true
-    log('  tick budget %.1f ms exceeded by %.2f ms', TICK_BUDGET_MS, total / TICKS - TICK_BUDGET_MS)
-  end
+  metrics.animation_tick = total / TICKS
 
   report()
 end
@@ -494,10 +468,7 @@ local function frames()
     clock.count()
   )
 
-  if BUDGET_MS and (uploads > 0 or sets > 0) then
-    failed = true
-    log('  a frame after the first loop uploaded an image or defined a highlight')
-  end
+  metrics.frame_uploads, metrics.frame_highlights = uploads, sets
 
   report()
 end
@@ -541,12 +512,9 @@ local function ttft()
   unsubscribe()
 
   log('time to first token (%d prompts, Session:prompt to the first agent_message_chunk in history)', #samples)
-  log('  median %.3f ms, p95 %.3f ms', median(samples), percentile(samples, 0.95))
+  log('  median %.3f ms, p95 %.3f ms', quality.get_median(samples), quality.get_percentile(samples, 0.95))
 
-  if BUDGET_MS and median(samples) > TTFT_BUDGET_MS then
-    failed = true
-    log('  ttft budget %.3f ms exceeded by %.3f ms', TTFT_BUDGET_MS, median(samples) - TTFT_BUDGET_MS)
-  end
+  metrics.first_token = quality.get_median(samples)
 
   report()
 end
@@ -630,24 +598,22 @@ local function tools_bench()
     samples[call] = now() - started
   end
 
-  local in_process = median(samples)
+  local in_process = quality.get_median(samples)
 
   log('editor tool round-trip (%s, %d calls)', name, calls)
-  log('  in-process median %.3f ms, p95 %.3f ms', in_process, percentile(samples, 0.95))
+  log('  in-process median %.3f ms, p95 %.3f ms', in_process, quality.get_percentile(samples, 0.95))
 
-  if BUDGET_MS and in_process > TOOL_BUDGET_MS then
-    failed = true
-    log('  tool budget %.3f ms exceeded by %.3f ms', TOOL_BUDGET_MS, in_process - TOOL_BUDGET_MS)
-  end
+  metrics.tool_call = in_process
 
   local relay, ready = relay_tools(name, calls)
 
   if ready and #relay == calls then
+    metrics.relay_overhead = math.max(0, quality.get_median(relay) - in_process)
     log(
       '  relay median %.3f ms, p95 %.3f ms, overhead %.3f ms',
-      median(relay),
-      percentile(relay, 0.95),
-      median(relay) - in_process
+      quality.get_median(relay),
+      quality.get_percentile(relay, 0.95),
+      quality.get_median(relay) - in_process
     )
   else
     log('  relay unavailable, in-process sample only')
@@ -662,4 +628,5 @@ tools_bench()
 session.state = 'idle'
 
 io.stdout:write(table.concat(out, '\n') .. '\n')
-vim.cmd(failed and 'cquit 1' or 'qa!')
+local passed = quality.check(budgets.stream, metrics)
+vim.cmd(enforce and not passed and 'cquit 1' or 'qa!')

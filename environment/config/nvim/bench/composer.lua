@@ -1,3 +1,6 @@
+local quality = require('bench.quality')
+local budgets = require('bench.budgets')
+local resources = require('bench.resources')
 local Window = require('core.editor.Window')
 local context = require('agent_ui.context')
 local composer = require('agent_ui.composer')
@@ -10,20 +13,7 @@ local session =
   Session({ key = 'bench', id = 'bench', dir = vim.fn.getcwd(), connection = Connection(fake_agent.new()) })
 local window = Window.get_current()
 local source = context.get_source(window)
-local samples = {}
-
-local function print_summary(label)
-  table.sort(samples)
-  print(
-    string.format(
-      '%s median %.3f ms p95 %.3f ms',
-      label,
-      samples[math.ceil(#samples / 2)],
-      samples[math.ceil(#samples * 0.95)]
-    )
-  )
-  samples = {}
-end
+local samples, baseline = {}, nil
 
 for run = 1, 31 do
   local start = vim.uv.hrtime()
@@ -32,8 +22,12 @@ for run = 1, 31 do
   if run > 1 then samples[#samples + 1] = (vim.uv.hrtime() - start) / 1e6 end
   composer.close(true, session)
   vim.wait(5)
+  if run == 1 then baseline = resources.capture() end
 end
-print_summary('Composer open with context and first redraw')
+local metrics = resources.get_growth(baseline, resources.capture())
+metrics.composer_open = quality.get_median(samples)
+print(string.format('Composer open with context and first redraw p95 %.3f ms', quality.get_percentile(samples, 0.95)))
+samples = {}
 
 composer.open(session, { source = source })
 local view = composer.view(session)
@@ -48,6 +42,8 @@ for _ = 1, 100 do
   view:winbar()
   samples[#samples + 1] = (vim.uv.hrtime() - start) / 1e6
 end
-print_summary('Unchanged 1000-line draft winbar')
+metrics.winbar_cached = quality.get_median(samples)
+print(string.format('Unchanged 1000-line draft winbar p95 %.3f ms', quality.get_percentile(samples, 0.95)))
 composer.close(true, session)
-vim.cmd('qa!')
+local passed = quality.check(budgets.composer, metrics)
+vim.cmd(os.getenv('QUALITY_CHECK') == '1' and not passed and 'cquit 1' or 'qa!')

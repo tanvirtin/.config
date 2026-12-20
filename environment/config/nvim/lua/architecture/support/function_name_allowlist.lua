@@ -1,5 +1,5 @@
 return {
-  ['bench/agent_ui.lua'] = 'Tile.available frames median now percentile pump relay_tools report text time tool tools_bench ttft turn vim.api.nvim_set_hl window wired',
+  ['bench/agent_ui.lua'] = 'Tile.available frames now pump relay_tools report text time tool tools_bench ttft turn vim.api.nvim_set_hl window wired',
   ['bench/picker_preview.lua'] = 'at measured message_chunks previous_turn tool tool_output',
   ['lua/acp/jsonrpc.lua'] = 'jsonrpc.error jsonrpc.notification jsonrpc.result',
   ['lua/acp/terminal/Terminal.lua'] = 'Terminal:output Terminal:running',
