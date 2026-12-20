@@ -8,10 +8,10 @@ local fs = require('core.system.fs')
 local schema = require('core.schema')
 local util = require('nvim_mcp.tools.util')
 
-local function buf_name(buf)
-  local path = util.buf_path(buf)
+local function buf_name(buf, path)
+  path = path or util.buf_path(buf)
 
-  return path and compact.path(path) or ('[No Name ' .. buf .. ']')
+  return path and path ~= '' and compact.path(path) or ('[No Name ' .. buf .. ']')
 end
 
 local function editor_state(_, ctx)
@@ -51,10 +51,9 @@ local function editor_state(_, ctx)
 
   local open = {}
 
-  for _, b in ipairs(buffers.list()) do
-    if b:is_listed() and b:is_loaded() then
-      open[#open + 1] =
-        string.format('%s (%d)%s', buf_name(b.bufnr), b.bufnr, b:get_option('modified') and ' [+]' or '')
+  for _, b in ipairs(buffers.listed()) do
+    if b.loaded then
+      open[#open + 1] = string.format('%s (%d)%s', buf_name(b.bufnr, b.name), b.bufnr, b.changed and ' [+]' or '')
     end
   end
 

@@ -22,6 +22,7 @@ budgets.composer = {
 }
 
 budgets.lifecycle = {
+  scratch_overhead = { unit = 'ms', target = 0.05, limit = 0.2 },
   context_bytes = { unit = 'bytes', limit = 12288 },
   context_mismatches = { unit = 'turns', limit = 0 },
   private_context = { unit = 'turns', limit = 0 },

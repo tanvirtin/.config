@@ -72,5 +72,28 @@ for name, value in pairs(resources.get_growth(baseline, resources.capture())) do
   metrics[name] = value
 end
 
+local function measure_editor_state()
+  local tools = require('nvim_mcp.tools')
+  local samples = {}
+  for run = 1, 220 do
+    local start = vim.uv.hrtime()
+    tools.run('editor_state', {}, '', 0)
+    if run > 20 then samples[#samples + 1] = (vim.uv.hrtime() - start) / 1e6 end
+  end
+  return quality.get_median(samples)
+end
+
+local empty = measure_editor_state()
+local scratch = {}
+for i = 1, 200 do
+  scratch[i] = vim.api.nvim_create_buf(false, true)
+end
+local populated = measure_editor_state()
+for _, buf in ipairs(scratch) do
+  vim.api.nvim_buf_delete(buf, { force = true })
+end
+metrics.scratch_overhead = math.max(0, populated - empty)
+print(string.format('Editor state median %.3f ms, with 200 unlisted buffers %.3f ms', empty, populated))
+
 local passed = quality.check(budgets.lifecycle, metrics)
 vim.cmd(passed and 'qa!' or 'cquit 1')

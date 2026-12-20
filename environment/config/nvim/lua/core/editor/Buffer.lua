@@ -18,10 +18,6 @@ function Buffer:constructor(bufnr)
     _modifiable = nil,
     on_render = function() end,
     _is_attached_to_screen = false,
-    _text_extmark = Extmark(bufnr, 'text'),
-    _lnum_extmark = Extmark(bufnr, 'lnum'),
-    _sign_extmark = Extmark(bufnr, 'sign'),
-    _highlight_extmark = Extmark(bufnr, 'highlight'),
   }
 end
 
@@ -76,47 +72,57 @@ function Buffer:set_name(name)
   return self
 end
 
+function Buffer:_get_extmark(kind)
+  local key = '_' .. kind .. '_extmark'
+  local mark = self[key]
+  if not mark then
+    mark = Extmark(self.bufnr, kind)
+    self[key] = mark
+  end
+  return mark
+end
+
 function Buffer:place_extmark_text(opts)
-  return self._text_extmark:text(opts)
+  return self:_get_extmark('text'):text(opts)
 end
 
 function Buffer:place_extmark_sign(opts)
-  return self._sign_extmark:sign(opts)
+  return self:_get_extmark('sign'):sign(opts)
 end
 
 function Buffer:place_extmark_lnum(opts)
-  return self._lnum_extmark:lnum(opts)
+  return self:_get_extmark('lnum'):lnum(opts)
 end
 
 function Buffer:place_extmark_highlight(opts)
-  return self._highlight_extmark:highlight(opts)
+  return self:_get_extmark('highlight'):highlight(opts)
 end
 
 function Buffer:place_extmark_virt_lines(opts)
-  return self._text_extmark:virt_lines(opts)
+  return self:_get_extmark('text'):virt_lines(opts)
 end
 
 function Buffer:clear_extmark_texts()
   if not self:is_valid() then return self end
-  self._text_extmark:clear()
+  self:_get_extmark('text'):clear()
   return self
 end
 
 function Buffer:clear_extmark_lnums()
   if not self:is_valid() then return self end
-  self._lnum_extmark:clear()
+  self:_get_extmark('lnum'):clear()
   return self
 end
 
 function Buffer:clear_extmark_signs()
   if not self:is_valid() then return self end
-  self._sign_extmark:clear()
+  self:_get_extmark('sign'):clear()
   return self
 end
 
 function Buffer:clear_extmark_highlights(from, to)
   if not self:is_valid() then return self end
-  self._highlight_extmark:clear(from, to)
+  self:_get_extmark('highlight'):clear(from, to)
   return self
 end
 
@@ -135,10 +141,8 @@ function Buffer:create(listed, scratch)
   local bufnr = vim.api.nvim_create_buf(listed, scratch)
 
   self.bufnr = bufnr
-  self._text_extmark = Extmark(bufnr, 'text')
-  self._lnum_extmark = Extmark(bufnr, 'lnum')
-  self._sign_extmark = Extmark(bufnr, 'sign')
-  self._highlight_extmark = Extmark(bufnr, 'highlight')
+  self._text_extmark, self._lnum_extmark = nil, nil
+  self._sign_extmark, self._highlight_extmark = nil, nil
 
   return self
 end

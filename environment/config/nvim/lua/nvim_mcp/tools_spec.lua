@@ -78,6 +78,23 @@ describe('nvim_mcp.tools:', function()
   end)
 
   describe('editor_state', function()
+    it('refreshes unsaved markers and omits unlisted and unloaded buffers', function()
+      local hidden = vim.api.nvim_create_buf(false, true)
+      local unloaded = vim.fn.bufadd(vim.fn.tempname())
+      vim.bo[unloaded].buflisted = true
+      vim.bo[buf].modified = true
+      local state = run('editor_state')
+      vim.bo[buf].modified = false
+      local clean = run('editor_state')
+      vim.api.nvim_buf_delete(hidden, { force = true })
+      vim.api.nvim_buf_delete(unloaded, { force = true })
+
+      assert.is_truthy(state:find('(' .. buf .. ') [+]', 1, true))
+      assert.is_nil(clean:find('(' .. buf .. ') [+]', 1, true))
+      assert.is_nil(state:find('(' .. hidden .. ')', 1, true))
+      assert.is_nil(state:find('(' .. unloaded .. ')', 1, true))
+    end)
+
     it('reports the cursor 1-based and every listed buffer', function()
       vim.api.nvim_win_set_cursor(0, { 2, 3 })
 

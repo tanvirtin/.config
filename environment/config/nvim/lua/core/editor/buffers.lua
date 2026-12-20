@@ -27,6 +27,7 @@ function buffers.listed()
       name = info.name,
       line = info.lnum,
       changed = info.changed == 1,
+      loaded = info.loaded == 1,
       lastused = info.lastused,
     }
   end
