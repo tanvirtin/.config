@@ -14,9 +14,12 @@ STAGE_ROOT=""
 STAGE=""
 WORK=""
 
-info()    { echo "[tin] $*"; }
-err()     { echo "[tin] ERROR: $*" >&2; }
-die()     { err "$*"; exit 1; }
+info() { echo "[tin] $*"; }
+err() { echo "[tin] ERROR: $*" >&2; }
+die() {
+    err "$*"
+    exit 1
+}
 success() { echo "[tin] $*"; }
 
 usage() {
@@ -58,57 +61,69 @@ if [ -n "${TIN_FROM_BINARY:-}" ]; then MODE="binary"; fi
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --from-source)
-            if [ -n "$CLI_MODE" ] && [ "$CLI_MODE" != "source" ]; then
-                die "conflicting flags: --from-source and --from-binary"
-            fi
-            CLI_MODE="source" ;;
-        --from-binary)
-            if [ -n "$CLI_MODE" ] && [ "$CLI_MODE" != "binary" ]; then
-                die "conflicting flags: --from-source and --from-binary"
-            fi
-            CLI_MODE="binary" ;;
-        --version)
-            shift
-            [ $# -gt 0 ] || die "--version requires a tag"
-            VERSION="$1" ;;
-        --version=*)
-            VERSION="${1#--version=}"
-            [ -n "$VERSION" ] || die "--version requires a tag" ;;
-        -h|--help) usage; exit 0 ;;
-        *) die "unknown argument: $1" ;;
+    --from-source)
+        if [ -n "$CLI_MODE" ] && [ "$CLI_MODE" != "source" ]; then
+            die "conflicting flags: --from-source and --from-binary"
+        fi
+        CLI_MODE="source"
+        ;;
+    --from-binary)
+        if [ -n "$CLI_MODE" ] && [ "$CLI_MODE" != "binary" ]; then
+            die "conflicting flags: --from-source and --from-binary"
+        fi
+        CLI_MODE="binary"
+        ;;
+    --version)
+        shift
+        [ $# -gt 0 ] || die "--version requires a tag"
+        VERSION="$1"
+        ;;
+    --version=*)
+        VERSION="${1#--version=}"
+        [ -n "$VERSION" ] || die "--version requires a tag"
+        ;;
+    -h | --help)
+        usage
+        exit 0
+        ;;
+    *) die "unknown argument: $1" ;;
     esac
     shift
 done
 if [ -n "$CLI_MODE" ]; then MODE="$CLI_MODE"; fi
 
 case "$MODE" in
-    auto|source|binary) ;;
-    *) die "invalid mode: $MODE (expected auto, source, or binary)" ;;
+auto | source | binary) ;;
+*) die "invalid mode: $MODE (expected auto, source, or binary)" ;;
 esac
 
 if [ -n "$VERSION" ]; then
     case "$VERSION" in
-        -*|*..*) die "invalid version: $VERSION" ;;
+    -* | *..*) die "invalid version: $VERSION" ;;
     esac
     case "$VERSION" in
-        *[!A-Za-z0-9._/-]*) die "invalid version: $VERSION" ;;
+    *[!A-Za-z0-9._/-]*) die "invalid version: $VERSION" ;;
     esac
 fi
 
 case "$(uname -s)" in
-    Darwin) PLATFORM="darwin" ;;
-    Linux)  PLATFORM="linux" ;;
-    *)      die "unsupported operating system: $(uname -s)" ;;
+Darwin) PLATFORM="darwin" ;;
+Linux) PLATFORM="linux" ;;
+*) die "unsupported operating system: $(uname -s)" ;;
 esac
 case "$(uname -m)" in
-    x86_64|amd64)   HOST_ARCH="x86_64" ;;
-    aarch64|arm64)  HOST_ARCH="aarch64" ;;
-    *)              die "unsupported architecture: $(uname -m)" ;;
+x86_64 | amd64) HOST_ARCH="x86_64" ;;
+aarch64 | arm64) HOST_ARCH="aarch64" ;;
+*) die "unsupported architecture: $(uname -m)" ;;
 esac
 ARTIFACT="tin-${PLATFORM}-${HOST_ARCH}"
 
+IN_PROMOTE=0
 cleanup() {
+    if [ "$IN_PROMOTE" = "1" ]; then
+        IN_PROMOTE=0
+        restore
+    fi
     if [ -n "$STAGE_ROOT" ] && [ -d "$STAGE_ROOT" ]; then rm -rf "$STAGE_ROOT"; fi
     if [ -n "$WORK" ] && [ -d "$WORK" ]; then rm -rf "$WORK"; fi
     :
@@ -134,12 +149,13 @@ check_clean_checkout() {
 resolve_repo_slug() {
     url="$TIN_REPO_URL"
     case "$url" in
-        *github.com[:/]*)
-            rest="${url#*github.com}"
-            rest="${rest#:}"
-            rest="${rest#/}"
-            printf '%s' "${rest%.git}" ;;
-        *) printf '%s' "tanvirtin/.config" ;;
+    *github.com[:/]*)
+        rest="${url#*github.com}"
+        rest="${rest#:}"
+        rest="${rest#/}"
+        printf '%s' "${rest%.git}"
+        ;;
+    *) printf '%s' "tanvirtin/.config" ;;
     esac
 }
 
@@ -175,7 +191,7 @@ validate_revision() {
         die "package .tin-revision is empty"
     fi
     case "$rev" in
-        *[!0-9a-f]*) die "package .tin-revision is not a lowercase commit hash" ;;
+    *[!0-9a-f]*) die "package .tin-revision is not a lowercase commit hash" ;;
     esac
     if [ "${#rev}" -ne 40 ]; then
         die "package .tin-revision is not a full commit hash"
@@ -185,7 +201,7 @@ validate_revision() {
 stage_package() {
     archive="$1"
     list="$WORK/members.txt"
-    if ! tar -tzf "$archive" > "$list" 2>/dev/null; then
+    if ! tar -tzf "$archive" >"$list" 2>/dev/null; then
         die "package is not a readable tar.gz: $(basename "$archive")"
     fi
     if [ ! -s "$list" ]; then
@@ -195,16 +211,30 @@ stage_package() {
         [ -n "$member" ] || continue
         m="${member#./}"
         case "$m" in
-            /*) die "unsafe package path (absolute): $member" ;;
+        /*) die "unsafe package path (absolute): $member" ;;
         esac
         case "/$m" in
-            */../*|*/..) die "unsafe package path (parent): $member" ;;
+        */../* | */..) die "unsafe package path (parent): $member" ;;
         esac
         case "$m" in
-            "$ARTIFACT"|"$ARTIFACT"/*) ;;
-            *) die "unsafe package path (outside $ARTIFACT/): $member" ;;
+        "$ARTIFACT" | "$ARTIFACT"/*) ;;
+        *) die "unsafe package path (outside $ARTIFACT/): $member" ;;
         esac
-    done < "$list"
+    done <"$list"
+
+    vlist="$WORK/members_verbose.txt"
+    if ! tar -tvzf "$archive" >"$vlist" 2>/dev/null; then
+        die "package is not a readable tar.gz: $(basename "$archive")"
+    fi
+    while IFS= read -r entry; do
+        [ -n "$entry" ] || continue
+        case "$entry" in
+        -* | d*) ;;
+        l*) die "package contains an unsupported symlink: $entry" ;;
+        h*) die "package contains an unsupported hardlink: $entry" ;;
+        *) die "package contains an unsupported special file: $entry" ;;
+        esac
+    done <"$vlist"
 
     ext="$STAGE_ROOT/extract"
     mkdir -p "$ext"
@@ -231,21 +261,21 @@ stage_package() {
         die "package revision $rev does not match $VERSION ($PIN_COMMIT)"
     fi
 
-    find "$root" \( -type l -o -type b -o -type c -o -type p -o -type s \) -print > "$WORK/special.txt" 2>/dev/null || true
+    find "$root" \( -type l -o -type b -o -type c -o -type p -o -type s \) -print >"$WORK/special.txt" 2>/dev/null || true
     while IFS= read -r special; do
         [ -n "$special" ] || continue
         if [ -L "$special" ]; then
             tgt="$(readlink "$special")"
             case "$tgt" in
-                /*) die "package contains a symlink with an absolute target: $(basename "$special") -> $tgt" ;;
+            /*) die "package contains a symlink with an absolute target: $(basename "$special") -> $tgt" ;;
             esac
             case "/$tgt/" in
-                */../*) die "package contains a symlink escaping its root: $(basename "$special") -> $tgt" ;;
+            */../*) die "package contains a symlink escaping its root: $(basename "$special") -> $tgt" ;;
             esac
         else
             die "package contains an unsupported special file: $(basename "$special")"
         fi
-    done < "$WORK/special.txt"
+    done <"$WORK/special.txt"
 
     mv "$root" "$STAGE"
     chmod +x "$STAGE/bin/tin"
@@ -290,7 +320,7 @@ build_source() {
         die "zig not found; install Zig to build from source (or use --from-binary)"
     fi
     info "Building tin from source..."
-    ( cd "$src/engine" && zig build install-tin -Doptimize=ReleaseSafe ) || die "source build failed"
+    (cd "$src/engine" && zig build install-tin -Doptimize=ReleaseSafe) || die "source build failed"
 }
 
 stage_source() {
@@ -308,7 +338,7 @@ stage_source() {
     cp -R "$src/engine/src/schemas" "$STAGE/engine/src/schemas"
     cp -R "$src/environment" "$STAGE/environment"
     cp "$src/tinrc.yml" "$STAGE/tinrc.yml"
-    printf '%s\n' "$commit" > "$STAGE/.tin-revision"
+    printf '%s\n' "$commit" >"$STAGE/.tin-revision"
 }
 
 prepare_source() {
@@ -343,11 +373,11 @@ restore() {
     bk="$STAGE_ROOT/backup"
     for rel in $MEMBER_LIST; do
         if [ -e "$bk/$rel" ] || [ -L "$bk/$rel" ]; then
-            rm -rf "$TIN_DIR/$rel"
-            mkdir -p "$(dirname "$TIN_DIR/$rel")"
-            mv "$bk/$rel" "$TIN_DIR/$rel"
+            rm -rf "$TIN_DIR/$rel" || true
+            mkdir -p "$(dirname "$TIN_DIR/$rel")" || true
+            mv "$bk/$rel" "$TIN_DIR/$rel" || true
         elif [ "$PHASE" = "place" ]; then
-            rm -rf "$TIN_DIR/$rel"
+            rm -rf "$TIN_DIR/$rel" || true
         fi
     done
 }
@@ -355,22 +385,45 @@ restore() {
 promote() {
     bk="$STAGE_ROOT/backup"
     PHASE="backup"
+    IN_PROMOTE=1
     for rel in $MEMBER_LIST; do
         if [ -e "$TIN_DIR/$rel" ] || [ -L "$TIN_DIR/$rel" ]; then
-            mkdir -p "$bk/$(dirname "$rel")" || { restore; die "could not create backup for $rel"; }
-            mv "$TIN_DIR/$rel" "$bk/$rel" || { restore; die "could not back up $rel"; }
+            mkdir -p "$bk/$(dirname "$rel")" || {
+                IN_PROMOTE=0
+                restore
+                die "could not create backup for $rel"
+            }
+            mv "$TIN_DIR/$rel" "$bk/$rel" || {
+                IN_PROMOTE=0
+                restore
+                die "could not back up $rel"
+            }
         fi
     done
     PHASE="place"
     for rel in $MEMBER_LIST; do
-        [ -e "$STAGE/$rel" ] || { restore; die "staged member missing: $rel"; }
-        mkdir -p "$(dirname "$TIN_DIR/$rel")" || { restore; die "could not create directory for $rel"; }
-        mv "$STAGE/$rel" "$TIN_DIR/$rel" || { restore; die "could not install $rel"; }
+        [ -e "$STAGE/$rel" ] || {
+            IN_PROMOTE=0
+            restore
+            die "staged member missing: $rel"
+        }
+        mkdir -p "$(dirname "$TIN_DIR/$rel")" || {
+            IN_PROMOTE=0
+            restore
+            die "could not create directory for $rel"
+        }
+        mv "$STAGE/$rel" "$TIN_DIR/$rel" || {
+            IN_PROMOTE=0
+            restore
+            die "could not install $rel"
+        }
     done
     if ! "$TIN_DIR/bin/tin" help >/dev/null 2>&1; then
+        IN_PROMOTE=0
         restore
         die "installed tin failed to run: $TIN_DIR/bin/tin help"
     fi
+    IN_PROMOTE=0
     rm -rf "$bk"
 }
 
@@ -386,40 +439,40 @@ if [ -n "$VERSION" ]; then
 fi
 
 case "$MODE" in
-    source)
-        prepare_source
-        ;;
-    binary)
-        tag="$VERSION"
-        if [ -z "$tag" ]; then
-            info "Fetching latest release..."
-            tag="$(fetch_latest_tag)"
-            [ -n "$tag" ] || die "could not resolve the latest release"
-        fi
-        acquire_binary "$tag" || die "no prebuilt binary available for $ARTIFACT at $tag"
-        ;;
-    auto)
-        tag="$VERSION"
-        if [ -z "$tag" ]; then
-            info "Fetching latest release..."
-            tag="$(fetch_latest_tag)"
-        fi
-        if [ -n "$tag" ]; then
-            if acquire_binary "$tag"; then
-                :
-            else
-                info "No prebuilt binary for $ARTIFACT at $tag; building from source"
-                VERSION="$tag"
-                if [ -z "$PIN_COMMIT" ]; then
-                    PIN_COMMIT="$(resolve_pin_commit "$tag")"
-                fi
-                prepare_source
-            fi
+source)
+    prepare_source
+    ;;
+binary)
+    tag="$VERSION"
+    if [ -z "$tag" ]; then
+        info "Fetching latest release..."
+        tag="$(fetch_latest_tag)"
+        [ -n "$tag" ] || die "could not resolve the latest release"
+    fi
+    acquire_binary "$tag" || die "no prebuilt binary available for $ARTIFACT at $tag"
+    ;;
+auto)
+    tag="$VERSION"
+    if [ -z "$tag" ]; then
+        info "Fetching latest release..."
+        tag="$(fetch_latest_tag)"
+    fi
+    if [ -n "$tag" ]; then
+        if acquire_binary "$tag"; then
+            :
         else
-            info "No release found; building from source"
+            info "No prebuilt binary for $ARTIFACT at $tag; building from source"
+            VERSION="$tag"
+            if [ -z "$PIN_COMMIT" ]; then
+                PIN_COMMIT="$(resolve_pin_commit "$tag")"
+            fi
             prepare_source
         fi
-        ;;
+    else
+        info "No release found; building from source"
+        prepare_source
+    fi
+    ;;
 esac
 
 promote
@@ -430,8 +483,8 @@ info "This installer did not apply your workstation settings."
 info "Run 'tin install' to apply them when you are ready."
 
 case ":$PATH:" in
-    *":$TIN_DIR/bin:"*) ;;
-    *) info "Add tin to PATH: export PATH=\"$TIN_DIR/bin:\$PATH\"" ;;
+*":$TIN_DIR/bin:"*) ;;
+*) info "Add tin to PATH: export PATH=\"$TIN_DIR/bin:\$PATH\"" ;;
 esac
 
 exit 0
