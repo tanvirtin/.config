@@ -15,7 +15,8 @@ local window = Window.get_current()
 local source = context.get_source(window)
 local samples, baseline = {}, nil
 
-for run = 1, 101 do
+local cycles = tonumber(os.getenv('COMPOSER_CYCLES') or 100)
+for run = 1, cycles + 1 do
   local start = vim.uv.hrtime()
   composer.open(session, { source = context.get_source(window) })
   vim.cmd('redraw')
@@ -29,7 +30,8 @@ metrics.composer_open = quality.get_median(samples)
 metrics.composer_p99 = quality.get_percentile(samples, 0.99)
 print(
   string.format(
-    'Composer open with context and first redraw p95 %.3f ms, p99 %.3f ms',
+    'Composer open with context and first redraw over %d cycles p95 %.3f ms, p99 %.3f ms',
+    cycles,
     quality.get_percentile(samples, 0.95),
     metrics.composer_p99
   )

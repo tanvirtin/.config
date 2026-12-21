@@ -192,10 +192,12 @@ check_context(0)
 check_disconnect()
 local baseline = resources.capture()
 check_history()
-for _ = 1, 10 do
+local cycles = tonumber(os.getenv('LIFECYCLE_CYCLES') or 10)
+for _ = 1, cycles do
   check_switches(34)
   check_recovery()
 end
+print(string.format('%d switches across three streams, %d crash recoveries', cycles * 34 * 3, cycles))
 for turn = 1, 1000 do
   check_context(turn)
   check_disconnect()
