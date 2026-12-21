@@ -197,10 +197,12 @@ function compact.rows(rows, columns, opts)
   opts = opts or {}
 
   local budget = opts.budget or compact.BUDGET
+  local offset = opts.offset or 0
   local out = { table.concat(columns, ' | ') }
   local size = #out[1]
 
-  for i, row in ipairs(rows) do
+  for i = offset + 1, #rows do
+    local row = rows[i]
     local cells = {}
 
     for j, column in ipairs(columns) do

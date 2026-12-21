@@ -1,11 +1,13 @@
 local str = require('core.utils.str')
 local object = require('core.utils.object')
+local Buffer = require('core.editor.Buffer')
 
 local script = {}
 
 local DEFAULT_TIMEOUT_MS = 10000
 
 local scratch, created, errors
+local generation = 0
 
 local function render(values, count)
   local out = {}
@@ -34,16 +36,17 @@ local function guard(what, fn, disable, on_fail)
   if type(fn) ~= 'function' then return fn end
 
   local dead = false
+  local gen = generation
 
   return function(...)
-    if dead then return on_fail end
+    if dead or gen ~= generation then return on_fail end
 
     local count, results = pack(pcall(fn, ...))
 
     if results[1] then return unpack(results, 2, count) end
 
     dead = true
-    report(what, results[2])
+    if gen == generation then report(what, results[2]) end
 
     if disable then pcall(disable) end
 
@@ -73,6 +76,7 @@ local function guarded_timer(timer)
             rep,
             vim.schedule_wrap(guard('a timer', callback, function()
               timer:stop()
+              if not timer:is_closing() then timer:close() end
             end))
           )
         end
@@ -119,9 +123,10 @@ local api = overlay(vim.api, {
       end, false)
     end
 
+    local result = vim.api.nvim_set_decoration_provider(ns, wrapped)
     record('decoration', ns)
 
-    return vim.api.nvim_set_decoration_provider(ns, wrapped)
+    return result
   end,
 
   nvim_buf_attach = function(buf, send_buffer, callbacks)
@@ -139,17 +144,22 @@ local api = overlay(vim.api, {
   end,
 
   nvim_create_user_command = function(name, command, opts)
+    local result = vim.api.nvim_create_user_command(name, guard('the :' .. name .. ' command', command), opts)
     record('command', name)
 
-    return vim.api.nvim_create_user_command(name, guard('the :' .. name .. ' command', command), opts)
+    return result
   end,
 })
 
 local keymap = overlay(vim.keymap, {
   set = function(mode, lhs, rhs, opts)
-    record('keymap', { mode = mode, lhs = lhs, buffer = opts and opts.buffer })
+    local buffer = opts and opts.buffer
+    if buffer == true or buffer == 0 then buffer = Buffer.current_number() end
 
-    return vim.keymap.set(mode, lhs, guard('the ' .. lhs .. ' mapping', rhs), opts)
+    local result = vim.keymap.set(mode, lhs, guard('the ' .. lhs .. ' mapping', rhs), opts)
+    record('keymap', { mode = mode, lhs = lhs, buffer = buffer })
+
+    return result
   end,
 })
 
@@ -165,7 +175,7 @@ local script_vim = overlay(vim, {
   uv = uv,
   loop = uv,
   defer_fn = function(fn, timeout)
-    return vim.defer_fn(guard('a deferred function', fn), timeout)
+    return record('timer', vim.defer_fn(guard('a deferred function', fn), timeout))
   end,
 })
 
@@ -268,6 +278,7 @@ function script.clear()
 end
 
 function script.reset()
+  generation = generation + 1
   scratch = setmetatable({ vim = script_vim }, { __index = _G })
   created = {}
   errors = {}

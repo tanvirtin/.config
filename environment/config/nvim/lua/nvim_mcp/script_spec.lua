@@ -136,5 +136,44 @@ describe('nvim_mcp.script:', function()
       eq(nil, vim.api.nvim_get_commands({}).AgentSpecCommand)
       eq('nil', script.run('return leftover'))
     end)
+
+    it(
+      'cancels defer_fn timers, preserves pre-existing commands on failed create, and clears buffer-local keymaps on the right buffer',
+      function()
+        local ran = false
+        _G._mark_script_spec_defer = function()
+          ran = true
+        end
+        vim.api.nvim_create_user_command('PreExistingSpecCmd', function() end, {})
+
+        local buf_a = vim.api.nvim_create_buf(false, true)
+        local buf_b = vim.api.nvim_create_buf(false, true)
+        vim.api.nvim_set_current_buf(buf_a)
+
+        script.run([[
+        vim.defer_fn(function() _mark_script_spec_defer() end, 40)
+        vim.keymap.set('n', '<F7>', function() end, { buffer = true })
+      ]])
+        assert.has_error(function()
+          script.run([[vim.api.nvim_create_user_command('PreExistingSpecCmd', function() end, { nargs = 'bogus' })]])
+        end)
+
+        vim.api.nvim_set_current_buf(buf_b)
+        vim.keymap.set('n', '<F7>', function() end, { buffer = buf_b })
+
+        script.clear()
+        vim.wait(80)
+
+        eq(false, ran)
+        assert.is_truthy(vim.api.nvim_get_commands({}).PreExistingSpecCmd)
+        eq(0, #vim.api.nvim_buf_get_keymap(buf_a, 'n'))
+        eq(1, #vim.api.nvim_buf_get_keymap(buf_b, 'n'))
+
+        vim.api.nvim_del_user_command('PreExistingSpecCmd')
+        vim.api.nvim_buf_delete(buf_a, { force = true })
+        vim.api.nvim_buf_delete(buf_b, { force = true })
+        _G._mark_script_spec_defer = nil
+      end
+    )
   end)
 end)

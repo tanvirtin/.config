@@ -37,8 +37,11 @@ local function request(buf, method, params)
   end
 
   local results = {}
+  local responses, err = lsp.request_sync(buf, method, params, 5000)
 
-  for _, response in pairs(lsp.request_sync(buf, method, params, 5000) or {}) do
+  if not responses and err then util.fail(method .. ': ' .. tostring(err)) end
+
+  for _, response in pairs(responses or {}) do
     if response.err then util.fail(method .. ': ' .. tostring(response.err.message or response.err)) end
     if response.result ~= nil then results[#results + 1] = response.result end
   end

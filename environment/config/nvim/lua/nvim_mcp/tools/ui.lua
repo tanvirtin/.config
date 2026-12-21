@@ -2,7 +2,6 @@ local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local Timer = require('core.Timer')
 local Window = require('core.editor.Window')
-local list = require('core.utils.list')
 local buffers = require('core.editor.buffers')
 local editor = require('core.editor.editor')
 local graphics = require('core.editor.graphics')
@@ -72,12 +71,13 @@ local function render(items, args)
 
   local rows = object.map(function(item)
     return { label = item.label or compact.path(item.path) }
-  end, list.slice(items, (args.offset or 0) + 1))
+  end, items)
 
   if #items == 0 then return 'no results' end
 
-  return string.format('%d results\n', #items)
-    .. compact.rows(rows, { 'label' }, { budget = args.budget }):gsub('^label\n', '')
+  local body = compact.rows(rows, { 'label' }, { budget = args.budget, offset = args.offset }):gsub('^label\n?', '')
+
+  return string.format('%d results', #items) .. (body ~= '' and ('\n' .. body) or '')
 end
 
 local function search(args, ctx)
@@ -155,7 +155,7 @@ local function ui_animate(args, ctx)
   scene.preset = args.preset or scene.preset
   scene.at = args.at or scene.at
   scene.duration_ms = args.duration_ms or scene.duration_ms
-  scene.loop = args.loop or scene.loop
+  if args.loop ~= nil then scene.loop = args.loop end
 
   if not scene.preset and not scene.actors then
     util.fail('pass a preset (' .. table.concat(require('ui.anim.presets').names(), ', ') .. ') or a scene with actors')
