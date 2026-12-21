@@ -1,6 +1,16 @@
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
+local vgit = os.getenv('VGIT_DIR') or vim.fn.expand('~/workspace/vgit.nvim')
+if vim.fn.isdirectory(vgit) == 0 then vgit = vim.fn.stdpath('data') .. '/lazy/vgit.nvim' end
 
-package.path = root .. '/lua/?.lua;' .. root .. '/lua/?/init.lua;' .. package.path
+package.path = root
+  .. '/lua/?.lua;'
+  .. root
+  .. '/lua/?/init.lua;'
+  .. vgit
+  .. '/lua/?.lua;'
+  .. vgit
+  .. '/lua/?/init.lua;'
+  .. package.path
 
 local quality = require('bench.quality')
 local budgets = require('bench.budgets')
