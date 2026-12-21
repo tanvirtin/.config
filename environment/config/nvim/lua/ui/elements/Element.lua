@@ -98,7 +98,9 @@ function Element:forget()
 end
 
 function Element:_is_float()
-  return self._config.window_mode == 'floating'
+  local mode = self._config.window_mode
+
+  return mode == 'floating' or mode == 'popup' or mode == 'lens'
 end
 
 function Element:_is_split()
@@ -291,6 +293,7 @@ function Element:get_filetype()
 end
 
 function Element:set_name(name)
+  if not self:is_valid() then return self end
   self._buffer:set_name(name)
   return self
 end

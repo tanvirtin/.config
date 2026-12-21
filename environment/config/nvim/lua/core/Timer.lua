@@ -5,7 +5,7 @@ local Object = lazy('core.Object')
 local Timer = Object:extend()
 
 function Timer:constructor()
-  return { _handle = nil }
+  return { _handle = nil, _generation = 0 }
 end
 
 function Timer:_ensure()
@@ -17,8 +17,17 @@ end
 function Timer:start(ms, repeat_ms, callback)
   local handle = self:_ensure()
 
+  self._generation = self._generation + 1
+  local gen = self._generation
+
   handle:stop()
-  handle:start(ms, repeat_ms or 0, vim.schedule_wrap(callback))
+  handle:start(
+    ms,
+    repeat_ms or 0,
+    vim.schedule_wrap(function()
+      if self._generation == gen then callback() end
+    end)
+  )
 
   return self
 end
@@ -32,6 +41,7 @@ function Timer:every(ms, callback)
 end
 
 function Timer:stop()
+  self._generation = self._generation + 1
   if self._handle and not self._handle:is_closing() then self._handle:stop() end
 
   return self
@@ -42,6 +52,7 @@ function Timer:is_active()
 end
 
 function Timer:close()
+  self._generation = self._generation + 1
   if self._handle and not self._handle:is_closing() then
     self._handle:stop()
     self._handle:close()

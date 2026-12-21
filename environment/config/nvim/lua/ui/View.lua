@@ -319,6 +319,10 @@ function View:destroy()
 
   self._component_group:unmount()
 
+  for _, el in ipairs(self._tracked_elements) do
+    if el:is_valid() then el:unmount() end
+  end
+
   self._tracked_elements = {}
   self._split_windows = {}
   self._split_window_index = 0
@@ -332,6 +336,10 @@ end
 
 function View:on(event_name, callback)
   self._component_group:on(event_name, callback)
+
+  for _, el in ipairs(self._tracked_elements) do
+    if el:is_valid() then el:on(event_name, callback) end
+  end
 end
 
 function View:set_keymap(configs)

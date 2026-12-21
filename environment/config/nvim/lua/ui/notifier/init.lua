@@ -84,15 +84,16 @@ function notifier.notify(message, level, opts)
 
   local item = Notification(fields)
 
-  last = item
-
-  if key then by_key[key] = item end
-
   local ok = pcall(function()
     current_stack():show(item)
   end)
 
-  if not ok then echo(item) end
+  if ok then
+    last = item
+    if key then by_key[key] = item end
+  else
+    echo(item)
+  end
 
   return item.id
 end

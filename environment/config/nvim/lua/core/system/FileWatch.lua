@@ -44,6 +44,7 @@ function FileWatch:constructor(path, opts)
     _debounce = Timer(),
     _verify = Timer(),
     _stopped = false,
+    _generation = 0,
   }
 end
 
@@ -70,9 +71,10 @@ function FileWatch:_arm()
 
   if not handle then return false end
 
+  local gen = self._generation
   local ok = handle:start(self.path, {}, function()
     vim.schedule(function()
-      if self._stopped then return end
+      if self._stopped or self._generation ~= gen then return end
       self:_arm()
       self:_changed()
     end)
@@ -88,7 +90,7 @@ function FileWatch:_arm()
   self._armed = FileWatch.fingerprint(self.path)
 
   self._verify:after(self.debounce_ms, function()
-    if self._stopped then return end
+    if self._stopped or self._generation ~= gen then return end
 
     local changed = FileWatch.fingerprint(self.path) ~= self._armed
 
@@ -101,6 +103,7 @@ end
 
 function FileWatch:start()
   self._stopped = false
+  self._generation = self._generation + 1
 
   return self:_arm()
 end
@@ -111,6 +114,7 @@ end
 
 function FileWatch:stop()
   self._stopped = true
+  self._generation = self._generation + 1
   close(self._handle)
   self._handle = nil
   self._debounce:close()

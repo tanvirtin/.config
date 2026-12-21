@@ -170,17 +170,26 @@ function Stack:_open(entry)
   buffer:set_option('bufhidden', 'wipe')
   buffer:set_lines(entry.lines)
 
-  local window = Window.get_current():open(buffer, {
-    relative = 'editor',
-    anchor = 'SE',
-    row = Window.screen_height(),
-    col = Window.screen_width() - 1,
-    width = self.config.width,
-    height = entry.height,
-    style = 'minimal',
-    focusable = false,
-    zindex = Stack.ZINDEX,
-  })
+  local ok, window = pcall(function()
+    return Window.get_current():open(buffer, {
+      relative = 'editor',
+      anchor = 'SE',
+      row = Window.screen_height(),
+      col = Window.screen_width() - 1,
+      width = self.config.width,
+      height = entry.height,
+      style = 'minimal',
+      focusable = false,
+      zindex = Stack.ZINDEX,
+    })
+  end)
+
+  if not ok then
+    pcall(function()
+      buffer:delete({ force = true })
+    end)
+    error(window, 0)
+  end
 
   window:set_option('winhl', 'Normal:UiSurfaceRaised')
   window:set_option('wrap', false)
@@ -420,8 +429,8 @@ function Stack:show(item)
       entry.fade_in_until, entry.blend = now, Stack.BLEND_SHOWN
     end
 
-    self.entries[#self.entries + 1] = entry
     self:_render(entry)
+    self.entries[#self.entries + 1] = entry
   end
 
   self:_ensure()

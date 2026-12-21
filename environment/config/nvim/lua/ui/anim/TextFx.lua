@@ -9,6 +9,7 @@ local TextFx = {}
 TextFx.__index = TextFx
 
 TextFx.NAMESPACE = 'ui_anim_text'
+TextFx._next_id = 0
 TextFx.GLITCH = { '▒', '░', '#', '%', '$', '@', '?', '/', '\\', '▚', '▞' }
 TextFx.RAIN = { 'ｱ', 'ｲ', 'ｳ', 'ｴ', 'ｵ', 'ｶ', 'ｷ', '0', '1', '7', '*', ':' }
 TextFx.EFFECTS = { 'reveal', 'sweep', 'glitch', 'rain' }
@@ -67,14 +68,31 @@ function EFFECT.sweep(ctx)
     local to = math.min(width, math.ceil(center + TextFx.BAND / 2))
 
     if to > from then
-      local reach = math.abs(center - (from + to) / 2) / (TextFx.BAND / 2)
-      local group = reach < 0.4 and 'UiGlint' or 'UiGlintSoft'
+      local byte_from, byte_to
+      local at, byte = 0, 0
 
-      ctx.buffer:set_extmark(ctx.namespace, ctx.top + index - 1, from, {
-        end_col = to,
-        hl_group = highlight.exists(group) and group or 'UiAccent',
-        priority = layer.of('animation'),
-      })
+      for _, char in ipairs(text.chars(line)) do
+        local wide = text.width(char)
+        local next_at = at + wide
+        local next_byte = byte + #char
+
+        if not byte_from and next_at > from then byte_from = byte end
+        if next_at > from and at < to then byte_to = next_byte end
+
+        at, byte = next_at, next_byte
+        if at >= to then break end
+      end
+
+      if byte_from and byte_to and byte_to > byte_from then
+        local reach = math.abs(center - (from + to) / 2) / (TextFx.BAND / 2)
+        local group = reach < 0.4 and 'UiGlint' or 'UiGlintSoft'
+
+        ctx.buffer:set_extmark(ctx.namespace, ctx.top + index - 1, byte_from, {
+          end_col = byte_to,
+          hl_group = highlight.exists(group) and group or 'UiAccent',
+          priority = layer.of('animation'),
+        })
+      end
     end
   end
 end
@@ -130,13 +148,15 @@ function EFFECT.rain(ctx)
 end
 
 function TextFx.new(spec, window)
+  TextFx._next_id = TextFx._next_id + 1
+
   return setmetatable({
     effect = spec.effect,
     from_ms = spec.from_ms or 0,
     ms = spec.ms or 1500,
     window = window,
     buffer = window:get_buffer(),
-    namespace = Buffer.namespace(TextFx.NAMESPACE),
+    namespace = Buffer.namespace(TextFx.NAMESPACE .. ':' .. TextFx._next_id),
   }, TextFx)
 end
 
@@ -153,7 +173,7 @@ function TextFx:update(ms)
 
   self:_clear()
 
-  local progress = motion.clamp((ms - self.from_ms) / self.ms)
+  local progress = self.ms <= 0 and 1 or motion.clamp((ms - self.from_ms) / self.ms)
 
   if (ms < self.from_ms and self.effect ~= 'reveal') or ms > self:duration() then return end
 

@@ -54,14 +54,16 @@ end
 
 function ComponentGroup:on(event_name, callback)
   for _, component in ipairs(self.mounted_components) do
-    component:on(event_name, callback)
+    if type(component.on) == 'function' then component:on(event_name, callback) end
   end
 end
 
 function ComponentGroup:set_keymap(configs)
   for _, component in ipairs(self.mounted_components) do
-    for _, config in ipairs(configs) do
-      component:set_keymap(config, config.handler)
+    if type(component.set_keymap) == 'function' then
+      for _, config in ipairs(configs) do
+        component:set_keymap(config, config.handler)
+      end
     end
   end
 end

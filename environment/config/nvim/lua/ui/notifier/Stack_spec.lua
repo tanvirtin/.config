@@ -354,4 +354,18 @@ describe('ui.notifier.Stack:', function()
     eq(0, clock.count())
     eq(0, time:pending())
   end)
+
+  it('does not leave a phantom entry when opening the notification window fails', function()
+    local original_open = Window.open
+    Window.open = function()
+      error('cannot open float', 0)
+    end
+
+    local ok = pcall(show, { id = 99, message = 'nope' })
+    Window.open = original_open
+
+    eq(false, ok)
+    eq(false, stack:has(99))
+    eq({}, stack:visible())
+  end)
 end)

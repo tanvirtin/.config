@@ -86,7 +86,7 @@ function event.buffer_on(buffer, event_name, callback)
   local group = event_name
   if type(event_name) == 'table' then group = '::' .. table.concat(event_name, '::') end
   group = event.group .. '::' .. group .. '::' .. buffer.bufnr
-  vim.api.nvim_create_augroup(group, { clear = true })
+  vim.api.nvim_create_augroup(group, { clear = false })
   vim.api.nvim_create_autocmd(event_name, {
     group = group,
     buffer = buffer.bufnr,
@@ -181,6 +181,7 @@ end
 function event.debounce(fn, ms)
   local args, argc
   local cooldown = false
+  local generation = 0
   local timer = nil
 
   local function close_timer()
@@ -191,16 +192,18 @@ function event.debounce(fn, ms)
   local debounced = function(...)
     args = { ... }
     argc = select('#', ...)
+    generation = generation + 1
+    local expected = generation
 
     if not cooldown then
       cooldown = true
-      fn(...)
       close_timer()
       timer = vim.uv.new_timer()
       timer:start(ms, 0, function()
         close_timer()
         cooldown = false
       end)
+      fn(...)
       return
     end
 
@@ -210,12 +213,13 @@ function event.debounce(fn, ms)
       close_timer()
       cooldown = false
       vim.schedule(function()
-        fn(unpack(args, 1, argc))
+        if generation == expected then fn(unpack(args, 1, argc)) end
       end)
     end)
   end
 
   local cleanup = function()
+    generation = generation + 1
     close_timer()
     cooldown = false
   end
@@ -225,6 +229,7 @@ end
 
 function event.debounce_trailing(fn, ms)
   local args, argc
+  local generation = 0
   local timer = nil
 
   local function close_timer()
@@ -235,18 +240,21 @@ function event.debounce_trailing(fn, ms)
   local debounced = function(...)
     args = { ... }
     argc = select('#', ...)
+    generation = generation + 1
+    local expected = generation
 
     close_timer()
     timer = vim.uv.new_timer()
     timer:start(ms, 0, function()
       close_timer()
       vim.schedule(function()
-        fn(unpack(args, 1, argc))
+        if generation == expected then fn(unpack(args, 1, argc)) end
       end)
     end)
   end
 
   local cleanup = function()
+    generation = generation + 1
     close_timer()
   end
 

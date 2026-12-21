@@ -46,6 +46,23 @@ describe('event:', function()
 
       assert.is_true(callback_called)
     end)
+
+    it('keeps earlier callbacks on the same buffer and event', function()
+      local calls = {}
+      local buffer = Buffer(vim.api.nvim_create_buf(false, true))
+
+      event.buffer_on(buffer, 'BufRead', function()
+        calls[#calls + 1] = 'first'
+      end)
+      event.buffer_on(buffer, 'BufRead', function()
+        calls[#calls + 1] = 'second'
+      end)
+
+      vim.api.nvim_exec_autocmds('BufRead', { buffer = buffer.bufnr, modeline = false })
+      vim.api.nvim_buf_delete(buffer.bufnr, { force = true })
+
+      eq({ 'first', 'second' }, calls)
+    end)
   end)
 
   describe('emit', function()
