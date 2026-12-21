@@ -23,6 +23,7 @@ end
 
 function quickfix.get_entry(win, row)
   local info = vim.fn.getwininfo(win)[1]
+  if not info then return end
   local opts = { idx = row, items = 1 }
   local list = info.loclist == 1 and vim.fn.getloclist(win, opts) or vim.fn.getqflist(opts)
   local entry = list.items[1]
@@ -42,7 +43,7 @@ function quickfix.get()
 
   for _, entry in ipairs(list.items or {}) do
     items[#items + 1] = {
-      path = vim.api.nvim_buf_get_name(entry.bufnr),
+      path = entry.bufnr > 0 and vim.api.nvim_buf_get_name(entry.bufnr) or '',
       line = entry.lnum,
       col = entry.col,
       text = entry.text,

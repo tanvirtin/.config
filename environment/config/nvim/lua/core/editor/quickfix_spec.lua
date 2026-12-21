@@ -44,4 +44,18 @@ describe('core.editor.quickfix:', function()
 
     eq(true, found)
   end)
+
+  it('returns an empty path for bufferless quickfix entries instead of the current buffer name', function()
+    local buf = vim.api.nvim_create_buf(true, true)
+    vim.api.nvim_buf_set_name(buf, '/tmp/current-file-should-not-leak.txt')
+    vim.api.nvim_set_current_buf(buf)
+    vim.fn.setqflist({ { bufnr = 0, lnum = 1, col = 1, text = 'note only' } }, 'r')
+
+    local list = quickfix.get()
+
+    eq('', list.items[1].path)
+    eq('note only', list.items[1].text)
+    assert.is_nil(quickfix.get_entry(999999, 1))
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
 end)

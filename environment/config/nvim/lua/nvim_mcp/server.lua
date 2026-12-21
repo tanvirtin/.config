@@ -158,9 +158,15 @@ function server.new(entries, call_editor, opts)
   local self = {}
 
   function self:handle(message)
-    if type(message) ~= 'table' or message.method == nil or message.method:sub(1, 14) == 'notifications/' then
-      return nil
+    if type(message) ~= 'table' or message.method == nil then return nil end
+    if type(message.method) ~= 'string' then
+      return {
+        jsonrpc = '2.0',
+        id = message.id,
+        error = { code = -32600, message = 'invalid request: method must be a string' },
+      }
     end
+    if message.method:sub(1, 14) == 'notifications/' then return nil end
 
     local handler = handlers[message.method]
     local reply = { jsonrpc = '2.0', id = message.id }

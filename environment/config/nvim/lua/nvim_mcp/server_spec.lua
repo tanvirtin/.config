@@ -262,4 +262,11 @@ describe('nvim_mcp.server:', function()
       eq('plain', server.error_text('plain'))
     end)
   end)
+
+  it('rejects requests whose method is not a string without crashing', function()
+    local reply = protocol():handle({ jsonrpc = '2.0', id = 7, method = 123 })
+
+    eq(7, reply.id)
+    eq(-32600, reply.error.code)
+  end)
 end)

@@ -385,20 +385,34 @@ describe('Buffer:', function()
 
       eq({ 'aXb' }, vim.api.nvim_buf_get_lines(buffer.bufnr, 0, -1, false))
     end)
+
+    it('restores modifiable to false when editing a read-only buffer fails', function()
+      buffer:set_lines({ 'ab' })
+      buffer:set_option('modifiable', false)
+
+      assert.has_error(function()
+        buffer:set_text(0, 50, 'X', 0, 55)
+      end)
+      eq(false, vim.api.nvim_get_option_value('modifiable', { buf = buffer.bufnr }))
+    end)
   end)
 
   describe('place_extmark_virt_lines', function()
-    it('places a virt_lines extmark', function()
+    it('places a virt_lines extmark without colliding with text extmarks on the same row', function()
       buffer:set_lines({ 'anchor' })
+      buffer:place_extmark_text({ row = 0, col = 0, text = 'badge', hl = 'Comment' })
       buffer:place_extmark_virt_lines({
         row = 0,
         lines = { { { 'added line', 'DiffAdd' } } },
       })
 
-      local ns_id = buffer._text_extmark.ns_id
-      local marks = vim.api.nvim_buf_get_extmarks(buffer.bufnr, ns_id, 0, -1, { details = true })
-      eq(1, #marks)
-      eq('added line', marks[1][4].virt_lines[1][1][1])
+      local text_marks =
+        vim.api.nvim_buf_get_extmarks(buffer.bufnr, buffer._text_extmark.ns_id, 0, -1, { details = true })
+      local virt_marks =
+        vim.api.nvim_buf_get_extmarks(buffer.bufnr, buffer._virt_lines_extmark.ns_id, 0, -1, { details = true })
+      eq(1, #text_marks)
+      eq(1, #virt_marks)
+      eq('added line', virt_marks[1][4].virt_lines[1][1][1])
     end)
   end)
   describe('set_decoration_provider', function()

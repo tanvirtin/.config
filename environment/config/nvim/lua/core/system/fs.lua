@@ -123,6 +123,11 @@ function fs.read_from(filepath, offset)
 
   local size = fd:seek('end')
 
+  if not size then
+    fd:close()
+    return nil, offset
+  end
+
   if size < offset then offset = 0 end
 
   fd:seek('set', offset)
@@ -135,15 +140,21 @@ function fs.read_from(filepath, offset)
 end
 
 function fs.write_file(filepath, lines)
-  local fd = io.open(filepath, 'wb')
-  if not fd then return nil, { 'no file descriptor found' } end
+  local fd, open_err = io.open(filepath, 'wb')
+  if not fd then return nil, { open_err or 'no file descriptor found' } end
 
   for i = 1, #lines do
-    fd:write(lines[i])
-    fd:write('\n')
+    local ok, write_err = fd:write(lines[i], '\n')
+    if not ok then
+      fd:close()
+      return nil, { write_err or 'write failed' }
+    end
   end
 
-  fd:close()
+  local closed, close_err = fd:close()
+  if not closed then return nil, { close_err or 'close failed' } end
+
+  return true, nil
 end
 
 function fs.remove_file(filepath)
@@ -182,20 +193,6 @@ function fs.cache_path(namespace, key)
   return fs.joinpath(vim.fn.stdpath('cache'), namespace, vim.fn.sha256(key))
 end
 
-function fs.write_cache(path, data)
-  vim.fn.mkdir(vim.fs.dirname(path), 'p', 448)
-  local tmp = path .. '.' .. vim.fn.getpid()
-  if vim.fn.writefile({ data }, tmp) ~= 0 or vim.fn.rename(tmp, path) ~= 0 then fs.remove_file(tmp) end
-end
-
-function fs.state_dir()
-  return vim.fn.stdpath('state')
-end
-
-function fs.get_state_path(namespace, key)
-  return fs.joinpath(fs.state_dir(), namespace, vim.fn.sha256(key))
-end
-
 function fs.write_private(path, data)
   vim.fn.mkdir(vim.fs.dirname(path), 'p', 448)
   local fd, tmp = vim.uv.fs_mkstemp(path .. '.XXXXXX')
@@ -207,6 +204,18 @@ function fs.write_private(path, data)
 
   fs.remove_file(tmp)
   return false
+end
+
+function fs.write_cache(path, data)
+  return fs.write_private(path, data .. '\n')
+end
+
+function fs.state_dir()
+  return vim.fn.stdpath('state')
+end
+
+function fs.get_state_path(namespace, key)
+  return fs.joinpath(fs.state_dir(), namespace, vim.fn.sha256(key))
 end
 
 function fs.exists(filepath)

@@ -458,7 +458,7 @@ describe('Element:', function()
       })
 
       local marks =
-        vim.api.nvim_buf_get_extmarks(el._buffer.bufnr, el._buffer._text_extmark.ns_id, 0, -1, { details = true })
+        vim.api.nvim_buf_get_extmarks(el._buffer.bufnr, el._buffer._virt_lines_extmark.ns_id, 0, -1, { details = true })
       eq(1, #marks)
       eq('added', marks[1][4].virt_lines[1][1][1])
     end)

@@ -20,10 +20,11 @@ end
 function File:write(lines)
   if not self._fd then return nil, 'file not open' end
   for i = 1, #lines do
-    self._fd:write(lines[i])
-    self._fd:write('\n')
+    local ok, err = self._fd:write(lines[i], '\n')
+    if not ok then return nil, err or 'write failed' end
   end
-  self._fd:flush()
+  local flushed, err = self._fd:flush()
+  if not flushed then return nil, err or 'flush failed' end
   return true
 end
 

@@ -50,6 +50,7 @@ end
 
 function Buffer:detach_from_renderer()
   renderer.detach(self)
+  self._is_attached_to_screen = false
   return self
 end
 
@@ -99,12 +100,13 @@ function Buffer:place_extmark_highlight(opts)
 end
 
 function Buffer:place_extmark_virt_lines(opts)
-  return self:_get_extmark('text'):virt_lines(opts)
+  return self:_get_extmark('virt_lines'):virt_lines(opts)
 end
 
 function Buffer:clear_extmark_texts()
   if not self:is_valid() then return self end
   self:_get_extmark('text'):clear()
+  self:_get_extmark('virt_lines'):clear()
   return self
 end
 
@@ -141,8 +143,10 @@ function Buffer:create(listed, scratch)
   local bufnr = vim.api.nvim_create_buf(listed, scratch)
 
   self.bufnr = bufnr
-  self._text_extmark, self._lnum_extmark = nil, nil
+  self._text_extmark, self._virt_lines_extmark, self._lnum_extmark = nil, nil, nil
   self._sign_extmark, self._highlight_extmark = nil, nil
+  self._is_attached_to_screen = false
+  self._modifiable = nil
 
   return self
 end
@@ -315,8 +319,8 @@ function Buffer:get_option(key)
 end
 
 function Buffer:set_option(key, value)
-  if key == 'modifiable' then self._modifiable = value end
-  pcall(vim.api.nvim_set_option_value, key, value, { buf = self.bufnr })
+  local ok = pcall(vim.api.nvim_set_option_value, key, value, { buf = self.bufnr })
+  if ok and key == 'modifiable' then self._modifiable = value end
   return self
 end
 
@@ -327,7 +331,9 @@ function Buffer:set_lines(lines, top, bot)
 
   local modifiable = self._modifiable
   if modifiable == nil then
-    modifiable = vim.api.nvim_get_option_value('modifiable', { buf = bufnr })
+    local ok_mod, value = pcall(vim.api.nvim_get_option_value, 'modifiable', { buf = bufnr })
+    if not ok_mod then return self end
+    modifiable = value
     self._modifiable = modifiable
   end
 
@@ -337,8 +343,9 @@ function Buffer:set_lines(lines, top, bot)
   end
 
   vim.api.nvim_set_option_value('modifiable', true, { buf = bufnr })
-  vim.api.nvim_buf_set_lines(bufnr, top, bot, false, lines)
-  vim.api.nvim_set_option_value('modifiable', false, { buf = bufnr })
+  local ok, err = pcall(vim.api.nvim_buf_set_lines, bufnr, top, bot, false, lines)
+  pcall(vim.api.nvim_set_option_value, 'modifiable', false, { buf = bufnr })
+  if not ok then error(err, 0) end
 
   return self
 end
@@ -355,7 +362,9 @@ function Buffer:set_text(row, col, text, end_row, end_col)
 
   local modifiable = self._modifiable
   if modifiable == nil then
-    modifiable = vim.api.nvim_get_option_value('modifiable', { buf = bufnr })
+    local ok_mod, value = pcall(vim.api.nvim_get_option_value, 'modifiable', { buf = bufnr })
+    if not ok_mod then return self end
+    modifiable = value
     self._modifiable = modifiable
   end
 
@@ -365,8 +374,9 @@ function Buffer:set_text(row, col, text, end_row, end_col)
   end
 
   vim.api.nvim_set_option_value('modifiable', true, { buf = bufnr })
-  vim.api.nvim_buf_set_text(bufnr, row, col, end_row, end_col, { text })
-  vim.api.nvim_set_option_value('modifiable', false, { buf = bufnr })
+  local ok, err = pcall(vim.api.nvim_buf_set_text, bufnr, row, col, end_row, end_col, { text })
+  pcall(vim.api.nvim_set_option_value, 'modifiable', false, { buf = bufnr })
+  if not ok then error(err, 0) end
 
   return self
 end
@@ -375,8 +385,8 @@ function Buffer:assign_options(options)
   local bufnr = self.bufnr
 
   for key, value in pairs(options) do
-    if key == 'modifiable' then self._modifiable = value end
-    pcall(vim.api.nvim_set_option_value, key, value, { buf = bufnr })
+    local ok = pcall(vim.api.nvim_set_option_value, key, value, { buf = bufnr })
+    if ok and key == 'modifiable' then self._modifiable = value end
   end
 
   return self

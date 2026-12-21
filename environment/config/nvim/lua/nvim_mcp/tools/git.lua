@@ -56,7 +56,10 @@ end
 local function git_log(args, ctx)
   local cmd = { 'log', '--format=%h%x09%an%x09%ar%x09%s', '-n', tostring(args.limit or 20) }
 
-  if args.rev then cmd[#cmd + 1] = args.rev end
+  if args.rev then
+    if args.rev:sub(1, 1) == '-' then util.fail('invalid revision: ' .. tostring(args.rev)) end
+    cmd[#cmd + 1] = args.rev
+  end
   if args.path then list.extend(cmd, { '--', relative(args.path) }) end
 
   local raw = git(cmd)
@@ -76,7 +79,10 @@ local function git_diff(args, ctx)
   local base = { 'diff', '--no-color', '--no-ext-diff' }
 
   if args.staged then base[#base + 1] = '--cached' end
-  if args.rev then base[#base + 1] = args.rev end
+  if args.rev then
+    if args.rev:sub(1, 1) == '-' then util.fail('invalid revision: ' .. tostring(args.rev)) end
+    base[#base + 1] = args.rev
+  end
 
   local tail = args.path and { '--', relative(args.path) } or {}
   local stat = git(list.extend(list.extend(object.deep_copy(base), { '--stat' }), tail))
@@ -170,12 +176,13 @@ local function hunk_patch(path, line, cached)
 
   list.extend(cmd, { '--', path })
 
-  local header, hunk = {}, nil
+  local header, hunk, seen_hunk = {}, nil, false
 
   for _, text in ipairs(str.split(git(cmd), '\n', { plain = true })) do
     local start, count = text:match('^@@ %-%d+,?%d* %+(%d+),?(%d*) @@')
 
     if start then
+      seen_hunk = true
       if hunk then break end
 
       start, count = tonumber(start), count == '' and 1 or tonumber(count)
@@ -185,7 +192,7 @@ local function hunk_patch(path, line, cached)
       if line >= start and line <= last then hunk = { text } end
     elseif hunk then
       hunk[#hunk + 1] = text
-    elseif #header < 4 and text ~= '' then
+    elseif not seen_hunk and text ~= '' then
       header[#header + 1] = text
     end
   end
