@@ -1073,6 +1073,98 @@ describe('agent_ui.composer:', function()
     assert.is_nil(vim.inspect(blocks):find('omit this', 1, true))
   end)
 
+  describe('saved prompt text', function()
+    local Store = require('agent_ui.composer.Store')
+    local dir, original_dir, path
+
+    before_each(function()
+      dir, original_dir = vim.fn.tempname(), session.dir
+      vim.fn.mkdir(dir)
+      session.dir = dir
+      path = Store.get_path(dir, session.agent.name, session.id)
+    end)
+
+    after_each(function()
+      composer.close(true, session)
+      vim.fn.delete(path)
+      session.dir = original_dir
+      vim.fn.delete(dir, 'd')
+    end)
+
+    it('recovers the latest edit under a new local key and isolates providers and workspaces', function()
+      open_composer(session)
+      local lines = { 'unsent', '', 'last line λ' }
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'first edit' })
+      vim.wait(10)
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+      assert.is_true(vim.wait(1000, function()
+        return vim.fn.filereadable(path) == 1
+      end, 10))
+      local resumed = { key = 'new', dir = dir, agent = session.agent, id = session.id }
+      eq(lines, Store():draft(resumed))
+      eq('rw-------', vim.fn.getfperm(path))
+      eq(nil, Store():draft({ dir = dir, agent = { name = 'different' }, id = session.id }))
+      local other = vim.fn.tempname()
+      vim.fn.mkdir(other)
+      local unrelated = Store():draft({ dir = other, agent = session.agent, id = session.id })
+      vim.fn.delete(other, 'd')
+      eq(nil, unrelated)
+      eq(nil, Store():draft({ dir = dir, agent = session.agent, id = 'different' }))
+    end)
+
+    it('flushes on close and cancels pending saves after sending', function()
+      open_composer(session)
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'first draft' })
+      composer.close(false, session)
+      eq({ 'first draft' }, Store():draft(session))
+      open_composer(session)
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'send this' })
+      vim.wait(10)
+      composer.send()
+      vim.wait(200)
+      eq(nil, Store():draft(session))
+      eq(1, #prompts(fake))
+    end)
+
+    it('ignores broken files and keeps a rejected prompt', function()
+      Store():set_draft(session, { 'initial' })
+      vim.fn.writefile({ '{' }, path)
+      eq(nil, Store():draft(session))
+      open_composer(session)
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'keep me' })
+      session:shutdown()
+      composer.send()
+      eq({ 'keep me' }, Store():draft(session))
+      composer.forget(session)
+      eq(nil, Store():draft(session))
+    end)
+
+    it('never writes a question response over an existing prompt', function()
+      Store():set_draft(session, { 'unsent prompt' })
+      open_composer(session, {
+        answer = {
+          is_open = function()
+            return true
+          end,
+          writing = function()
+            return true
+          end,
+          writing_label = function()
+            return 'Name'
+          end,
+          stop_writing = function() end,
+        },
+      })
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'private response' })
+      vim.wait(200)
+      eq({ 'unsent prompt' }, Store():draft(session))
+      composer.restore(session, { 'returned' })
+      eq({ 'private response' }, input(session))
+      composer.close(false, session)
+      eq({ 'returned', '', 'unsent prompt' }, Store():draft(session))
+    end)
+  end)
+
   it('keeps a draft when closed with q, and an empty send just closes', function()
     open_composer(session)
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'half a thought' })
@@ -1820,8 +1912,11 @@ describe('agent_ui.composer:', function()
 
       open_composer(session)
       vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'kept for later' })
-      vim.wait(50)
+      local height = vim.o.cmdheight
+      local animator = composer.view(session).animator
       vim.api.nvim_win_close(transcript_win, true)
+      if animator then animator:step(require('core.Timer').now() + 20) end
+      eq(height, vim.o.cmdheight)
       vim.wait(200, function()
         return not composer.is_open()
       end)

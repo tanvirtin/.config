@@ -539,6 +539,7 @@ function TurnBuilder:_finish()
         if open then block.lines[#block.lines + 1] = open end
       end
 
+      local has_links = block.text:find('[', 1, true)
       block.text = nil
 
       if block.depth then
@@ -546,7 +547,7 @@ function TurnBuilder:_finish()
         block.indented = true
       end
 
-      if not self.text then
+      if not self.text and has_links then
         local links
 
         block.lines, links = link_text.strip(block.lines)

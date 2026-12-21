@@ -178,8 +178,35 @@ function fs.list_dir(filepath)
   return out
 end
 
+function fs.cache_path(namespace, key)
+  return fs.joinpath(vim.fn.stdpath('cache'), namespace, vim.fn.sha256(key))
+end
+
+function fs.write_cache(path, data)
+  vim.fn.mkdir(vim.fs.dirname(path), 'p', 448)
+  local tmp = path .. '.' .. vim.fn.getpid()
+  if vim.fn.writefile({ data }, tmp) ~= 0 or vim.fn.rename(tmp, path) ~= 0 then fs.remove_file(tmp) end
+end
+
 function fs.state_dir()
   return vim.fn.stdpath('state')
+end
+
+function fs.get_state_path(namespace, key)
+  return fs.joinpath(fs.state_dir(), namespace, vim.fn.sha256(key))
+end
+
+function fs.write_private(path, data)
+  vim.fn.mkdir(vim.fs.dirname(path), 'p', 448)
+  local fd, tmp = vim.uv.fs_mkstemp(path .. '.XXXXXX')
+  if not fd then return false end
+
+  local written = vim.uv.fs_write(fd, data, 0)
+  local closed = vim.uv.fs_close(fd)
+  if written == #data and closed and vim.uv.fs_rename(tmp, path) then return true end
+
+  fs.remove_file(tmp)
+  return false
 end
 
 function fs.exists(filepath)

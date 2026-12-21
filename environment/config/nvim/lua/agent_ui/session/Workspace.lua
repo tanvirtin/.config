@@ -50,16 +50,6 @@ function Workspace:_restart_times(session)
   return recent
 end
 
-function Workspace:_lost_hook(opts)
-  local outer = opts.on_lost
-
-  return function(session, reason)
-    if outer then outer(session, reason) end
-
-    self:_recover(session, reason)
-  end
-end
-
 function Workspace:_wait(ms)
   if ms <= 0 then return end
 
@@ -71,112 +61,6 @@ function Workspace:_wait(ms)
   end)
 
   async.await(done)
-end
-
-function Workspace:_resume(session, connection)
-  local reattached, why = session:reattach(connection)
-
-  if not reattached then return nil, why end
-
-  local opened, err = connection:resume_session(session.id, self:_session_opts(session.agent, session.key))
-
-  if err then return nil, err end
-
-  self:_configure(session, opened, self:_use_model(connection, session.agent, session.id))
-
-  return true
-end
-
-function Workspace:_reload_lost(session, connection)
-  local reattached, why = session:reattach(connection)
-
-  if not reattached then return nil, why end
-
-  session:begin_replay()
-
-  local opened, err = connection:load_session(session.id, self:_session_opts(session.agent, session.key))
-
-  if not err then self:_configure(session, opened, self:_use_model(connection, session.agent, session.id)) end
-
-  session:end_replay(err == nil)
-
-  if err then return nil, err end
-  if opened and opened.has_paused_turn then session:continue_paused_turn() end
-
-  return true
-end
-
-function Workspace:_recovered(session, how, generation)
-  if self._generations[session.key] ~= generation then return end
-
-  local text = 'agent restarted; session ' .. how
-
-  session:notify({ kind = events.NOTICE.restarted, text = text })
-  session:emit(events.note('restarted', text))
-  session:inform_parent(text)
-
-  if session.prompts:size() > 0 then session.prompts:drain() end
-
-  return true
-end
-
-function Workspace:_lost_failed(session, reason, why, generation)
-  if self._generations[session.key] ~= generation then return end
-
-  session:close_lost(string.format('%s; not restarting: %s', reason, tostring(why)))
-end
-
-function Workspace:_reconnect(session, reason, generation)
-  local connection, err = self:connection(session.agent, session.key)
-
-  if err then return self:_lost_failed(session, reason, err, generation) end
-
-  if connection:can_resume() then
-    local resumed, resume_err = self:_resume(session, connection)
-
-    if resumed then return self:_recovered(session, 'resumed', generation) end
-    if not connection:can_load() then return self:_lost_failed(session, reason, resume_err, generation) end
-  end
-
-  if connection:can_load() then
-    local loaded, load_err = self:_reload_lost(session, connection)
-
-    if loaded then return self:_recovered(session, 'reloaded', generation) end
-
-    return self:_lost_failed(session, reason, load_err, generation)
-  end
-
-  self:_lost_failed(session, reason, 'this agent can neither resume nor load sessions', generation)
-end
-
-function Workspace:_recover(session, reason)
-  local times = self:_restart_times(session)
-
-  if #times >= Workspace.RESTART_LIMIT then return session:close_lost(reason .. '; restart limit reached') end
-
-  times[#times + 1] = Timer.now()
-
-  local generation = (self._generations[session.key] or 0) + 1
-
-  self._generations[session.key] = generation
-
-  local base = self._opts.restart_ms or Workspace.RESTART_MS
-  local delay = base * 2 ^ (#times - 1)
-  local text = reason .. '; restarting'
-
-  session:notify({ kind = events.NOTICE.restarting, text = text, reason = reason })
-  session:emit(events.note('restarting', text))
-  session:inform_parent(text)
-
-  async.run(function()
-    self:_wait(delay)
-
-    if not session:lost() or self._generations[session.key] ~= generation then return end
-
-    local ok, err = pcall(self._reconnect, self, session, reason, generation)
-
-    if not ok then self:_lost_failed(session, reason, err, generation) end
-  end)
 end
 
 function Workspace:connection(agent, key)
@@ -257,6 +141,118 @@ function Workspace:_session_opts(agent, key)
     system_prompt = agent and agent.system,
     meta = agent and agent.meta,
   }
+end
+
+function Workspace:_restore(session, connection)
+  local opened, err
+  local opts = self:_session_opts(session.agent, session.key)
+
+  if connection:can_resume() then
+    session:begin_load()
+    opened, err = connection:resume_session(session.id, opts)
+    if session.connection ~= connection or not session:loading() then return nil, 'resume superseded' end
+    if err then session:transition(Session.STATE.idle) end
+  end
+
+  local replay = not opened
+  if replay then
+    if not connection:can_load() then return nil, err or 'this agent can neither resume nor load sessions' end
+    session:begin_replay()
+    opened, err = connection:load_session(session.id, opts)
+    if session.connection ~= connection or not session:loading() then return nil, 'load superseded' end
+    if err then
+      session:end_replay(false)
+      return nil, err
+    end
+  end
+
+  local options = self:_use_model(connection, session.agent, session.id)
+  if session.connection ~= connection or not session:loading() then return nil, 'recovery superseded' end
+  self:_configure(session, opened, options)
+
+  if replay then
+    session:end_replay(true)
+    if opened and opened.has_paused_turn then session:continue_paused_turn() end
+    return 'reloaded'
+  end
+
+  session:transition(Session.STATE.idle)
+  return 'resumed'
+end
+
+function Workspace:_recovered(session, how, generation)
+  if self._generations[session.key] ~= generation then return end
+
+  local text = 'agent restarted; session ' .. how
+
+  session:notify({ kind = events.NOTICE.restarted, text = text })
+  session:emit(events.note('restarted', text))
+  session:inform_parent(text)
+
+  if session.prompts:size() > 0 then session.prompts:drain() end
+
+  return true
+end
+
+function Workspace:_lost_failed(session, reason, why, generation)
+  if self._generations[session.key] ~= generation then return end
+
+  session:close_lost(string.format('%s; not restarting: %s', reason, tostring(why)))
+end
+
+function Workspace:_reconnect(session, reason, generation)
+  local connection, err = self:connection(session.agent, session.key)
+
+  if self._generations[session.key] ~= generation or not session:lost() then return end
+  if err then return self:_lost_failed(session, reason, err, generation) end
+
+  local attached, why = session:reattach(connection)
+  if not attached then return self:_lost_failed(session, reason, why, generation) end
+
+  local how, failure = self:_restore(session, connection)
+  if session:lost() or session.state == Session.STATE.closed then return end
+  if not how then return self:_lost_failed(session, reason, failure, generation) end
+  return self:_recovered(session, how, generation)
+end
+
+function Workspace:_recover(session, reason)
+  local times = self:_restart_times(session)
+
+  if #times >= Workspace.RESTART_LIMIT then return session:close_lost(reason .. '; restart limit reached') end
+
+  times[#times + 1] = Timer.now()
+
+  local generation = (self._generations[session.key] or 0) + 1
+
+  self._generations[session.key] = generation
+
+  local base = self._opts.restart_ms or Workspace.RESTART_MS
+  local delay = base * 2 ^ (#times - 1)
+  local text = reason .. '; restarting'
+
+  session:notify({ kind = events.NOTICE.restarting, text = text, reason = reason })
+  session:emit(events.note('restarting', text))
+  session:inform_parent(text)
+
+  async.run(function()
+    self:_wait(delay)
+
+    if not session:lost() or self._generations[session.key] ~= generation then return end
+
+    local ok, err = pcall(self._reconnect, self, session, reason, generation)
+
+    if not ok then self:_lost_failed(session, reason, err, generation) end
+  end)
+end
+
+function Workspace:_lost_hook(opts)
+  local outer = opts.on_lost
+
+  return function(session, reason)
+    if outer then outer(session, reason) end
+
+    self:_recover(session, reason)
+  end
 end
 
 function Workspace:new_session(agent, opts)
@@ -352,7 +348,10 @@ function Workspace:reload(session)
   local opened, err = session.connection:load_session(session.id, self:_session_opts(session.agent, session.key))
   local changed = session:end_replay(err == nil)
 
-  if err then return nil, err end
+  if err then
+    session.prompts:drain()
+    return nil, err
+  end
   if opened and opened.has_paused_turn then session:continue_paused_turn() end
 
   return changed

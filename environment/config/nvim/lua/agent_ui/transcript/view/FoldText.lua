@@ -4,9 +4,11 @@ local glyph = require('ui.design.glyph')
 
 local fences = lazy('core.fences')
 local core_text = lazy('core.text')
+local Fold = lazy('core.editor.Fold')
 local Object = require('core.Object')
 local theme = lazy('agent_ui.transcript.theme')
 local Block = require('agent_ui.transcript.model.Block')
+local Document = require('agent_ui.transcript.view.Document')
 local fold_summary = require('agent_ui.transcript.model.fold_summary')
 
 local FoldText = Object:extend()
@@ -112,6 +114,22 @@ function FoldText:text(first, last)
   local text = glyph.STATUS.more .. ' ' .. (children or self:_line_summary(first, last))
 
   return { { self:_rails(first - 1, last - 1), 'UiMuted' }, { text, 'UiMuted' } }
+end
+
+function FoldText.get_level()
+  local document = Document.get_current()
+  return document and document:fold_level(Fold.lnum() - 1) or '0'
+end
+
+function FoldText.get_text()
+  local first, last = Fold.range()
+  local document = Document.get_current()
+  if document then return FoldText(document):text(first, last) end
+
+  return {
+    { '  ', 'UiMuted' },
+    { glyph.STATUS.more .. ' ' .. core_text.plural(last - first + 1, 'more line'), 'UiMuted' },
+  }
 end
 
 return FoldText

@@ -1,9 +1,11 @@
-local Session = require('agent_ui.session.Session')
+local lazy = require('core.lazy')
+
+local Session = lazy('agent_ui.session.Session')
 local SessionHub = require('agent_ui.session.SessionHub')
 
 local default = SessionHub():register_events()
 
-local hub = { SENT = Session.SENT }
+local hub = {}
 
 function hub.configure(overrides)
   return default:configure(overrides)
@@ -87,6 +89,7 @@ end
 
 return setmetatable(hub, {
   __index = function(_, key)
+    if key == 'SENT' then return Session.SENT end
     if key == 'config' then return default.config end
   end,
   __newindex = function(table, key, value)

@@ -1,7 +1,6 @@
 local lazy = require('core.lazy')
 
 local Timer = lazy('core.Timer')
-local design = lazy('ui.design')
 local shimmer = lazy('ui.shimmer')
 local client = lazy('agent_ui.client')
 local theme = lazy('agent_ui.transcript.theme')
@@ -16,7 +15,7 @@ function loading:_listed()
   if self._listing then
     self._listing.pending = math.max(0, self._listing.pending - 1)
 
-    if self._listing.pending == 0 and Timer.now() >= self._listing.ends_at then return self:_end_listing() end
+    if self._listing.pending == 0 then self:_end_listing() end
   end
 
   self:refresh()
@@ -29,21 +28,14 @@ function loading:_begin_listing()
 
   if #names == 0 then return end
 
-  local cached = #self._stored > 0
-
-  self._listing = {
-    cached = cached,
-    pending = cached and 0 or #names,
-    ends_at = Timer.now() + design.motion.DURATION.moderate,
-    gives_up = Timer.now() + LISTING_MAX_MS,
-  }
+  self._listing = { cached = #self._stored > 0, pending = #names, gives_up = Timer.now() + LISTING_MAX_MS }
 end
 
 function loading:_check_listing(now)
   local listing = self._listing
 
   if not listing then return end
-  if (listing.pending == 0 and now >= listing.ends_at) or now >= listing.gives_up then self:_end_listing() end
+  if now >= listing.gives_up then self:_end_listing() end
 end
 
 function loading:_cancel_listing()
@@ -52,9 +44,7 @@ function loading:_cancel_listing()
 end
 
 function loading:_end_listing()
-  self:_cancel_listing()
-
-  if self:is_open() then self:refresh() end
+  self._listing = nil
 end
 
 function loading:_begin_loading(entry)

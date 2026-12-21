@@ -15,7 +15,7 @@ local window = Window.get_current()
 local source = context.get_source(window)
 local samples, baseline = {}, nil
 
-for run = 1, 31 do
+for run = 1, 101 do
   local start = vim.uv.hrtime()
   composer.open(session, { source = context.get_source(window) })
   vim.cmd('redraw')
@@ -26,7 +26,14 @@ for run = 1, 31 do
 end
 local metrics = resources.get_growth(baseline, resources.capture())
 metrics.composer_open = quality.get_median(samples)
-print(string.format('Composer open with context and first redraw p95 %.3f ms', quality.get_percentile(samples, 0.95)))
+metrics.composer_p99 = quality.get_percentile(samples, 0.99)
+print(
+  string.format(
+    'Composer open with context and first redraw p95 %.3f ms, p99 %.3f ms',
+    quality.get_percentile(samples, 0.95),
+    metrics.composer_p99
+  )
+)
 samples = {}
 
 composer.open(session, { source = source })

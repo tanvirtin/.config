@@ -11,6 +11,25 @@ asks.KEYS = { '1', '2', '3', '4', '5', '6', '7', '8', '9' }
 
 local open = setmetatable({}, { __mode = 'k' })
 
+asks.MAX_HOPS = 8
+
+function asks.get_holders(session)
+  local holders, seen = { session }, { [session] = true }
+  local key = session.parent
+
+  for _ = 1, asks.MAX_HOPS do
+    local parent = key and client.session(key)
+
+    if not parent or seen[parent] then break end
+
+    holders[#holders + 1] = parent
+    seen[parent] = true
+    key = parent.parent
+  end
+
+  return holders
+end
+
 function asks.asks_of(session)
   return object.filter(function(prompt)
     return prompt:is_open()

@@ -46,7 +46,7 @@ end
 
 local SessionPicker = Surface:extend()
 
-SessionPicker.REFRESH_MS = 400
+SessionPicker.REFRESH_MS = 60000
 
 for _, part in ipairs({
   require('agent_ui.picker.rows'),
@@ -88,6 +88,7 @@ function SessionPicker:constructor(opts)
   instance._subagent_order = {}
   instance._subagent_next = 0
   instance._compose = nil
+  instance._messages = {}
   instance._lines = {}
   instance._rows_at = {}
   instance._drawn = nil
@@ -107,49 +108,33 @@ function SessionPicker:height()
 end
 
 function SessionPicker:open()
+  self._origin = Window.get_current()
+  self._stored = stored_cache.get(self._dir, client.agents()) or {}
   self._body = SessionPickerBody({ picker = self })
   self._view = View()
   self._view:render({ component = self._body, mode = 'popup' })
   self:set_state('ready')
 
+  self._unsubscribe = client.on({ 'start', 'event', 'close' }, function()
+    self._dirty = true
+  end)
   self._beat = 'agent_ui.picker.SessionPicker:' .. tostring(self)
   self._next_refresh = Timer.now() + SessionPicker.REFRESH_MS
   clock.add(self._beat, function(now)
     return self:_tick(now)
   end, { rate = clock.RATE.step })
 
-  local cached = stored_cache.get(self._dir)
-
-  if cached then self._stored = cached end
-
   self:_begin_listing()
-  self:refresh()
-  self:_load_stored()
+  Timer.schedule(function()
+    if self:is_open() then self:_load_stored() end
+  end)
 
   return self
 end
 
-function SessionPicker:_tick(now)
-  if not self:is_open() then
-    if self.state ~= 'closed' then self:set_state('closed') end
-
-    return false
-  end
-
-  self:_check_listing(now)
-
-  if now >= self._next_refresh then
-    self._next_refresh = now + SessionPicker.REFRESH_MS
-    self:refresh()
-  else
-    self:_draw_indicators()
-    self:_draw_detail()
-  end
-
-  return true
-end
-
 function SessionPicker:close()
+  if self._unsubscribe then self._unsubscribe() end
+  self._unsubscribe = nil
   if self._beat then clock.remove(self._beat) end
   self:_stop_shimmer()
   self:_unwatch_preview()
@@ -163,6 +148,27 @@ function SessionPicker:close()
   return self
 end
 
+function SessionPicker:_tick(now)
+  if not self:is_open() then
+    self:close()
+
+    return false
+  end
+
+  self:_check_listing(now)
+
+  if self._dirty or now >= self._next_refresh then
+    self._next_refresh = now + SessionPicker.REFRESH_MS
+    self:refresh()
+  else
+    self:_draw_indicators()
+    local row = self._filtered[self._selected]
+    if row and row.session then self:_draw_detail() end
+  end
+
+  return true
+end
+
 function SessionPicker:_fold_target(row)
   if row.subagent then return row.session.key, true end
   if row.children and row.children > 0 then return row.session.key, false end
@@ -170,6 +176,8 @@ function SessionPicker:_fold_target(row)
 end
 
 function SessionPicker:fold(open)
+  if self._compose then return self end
+  self._pending_delete = nil
   if self._mode ~= 'sessions' or self._query ~= '' or self._loading then return self end
 
   local row = self._filtered[self._selected]
@@ -199,12 +207,13 @@ function SessionPicker:fold(open)
 end
 
 function SessionPicker:set_mode(name)
+  if self._compose then return self end
+  self._pending_delete = nil
   if name ~= 'sessions' and name ~= 'agents' then return self end
 
   if self._listing then self:_cancel_listing() end
 
   self._mode = name
-  self._compose = nil
   self._query = ''
   self._selected = 1
   self._select_pending = true
@@ -217,6 +226,7 @@ function SessionPicker:set_mode(name)
 end
 
 function SessionPicker:set_query(query)
+  self._pending_delete = nil
   self._query = one_line(query)
   self._selected = 1
   self:refresh()
@@ -225,6 +235,7 @@ function SessionPicker:set_query(query)
 end
 
 function SessionPicker:query(query)
+  self._pending_delete = nil
   self._query = one_line(query)
   self._selected = 1
   self:draw_input()
@@ -234,6 +245,8 @@ function SessionPicker:query(query)
 end
 
 function SessionPicker:move(direction)
+  if self._compose then return self end
+  self._pending_delete = nil
   if self._loading then return self end
 
   if self._listing then self:_end_listing() end
@@ -339,6 +352,7 @@ function SessionPicker:refresh()
 
   if not self:is_open() or not body or not body:is_mounted() then return self end
 
+  self._dirty = false
   local keep = self._keep or (not self._select_pending and row_id(self._filtered[self._selected])) or nil
 
   self._keep = nil
@@ -374,6 +388,21 @@ function SessionPicker:refresh()
 
   self:_draw_footer()
   self:_draw_count()
+
+  return self
+end
+
+function SessionPicker:close_layer()
+  if self._compose then return self:_end_compose() end
+  if self._pending_delete then
+    self._pending_delete = nil
+    self:refresh()
+    return self
+  end
+
+  local origin = self._origin
+  self:close()
+  if origin:is_valid() and origin:get_tab() == Window.current_tab() then origin:focus() end
 
   return self
 end

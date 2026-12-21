@@ -689,6 +689,117 @@ describe('agent_ui.session.Workspace:', function()
       end)
     end
 
+    it('discards a partial replay if the replacement exits and retries on a fresh connection', function()
+      local attempts = 0
+      local ws, spawned = workspace({
+        ['session/resume'] = function(message)
+          attempts = attempts + 1
+          if attempts == 1 then return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'refused') } end
+          return { jsonrpc.result(message.id, {}) }
+        end,
+        ['session/load'] = function(message)
+          return { fake_agent.chunk(message.params.sessionId, 'partial replay') }
+        end,
+      }, { restart_ms = 0 })
+      local session = started(ws)
+      session:emit(events.prompt('original'))
+      spawned[1].fake:exit(1)
+      wait_for(function()
+        return spawned[2] and spawned[2].fake:sent_method('session/load')
+      end)
+      assert.is_true(session.log:replaying())
+      session:submit('after retry')
+      spawned[2].fake:exit(1)
+      wait_for(function()
+        return spawned[3] and session:idle()
+      end)
+      assert(spawned[3], vim.inspect(session.history))
+      eq(false, session.log:replaying())
+      eq('original', session.history[1].text)
+      eq(1, spawned[3].fake:count('session/prompt'))
+      for _, event in ipairs(session.history) do
+        assert.are_not.equal('partial replay', event.text)
+      end
+      ws:close()
+    end)
+
+    it('does not reopen a closed session on a late resume rejection', function()
+      local ws, spawned = workspace({
+        ['session/resume'] = function()
+          return {}
+        end,
+      }, { restart_ms = 0 })
+      local session = started(ws)
+      spawned[1].fake:exit(1)
+      wait_for(function()
+        return spawned[2] and spawned[2].fake:sent_method('session/resume')
+      end)
+      local replacement = spawned[2].fake
+      local id = replacement:sent_method('session/resume').id
+      session:close()
+      ws:forget(session.key)
+      replacement:push(jsonrpc.error(id, jsonrpc.INTERNAL_ERROR, 'late refusal'))
+      async.drain()
+      eq('closed', session.state)
+      eq(nil, ws.sessions[session.key])
+      eq(0, replacement:count('session/load'))
+      ws:close()
+    end)
+
+    it('queues during resume and loads once after a rejected resume', function()
+      local ws, spawned = workspace({
+        ['session/resume'] = function()
+          return {}
+        end,
+      }, { restart_ms = 0 })
+      local session = started(ws)
+      spawned[1].fake:exit(1)
+      wait_for(function()
+        return spawned[2] and spawned[2].fake:sent_method('session/resume')
+      end)
+      local replacement = spawned[2].fake
+      local request = replacement:sent_method('session/resume')
+      eq('queued', session:submit('keep me').how)
+      eq(0, replacement:count('session/prompt'))
+      replacement:push(jsonrpc.error(request.id, jsonrpc.INTERNAL_ERROR, 'resume refused'))
+      wait_for(function()
+        return session:idle() and replacement:count('session/prompt') == 1
+      end)
+      eq(1, replacement:count('session/load'))
+      eq(1, replacement:count('session/prompt'))
+      eq('keep me', replacement:sent_method('session/prompt').params.prompt[1].text)
+      ws:close()
+    end)
+
+    it('returns queued text if resume and history loading both fail', function()
+      local ws, spawned = workspace({
+        ['session/resume'] = function()
+          return {}
+        end,
+        ['session/load'] = function(message)
+          return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'load refused') }
+        end,
+      }, { restart_ms = 0 })
+      local session = started(ws)
+      local returned = {}
+      session:subscribe(function(event)
+        if event.kind == events.NOTICE.returned then returned[#returned + 1] = event.texts end
+      end)
+      spawned[1].fake:exit(1)
+      wait_for(function()
+        return spawned[2] and spawned[2].fake:sent_method('session/resume')
+      end)
+      local replacement = spawned[2].fake
+      session:enqueue('draft')
+      replacement:push(jsonrpc.error(replacement:sent_method('session/resume').id, jsonrpc.INTERNAL_ERROR, 'refused'))
+      wait_for(function()
+        return session.state == 'closed'
+      end)
+      eq({ { 'draft' } }, returned)
+      eq(0, replacement:count('session/prompt'))
+      ws:close()
+    end)
+
     it('restarts the agent and resumes the same session after it exits while idle', function()
       local ws, spawned = workspace(nil, { restart_ms = 0 })
       local session = started(ws)

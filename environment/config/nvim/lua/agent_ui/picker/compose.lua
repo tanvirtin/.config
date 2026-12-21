@@ -38,7 +38,15 @@ function composer:_prompt()
   return PROMPT
 end
 
+function composer:get_message()
+  local line = self._body.elements.input:get_lines()[1] or ''
+  local prompt = self:_prompt()
+
+  return str.starts_with(line, prompt) and line:sub(#prompt + 1) or ''
+end
+
 function composer:compose()
+  if self._compose then return self end
   if self._mode ~= 'sessions' or self._loading then return self end
 
   local row = self._filtered[self._selected]
@@ -49,7 +57,8 @@ function composer:compose()
     return self
   end
 
-  self._compose = { session = row.session, draft = '' }
+  self._pending_delete = nil
+  self._compose = { session = row.session, draft = self._messages[row.session] or '' }
   self:draw_input()
   self:_draw_footer()
   self:_focus_input()
@@ -57,7 +66,8 @@ function composer:compose()
   return self
 end
 
-function composer:_end_compose()
+function composer:_end_compose(sent)
+  self._messages[self._compose.session] = not sent and self:get_message() or nil
   self._compose = nil
   self:draw_input()
   self:_draw_footer()
@@ -71,7 +81,7 @@ function composer:send(text)
 
   if not compose then return self end
 
-  text = str.trim(text or compose.draft)
+  text = str.trim(text or self:get_message())
 
   if text == '' then return self end
 
@@ -86,7 +96,7 @@ function composer:send(text)
 
   notice.info(composer.SENT[sent.how] .. ' ' .. session.key)
   inbox.read(session)
-  self:_end_compose()
+  self:_end_compose(true)
   self:refresh()
   async.drain()
 

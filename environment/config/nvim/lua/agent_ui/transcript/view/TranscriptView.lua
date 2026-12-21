@@ -14,15 +14,12 @@ local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
 local keymap = require('core.editor.keymap')
 local settings = require('agent_ui.settings')
-local view = lazy('agent_ui.transcript.view')
 local events = require('agent_ui.types.events')
-local ASK = events.ASK
 local EVENT, NOTICE = events.KIND, events.NOTICE
 local theme = require('agent_ui.transcript.theme')
 local motion = lazy('agent_ui.transcript.effects')
 local hints = lazy('agent_ui.transcript.view.hints')
 local session_types = lazy('agent_ui.types.session')
-local Elicitation = lazy('agent_ui.asks.Elicitation')
 local links = require('agent_ui.transcript.view.links')
 local Block = require('agent_ui.transcript.model.Block')
 local fleet = require('agent_ui.transcript.model.fleet')
@@ -44,14 +41,6 @@ local TranscriptView = Object:extend()
 
 TranscriptView.FILETYPE = 'agent_ui'
 
-local function foldexpr()
-  return view.foldexpr()
-end
-
-local function foldtext()
-  return view.foldtext()
-end
-
 TranscriptView.WINDOW_OPTIONS = {
   wrap = true,
   linebreak = true,
@@ -63,8 +52,8 @@ TranscriptView.WINDOW_OPTIONS = {
   conceallevel = 2,
   concealcursor = 'nvic',
   foldmethod = 'expr',
-  foldexpr = foldexpr,
-  foldtext = foldtext,
+  foldexpr = FoldText.get_level,
+  foldtext = FoldText.get_text,
   foldlevel = 0,
   foldenable = true,
   fillchars = 'fold: ,eob: ',
@@ -107,6 +96,7 @@ function TranscriptView:constructor(session, opts)
 
   view = {
     session = session,
+    hydrating = session.state == 'loading',
     buffer = buffer,
     bufnr = buffer.bufnr,
     document = document,
@@ -118,8 +108,7 @@ function TranscriptView:constructor(session, opts)
     pacer = Timer(),
     animator = animator,
     plan = PlanPanel(animator),
-    folds = FoldText(document),
-    notice = WaitingNotice(session, buffer.bufnr),
+    notice = WaitingNotice(session, buffer.bufnr, opts.display and opts.display.buffer_of),
     frame = 1,
     cache = {},
     fleet_folds = {},
@@ -316,7 +305,11 @@ function TranscriptView:state()
 end
 
 function TranscriptView:render()
+  if self.disposed then return end
+  local stream = self.scheduled and self.stream_event
+  if self.scheduled then self.pacer:stop() end
   self.scheduled = false
+  self.pending_frame = nil
   self.dirty = false
   self.rendered = Timer.now()
 
@@ -338,8 +331,11 @@ function TranscriptView:render()
 
   motion.before(self, state)
 
-  if not loading or #self.document.blocks == 0 then
-    self:write(loading and {} or session.history, state)
+  if not loading then self.hydrating = false end
+
+  local replay = loading and not self.hydrating
+  if not replay or #self.document.blocks == 0 then
+    self:write(replay and {} or session.history, state, stream)
   else
     self.document:tick(state)
   end
@@ -350,8 +346,13 @@ function TranscriptView:render()
 
   local landing = self.landing
 
-  if landing ~= nil and not loading then
-    self.landing = nil
+  local preview = self.hydrating and #session.history > 0
+  if preview or (landing ~= nil and not loading) then
+    if preview then
+      landing = true
+    else
+      self.landing = nil
+    end
 
     for _, window in ipairs(windows) do
       if landing == true or landing == window.win_id then self:land(window) end
@@ -389,13 +390,14 @@ function TranscriptView:diff_layout()
   return layout .. ':' .. tostring(self.document:text_width())
 end
 
-function TranscriptView:write(history, state)
+function TranscriptView:write(history, state, stream)
   local session = self.session
   local layout = self:diff_layout()
 
   if layout ~= self.layout then
     self.cache = {}
     self.layout = layout
+    stream = nil
   end
 
   local list = BlockBuilder.build(history, session.title, {
@@ -407,8 +409,14 @@ function TranscriptView:write(history, state)
     index = session.log and session.log.turns,
     edits = self.edits,
     groups = true,
-    live_turns = not self.expanded and settings.transcript:get('live_turns') or nil,
-    width = self.document:text_width(),
+    live_turns = self.hydrating and 2 or not self.expanded and settings.transcript:get('live_turns') or nil,
+    width = state.width,
+    previous = stream
+        and stream == history[#history]
+        and state.width == self.document.width
+        and #(state.queue or {}) == 0
+        and self.document.blocks
+      or nil,
   })
 
   for i, block in ipairs(list) do
@@ -427,6 +435,7 @@ function TranscriptView:write(history, state)
   core_list.extend(list, BlockBuilder.queued(state.queue))
 
   self.document:write(list, state)
+  self.stream_event = history[#history]
   self:fold_fleets(state)
   self:fold_subagents()
 end
@@ -543,7 +552,7 @@ function TranscriptView:resume()
 
     self:beat()
 
-    return true
+    return self.live
   end, {
     rate = clock.RATE.step,
     on_error = function(err)
@@ -622,27 +631,35 @@ function TranscriptView:on_event(update)
   if kind == NOTICE.reset then self.cache = {} end
 
   if kind == NOTICE.loaded then
+    self.hydrating = false
+    self.scheduled = false
+    self.pending_frame = nil
+    self.pacer:stop()
     self.landing = true
     self.cache = {}
     self.edits:reset()
   end
   if kind == NOTICE.waiting then self:announce_waiting() end
 
-  self:schedule()
+  self:schedule(update)
 end
 
-function TranscriptView:schedule()
+function TranscriptView:schedule(update)
+  if self.disposed then return end
+  if update ~= self.stream_event then self.stream_event = nil end
   self.dirty = true
 
   if self.scheduled then return end
 
-  self.scheduled = true
-
   local function render()
-    if self.scheduled and not self.disposed then self:render() end
+    if self.pending_frame == render then self:render() end
   end
 
+  self.scheduled = true
+  self.pending_frame = render
+
   local frame = math.max(settings.transcript:get('frame_ms'), (self.cost or 0) * 2)
+  if self.hydrating then frame = math.max(frame, 100) end
   local wait = self.rendered and frame - (Timer.now() - self.rendered) or 0
 
   if wait > 0 then
@@ -707,6 +724,7 @@ function TranscriptView:expand()
   if self.expanded then return false end
 
   self.expanded = true
+  self.stream_event = nil
   self.dirty = true
   self:render()
 
@@ -751,7 +769,7 @@ function TranscriptView:bind(actions)
       Timer.schedule(function()
         local action, prompt = asks.answer(session, key)
 
-        if prompt and prompt.kind == ASK.elicitation then Elicitation.follow(self, prompt, action) end
+        if prompt and prompt.follow then prompt:follow(self, action) end
       end)
 
       return ''
@@ -763,10 +781,6 @@ function TranscriptView:resolve(kind, text)
   local target = links.resolve(kind, text, self.session.dir)
 
   return target and { icon = links.icon(target) } or nil
-end
-
-function TranscriptView:fold_text(first, last)
-  return self.folds:text(first, last)
 end
 
 function TranscriptView:jump(direction)
@@ -884,7 +898,11 @@ function TranscriptView:mount(callbacks)
   end)
   self.group.on('WinScrolled', function()
     if not self.disposed and not self.following.applying then
-      self:sync()
+      if self.live then
+        self:sync()
+      else
+        self:watch()
+      end
 
       if self.document:decorate_visible() then self:sync() end
     end
@@ -926,6 +944,9 @@ function TranscriptView:dispose()
   if self.disposed then return end
 
   self.disposed = true
+  self.scheduled = false
+  self.pending_frame = nil
+  self.stream_event = nil
 
   if self.unsubscribe then self.unsubscribe() end
   if self.unfleet then self.unfleet() end

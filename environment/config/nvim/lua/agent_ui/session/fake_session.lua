@@ -1,4 +1,5 @@
 local async = require('agent_ui.async')
+local Session = require('agent_ui.session.Session')
 
 local fake = {}
 
@@ -8,6 +9,7 @@ function fake.session(opts)
   local session = {
     id = 's1',
     state = 'idle',
+    steering = Session.steering,
     options = {},
     commands = {},
     history = {},
@@ -38,10 +40,6 @@ function fake.session(opts)
 
     return type(connection.capabilities) == 'function' and connection:capabilities()[name] == true
       or (opts.can or {})[name] == true
-  end
-
-  function session:steering()
-    return require('agent_ui.session.steering').of(self)
   end
 
   function session:loading()

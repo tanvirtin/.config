@@ -47,6 +47,12 @@ function Layout.first_changed(old, new)
 end
 
 function Layout.place(list, from, row)
+  if Layout.streaming(list, from) then
+    local block = list[from]
+    block.start, block.finish = row, row + #block.lines
+    return block.lines
+  end
+
   local lines, n = {}, 0
 
   for i = from, #list do
@@ -90,14 +96,27 @@ local function unquoted(lines)
   return out
 end
 
-function Layout.settled(lines, limit)
+function Layout.settled(lines, limit, previous)
+  local first = 1
+  if
+    previous
+    and previous > 0
+    and previous < limit
+    and lines[1]
+    and lines[1]:sub(1, 1) ~= '>'
+    and lines[previous + 1]
+    and not lines[previous + 1]:find('^[%s|]')
+    and lines[previous + 1] ~= ''
+  then
+    first = previous + 1
+  end
   lines = unquoted(lines)
 
-  local spans, unclosed = fences.fences(lines)
+  local spans, unclosed = fences.fences(lines, first)
 
   if unclosed then spans[#spans + 1] = { unclosed[1], math.huge } end
 
-  for j = math.min(limit, #lines), 2, -1 do
+  for j = math.min(limit, #lines), math.max(2, first), -1 do
     local line = lines[j]
 
     if lines[j - 1] == '' and line ~= '' and not line:find('^[%s|]') and not fenced(spans, j) then return j - 1 end

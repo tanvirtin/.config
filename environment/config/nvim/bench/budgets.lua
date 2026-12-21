@@ -17,11 +17,13 @@ local resources = {
 }
 
 budgets.composer = {
+  composer_p99 = { unit = 'ms', limit = 16.67 },
   composer_open = { unit = 'ms', target = 2, limit = budgets.read('COMPOSER_BUDGET_MS', 10) },
   winbar_cached = { unit = 'ms', target = 0.05, limit = 0.2 },
 }
 
 budgets.lifecycle = {
+  retained_objects = { unit = 'objects', limit = 0 },
   scratch_overhead = { unit = 'ms', target = 0.05, limit = 0.2 },
   context_bytes = { unit = 'bytes', limit = 12288 },
   context_mismatches = { unit = 'turns', limit = 0 },
@@ -36,6 +38,9 @@ for name, policy in pairs(resources) do
 end
 
 budgets.stream = {
+  idle_subscription = { unit = 'subscriptions', limit = 0 },
+  reply_p99 = { unit = 'ms', limit = 16.67 },
+  thought_p99 = { unit = 'ms', limit = 16.67 },
   transcript_open = { unit = 'ms', limit = budgets.read('BENCH_BUDGET_MS', 150) },
   reply_late = { unit = 'ms', target = 0.5, limit = 6 },
   reply_growth = { unit = 'x', limit = budgets.read('STREAM_GROWTH', 2) },

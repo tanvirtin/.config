@@ -422,6 +422,24 @@ describe('agent_ui.session.Session:', function()
       eq(1, #stops(session))
     end)
 
+    it('ignores late output after a cancellation timeout and accepts the next turn', function()
+      local session, agent, ids = start()
+      session.connection.CANCEL_GRACE_MS = 10
+      session:cancel()
+      assert.is_true(vim.wait(500, function()
+        return session:idle()
+      end))
+      local count = #session.history
+      agent:push(fake_agent.chunk(session.id, 'stale'), jsonrpc.result(ids[1], { stopReason = 'cancelled' }))
+      eq(count, #session.history)
+      local next_turn = session:prompt('second')
+      assert.is_true(vim.wait(500, function()
+        return #ids == 2
+      end))
+      agent:push(fake_agent.chunk(session.id, 'fresh'), jsonrpc.result(ids[2], { stopReason = 'end_turn' }))
+      eq('fresh', next_turn:wait().text)
+    end)
+
     it('shows no error when the grace expires after a cancel', function()
       local session = start()
 

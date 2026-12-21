@@ -31,6 +31,10 @@ Document.STATUS_NAMESPACE = Buffer.namespace('agent_ui.document.status')
 
 local documents = setmetatable({}, { __mode = 'v' })
 
+function Document.get_current()
+  return documents[Buffer.current_number()]
+end
+
 Buffer.set_decoration_provider(Document.NAMESPACE, function(bufnr, top, bottom)
   local document = documents[bufnr]
 
@@ -347,16 +351,16 @@ function Document:write(list, state)
         break
       end
     end
+    if first then
+      local row = from + first - 1
+      local single = row == #self.lines - 1 and first == #tail
 
-    for j = #self.lines, from + 1, -1 do
-      self.lines[j] = nil
+      for j = first, math.max(#tail, #self.lines - from) do
+        self.lines[from + j] = tail[j]
+      end
+
+      self:_set_lines(core_list.slice(tail, first), row, single and row + 1 or nil)
     end
-
-    for j, line in ipairs(tail) do
-      self.lines[from + j] = line
-    end
-
-    if first then self:_set_lines(core_list.slice(tail, first), from + first - 1) end
 
     self.touched = first and { from = from + first - 1, to = #self.lines - 1 } or nil
 
@@ -411,7 +415,8 @@ function Document:_settled(old, list, changed, first)
   if not previous or previous.start ~= block.start or previous.kind ~= block.kind then return block.start end
   if not Document.growing(list, changed) or not Document.growing(old, changed) then return block.start end
 
-  local row = block.start + Layout.settled(block.lines, first)
+  block.settled = Layout.settled(block.lines, first, previous.settled)
+  local row = block.start + block.settled
 
   if self.pending[changed] or self.deferred[changed] then row = math.min(row, self.partial[changed] or block.start) end
 
@@ -576,7 +581,18 @@ function Document:_draw(ranges)
 
   local due = {}
 
-  for i, block in ipairs(self.blocks) do
+  local first, last = #self.blocks + 1, 0
+  for _, range in ipairs(ranges) do
+    local top = Layout.block_at(self.blocks, range[1])
+    local bottom = Layout.block_at(self.blocks, range[2] - 1)
+    if top and bottom then
+      first = math.min(first, top.index)
+      last = math.max(last, bottom.index)
+    end
+  end
+
+  for i = first, last do
+    local block = self.blocks[i]
     local waiting = self.pending[i] or self.deferred[i] or not self.decorated[i]
 
     if waiting and self:_overlaps(block, ranges) and content.option(block, 'quote') and self:folded(block) then
@@ -631,8 +647,9 @@ function Document:tick(state)
 
   local ctx = self:_context()
 
-  for _, block in ipairs(self.blocks) do
-    if self:_live(block) then self:_decorate(block, ctx) end
+  for i in pairs(self.decorated) do
+    local block = self.blocks[i]
+    if block and self:_live(block) then self:_decorate(block, ctx) end
   end
 
   self:refresh_status()

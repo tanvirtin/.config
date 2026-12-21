@@ -29,15 +29,11 @@ local function placed(name)
   return false
 end
 
-local function dependencies(module, eager_only)
+local function dependencies(module)
   local out = {}
 
   for _, require in ipairs(module.requires) do
-    local eager = require.call == 'require' and not require.lazy
-
-    if require.literal and rules.prefix(require.name, 'agent_ui') and (not eager_only or eager) then
-      out[#out + 1] = require.name
-    end
+    if require.literal and rules.prefix(require.name, 'agent_ui') then out[#out + 1] = require.name end
   end
 
   return out
@@ -90,12 +86,8 @@ describe('agent_ui layers:', function()
     eq({}, stale)
   end)
 
-  it('has no eager require cycles', function()
-    local found = project.cycles(project.agent_ui(), function(module)
-      return dependencies(module, true)
-    end)
-
-    eq({}, found)
+  it('keeps eager and lazy harness dependencies acyclic', function()
+    eq({}, project.cycles(project.agent_ui(), dependencies))
   end)
 
   it('keeps agent_ui.types dependent on types and core alone', function()

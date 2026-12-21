@@ -281,6 +281,33 @@ describe('agent_ui.picker.SessionPicker:', function()
       assert.is_truthy(busy:steering():take()[1]:find('stop and run the specs', 1, true))
     end)
 
+    it('keeps the recipient and draft through navigation and reads the final edit on Enter', function()
+      local idle = hub.start({ dir = '/w' }):wait()
+      local picker = open()
+      pick(picker, idle)
+      local selected = picker._selected
+      picker:compose()
+      local input = picker._body.elements.input
+      local prompt = input_line(picker)
+      input:set_lines({ prompt .. 'hello' })
+      picker:compose()
+      picker:move('down')
+      picker:set_mode('agents')
+      eq(selected, picker._selected)
+      press('<Esc>')
+      picker:compose()
+      eq(prompt .. 'hello', input_line(picker))
+      input:set_lines({ prompt .. 'hello world' })
+      picker:select()
+      settle(function()
+        return #idle.history > 0
+      end)
+      eq('hello world', idle.history[1].text)
+      pick(picker, idle)
+      picker:compose()
+      eq(prompt, input_line(picker))
+    end)
+
     it('leaves message mode on <Esc> without closing', function()
       hub.start({ dir = '/w' }):wait()
 
@@ -558,6 +585,19 @@ describe('agent_ui.picker.SessionPicker:', function()
 
     eq(nil, fake.forked)
     assert.is_truthy(picker:snapshot():find('New session', 1, true))
+  end)
+
+  it('requires fresh confirmation when another agent has the same session id', function()
+    local picker = open()
+    picker:query('Yesterday')
+    picker:delete()
+    local other = object.deep_copy(picker._stored[1])
+    other.agent = 'other'
+    picker._stored = { other }
+    picker:refresh()
+    picker:delete()
+    eq(nil, (fake:sent_method('session/delete')))
+    eq(other, picker._pending_delete.entry)
   end)
 
   it('deletes a stored session only on a second press of the delete key', function()
@@ -853,6 +893,66 @@ describe('agent_ui.picker.SessionPicker:', function()
     eq(nil, picker._listing)
     eq(0, #glitches(body.list))
     assert.is_truthy(table.concat(list_lines(picker), '\n'):find('Older', 1, true))
+  end)
+
+  it('navigates both panes and returns focus after cancelling a delete', function()
+    local origin = vim.api.nvim_get_current_win()
+    local picker = open()
+    vim.cmd('stopinsert')
+    local selected = picker._selected
+    press('<Down>')
+    assert.is_true(selected ~= picker._selected)
+    picker._body.elements.list:get_window():focus()
+    press('<C-p>')
+    eq(selected, picker._selected)
+    picker:query('Yesterday')
+    picker:delete()
+    assert.is_truthy(picker._pending_delete)
+    press('<Esc>')
+    assert.is_nil(picker._pending_delete)
+    eq(true, picker:is_open())
+    press('<Esc>')
+    eq(false, picker:is_open())
+    eq(origin, vim.api.nvim_get_current_win())
+  end)
+
+  it('keeps idle rows and coalesces live updates', function()
+    local picker = open()
+    local now = require('core.Timer').now()
+    local rows = picker._rows
+    for i = 1, 10 do
+      picker:_tick(now + i * 500)
+    end
+    assert.is_true(rows == picker._rows)
+    hub.start({ dir = '/w' }):wait()
+    picker:_tick(now + 5100)
+    assert.is_true(rows ~= picker._rows)
+  end)
+
+  it('opens the transcript while history is still pending', function()
+    local picker = open()
+    local view = require('agent_ui.transcript.view')
+    local original = view.open
+    local loading
+    view.open = function(session)
+      loading = session:loading()
+    end
+    local request
+    FORKABLE['session/load'] = function(message)
+      request = message.id
+      return {}
+    end
+    picker:query('Yesterday')
+    picker:select()
+    settle(function()
+      return loading ~= nil
+    end)
+    view.open = original
+    FORKABLE['session/load'] = nil
+    if request then fake:push(jsonrpc.result(request, {})) end
+    async.drain()
+    eq(true, loading)
+    eq('closed', picker.state)
   end)
 
   it('shows a clean loading title and row while a stored session loads, then opens it', function()

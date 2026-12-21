@@ -64,7 +64,7 @@ local function fix_objects(node)
 end
 
 function server.encode(message)
-  return json.encode(fix_objects(message))
+  return json.encode(message)
 end
 
 local function annotations(entry)
@@ -79,7 +79,7 @@ function server.tool_definition(entry)
   return {
     name = entry.name,
     description = entry.summary,
-    inputSchema = schema.json_schema(schema.model(entry.params)),
+    inputSchema = fix_objects(schema.json_schema(schema.model(entry.params))),
     annotations = annotations(entry),
     _meta = {
       tier = entry.risk,

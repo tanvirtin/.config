@@ -1,24 +1,23 @@
 local lazy = require('core.lazy')
 
+local asks = lazy('agent_ui.asks')
 local notifier = lazy('ui.notifier')
 local Object = require('core.Object')
-local display = lazy('agent_ui.ui.display')
 local Window = require('core.editor.Window')
 local theme = lazy('agent_ui.transcript.theme')
 local ASK = require('agent_ui.types.events').ASK
-local presenter = lazy('agent_ui.asks.presenter')
 
 local WaitingNotice = Object:extend()
 
-function WaitingNotice:constructor(session, bufnr)
-  return { session = session, bufnr = bufnr }
+function WaitingNotice:constructor(session, bufnr, buffer_of)
+  return { session = session, bufnr = bufnr, buffer_of = buffer_of }
 end
 
 function WaitingNotice:shown()
   local buffers = { [self.bufnr] = true }
 
-  for _, holder in ipairs(presenter.holders(self.session)) do
-    local bufnr = display.buffer_of(holder)
+  for _, holder in ipairs(asks.get_holders(self.session)) do
+    local bufnr = self.buffer_of and self.buffer_of(holder)
 
     if bufnr then buffers[bufnr] = true end
   end

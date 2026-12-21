@@ -427,11 +427,11 @@ function Elicitation.select(prompt)
   end)
 end
 
-function Elicitation.follow(view, prompt, action)
+function Elicitation:follow(view, action)
   if action == CHOICE.write and view.composer then
-    view.composer.open(view.session, { insert = true, display = view.display, answer = prompt })
+    view.composer.open(view.session, { insert = true, display = view.display, answer = self })
   elseif action == CHOICE.pick then
-    Elicitation.select(prompt)
+    Elicitation.select(self)
   end
 
   asks.changed(view.session)

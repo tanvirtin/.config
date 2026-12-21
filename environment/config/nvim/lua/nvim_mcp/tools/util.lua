@@ -49,12 +49,19 @@ function util.focus_shown()
   return Window(util.focused_win()):get_buffer().bufnr == util.focused_buf()
 end
 
+function util.get_focus()
+  local win = util.focused_win()
+  local window = Window(win)
+  local visible = window:get_buffer().bufnr
+  local buf = focus_buf() or visible
+  local shown = visible == buf
+  local cursor = shown and window:get_cursor() or Buffer(buf):get_mark('"')
+
+  return { win = win, buf = buf, shown = shown, cursor = cursor[1] > 0 and cursor or { 1, 0 } }
+end
+
 function util.focused_cursor()
-  if util.focus_shown() then return Window(util.focused_win()):get_cursor() end
-
-  local mark = Buffer(util.focused_buf()):get_mark('"')
-
-  return mark[1] > 0 and mark or { 1, 0 }
+  return util.get_focus().cursor
 end
 
 local anchor_of

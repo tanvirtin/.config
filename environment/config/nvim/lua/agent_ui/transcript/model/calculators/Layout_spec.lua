@@ -111,6 +111,19 @@ describe('agent_ui.transcript.model.calculators.Layout:', function()
     eq(0, Layout.settled(lines, 1))
   end)
 
+  it('reuses a safe paragraph boundary and falls back when the boundary changes', function()
+    local lines = { 'intro', '', 'second', '', 'third' }
+    eq(4, Layout.settled(lines, 5, 4))
+    lines[5] = '| table |'
+    eq(2, Layout.settled(lines, 5, 4))
+    lines[5] = nil
+    eq(2, Layout.settled(lines, 5, 4))
+    lines = { 'intro', '', '```lua', '', 'inside', '', 'still inside' }
+    eq(2, Layout.settled(lines, 7, 2))
+    lines[8], lines[9], lines[10] = '```', '', 'after'
+    eq(9, Layout.settled(lines, 10, 2))
+  end)
+
   it('never settles at a table, which hangs its box on the line before it', function()
     eq(2, Layout.settled({ 'intro', '', 'para', '', '| a |', '| - |' }, 6))
     eq(6, Layout.settled({ 'intro', '', '| a |', '| - |', '', '', 'after' }, 7))

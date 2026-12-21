@@ -196,6 +196,7 @@ function composer.set_chooser(fn)
 end
 
 function composer.retarget(view, session)
+  if not view.destination:keeps_draft() then return view:focus(true) end
   if session.key == view.session.key then return view:focus(true) end
 
   local lines, source, display = view:lines(), view.source, view.display
@@ -204,13 +205,13 @@ function composer.retarget(view, session)
   composer.close(true, view.session)
 
   if ComposerView.has_text(lines) then
-    local existing = store:draft(session.key)
+    local existing = store:draft(session)
 
     if existing and ComposerView.has_text(existing) then
       lines = list.extend(list.extend(object.deep_copy(existing), { '' }), lines)
     end
 
-    store:set_draft(session.key, lines)
+    store:set_draft(session, lines)
   end
 
   return composer.open(session, {
@@ -371,7 +372,7 @@ function composer.register_events()
 end
 
 function composer.forget(session)
-  store:clear(session.key)
+  store:clear(session)
   composer.close(true, session)
 end
 

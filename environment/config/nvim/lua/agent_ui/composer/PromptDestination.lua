@@ -76,7 +76,7 @@ function PromptDestination:submit(text, message, opts)
 
   if err then return false, tostring(err) end
 
-  store:clear(session.key)
+  store:clear(session)
   store:remember(text)
 
   if Buffer.exists(source.buf) then tools.set_focus(source.win, source.buf) end

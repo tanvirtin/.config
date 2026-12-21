@@ -66,10 +66,20 @@ describe('agent_ui.asks.presenter:', function()
     display.open = originals.open
   end)
 
+  it('recognizes a child prompt displayed in the parent transcript', function()
+    local WaitingNotice = require('agent_ui.asks.WaitingNotice')
+    local child = session('child', 'parent')
+    local parent = session('parent')
+    local notice = WaitingNotice(child, -1, function(holder)
+      if holder == parent then return vim.api.nvim_get_current_buf() end
+    end)
+    eq(true, notice:shown())
+  end)
+
   it('lists only the session itself when it has no parent', function()
     local child = session('a')
 
-    eq({ child }, presenter.holders(child))
+    eq({ child }, asks.get_holders(child))
   end)
 
   it('lists the session and then each ancestor in order', function()
@@ -77,31 +87,31 @@ describe('agent_ui.asks.presenter:', function()
     local parent = session('b', 'c')
     local grand = session('c')
 
-    eq({ child, parent, grand }, presenter.holders(child))
+    eq({ child, parent, grand }, asks.get_holders(child))
   end)
 
   it('stops walking when a parent key does not resolve to a session', function()
     local child = session('a', 'gone')
 
-    eq({ child }, presenter.holders(child))
+    eq({ child }, asks.get_holders(child))
   end)
 
   it('stops walking when the ancestors loop back on themselves', function()
     local child = session('a', 'b')
     local parent = session('b', 'a')
 
-    eq({ child, parent }, presenter.holders(child))
+    eq({ child, parent }, asks.get_holders(child))
   end)
 
   it('stops walking after MAX_HOPS ancestors', function()
-    for i = 0, presenter.MAX_HOPS + 2 do
+    for i = 0, asks.MAX_HOPS + 2 do
       session('n' .. i, 'n' .. (i + 1))
     end
 
-    local holders = presenter.holders(sessions.n0)
+    local holders = asks.get_holders(sessions.n0)
 
-    eq(presenter.MAX_HOPS + 1, #holders)
-    eq(sessions['n' .. presenter.MAX_HOPS], holders[#holders])
+    eq(asks.MAX_HOPS + 1, #holders)
+    eq(sessions['n' .. asks.MAX_HOPS], holders[#holders])
   end)
 
   it('adds the prompt to the session and every ancestor', function()

@@ -15,11 +15,9 @@ local function buf_name(buf, path)
 end
 
 local function editor_state(_, ctx)
-  local win = util.focused_win()
-  local buf = util.focused_buf()
+  local focus = util.get_focus()
+  local win, buf, cursor, shown = focus.win, focus.buf, focus.cursor, focus.shown
   local buffer = Buffer(buf)
-  local cursor = util.focused_cursor()
-  local shown = util.focus_shown()
   local lines = {
     string.format(
       'cwd %s, mode %s, tab %d of %d',

@@ -7,6 +7,7 @@ local notice = lazy('agent_ui.ui.notice')
 local display = lazy('agent_ui.ui.display')
 local confirm = lazy('agent_ui.settings.sessions')
 local transcript = lazy('agent_ui.transcript.view')
+local ComposerStore = lazy('agent_ui.composer.Store')
 local stored_cache = require('agent_ui.picker.stored_cache')
 local StoredSession = require('agent_ui.picker.StoredSession')
 
@@ -56,38 +57,42 @@ function actions:_load_stored()
   async.drain()
 end
 
-function actions:_resume(entry)
-  if not self:_begin_loading(entry) then return self end
+function actions:_open(session)
+  self:close()
+  self._loading = nil
 
-  local operation = client.load({ dir = self._dir, agent = entry.agent, id = entry.id, title = entry.title })
-  async.detach(function()
-    local session, err = async.await(operation)
-    Timer.schedule(function()
-      local was_open = self:is_open()
-
-      self:_end_loading()
-
-      if err then return notice.warn('could not resume: ' .. tostring(err)) end
-      if not was_open then return end
-
-      self:close()
-
-      Timer.schedule(function()
-        open_here(session)
-      end)
-    end)
+  Timer.schedule(function()
+    if session.state ~= 'closed' then open_here(session) end
   end)
-  async.drain()
 
   return self
 end
 
-function actions:_open(session)
-  self:close()
+function actions:_resume(entry)
+  if not self:_begin_loading(entry) then return self end
 
-  Timer.schedule(function()
-    open_here(session)
+  local operation = client.load({
+    dir = self._dir,
+    agent = entry.agent,
+    id = entry.id,
+    title = entry.title,
+    on_session = function(session)
+      Timer.schedule(function()
+        if self:is_open() and session.state ~= 'closed' then self:_open(session) end
+      end)
+    end,
+  })
+  async.detach(function()
+    local session, err = async.await(operation)
+    Timer.schedule(function()
+      if err then
+        self:_end_loading()
+        return notice.warn('could not resume: ' .. tostring(err))
+      end
+      if self:is_open() then self:_open(session) end
+    end)
   end)
+  async.drain()
 
   return self
 end
@@ -118,7 +123,7 @@ function actions:_selected_row()
 end
 
 function actions:fork()
-  if self._loading then return self end
+  if self._compose or self._loading then return self end
 
   if self._listing then self:_end_listing() end
 
@@ -179,7 +184,7 @@ function actions:_fork_stored(entry)
 end
 
 function actions:delete()
-  if self._loading then return self end
+  if self._compose or self._loading then return self end
 
   if self._listing then self:_end_listing() end
 
@@ -189,7 +194,7 @@ function actions:delete()
 
   local entry = row.stored
 
-  if self._pending_delete ~= entry.id then return self:_confirm_delete(entry) end
+  if not self._pending_delete or self._pending_delete.entry ~= entry then return self:_confirm_delete(entry) end
 
   self._pending_delete = nil
 
@@ -202,10 +207,13 @@ function actions:delete()
       local kept = {}
 
       for _, stored in ipairs(self._stored) do
-        if stored.id ~= entry.id then kept[#kept + 1] = stored end
+        if stored.agent ~= entry.agent or stored.id ~= entry.id then kept[#kept + 1] = stored end
       end
 
       stored_cache.remove(self._dir, entry.agent, entry.id)
+      if not ComposerStore.save(self._dir, entry.agent, entry.id, nil) then
+        notice.warn('Could not remove saved draft')
+      end
 
       self._stored = kept
       self:refresh()
@@ -217,11 +225,12 @@ function actions:delete()
 end
 
 function actions:_confirm_delete(entry)
-  self._pending_delete = entry.id
+  local pending = { entry = entry }
+  self._pending_delete = pending
   self:refresh()
 
   Timer.defer(confirm:get('confirm_ms'), function()
-    if self._pending_delete ~= entry.id then return end
+    if self._pending_delete ~= pending then return end
 
     self._pending_delete = nil
     self:refresh()

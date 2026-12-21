@@ -2,6 +2,30 @@ local clock = require('ui.clock')
 
 local resources = {}
 
+function resources.create_tracker()
+  local owners = setmetatable({}, { __mode = 'k' })
+  local tracker = {}
+
+  function tracker:track(object, label)
+    owners[object] = label
+    return object
+  end
+
+  function tracker:count_retained()
+    collectgarbage('collect')
+    local counts = {}
+    for _, label in pairs(owners) do
+      counts[label] = (counts[label] or 0) + 1
+    end
+    for label, count in pairs(counts) do
+      print(string.format('Retained %s: %d', label, count))
+    end
+    return vim.tbl_count(owners)
+  end
+
+  return tracker
+end
+
 function resources.count_timers()
   local count = 0
   vim.uv.walk(function(handle)

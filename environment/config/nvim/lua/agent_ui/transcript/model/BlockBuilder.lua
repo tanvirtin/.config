@@ -331,6 +331,26 @@ function BlockBuilder.queued(texts)
 end
 
 function BlockBuilder.build(history, title, opts)
+  local previous = opts and opts.previous
+  local tail = previous and previous[#previous]
+  local n = #history
+  local event = history[n]
+
+  if
+    tail
+    and event
+    and not event.parent
+    and tail.first_event == n
+    and tail.last_event == n
+    and tail.kind == event.kind
+    and (tail.kind == Block.KIND.message or tail.kind == Block.KIND.thought)
+  then
+    local range = { from = n, to = n, last_turn = true, updates = {} }
+    local list = core_list.slice(previous, 1)
+    list[#list] = TurnBuilder(history, range, opts):build()[1]
+    return list
+  end
+
   return BlockBuilder(opts):run(history, title)
 end
 

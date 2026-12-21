@@ -16,7 +16,6 @@ return {
   ['lua/agent_ui/picker/list.lua'] = 'column_cells match_ranges selected_as',
   ['lua/agent_ui/picker/rows.lua'] = 'by_start recent_section rollup',
   ['lua/agent_ui/picker/search.lua'] = 'word_start',
-  ['lua/agent_ui/picker/stored_cache.lua'] = 'agents_for',
   ['lua/agent_ui/scene.lua'] = 'place',
   ['lua/agent_ui/servers/acp/config.lua'] = 'choices has_mode str',
   ['lua/agent_ui/servers/acp/files.lua'] = 'buffer_text check confine disk_text fail lines_of real slice write_disk',

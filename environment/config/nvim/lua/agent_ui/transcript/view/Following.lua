@@ -49,10 +49,6 @@ function Following:of(window)
   return self:_refresh(state, window)
 end
 
-function Following:follows(window)
-  return self:of(window).mode == 'follow'
-end
-
 function Following:holds(window)
   return self:of(window).mode == 'hold'
 end
@@ -130,6 +126,11 @@ function Following:observe(window)
   self:_anchor(state, now)
   state.applied = now
   state.lines = state.buffer:get_line_count()
+end
+
+function Following:follows(window)
+  if not self.applying and self:settled(window) and not self:resized(window) then self:observe(window) end
+  return self:of(window).mode == 'follow'
 end
 
 function Following:observe_all(windows)

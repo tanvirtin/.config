@@ -165,7 +165,7 @@ function ComposerView:hints()
   if self.destination:history_hint() then header.add_hint(chunks, keys.history, 'history') end
   if session:mode() then header.add_hint(chunks, keys.cycle_mode, 'mode') end
   if not inserting and session:choice('model') then header.add_hint(chunks, keys.model, 'model') end
-  if not inserting then header.add_hint(chunks, keys.retarget, 'session') end
+  if not inserting and self.destination:keeps_draft() then header.add_hint(chunks, keys.retarget, 'session') end
   if not inserting then header.add_hint(chunks, keys.close, 'close') end
 
   return chunks
@@ -365,7 +365,7 @@ function ComposerView:_insert(text)
   self.element:set_cursor({ row, col + #lead + #text + #trail + #skip })
 end
 
-function ComposerView:_keep()
+function ComposerView:_keep(defer)
   if not self:is_open() then return self end
 
   self.element:set_buf_option('modified', false)
@@ -374,7 +374,7 @@ function ComposerView:_keep()
 
   local lines = self:lines()
 
-  self.store:set_draft(self.session.key, ComposerView.has_text(lines) and lines or nil)
+  self.store:set_draft(self.session, ComposerView.has_text(lines) and lines or nil, defer)
 
   return self
 end
@@ -406,6 +406,7 @@ function ComposerView:_contain(transcript_buf)
   if not anchor then return self end
 
   local function leave()
+    if self.animator then self.animator:close() end
     Timer.schedule(function()
       if self:is_open() and not self.closing then self:close(false, { keep_focus = true }) end
     end)
@@ -436,8 +437,6 @@ function ComposerView:_contain(transcript_buf)
 end
 
 function ComposerView:close(discard, opts)
-  local key = self.session.key
-
   self.closing = true
   self:_release()
 
@@ -453,7 +452,9 @@ function ComposerView:close(discard, opts)
     local lines = self.element:get_lines()
     local view = self.display and self.display.view_of(self.session)
 
-    if self.destination:keeps_draft() then self.store:set_draft(key, ComposerView.has_text(lines) and lines or nil) end
+    if not discard and self.destination:keeps_draft() then
+      self.store:set_draft(self.session, ComposerView.has_text(lines) and lines or nil)
+    end
 
     if view then view:watch() end
 
@@ -464,7 +465,7 @@ function ComposerView:close(discard, opts)
     self.element:unmount()
   end
 
-  if discard then self.store:clear(key) end
+  if discard then self.store:clear(self.session) end
 
   self.delegate.closed(self)
 
@@ -502,7 +503,10 @@ function ComposerView:send(opts)
   local request = self.place and self.place:request()
   local sent, why = self:_deliver(message, opts)
 
-  if not sent then return ComposerView.warn(why) end
+  if not sent then
+    self:_keep()
+    return ComposerView.warn(why)
+  end
 
   self:_sent(message, request)
 
@@ -526,7 +530,7 @@ function ComposerView:_send_after_write()
     end
 
     if not sent then
-      if self.destination:keeps_draft() then self.store:set_draft(message.session.key, message.lines) end
+      if self.destination:keeps_draft() then self.store:set_draft(message.session, message.lines) end
       return ComposerView.warn(why)
     end
 
@@ -542,16 +546,17 @@ end
 
 function ComposerView:restore(texts)
   local lines = str.split(table.concat(texts, '\n\n'), '\n', { plain = true })
-  local existing = self:is_open() and self:lines() or self.store:draft(self.session.key)
+  local editing = self:is_open() and self.destination:keeps_draft()
+  local existing = editing and self:lines() or self.store:draft(self.session)
 
   if existing and ComposerView.has_text(existing) then
     lines[#lines + 1] = ''
     list.extend(lines, existing)
   end
 
-  self.store:set_draft(self.session.key, lines)
+  self.store:set_draft(self.session, lines)
 
-  if self:is_open() then
+  if editing then
     self.element:set_lines(lines)
     self.element:set_buf_option('modified', false)
   end
@@ -689,11 +694,13 @@ function ComposerView:_bind(keys)
     self.delegate.model(session, self.display)
   end, 'Session model')
 
-  for _, mode in ipairs({ 'n', 'i' }) do
-    element:set_keymap(mode, keys.retarget, function()
-      Window.stop_insert()
-      self.delegate.retarget(self)
-    end, 'Send to another session, taking the draft along')
+  if self.destination:keeps_draft() then
+    for _, mode in ipairs({ 'n', 'i' }) do
+      element:set_keymap(mode, keys.retarget, function()
+        Window.stop_insert()
+        self.delegate.retarget(self)
+      end, 'Send to another session, taking the draft along')
+    end
   end
 
   element:set_buf_var('completion', false)
@@ -727,7 +734,7 @@ function ComposerView:_listen()
       self.refresh_pending = true
       Timer.schedule(function()
         self.refresh_pending = false
-        self:_keep()
+        self:_keep(true)
         self:_decorate()
       end)
     end,
@@ -742,6 +749,9 @@ function ComposerView:_listen()
   end)
 
   self.group = event.augroup('agent_ui.composer.view.' .. self.session.key)
+  self.group.on('VimLeavePre', function()
+    self:_keep()
+  end)
   self.group.on('ModeChanged', function()
     if self:is_open() then self:refresh() end
   end)
@@ -758,6 +768,10 @@ function ComposerView:_listen()
     element:set_buf_option('modified', false)
 
     if self:is_open() then self:_send_after_write() end
+  end)
+
+  element:on('BufUnload', function()
+    if not self.closing then self:_keep() end
   end)
 
   element:on('BufWipeout', function()
@@ -838,7 +852,7 @@ function ComposerView:mount(insert, source, selection)
   self:_ease_open()
 
   element:set_name(ComposerView.NAME .. '/' .. session.key)
-  local draft = (self.destination:keeps_draft() and self.store:draft(session.key)) or { '' }
+  local draft = (self.destination:keeps_draft() and self.store:draft(session)) or { '' }
 
   element:set_lines(draft)
   element:set_buf_option('modified', false)

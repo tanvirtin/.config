@@ -32,11 +32,11 @@ function fences.wrap(body, language)
   return out
 end
 
-function fences.fences(lines)
+function fences.fences(lines, first)
   local spans, open, start = {}, nil, nil
 
-  for i, line in ipairs(lines) do
-    local marks, rest = fence_marks(line)
+  for i = first or 1, #lines do
+    local marks, rest = fence_marks(lines[i])
 
     if marks then
       if not open then

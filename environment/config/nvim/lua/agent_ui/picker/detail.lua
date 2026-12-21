@@ -70,8 +70,8 @@ function detail:_detail_of(row)
     field('dir', home(self._dir))
     field('fork', spec and spec.fork_at_message and 'from any message' or 'not supported', 'UiMuted')
 
-    if self._pending_delete == entry.id then
-      put(' press ' .. self:_delete_key() .. ' again to delete for good', 'UiWarn')
+    if self._pending_delete and self._pending_delete.entry == entry then
+      put(' press ' .. self:_delete_key() .. ' again to delete, <Esc> to cancel', 'UiWarn')
     end
   elseif row and row.action == 'agent' then
     put(' ' .. row.agent, 'UiTitle')
@@ -121,7 +121,7 @@ function detail:_draw_detail()
   if key == self._detail_drawn then return end
 
   self:_unwatch_preview()
-  self:_preview_document(element):clear()
+  if self._document then self._document:clear() end
   self._previewed = nil
   self._detail_drawn = key
 

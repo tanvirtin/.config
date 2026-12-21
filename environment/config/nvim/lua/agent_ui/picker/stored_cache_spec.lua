@@ -89,6 +89,23 @@ describe('agent_ui.picker.stored_cache:', function()
     hub.config = object.deep_copy(defaults)
   end)
 
+  it('restores metadata after memory is cleared and discards corrupt cache data', function()
+    local fs = require('core.system.fs')
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir)
+    local path = fs.cache_path('agent-sessions', dir .. '\nclaude')
+    local entries = { { id = 'old', agent = 'claude', title = 'Yesterday' } }
+    stored_cache.put(dir, 'claude', entries)
+    stored_cache.clear()
+    eq(entries, stored_cache.get(dir, { 'claude' }))
+    eq(nil, stored_cache.get(dir, { 'other' }))
+    vim.fn.writefile({ '{' }, path)
+    stored_cache.clear()
+    eq(nil, stored_cache.get(dir, { 'claude' }))
+    vim.fn.delete(path)
+    vim.fn.delete(dir, 'd')
+  end)
+
   it('shows the last stored list at once on a second open, then replaces it in the background', function()
     local first = launch()
 

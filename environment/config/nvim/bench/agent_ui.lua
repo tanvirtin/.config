@@ -265,6 +265,19 @@ time('BlockBuilder.build (cached)', 20, function()
 end)
 spent = {}
 
+local function measure_idle()
+  local clock = require('ui.clock')
+  vim.wait(350)
+  local beats = clock.beats()
+  local start, cpu = now(), os.clock()
+  vim.wait(1000)
+  local elapsed = now() - start
+  local percent = (os.clock() - cpu) * 100000 / elapsed
+  log('idle transcript: %.3f%% process CPU, %d clock beats in %.0f ms', percent, clock.beats() - beats, elapsed)
+  metrics.idle_subscription = clock.has(view.beat_key) and 1 or 0
+end
+
+measure_idle()
 session:emit(events.prompt('stream test'))
 session.state = 'running'
 
@@ -325,11 +338,15 @@ local function stream(label, kind, chunks)
   local growth = early > 0 and late / early or 0
 
   log('  early %.2f ms, late %.2f ms, growth %.1fx', early, late, growth)
+  local tail = quality.get_percentile(costs, 0.99)
+  log('  redraw p95 %.3f ms, p99 %.3f ms', quality.get_percentile(costs, 0.95), tail)
 
   if kind == 'agent_message_chunk' then
     metrics.reply_late, metrics.reply_growth = late, growth
+    metrics.reply_p99 = tail
   else
     metrics.thought_growth = growth
+    metrics.thought_p99 = tail
   end
 
   report()
@@ -474,6 +491,29 @@ local function frames()
 end
 
 frames()
+
+local function measure_allocations()
+  local count, updates, renders = 32, 0, 0
+  collectgarbage('collect')
+  collectgarbage('stop')
+  local ok, err = pcall(function()
+    for i = 1, count do
+      local before = collectgarbage('count')
+      update({ sessionUpdate = 'agent_message_chunk', content = text(' sample ' .. i) })
+      local updated = collectgarbage('count')
+      view:render()
+      vim.cmd('redraw')
+      updates = updates + updated - before
+      renders = renders + collectgarbage('count') - updated
+    end
+  end)
+  collectgarbage('restart')
+  assert(ok, err)
+  metrics.chunk_heap = (updates + renders) / count
+  log('Lua heap per chunk with GC paused: update %.2f KiB, redraw %.2f KiB', updates / count, renders / count)
+end
+
+measure_allocations()
 view:dispose()
 
 local function ttft()
@@ -522,9 +562,7 @@ end
 local function relay_tools(name, calls)
   local address = vim.fn.serverstart()
 
-  address = vim.v.servername ~= '' and vim.v.servername or address
-
-  local buffer = ''
+  local response = ''
   local proc = vim.system({
     vim.v.progpath,
     '--headless',
@@ -536,27 +574,17 @@ local function relay_tools(name, calls)
   }, {
     stdin = true,
     stdout = function(_, data)
-      if data then buffer = buffer .. data end
+      if data then response = response .. data end
     end,
   })
 
-  local function count()
-    local n = 0
-
-    for _ in buffer:gmatch('\n') do
-      n = n + 1
-    end
-
-    return n
-  end
-
   local function send(id, method, params, timeout)
-    local before = count()
+    response = ''
 
     proc:write(jsonrpc.encode({ jsonrpc = '2.0', id = id, method = method, params = params }) .. '\n')
 
     return vim.wait(timeout, function()
-      return count() > before
+      return response:sub(-1) == '\n'
     end, 1)
   end
 
@@ -570,7 +598,11 @@ local function relay_tools(name, calls)
 
       samples[call] = now() - started
 
-      if not ok then break end
+      local reply = ok and jsonrpc.decode(response)
+      if not reply or reply.id ~= call or not reply.result or reply.result.isError then
+        ready = false
+        break
+      end
     end
   end
 
@@ -582,11 +614,19 @@ local function relay_tools(name, calls)
 
   if not waited or not done then proc:kill(9) end
 
+  vim.fn.serverstop(address)
   return samples, ready
 end
 
 local function tools_bench()
   local tools = require('nvim_mcp.tools')
+  local settled = false
+  vim.schedule(function()
+    settled = true
+  end)
+  assert(vim.wait(1000, function()
+    return settled
+  end, 1))
   local name = 'editor_state'
   local calls = 200
   local samples = {}
@@ -601,7 +641,12 @@ local function tools_bench()
   local in_process = quality.get_median(samples)
 
   log('editor tool round-trip (%s, %d calls)', name, calls)
-  log('  in-process median %.3f ms, p95 %.3f ms', in_process, quality.get_percentile(samples, 0.95))
+  log(
+    '  in-process median %.3f ms, p95 %.3f ms, p99 %.3f ms',
+    in_process,
+    quality.get_percentile(samples, 0.95),
+    quality.get_percentile(samples, 0.99)
+  )
 
   metrics.tool_call = in_process
 
@@ -613,7 +658,7 @@ local function tools_bench()
       '  relay median %.3f ms, p95 %.3f ms, overhead %.3f ms',
       quality.get_median(relay),
       quality.get_percentile(relay, 0.95),
-      quality.get_median(relay) - in_process
+      metrics.relay_overhead
     )
   else
     log('  relay unavailable, in-process sample only')

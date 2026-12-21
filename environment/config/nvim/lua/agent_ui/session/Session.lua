@@ -150,7 +150,20 @@ function Session:emit(event)
   if self.log:append(event) then self:notify(self.log:last()) end
 end
 
+function Session:loading()
+  return self.state == Session.STATE.loading or self.state == Session.STATE.reloading
+end
+
 function Session:_on_event(event)
+  if self.state == Session.STATE.closed then return end
+  if
+    self._cancel_timed_out
+    and not self:loading()
+    and not event.parent
+    and (event.kind == K.message or event.kind == K.thought)
+  then
+    return
+  end
   if Session.is_state_event(event) then
     if event.kind == K.subagent then
       self.subagents:apply(event)
@@ -199,9 +212,11 @@ end
 function Session:_on_close(reason)
   local running = self:running()
 
-  if self.state == Session.STATE.lost then return end
+  if self.state == Session.STATE.lost or self.state == Session.STATE.closed then return end
 
-  if self.on_lost and self.state ~= Session.STATE.closed then
+  if self.log:replaying() then self.log:end_replay(false) end
+
+  if self.on_lost then
     self:transition(Session.STATE.lost)
     self.permissions:cancel_all()
     self.elicitations:cancel_all()
@@ -224,6 +239,7 @@ function Session:prompt(text, context, opts)
   if self._cancelling then return nil, PromptQueue.BUSY end
   if self.admit and not self.admit(self) then return nil, PromptQueue.BUSY end
 
+  self._cancel_timed_out = nil
   self.watch:prompted(opts)
 
   self:transition(Session.STATE.running)
@@ -262,6 +278,7 @@ function Session:prompt(text, context, opts)
     if self:running() then self:transition(Session.STATE.idle) end
 
     if cancelling then
+      self._cancel_timed_out = err ~= nil
       self:_resume_cancelled()
 
       return {
@@ -366,10 +383,6 @@ function Session:transition(state)
   return self
 end
 
-function Session:loading()
-  return self.state == Session.STATE.loading or self.state == Session.STATE.reloading
-end
-
 function Session:idle()
   return self.state == Session.STATE.idle and not self._cancelling
 end
@@ -382,6 +395,7 @@ function Session:reattach(connection)
   if self.state ~= Session.STATE.lost then return nil, 'this session is not lost' end
 
   self.connection = connection
+  self._cancel_timed_out = nil
 
   self:transition(Session.STATE.idle)
   self:attach()
@@ -390,12 +404,24 @@ function Session:reattach(connection)
   return self
 end
 
+Session.RETURNED = dataclass.enum({ 'interrupted', 'failed' })
+
+function Session:_return_queued(reason)
+  local returned = self.prompts:take_all()
+
+  if #returned > 0 then self:notify({ kind = events.NOTICE.returned, texts = returned, reason = reason }) end
+
+  return returned
+end
+
 function Session:close_lost(note)
   if self.state == Session.STATE.closed then return end
 
+  if self.log:replaying() then self.log:end_replay(false) end
   self:transition(Session.STATE.closed)
   self.elicitations:cancel_all()
 
+  self:_return_queued(Session.RETURNED.failed)
   if note then self:emit(events.error(note)) end
 
   return self
@@ -472,7 +498,13 @@ function Session:steer(text, context)
 end
 
 function Session:steering()
-  return steering.of(self)
+  local current = self._steering
+
+  if current and current.connection == self.connection then return current end
+  if current then current:settle() end
+
+  self._steering = steering.create(self)
+  return self._steering
 end
 
 function Session:queued()
@@ -527,7 +559,7 @@ function Session:end_replay(ok)
   if self.state == Session.STATE.reloading then self:transition(Session.STATE.idle) end
 
   if notice then self:notify({ kind = notice }) end
-  if self.prompts:size() > 0 then self.prompts:drain() end
+  if ok and self.prompts:size() > 0 then self.prompts:drain() end
 
   return notice ~= nil
 end
@@ -562,16 +594,6 @@ end
 
 function Session:cycle_mode()
   return self.config:cycle_mode()
-end
-
-Session.RETURNED = dataclass.enum({ 'interrupted', 'failed' })
-
-function Session:_return_queued(reason)
-  local returned = self.prompts:take_all()
-
-  if #returned > 0 then self:notify({ kind = events.NOTICE.returned, texts = returned, reason = reason }) end
-
-  return returned
 end
 
 function Session:send_now(slot)
