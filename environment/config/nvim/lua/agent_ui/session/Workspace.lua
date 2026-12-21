@@ -91,6 +91,12 @@ function Workspace:connection(agent, key)
     return nil, err
   end
 
+  if self._connections[slot] ~= future then
+    connection:close()
+    future:set_exception('connection closed')
+    return nil, 'connection closed'
+  end
+
   future:set_result(connection)
 
   return connection
@@ -403,12 +409,7 @@ end
 function Workspace:delete(agent, id)
   local live = self:find(id, agent.name)
 
-  if live then
-    live:shutdown()
-    self.sessions[live.key] = nil
-    self._restarts[live.key] = nil
-    self._generations[live.key] = nil
-  end
+  if live then self:forget(live.key) end
 
   local connection, err = self:connection(agent)
 

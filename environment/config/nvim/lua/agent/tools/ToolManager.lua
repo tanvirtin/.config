@@ -26,12 +26,22 @@ local TIMED_OUT = {}
 ---@field tools_succeeded_this_round table<string, boolean>
 local ToolManager = Object:extend()
 
-function ToolManager:constructor(options)
-  local tools = {}
+function ToolManager.build_index(list)
+  local by_name = {}
+  local ordered = {}
 
-  for _, tool in ipairs(options.tools or {}) do
-    tools[tool.name] = tool
+  for _, tool in ipairs(list or {}) do
+    assert(type(tool) == 'table' and type(tool.name) == 'string' and tool.name ~= '', 'Every tool must have a name')
+    assert(by_name[tool.name] == nil, string.format('Duplicate tool name: \'%s\'', tool.name))
+    by_name[tool.name] = tool
+    ordered[#ordered + 1] = tool
   end
+
+  return by_name, ordered
+end
+
+function ToolManager:constructor(options)
+  local tools = ToolManager.build_index(options.tools)
 
   return {
     tools = tools,

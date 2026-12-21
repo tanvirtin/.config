@@ -139,4 +139,24 @@ describe('agent_ui.picker.rows:', function()
     assert.is_nil(header(picker, 'This week'))
     assert.is_nil(header(picker, 'Older'))
   end)
+
+  it('keeps stored sessions from other agents visible when a live session shares the same id', function()
+    local live = hub.load({ dir = '/w', agent = 'opencode', id = 'today-new' }):wait()
+    assert.is_truthy(live)
+
+    local picker = open()
+
+    eq({ 'today newest', 'today older', 'week one', 'old one', 'old two' }, titles(picker))
+  end)
+
+  it('hides only the matching live session in the same directory and agent', function()
+    local live = hub.load({ dir = '/w', agent = 'claude', id = 'today-new' }):wait()
+    local other_dir = hub.load({ dir = '/other', agent = 'claude', id = 'today-old' }):wait()
+    assert.is_truthy(live)
+    assert.is_truthy(other_dir)
+
+    local picker = open()
+
+    eq({ 'today older', 'week one', 'old one', 'old two' }, titles(picker))
+  end)
 end)

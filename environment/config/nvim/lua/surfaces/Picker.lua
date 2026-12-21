@@ -26,6 +26,8 @@ function Picker:constructor(opts)
   instance._opts = opts
   instance._items = {}
   instance._cancel = nil
+  instance._delay = nil
+  instance._collect_id = 0
   instance._origin = nil
 
   return instance
@@ -78,8 +80,19 @@ function Picker:_show(items, live)
   end
 end
 
+function Picker:_is_current_collect(collect_id)
+  return self._collect_id == collect_id and self.state ~= 'closed'
+end
+
 function Picker:_collect(query)
-  if self._cancel then self._cancel() end
+  self._collect_id = self._collect_id + 1
+  local collect_id = self._collect_id
+
+  if self._cancel then
+    local cancel = self._cancel
+    self._cancel = nil
+    pcall(cancel)
+  end
 
   local items, scheduled = {}, false
   local source = sources.get(self._opts.source)
@@ -88,6 +101,8 @@ function Picker:_collect(query)
 
   self:set_state('loading')
   self._cancel = source.collect(source.live and query or '', self._opts.source_opts or {}, function(batch)
+    if not self:_is_current_collect(collect_id) then return end
+
     list.extend(items, batch)
 
     if scheduled then return end
@@ -95,9 +110,14 @@ function Picker:_collect(query)
     scheduled = true
     Timer.defer(30, function()
       scheduled = false
+      if not self:_is_current_collect(collect_id) then return end
+
       self:_show(items, source.live)
     end)
   end, function(err)
+    if not self:_is_current_collect(collect_id) then return end
+
+    self._cancel = nil
     self:_show(items, source.live)
     if self.state == 'loading' then self:set_state('ready') end
     if err then console.notify_now(self.title .. ': ' .. err, 'warn') end
@@ -142,6 +162,8 @@ function Picker:open()
   local source = self._opts.source and sources.get(self._opts.source)
   local live = source and source.live
   local delay = Timer()
+
+  self._delay = delay
 
   self._origin = Window.get_current().win_id
   self._search = SearchComponent({
@@ -266,7 +288,14 @@ function Picker:chosen()
 end
 
 function Picker:close()
-  if self._cancel then self._cancel() end
+  self._collect_id = self._collect_id + 1
+  if self._delay then self._delay:close() end
+  self._delay = nil
+  if self._cancel then
+    local cancel = self._cancel
+    self._cancel = nil
+    pcall(cancel)
+  end
 
   Surface.close(self)
 end

@@ -365,14 +365,18 @@ function rows:_session_rows()
   local open = {}
 
   for _, session in ipairs(client.sessions()) do
-    if session.state ~= 'closed' then open[session.id] = true end
+    if session.state ~= 'closed' then
+      open[session_types.get_identity(session.agent, session.id, session.dir)] = true
+    end
   end
 
   local now = os.time()
   local stored = {}
 
   for _, entry in ipairs(self._stored) do
-    if not open[entry.id] then stored[#stored + 1] = { entry = entry, section = recent_section(entry, now) } end
+    if not open[session_types.get_identity(entry.agent, entry.id, self._dir)] then
+      stored[#stored + 1] = { entry = entry, section = recent_section(entry, now) }
+    end
   end
 
   table.sort(stored, function(a, b)

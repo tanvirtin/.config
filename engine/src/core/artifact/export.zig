@@ -49,7 +49,6 @@ pub const Error = error{
 };
 
 const manifest_name = ".tin-skills";
-const manifest_tmp = ".tin-skills.tmp";
 const lock_name = ".tin-skills.lock";
 const manifest_header = "tin-skills 2";
 
@@ -476,21 +475,33 @@ fn writeManifest(allocator: std.mem.Allocator, base_dir: []const u8, entries: []
     try w.print("{s}\n", .{manifest_header});
     for (entries) |e| try w.print("{s}\t{s}\n", .{ e.slug, e.hash });
 
-    const tmp = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ base_dir, manifest_tmp });
     const dest = try manifestPath(allocator, base_dir);
-    errdefer std.Io.Dir.deleteFileAbsolute(runtime.io(), tmp) catch {};
-    try fs.writeFile(tmp, buf.written());
-    try std.Io.Dir.renameAbsolute(tmp, dest, runtime.io());
+    try writeAtomic(allocator, dest, buf.written());
 }
 
 fn writeAtomic(allocator: std.mem.Allocator, path: []const u8, content: []const u8) !void {
     try fs.ensureParentDirExists(path);
-    const tmp = try std.fmt.allocPrint(allocator, "{s}.tin-tmp", .{path});
-    errdefer std.Io.Dir.deleteFileAbsolute(runtime.io(), tmp) catch {};
-    const file = try std.Io.Dir.createFileAbsolute(runtime.io(), tmp, .{ .truncate = true });
-    try file.writeStreamingAll(runtime.io(), content);
-    file.close(runtime.io());
-    try std.Io.Dir.renameAbsolute(tmp, path, runtime.io());
+    const io = runtime.io();
+
+    var attempt: usize = 0;
+    while (attempt < 16) : (attempt += 1) {
+        var rand: [8]u8 = undefined;
+        io.random(&rand);
+        const suffix = std.fmt.bytesToHex(rand, .lower);
+        const tmp = try std.fmt.allocPrint(allocator, "{s}.tin-tmp.{s}", .{ path, suffix });
+        const file = std.Io.Dir.createFileAbsolute(io, tmp, .{ .exclusive = true }) catch |e| switch (e) {
+            error.PathAlreadyExists => continue,
+            else => return e,
+        };
+        errdefer std.Io.Dir.deleteFileAbsolute(io, tmp) catch {};
+        {
+            defer file.close(io);
+            try file.writeStreamingAll(io, content);
+        }
+        try std.Io.Dir.renameAbsolute(tmp, path, io);
+        return;
+    }
+    return error.PathAlreadyExists;
 }
 
 fn deleteStaleFile(path: []const u8) !void {
@@ -826,4 +837,36 @@ test "frontmatter remains valid for descriptions with quotes colons and newlines
     const skill = Skill{ .id = "weird", .description = "has: \"quotes\"\nand a newline", .system = "s" };
     const md = try renderSkillMd(a, skill);
     try testing.expect(std.mem.indexOf(u8, md, "description: \"has: \\\"quotes\\\"\\nand a newline\"") != null);
+}
+
+test "apply ignores pre-existing predictable temp symlinks without truncating their targets" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var t = try tmpBase();
+    defer testing.allocator.free(t.dir);
+    defer t.tmp.cleanup();
+
+    const initial = [_]Skill{.{ .id = "alpha", .description = "a", .system = "v1" }};
+    try apply(a, try prepare(a, t.dir, &initial, &.{}));
+
+    const victim_skill = try std.fs.path.join(a, &.{ t.dir, "victim-skill.txt" });
+    const victim_manifest = try std.fs.path.join(a, &.{ t.dir, "victim-manifest.txt" });
+    try fs.writeFile(victim_skill, "keep-skill");
+    try fs.writeFile(victim_manifest, "keep-manifest");
+
+    const skill_dir = try std.fs.path.join(a, &.{ t.dir, "alpha" });
+    try std.Io.Dir.cwd().symLink(runtime.io(), victim_skill, try std.fs.path.join(a, &.{ skill_dir, "SKILL.md.tin-tmp" }), .{});
+    try std.Io.Dir.cwd().symLink(runtime.io(), victim_manifest, try std.fs.path.join(a, &.{ t.dir, ".tin-skills.tmp" }), .{});
+
+    const updated = [_]Skill{.{ .id = "alpha", .description = "a", .system = "v2" }};
+    const prepared = try prepare(a, t.dir, &updated, &.{});
+    try testing.expectEqual(Action.update, actionFor(prepared, "alpha").?.action);
+    try apply(a, prepared);
+
+    try testing.expectEqualStrings("keep-skill", try fs.readFileAlloc(a, victim_skill));
+    try testing.expectEqualStrings("keep-manifest", try fs.readFileAlloc(a, victim_manifest));
+    const rendered = try fs.readFileAlloc(a, try std.fs.path.join(a, &.{ skill_dir, "SKILL.md" }));
+    try testing.expect(std.mem.indexOf(u8, rendered, "v2") != null);
 }

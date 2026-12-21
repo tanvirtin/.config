@@ -34,6 +34,23 @@ function Transport:_read_header_lines(path)
   return str.split(text or '', '\n', { plain = true })
 end
 
+function Transport:_write_temp_file(path, lines)
+  local fd, open_err = io.open(path, 'wb')
+
+  if not fd then error('failed to open temporary file: ' .. tostring(open_err), 0) end
+
+  for _, line in ipairs(lines) do
+    local wrote, write_err = fd:write(line, '\n')
+    if not wrote then
+      fd:close()
+      error('failed to write temporary file: ' .. tostring(write_err), 0)
+    end
+  end
+
+  local closed, close_err = fd:close()
+  if not closed then error('failed to close temporary file: ' .. tostring(close_err), 0) end
+end
+
 function Transport:build_config(request, body_path, headers_path)
   local lines = {
     'url = ' .. self:_quote_config_value(request.url),
@@ -174,22 +191,6 @@ function Transport:stream(request, on_line)
   local stderr, raw, buffer, code = {}, {}, '', nil
   local done_marker = false
 
-  local function write(path, lines)
-    local fd = io.open(path, 'wb')
-
-    if not fd then return end
-
-    for _, line in ipairs(lines) do
-      fd:write(line)
-      fd:write('\n')
-    end
-
-    fd:close()
-  end
-
-  if request.body ~= nil then write(body_path, { request.body }) end
-  write(config_path, { self:build_config(request, body_path, headers_path) })
-
   local function consume_line(line)
     if done_marker then return end
     if line:match('^data:%s*%[DONE%]%s*$') then
@@ -215,11 +216,13 @@ function Transport:stream(request, on_line)
   end
 
   local ok, err = pcall(function()
+    if request.body ~= nil then self:_write_temp_file(body_path, { request.body }) end
+    self:_write_temp_file(config_path, { self:build_config(request, body_path, headers_path) })
     code = self:_run_curl(config_path, consume, stderr)
     consume_line(buffer:gsub('\r$', ''))
   end)
 
-  local response_headers = self:_read_header_lines(headers_path)
+  local response_headers = ok and self:_read_header_lines(headers_path) or nil
 
   os.remove(body_path)
   os.remove(headers_path)

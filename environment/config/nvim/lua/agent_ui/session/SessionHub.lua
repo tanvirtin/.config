@@ -9,6 +9,7 @@ local object = lazy('core.utils.object')
 local mail = require('agent_ui.types.mail')
 local Session = lazy('agent_ui.session.Session')
 local permissions = lazy('agent_ui.permissions')
+local session_types = lazy('agent_ui.types.session')
 local Workspace = lazy('agent_ui.session.Workspace')
 local Admission = lazy('agent_ui.session.Admission')
 local session_store = require('agent_ui.session.store')
@@ -280,7 +281,7 @@ function SessionHub:load(opts)
     end)
   end
 
-  local key = workspace.dir .. '\0' .. a.name .. '\0' .. opts.id
+  local key = session_types.get_identity(a, opts.id, workspace.dir)
   local pending = self._loads[key]
   if pending and not pending.done then return pending end
 
@@ -321,6 +322,27 @@ function SessionHub:list(dir, agent_name)
   end)
 end
 
+function SessionHub:_find_descendants(key, found)
+  found = found or {}
+
+  for _, child in ipairs(self.store.list()) do
+    if child.parent == key then
+      self:_find_descendants(child.key, found)
+      found[#found + 1] = child
+    end
+  end
+
+  return found
+end
+
+function SessionHub:_close_session(session)
+  session:close()
+  self.store.remove(session.key)
+  self._fleets[session.key] = nil
+
+  if self.workspaces[session.dir] then self.workspaces[session.dir]:forget(session.key) end
+end
+
 function SessionHub:delete(opts)
   return async.run(function()
     local workspace = self:workspace(opts.dir)
@@ -329,9 +351,19 @@ function SessionHub:delete(opts)
     if err then return nil, err end
 
     local live = workspace:find(opts.id, a.name)
+
+    if live then
+      for _, descendant in ipairs(self:_find_descendants(live.key)) do
+        self:_close_session(descendant)
+      end
+    end
+
     local _, delete_err = workspace:delete(a, opts.id)
 
-    if live then self.store.remove(live.key) end
+    if live then
+      self.store.remove(live.key)
+      self._fleets[live.key] = nil
+    end
 
     if delete_err then return nil, delete_err end
 
@@ -363,27 +395,6 @@ end
 
 function SessionHub:sessions(dir)
   return self.store.list(dir)
-end
-
-function SessionHub:_find_descendants(key, found)
-  found = found or {}
-
-  for _, child in ipairs(self.store.list()) do
-    if child.parent == key then
-      self:_find_descendants(child.key, found)
-      found[#found + 1] = child
-    end
-  end
-
-  return found
-end
-
-function SessionHub:_close_session(session)
-  session:close()
-  self.store.remove(session.key)
-  self._fleets[session.key] = nil
-
-  if self.workspaces[session.dir] then self.workspaces[session.dir]:forget(session.key) end
 end
 
 function SessionHub:close(key)

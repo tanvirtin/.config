@@ -154,4 +154,22 @@ describe('sources:', function()
     eq({ { label = 'early' } }, items)
     assert.is_truthy(err:find('timed out', 1, true))
   end)
+
+  it('keeps partial results when cancelling a timed-out source throws', function()
+    sources.register({
+      name = 'throwing_cancel_spec',
+      collect = function(_, _, emit)
+        emit({ { label = 'early' } })
+        return function()
+          error('cancel failed', 0)
+        end
+      end,
+    })
+
+    local items, err = sources.collect('throwing_cancel_spec', '', {}, 10)
+
+    eq({ { label = 'early' } }, items)
+    assert.is_truthy(err:find('timed out', 1, true))
+    assert.is_truthy(err:find('cancel failed', 1, true))
+  end)
 end)

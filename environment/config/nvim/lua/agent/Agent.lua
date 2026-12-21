@@ -8,6 +8,7 @@ local Scheduler = require('agent.Scheduler')
 local default_env = require('agent.schema.env')
 local errors = require('agent.errors')
 local pause = require('agent.run.pause')
+local ToolManager = require('agent.tools.ToolManager')
 
 ---@class agent.Agent : core.Object
 ---@field model agent.models.Model
@@ -28,10 +29,11 @@ local Agent = Object:extend()
 
 function Agent:constructor(options)
   local max_retries = options.max_retries or {}
+  local _, tools = ToolManager.build_index(options.tools)
 
   return {
     model = options.model,
-    tools = options.tools or {},
+    tools = tools,
     output = options.output or outputs.build_text(),
     output_validators = options.output_validators or {},
     instructions = options.instructions,
@@ -48,9 +50,10 @@ function Agent:constructor(options)
 end
 
 function Agent:collect_declarations()
+  local _, tools = ToolManager.build_index(self.tools)
   local out = {}
 
-  for _, tool in ipairs(self.tools) do
+  for _, tool in ipairs(tools) do
     if tool.declaration ~= nil then out[#out + 1] = tool.declaration end
   end
 
@@ -66,10 +69,11 @@ function Agent:run(prompt, options)
 end
 
 function Agent:_collect_tool_names()
+  local by_name = ToolManager.build_index(self.tools)
   local names = {}
 
-  for _, tool in ipairs(self.tools) do
-    names[tool.name] = true
+  for name in pairs(by_name) do
+    names[name] = true
   end
 
   return names

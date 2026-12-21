@@ -66,8 +66,12 @@ function sources.collect(name, query, opts, timeout_ms)
   end, 10)
 
   if not finished then
-    if cancel then cancel() end
-    failure = 'timed out; showing what arrived'
+    if cancel then
+      local ok, err = pcall(cancel)
+      failure = ok and 'timed out; showing what arrived' or ('timed out; cancel failed: ' .. tostring(err))
+    else
+      failure = 'timed out; showing what arrived'
+    end
   end
 
   return items, failure

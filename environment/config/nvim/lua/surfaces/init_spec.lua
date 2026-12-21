@@ -191,6 +191,40 @@ describe('surfaces:', function()
 
       eq(2, #picker._items)
     end)
+
+    it('ignores deferred paints and late callbacks from a superseded query', function()
+      local sources = require('sources')
+      local old_emit, old_done
+
+      sources.register({
+        name = 'stale_probe_spec',
+        live = true,
+        collect = function(q, _, emit, done)
+          if q == 'old' then
+            old_emit, old_done = emit, done
+            emit({ { label = 'old' } })
+          else
+            done()
+          end
+
+          return function() end
+        end,
+      })
+
+      local picker = surfaces.pick({ title = 'Probe', source = 'stale_probe_spec' })
+
+      picker:_collect('old')
+      picker:_collect('new')
+      eq({}, picker._items)
+
+      vim.wait(75)
+      eq({}, picker._items)
+
+      old_emit({ { label = 'too late' } })
+      old_done()
+      vim.wait(75)
+      eq({}, picker._items)
+    end)
   end)
 
   describe('footer', function()

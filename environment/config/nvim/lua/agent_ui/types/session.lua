@@ -22,6 +22,14 @@ session.Stored = dataclass.define('StoredSession', {
 
 session.TITLE_LONG = 60
 
+function session.get_identity(agent, id, dir)
+  local agent_name = type(agent) == 'table' and agent.name or agent
+
+  if dir ~= nil then return tostring(dir) .. '\0' .. tostring(agent_name or '') .. '\0' .. tostring(id or '') end
+
+  return tostring(agent_name or '') .. '\0' .. tostring(id or '')
+end
+
 function session.label(value)
   if type(value) ~= 'table' then return 'untitled' end
 

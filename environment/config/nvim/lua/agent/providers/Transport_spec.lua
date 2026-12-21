@@ -106,4 +106,26 @@ describe('providers.Transport:', function()
     eq(nil, transport:parse_data('data: '))
     eq(nil, transport:parse_data(': keepalive'))
   end)
+
+  it('fails explicitly and skips curl when writing a temporary file fails', function()
+    local spawned = false
+    local failing_transport = Transport({
+      process = {
+        system = function()
+          spawned = true
+        end,
+      },
+    })
+    local original_open = io.open
+    io.open = function()
+      return nil, 'permission denied'
+    end
+
+    local ok, err = pcall(failing_transport.stream, failing_transport, { url = 'https://example.com', body = '{}' })
+    io.open = original_open
+
+    eq(false, ok)
+    eq(false, spawned)
+    assert.is_truthy(tostring(err):find('failed to open temporary file: permission denied', 1, true))
+  end)
 end)

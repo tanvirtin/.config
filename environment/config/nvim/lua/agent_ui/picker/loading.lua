@@ -50,7 +50,7 @@ end
 function loading:_begin_loading(entry)
   if self._loading then return false end
 
-  self._loading = { id = entry.id, title = entry.title or 'untitled', started = Timer.now() }
+  self._loading = { id = entry.id, agent = entry.agent, title = entry.title or 'untitled', started = Timer.now() }
   self._drawn, self._detail_drawn = nil, nil
   self:_draw_loading_title()
 

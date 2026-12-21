@@ -9,6 +9,7 @@ local Surface = lazy('surfaces.Surface')
 local Window = lazy('core.editor.Window')
 local display = lazy('agent_ui.ui.display')
 local format = require('agent_ui.picker.format')
+local session_types = lazy('agent_ui.types.session')
 local SessionPickerBody = require('agent_ui.picker.Body')
 local stored_cache = require('agent_ui.picker.stored_cache')
 
@@ -19,7 +20,7 @@ local function row_id(row)
   if not row then return nil end
   if row.subagent then return 'a:' .. row.session.key .. ':' .. row.subagent.id end
   if row.session then return 's:' .. row.session.key end
-  if row.stored then return 'r:' .. row.stored.agent .. ':' .. row.stored.id end
+  if row.stored then return 'r:' .. session_types.get_identity(row.stored.agent, row.stored.id) end
 
   return 'x:' .. tostring(row.action) .. ':' .. tostring(row.agent)
 end

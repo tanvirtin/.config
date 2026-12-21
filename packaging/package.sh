@@ -29,8 +29,8 @@ OUTPUT_DIR=$3
 REVISION=$4
 
 case "$ARTIFACT" in
-    tin-darwin-aarch64|tin-darwin-x86_64|tin-linux-aarch64|tin-linux-x86_64) ;;
-    *) die "artifact name must be tin-{darwin|linux}-{aarch64|x86_64}: $ARTIFACT" ;;
+tin-darwin-aarch64 | tin-darwin-x86_64 | tin-linux-aarch64 | tin-linux-x86_64) ;;
+*) die "artifact name must be tin-{darwin|linux}-{aarch64|x86_64}: $ARTIFACT" ;;
 esac
 
 printf '%s' "$REVISION" | grep -Eq '^[0-9a-f]{40}$' ||
@@ -57,7 +57,8 @@ DEFAULT_SOURCE=$(CDPATH= cd "$SCRIPT_DIR/.." && pwd)
 SOURCE_ROOT=${TIN_PACKAGE_SOURCE_ROOT:-$DEFAULT_SOURCE}
 SOURCE_ROOT=$(CDPATH= cd "$SOURCE_ROOT" && pwd)
 
-[ -d "$SOURCE_ROOT/.git" ] || die "source checkout is not a git work tree: $SOURCE_ROOT"
+[ "$(git -C "$SOURCE_ROOT" rev-parse --is-inside-work-tree 2>/dev/null || true)" = "true" ] ||
+    die "source checkout is not a git work tree: $SOURCE_ROOT"
 
 HEAD_REV=$(git -C "$SOURCE_ROOT" rev-parse --verify HEAD 2>/dev/null || true)
 if [ -n "$HEAD_REV" ]; then
@@ -75,7 +76,7 @@ trap 'rm -rf "$WORK"' EXIT INT TERM
 
 FILES="$WORK/tracked-files"
 git -C "$SOURCE_ROOT" -c core.quotePath=false ls-files -- \
-    engine/src/schemas environment tinrc.yml > "$FILES"
+    engine/src/schemas environment tinrc.yml >"$FILES"
 [ -s "$FILES" ] || die "no git-tracked runtime files under engine/src/schemas, environment, tinrc.yml"
 
 if git -C "$SOURCE_ROOT" ls-files -s -- engine/src/schemas environment tinrc.yml | grep -q '^120000 '; then
@@ -90,11 +91,11 @@ ROOT="$WORK/$ARTIFACT"
 mkdir -p "$ROOT/bin"
 cp "$BINARY" "$ROOT/bin/tin"
 chmod 755 "$ROOT/bin/tin"
-printf '%s\n' "$REVISION" > "$ROOT/.tin-revision"
+printf '%s\n' "$REVISION" >"$ROOT/.tin-revision"
 
 if [ -n "$HEAD_REV" ]; then
     git -C "$SOURCE_ROOT" archive --format=tar "$REVISION" -- \
-        engine/src/schemas environment tinrc.yml > "$WORK/runtime.tar"
+        engine/src/schemas environment tinrc.yml >"$WORK/runtime.tar"
     tar -xf "$WORK/runtime.tar" -C "$ROOT"
 else
     while IFS= read -r rel; do
@@ -102,7 +103,7 @@ else
         dest="$ROOT/$rel"
         mkdir -p "${dest%/*}"
         cp -p "$SOURCE_ROOT/$rel" "$dest"
-    done < "$FILES"
+    done <"$FILES"
 fi
 
 [ -f "$ROOT/tinrc.yml" ] || die "tracked tinrc.yml is missing from the source checkout"
@@ -111,10 +112,10 @@ fi
 ARCHIVE="$OUTPUT_DIR/$ARTIFACT.tar.gz"
 SIDECAR="$OUTPUT_DIR/$ARTIFACT.tar.gz.sha256"
 
-( cd "$WORK" && COPYFILE_DISABLE=1 tar -czf "$ARCHIVE" "$ARTIFACT" )
+(cd "$WORK" && COPYFILE_DISABLE=1 tar -czf "$ARCHIVE" "$ARTIFACT")
 
 DIGEST=$($SHA_CMD "$ARCHIVE" | awk '{print $1}')
-printf '%s  %s\n' "$DIGEST" "$ARTIFACT.tar.gz" > "$SIDECAR"
+printf '%s  %s\n' "$DIGEST" "$ARTIFACT.tar.gz" >"$SIDECAR"
 
 echo "[package] revision $REVISION"
 echo "[package] wrote $ARCHIVE"

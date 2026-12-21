@@ -55,6 +55,20 @@ describe('ToolManager:', function()
     eq('approval', approved:get_required_resolution_kind())
   end)
 
+  it('rejects duplicate tool names in both Agent and ToolManager', function()
+    local Agent = require('agent.Agent')
+    local first = Tool({ name = 'dup', declaration = { name = 'dup', parameters = {} }, run = function() end })
+    local second = Tool({ name = 'dup', declaration = { name = 'dup', parameters = {} }, run = function() end })
+
+    assert.has_error(function()
+      build_manager({ first, second })
+    end, 'Duplicate tool name: \'dup\'')
+
+    assert.has_error(function()
+      Agent({ tools = { first, second } })
+    end, 'Duplicate tool name: \'dup\'')
+  end)
+
   it('refuses to execute when a tool check changes approved arguments', function()
     local executed = false
     local tools, scheduler = build_manager({

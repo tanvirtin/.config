@@ -8,7 +8,6 @@ return {
   ['lua/agent/providers/Transport.lua:consume_line'] = 1,
   ['lua/agent/providers/Transport.lua:drain'] = 1,
   ['lua/agent/providers/Transport.lua:queue_drain'] = 1,
-  ['lua/agent/providers/Transport.lua:write'] = 1,
   ['lua/agent/run/ToolRound.lua:abort'] = 1,
   ['lua/agent/run/deadline.lua:restore'] = 1,
   ['lua/agent/schema/types.lua:is_allowed'] = 1,

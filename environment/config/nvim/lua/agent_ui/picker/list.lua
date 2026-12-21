@@ -9,6 +9,7 @@ local glyph = lazy('ui.design.glyph')
 local indicators = lazy('ui.pixel.indicators')
 local theme = lazy('agent_ui.transcript.theme')
 local format = require('agent_ui.picker.format')
+local session_types = lazy('agent_ui.types.session')
 
 local SECTION = format.SECTION
 local shorten = format.shorten
@@ -119,7 +120,10 @@ function list:_draw_list()
 
     section = row.section or section
 
-    local loading = self._loading and row.stored and row.stored.id == self._loading.id
+    local loading = self._loading
+      and row.stored
+      and session_types.get_identity(row.stored.agent, row.stored.id)
+        == session_types.get_identity(self._loading.agent, self._loading.id)
     local cells = columned and row.columns and column_cells(row.columns)
     local meta = cells and cells.text
       or shorten(loading and 'loading' or row.meta or '', math.max(8, math.floor(inner / 2)))
