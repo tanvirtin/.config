@@ -27,6 +27,7 @@ pub const Action = union(enum) {
     recipe: []const u8,
     link,
     fonts,
+    noop,
     mkdir: []const u8,
     download: struct { url: []const u8, to: []const u8 },
     clone: struct { repo: []const u8, to: []const u8 },
@@ -82,6 +83,13 @@ pub fn parse(allocator: std.mem.Allocator, content: []const u8) !Recipe {
     };
 }
 
+fn parseYamlBool(v: yaml.Value) ?bool {
+    const s = v.getString() orelse return null;
+    if (std.mem.eql(u8, s, "true") or std.mem.eql(u8, s, "yes") or std.mem.eql(u8, s, "on")) return true;
+    if (std.mem.eql(u8, s, "false") or std.mem.eql(u8, s, "no") or std.mem.eql(u8, s, "off")) return false;
+    return null;
+}
+
 fn parseAction(step_val: yaml.Value, allocator: std.mem.Allocator) !Action {
     if (step_val.getMapping("run")) |v| {
         if (v.getString()) |s| return .{ .run = try allocator.dupe(u8, s) };
@@ -92,8 +100,14 @@ fn parseAction(step_val: yaml.Value, allocator: std.mem.Allocator) !Action {
     if (step_val.getMapping("recipe")) |v| {
         if (v.getString()) |s| return .{ .recipe = try allocator.dupe(u8, s) };
     }
-    if (step_val.getMapping("link") != null) return .link;
-    if (step_val.getMapping("fonts") != null) return .fonts;
+    if (step_val.getMapping("link")) |v| {
+        const enabled = parseYamlBool(v) orelse return RecipeError.InvalidStep;
+        return if (enabled) .link else .noop;
+    }
+    if (step_val.getMapping("fonts")) |v| {
+        const enabled = parseYamlBool(v) orelse return RecipeError.InvalidStep;
+        return if (enabled) .fonts else .noop;
+    }
     if (step_val.getMapping("mkdir")) |v| {
         if (v.getString()) |s| return .{ .mkdir = try allocator.dupe(u8, s) };
     }
@@ -221,6 +235,7 @@ fn executeAction(allocator: std.mem.Allocator, action: Action, vars: []const Env
         .fonts => {
             if (apply.installFonts(allocator, paths, config) != 0) return error.FontsFailed;
         },
+        .noop => {},
         .mkdir => |dir| {
             const rendered = renderField(allocator, dir, vars);
             const resolved = paths.absolutePath(allocator, rendered) catch rendered;
@@ -328,4 +343,16 @@ test "download keeps a destination with spaces as one argument" {
 
     const copied = try fs.readFileAlloc(a, target);
     try std.testing.expectEqualStrings("payload", copied);
+}
+
+test "link: false and fonts: false parse as noop instead of executing" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const r = try parse(a, "name: flags\nsteps:\n  - link: false\n  - fonts: false\n  - link: true\n  - fonts: yes");
+    try std.testing.expectEqual(Action.noop, r.steps[0].action);
+    try std.testing.expectEqual(Action.noop, r.steps[1].action);
+    try std.testing.expectEqual(Action.link, r.steps[2].action);
+    try std.testing.expectEqual(Action.fonts, r.steps[3].action);
 }

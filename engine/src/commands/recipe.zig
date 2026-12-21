@@ -105,7 +105,7 @@ fn listRecipes(allocator: std.mem.Allocator, search: anytype) void {
             if (entry.kind != .file) continue;
             if (!std.mem.endsWith(u8, entry.name, ".yml")) continue;
 
-            const name = allocator.dupe(u8, std.mem.trimEnd(u8, entry.name, ".yml")) catch continue;
+            const name = allocator.dupe(u8, entry.name[0 .. entry.name.len - 4]) catch continue;
             if (seen.contains(name)) {
                 allocator.free(name);
                 continue;
@@ -115,15 +115,21 @@ fn listRecipes(allocator: std.mem.Allocator, search: anytype) void {
                 allocator.free(name);
                 continue;
             };
+            defer allocator.free(path);
             const content = fs.readFileAlloc(allocator, path) catch {
-                allocator.free(path);
                 allocator.free(name);
                 continue;
             };
             defer allocator.free(content);
-            const recipe = Recipe.parse(allocator, content) catch continue;
+            const recipe = Recipe.parse(allocator, content) catch {
+                allocator.free(name);
+                continue;
+            };
 
-            seen.put(name, {}) catch continue;
+            seen.put(name, {}) catch {
+                allocator.free(name);
+                continue;
+            };
             output.plain("  {s:<12} [{s}] {s}", .{ recipe.name, layer.origin, recipe.description orelse "" });
             total += 1;
         }

@@ -1,7 +1,6 @@
 const std = @import("std");
 const yaml = @import("yaml");
 
-
 pub const ServerType = enum { stdio, http };
 pub const Format = enum { json, toml };
 pub const Transport = enum { explicit, inferred };
@@ -81,7 +80,6 @@ pub const Entry = struct {
     fields: []const Field,
     needs_input: bool = false,
 };
-
 
 pub fn optString(val: yaml.Value, key: []const u8) ?[]const u8 {
     const v = val.getMapping(key) orelse return null;
@@ -197,7 +195,6 @@ pub fn parseDialect(allocator: std.mem.Allocator, val: yaml.Value) !Dialect {
 
     return dialect;
 }
-
 
 fn lookupString(fields: []const Field, path: []const u8) ?[]const u8 {
     const dot = std.mem.indexOfScalar(u8, path, '.');
@@ -383,7 +380,6 @@ pub fn buildEntry(allocator: std.mem.Allocator, server: Server, dialect: Dialect
     };
 }
 
-
 fn fieldValueToJson(allocator: std.mem.Allocator, value: FieldValue) !std.json.Value {
     switch (value) {
         .string => |s| return .{ .string = s },
@@ -423,7 +419,7 @@ pub fn mergeJson(
     if (root.object.getPtr(dialect.container)) |container| {
         switch (container.*) {
             .object => {},
-            else => container.* = .{ .object = std.json.ObjectMap.empty },
+            else => return error.InvalidExistingConfig,
         }
     } else {
         try root.object.put(allocator, dialect.container, .{ .object = std.json.ObjectMap.empty });
@@ -463,7 +459,6 @@ pub fn mergeJson(
     return out.toOwnedSlice();
 }
 
-
 fn tomlString(allocator: std.mem.Allocator, s: []const u8) ![]const u8 {
     var out: std.ArrayListUnmanaged(u8) = .empty;
     try out.append(allocator, '"');
@@ -473,6 +468,11 @@ fn tomlString(allocator: std.mem.Allocator, s: []const u8) ![]const u8 {
         '\n' => try out.appendSlice(allocator, "\\n"),
         '\r' => try out.appendSlice(allocator, "\\r"),
         '\t' => try out.appendSlice(allocator, "\\t"),
+        0x00...0x08, 0x0b, 0x0c, 0x0e...0x1f, 0x7f => {
+            var esc: [6]u8 = undefined;
+            const text = try std.fmt.bufPrint(&esc, "\\u{x:0>4}", .{c});
+            try out.appendSlice(allocator, text);
+        },
         else => try out.append(allocator, c),
     };
     try out.append(allocator, '"');
@@ -490,7 +490,7 @@ fn isBareKey(s: []const u8) bool {
 
 fn tomlBareKey(allocator: std.mem.Allocator, s: []const u8) ![]const u8 {
     if (isBareKey(s)) return allocator.dupe(u8, s);
-    return std.fmt.allocPrint(allocator, "\"{s}\"", .{s});
+    return tomlString(allocator, s);
 }
 
 fn renderTomlFields(
@@ -504,10 +504,11 @@ fn renderTomlFields(
 
     try writer.print("[{s}]\n", .{header});
     for (fields) |field| {
+        const key = try tomlBareKey(allocator, field.key);
         switch (field.value) {
-            .string => |s| try writer.print("{s} = {s}\n", .{ field.key, try tomlString(allocator, s) }),
+            .string => |s| try writer.print("{s} = {s}\n", .{ key, try tomlString(allocator, s) }),
             .strings => |items| {
-                try writer.print("{s} = [", .{field.key});
+                try writer.print("{s} = [", .{key});
                 for (items, 0..) |item, i| {
                     if (i > 0) try writer.writeAll(", ");
                     try writer.writeAll(try tomlString(allocator, item));
@@ -521,7 +522,8 @@ fn renderTomlFields(
     for (subtables.items) |subtable| {
         if (subtable.value.object.len == 0) continue;
         try writer.writeAll("\n");
-        const sub_header = try std.fmt.allocPrint(allocator, "{s}.{s}", .{ header, subtable.key });
+        const sub_key = try tomlBareKey(allocator, subtable.key);
+        const sub_header = try std.fmt.allocPrint(allocator, "{s}.{s}", .{ header, sub_key });
         try renderTomlFields(allocator, writer, sub_header, subtable.value.object);
     }
 }
@@ -532,23 +534,78 @@ fn renderTomlEntry(allocator: std.mem.Allocator, writer: *std.Io.Writer, dialect
     try renderTomlFields(allocator, writer, header, entry.fields);
 }
 
-fn stripDots(segment: []const u8) []const u8 {
-    if (segment.len >= 2 and segment[0] == '"' and segment[segment.len - 1] == '"') {
-        return segment[1 .. segment.len - 1];
+fn parseTomlHeaderInner(trimmed: []const u8) ?[]const u8 {
+    if (trimmed.len < 2 or trimmed[0] != '[') return null;
+    const is_array = trimmed.len >= 4 and trimmed[1] == '[';
+    const start: usize = if (is_array) 2 else 1;
+    var i: usize = start;
+    var in_quotes = false;
+    var escaped = false;
+    while (i < trimmed.len) : (i += 1) {
+        const c = trimmed[i];
+        if (in_quotes) {
+            if (escaped) {
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                in_quotes = false;
+            }
+            continue;
+        }
+        if (c == '"') {
+            in_quotes = true;
+        } else if (c == ']') {
+            const after = if (is_array) blk: {
+                if (i + 1 >= trimmed.len or trimmed[i + 1] != ']') return null;
+                break :blk trimmed[i + 2 ..];
+            } else trimmed[i + 1 ..];
+            const rest = std.mem.trim(u8, after, " \t");
+            if (rest.len > 0 and rest[0] != '#') return null;
+            return std.mem.trim(u8, trimmed[start..i], " \t");
+        }
     }
-    return segment;
+    return null;
 }
 
-fn isManagedTomlHeader(header: []const u8, dialect: Dialect, entries: []const Entry) bool {
-    if (header.len < 2 or header[0] != '[') return false;
-    const end = std.mem.indexOfScalar(u8, header, ']') orelse return false;
-    const inner = std.mem.trim(u8, header[1..end], " \t");
+fn nextTomlSegment(inner: []const u8, pos: *usize) ?[]const u8 {
+    while (pos.* < inner.len and (inner[pos.*] == ' ' or inner[pos.*] == '\t')) : (pos.* += 1) {}
+    if (pos.* >= inner.len) return null;
+    if (inner[pos.*] == '"') {
+        pos.* += 1;
+        const start = pos.*;
+        var escaped = false;
+        while (pos.* < inner.len) : (pos.* += 1) {
+            const c = inner[pos.*];
+            if (escaped) {
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                const seg = inner[start..pos.*];
+                pos.* += 1;
+                while (pos.* < inner.len and (inner[pos.*] == ' ' or inner[pos.*] == '\t')) : (pos.* += 1) {}
+                if (pos.* < inner.len) {
+                    if (inner[pos.*] != '.') return null;
+                    pos.* += 1;
+                }
+                return seg;
+            }
+        }
+        return null;
+    }
+    const start = pos.*;
+    while (pos.* < inner.len and inner[pos.*] != '.') : (pos.* += 1) {}
+    const seg = std.mem.trim(u8, inner[start..pos.*], " \t");
+    if (pos.* < inner.len and inner[pos.*] == '.') pos.* += 1;
+    return if (seg.len > 0) seg else null;
+}
 
-    var it = std.mem.splitScalar(u8, inner, '.');
-    const first = it.next() orelse return false;
-    if (!std.mem.eql(u8, stripDots(first), dialect.container)) return false;
-    const second = it.next() orelse return false;
-    const name = stripDots(second);
+fn isManagedTomlHeader(inner: []const u8, dialect: Dialect, entries: []const Entry) bool {
+    var pos: usize = 0;
+    const first = nextTomlSegment(inner, &pos) orelse return false;
+    if (!std.mem.eql(u8, first, dialect.container)) return false;
+    const name = nextTomlSegment(inner, &pos) orelse return false;
     for (entries) |entry| {
         if (std.mem.eql(u8, entry.name, name)) return true;
     }
@@ -567,11 +624,9 @@ pub fn mergeToml(
         var lines = std.mem.splitScalar(u8, text, '\n');
         while (lines.next()) |line| {
             const trimmed = std.mem.trim(u8, line, " \t\r");
-            const is_header = trimmed.len > 0 and trimmed[0] == '[';
-            if (is_header) skipping = false;
-            if (is_header and isManagedTomlHeader(trimmed, dialect, entries)) {
-                skipping = true;
-                continue;
+            if (parseTomlHeaderInner(trimmed)) |inner| {
+                skipping = isManagedTomlHeader(inner, dialect, entries);
+                if (skipping) continue;
             }
             if (skipping) continue;
             try kept.writer.writeAll(line);
@@ -629,7 +684,6 @@ pub fn renderPreview(allocator: std.mem.Allocator, dialect: Dialect, entries: []
         .toml => return mergeToml(allocator, null, dialect, entries),
     }
 }
-
 
 fn parseOne(allocator: std.mem.Allocator, text: []const u8) !yaml.DocNode {
     return yaml.parse(allocator, text);
@@ -889,4 +943,21 @@ test "mergeToml is idempotent" {
     const once = try mergeToml(a, null, dialect, &entries);
     const twice = try mergeToml(a, once, dialect, &entries);
     try std.testing.expectEqualStrings(once, twice);
+}
+
+test "mergeToml is idempotent for quoted dotted server names and mergeJson rejects non-object container" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const toml_dialect = Dialect{ .container = "mcp_servers", .format = .toml, .transport = .inferred, .command_style = .scalar };
+    const entries = [_]Entry{.{
+        .name = "a.b",
+        .fields = &.{.{ .key = "url", .value = .{ .string = "https://example.com" } }},
+    }};
+    const once = try mergeToml(a, null, toml_dialect, &entries);
+    const twice = try mergeToml(a, once, toml_dialect, &entries);
+    try std.testing.expectEqualStrings(once, twice);
+
+    const json_dialect = Dialect{ .container = "mcpServers", .format = .json, .transport = .inferred, .command_style = .scalar };
+    try std.testing.expectError(error.InvalidExistingConfig, mergeJson(a, "{\"mcpServers\": []}", json_dialect, &entries));
 }
