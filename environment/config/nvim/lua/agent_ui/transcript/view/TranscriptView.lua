@@ -8,6 +8,7 @@ local asks = require('agent_ui.asks')
 local Object = require('core.Object')
 local client = lazy('agent_ui.client')
 local console = require('core.console')
+local context = lazy('agent_ui.context')
 local notice = lazy('agent_ui.ui.notice')
 local core_list = lazy('core.utils.list')
 local Buffer = require('core.editor.Buffer')
@@ -752,7 +753,12 @@ function TranscriptView:bind(actions)
 
   for _, lhs in ipairs(settings.keymaps:get('transcript').write) do
     self:map(lhs, function()
-      if self.composer then self.composer.open(session, { insert = true, display = self.display }) end
+      if not self.composer then return end
+      self.composer.open(session, {
+        insert = true,
+        display = self.display,
+        selection = context.select(self.source, Window.get_current(), self),
+      })
     end, 'Write to this session', { mode = insert_like[lhs] and { 'n', 'x' } or 'n' })
   end
 

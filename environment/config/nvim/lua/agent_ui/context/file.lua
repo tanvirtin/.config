@@ -1,6 +1,6 @@
 local fs = require('core.system.fs')
 
-local file = {}
+local file = { EMPTY = 'The user has no file open.' }
 
 function file.describe(buffer, line, col, range)
   local name = buffer:get_name()
@@ -11,7 +11,7 @@ function file.describe(buffer, line, col, range)
     and buffer:get_line_count() <= 1
     and buffer:get_lines(0, 1)[1] == ''
   then
-    return 'The user has no file open.'
+    return file.EMPTY
   end
 
   return string.format(

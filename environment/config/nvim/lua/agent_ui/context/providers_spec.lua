@@ -116,6 +116,23 @@ describe('composer context providers', function()
     assert.is_truthy(items[1].text:find('/w/example.lua:12', 1, true))
   end)
 
+  it('distinguishes the transcript from its source without enabling private items', function()
+    local source = {
+      items = {
+        { label = '@file', text = 'Saved location.' },
+        { label = '@terminal', text = 'private output', disabled = true },
+      },
+    }
+    local view = { session = { key = 'h1' } }
+    local selection = context.select(source, Window.get_current(), view)
+    eq(
+      { 'The user is in the transcript for session h1, line 2.', 'Source snapshot: Saved location.' },
+      selection:snapshot()
+    )
+    eq({ 'Saved location.' }, context.select(source):snapshot())
+    eq(3, selection:count())
+  end)
+
   it('captures only the transcript block at the cursor', function()
     local view = {
       document = {

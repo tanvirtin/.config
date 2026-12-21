@@ -88,6 +88,22 @@ describe('agent_ui.composer:', function()
     end
   end)
 
+  it('shows and sends the active transcript instead of the empty hidden source', function()
+    press('i')
+    local view = composer.view(session)
+    assert.is_truthy(view:winbar():find('UiChip# @transcript', 1, true))
+    local snapshot = view.selection:snapshot()
+    assert.is_truthy(snapshot[1]:find(session.key, 1, true))
+    assert.is_nil(snapshot[1]:find('no file open', 1, true))
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'continue' })
+    view:send()
+    assert.is_true(vim.wait(1000, function()
+      return #prompts(fake) == 1
+    end))
+    local blocks = fake:sent_method('session/prompt').params.prompt
+    eq(require('agent_ui.context').build_prompt(snapshot).where, blocks[#blocks - 1].text)
+  end)
+
   it('sends the original Neo-tree selection to ACP even after the cursor moves', function()
     local previous = package.loaded['neo-tree.sources.manager']
     local node = { type = 'file', path = '/w/my file.lua' }

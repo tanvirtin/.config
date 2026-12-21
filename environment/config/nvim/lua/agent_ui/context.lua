@@ -147,12 +147,31 @@ function context.get_items(source)
 end
 
 function context.select(source, window, view)
-  local items = context.get_items(source)
-  if not view then return Selection(items) end
+  if not view then return Selection(context.get_items(source)) end
 
-  local combined = list.extend({}, items)
+  local combined = {
+    {
+      label = '@transcript',
+      text = string.format(
+        'The user is in the transcript for session %s, line %d.',
+        view.session.key,
+        window:get_cursor()[1]
+      ),
+    },
+  }
   local message = transcript.capture(window, view)
-  if message then table.insert(combined, math.min(2, #combined + 1), message) end
+  if message then combined[#combined + 1] = message end
+  if not view.bufnr or source.buf ~= view.bufnr then
+    for _, item in ipairs(context.get_items(source)) do
+      if item.text ~= file.EMPTY then
+        combined[#combined + 1] = {
+          label = item.label,
+          text = 'Source snapshot: ' .. item.text,
+          disabled = item.disabled,
+        }
+      end
+    end
+  end
   return Selection(combined)
 end
 
