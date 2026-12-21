@@ -33,7 +33,7 @@ end
 composer.SENT = { started = 'sent to', steered = 'steered', queued = 'queued for' }
 
 function composer:_prompt()
-  if self._compose then return string.format(format.COMPOSE, self._compose.session.key) end
+  if self._compose then return string.format(format.COMPOSE, self._compose.key) end
 
   return PROMPT
 end
@@ -58,8 +58,9 @@ function composer:compose()
   end
 
   self._pending_delete = nil
-  self._compose = { session = row.session, draft = self._messages[row.session] or '' }
-  self:draw_input()
+  self._compose = row.session
+  self:draw_input(self._messages[row.session] or '')
+  self._messages[row.session] = nil
   self:_draw_footer()
   self:_focus_input()
 
@@ -67,7 +68,7 @@ function composer:compose()
 end
 
 function composer:_end_compose(sent)
-  self._messages[self._compose.session] = not sent and self:get_message() or nil
+  self._messages[self._compose] = not sent and self:get_message() or nil
   self._compose = nil
   self:draw_input()
   self:_draw_footer()
@@ -77,15 +78,14 @@ function composer:_end_compose(sent)
 end
 
 function composer:send(text)
-  local compose = self._compose
+  local session = self._compose
 
-  if not compose then return self end
+  if not session then return self end
 
   text = str.trim(text or self:get_message())
 
   if text == '' then return self end
 
-  local session = compose.session
   local sent, err = client.send(session, text, nil, { steer = true })
 
   if err then

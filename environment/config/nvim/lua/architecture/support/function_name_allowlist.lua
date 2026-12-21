@@ -66,7 +66,6 @@ return {
   ['lua/agent_ui/picker/format.lua'] = 'home one_line shorten state_of',
   ['lua/agent_ui/picker/inbox.lua'] = 'inbox.unread',
   ['lua/agent_ui/picker/inbox_spec.lua'] = 'display.showing display.showing display.showing session',
-  ['lua/agent_ui/picker/keys.lua'] = 'keys:_mail_key keys:_message_key',
   ['lua/agent_ui/picker/list.lua'] = 'column_cells list:_ease_selection match_ranges selected_as',
   ['lua/agent_ui/picker/loading.lua'] = 'loading:_end_listing loading:_end_loading loading:_listed',
   ['lua/agent_ui/picker/preview.lua'] = 'preview:_at_bottom preview:_preview_document preview:_preview_height preview:_preview_to_end preview:_unwatch_preview',

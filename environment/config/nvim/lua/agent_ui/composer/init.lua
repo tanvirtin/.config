@@ -342,6 +342,11 @@ composer.RETURNED_BECAUSE = { failed = 'the turn failed', interrupted = 'interru
 
 function composer.on_returned(session, texts, reason)
   composer.restore(session, texts)
+  if reason == 'disconnected' then
+    return console.notify_now(
+      'Agent disconnected. Review the restored draft before resending. Some work may have completed.'
+    )
+  end
 
   console.notify_now(
     string.format(
@@ -358,6 +363,7 @@ function composer.on_session_event(session, event)
 
   local view = composer.view(session)
 
+  if view and event.kind == NOTICE.restarting then view:save_draft() end
   if view then view:refresh() end
 end
 

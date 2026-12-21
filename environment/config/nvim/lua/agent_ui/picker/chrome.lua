@@ -3,11 +3,12 @@ local lazy = require('core.lazy')
 local text = lazy('core.text')
 local glyph = lazy('ui.design.glyph')
 local client = lazy('agent_ui.client')
+local keymaps = lazy('agent_ui.settings.keymaps')
 local FleetMember = lazy('agent_ui.transcript.model.FleetMember')
 
 local chrome = {}
 
-function chrome:draw_input()
+function chrome:draw_input(value)
   local body = self._body
 
   if not body or not body.elements.input then return end
@@ -17,7 +18,7 @@ function chrome:draw_input()
   if not input:is_valid() then return end
 
   local prompt = self:_prompt()
-  local value = self._compose and self._compose.draft or self._query
+  value = value or (self._compose and self:get_message() or self._query)
 
   input:set_lines({ prompt .. value })
   input:set_cursor({ 1, #prompt + #value })
@@ -37,7 +38,7 @@ function chrome:_draw_count()
 
   if not self._compose then return end
 
-  local label = self._compose.session:running() and 'steers its turn' or 'starts a turn'
+  local label = self._compose:running() and 'steers its turn' or 'starts a turn'
 
   input:place_extmark_text({ text = label, hl = 'UiMuted', row = 0, col = 0, pos = 'right_align' })
 end
@@ -132,17 +133,18 @@ chrome.HINT_GAP = 2
 function chrome:_footer_hints()
   if self._compose then
     return {
-      { '<CR>', 'send to ' .. self._compose.session.key, essential = true },
+      { '<CR>', 'send to ' .. self._compose.key, essential = true },
       { '<Esc>', 'back to search', essential = true },
     }
   end
 
   if self._mode == 'sessions' then
+    local bindings = keymaps:get('sessions')
     if self._footer_full then
       return {
-        { self:_fork_key(), 'fork' },
-        { self:_delete_key(), 'delete' },
-        { self:_fold_key(), 'fold' },
+        { bindings.fork, 'fork' },
+        { bindings.delete, 'delete' },
+        { bindings.fold, 'fold' },
         { '<C-d>/<C-u>', 'scroll' },
         { '<C-n>/<C-p>', 'move' },
         { '<Esc>', 'close', essential = true },
@@ -152,8 +154,8 @@ function chrome:_footer_hints()
 
     return {
       { '<CR>', 'open', essential = true },
-      { self:_message_key(), 'message' },
-      { self:_mail_key(), 'mail' },
+      { bindings.message, 'message' },
+      { bindings.mail, 'mail' },
       { '<Tab>', 'new', essential = true },
       { '<C-k>', 'keys', essential = true },
     }

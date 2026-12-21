@@ -3,6 +3,7 @@ local lazy = require('core.lazy')
 local text = lazy('core.text')
 local client = lazy('agent_ui.client')
 local format = require('agent_ui.picker.format')
+local keymaps = lazy('agent_ui.settings.keymaps')
 
 local home = format.home
 
@@ -71,7 +72,7 @@ function detail:_detail_of(row)
     field('fork', spec and spec.fork_at_message and 'from any message' or 'not supported', 'UiMuted')
 
     if self._pending_delete and self._pending_delete.entry == entry then
-      put(' press ' .. self:_delete_key() .. ' again to delete, <Esc> to cancel', 'UiWarn')
+      put(' press ' .. keymaps:get('sessions').delete .. ' again to delete, <Esc> to cancel', 'UiWarn')
     end
   elseif row and row.action == 'agent' then
     put(' ' .. row.agent, 'UiTitle')

@@ -365,7 +365,7 @@ function ComposerView:_insert(text)
   self.element:set_cursor({ row, col + #lead + #text + #trail + #skip })
 end
 
-function ComposerView:_keep(defer)
+function ComposerView:save_draft(defer)
   if not self:is_open() then return self end
 
   self.element:set_buf_option('modified', false)
@@ -504,7 +504,7 @@ function ComposerView:send(opts)
   local sent, why = self:_deliver(message, opts)
 
   if not sent then
-    self:_keep()
+    self:save_draft()
     return ComposerView.warn(why)
   end
 
@@ -524,7 +524,7 @@ function ComposerView:_send_after_write()
     self.write_pending = false
     local sent, why = self:_deliver(message)
     if self:is_open() and self.element:get_buffer():get_changedtick() ~= tick then
-      self:_keep()
+      self:save_draft()
       if not sent then ComposerView.warn(why) end
       return
     end
@@ -734,14 +734,14 @@ function ComposerView:_listen()
       self.refresh_pending = true
       Timer.schedule(function()
         self.refresh_pending = false
-        self:_keep(true)
+        self:save_draft(true)
         self:_decorate()
       end)
     end,
   })
 
   element:on('QuitPre', function()
-    self:_keep()
+    self:save_draft()
   end)
 
   element:on('BufEnter', function()
@@ -750,7 +750,7 @@ function ComposerView:_listen()
 
   self.group = event.augroup('agent_ui.composer.view.' .. self.session.key)
   self.group.on('VimLeavePre', function()
-    self:_keep()
+    self:save_draft()
   end)
   self.group.on('ModeChanged', function()
     if self:is_open() then self:refresh() end
@@ -771,7 +771,7 @@ function ComposerView:_listen()
   end)
 
   element:on('BufUnload', function()
-    if not self.closing then self:_keep() end
+    if not self.closing then self:save_draft() end
   end)
 
   element:on('BufWipeout', function()

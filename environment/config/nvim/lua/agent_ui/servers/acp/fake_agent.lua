@@ -67,6 +67,13 @@ function fake_agent.url_elicitation(session_id, id)
   }, id)
 end
 
+function fake_agent.defer(queue)
+  return function(message)
+    queue[#queue + 1] = message.id
+    return {}
+  end
+end
+
 function fake_agent.replying(text)
   return function(message)
     local id = message.params.sessionId

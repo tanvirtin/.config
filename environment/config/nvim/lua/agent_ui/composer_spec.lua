@@ -54,7 +54,7 @@ local function prompts(fake)
 end
 
 describe('agent_ui.composer:', function()
-  local fake, session, code
+  local fake, session, code, script
 
   before_each(function()
     composer.register_events()
@@ -62,8 +62,9 @@ describe('agent_ui.composer:', function()
     async.drain()
     hub.shutdown()
     hub.config = object.deep_copy(defaults)
+    script = {}
     hub.config.spawn = function()
-      fake = fake_agent.new()
+      fake = fake_agent.new(script)
       return fake
     end
     vim.cmd('silent! tabonly!')
@@ -1110,6 +1111,51 @@ describe('agent_ui.composer:', function()
       vim.fn.delete(other, 'd')
       eq(nil, unrelated)
       eq(nil, Store():draft({ dir = dir, agent = session.agent, id = 'different' }))
+    end)
+
+    it('saves the current edit immediately when the agent exits', function()
+      open_composer(session)
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'latest edit' })
+      fake:exit(1)
+      eq({ 'latest edit' }, Store():draft(session))
+    end)
+
+    it('restores a crashed turn before queued text and newer edits without resending', function()
+      local held = {}
+      script['session/prompt'] = fake_agent.defer(held)
+      open_composer(session)
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'first', 'line two' })
+      composer.send()
+      assert.is_true(vim.wait(1000, function()
+        return #held == 1
+      end))
+      session:submit('next')
+      open_composer(session)
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'editing' })
+      local previous = fake
+      previous:exit(1)
+      local expected = { 'first', 'line two', '', 'next', '', 'editing' }
+      eq(expected, input(session))
+      eq(expected, Store():draft(session))
+      assert.is_true(vim.wait(3000, function()
+        return fake ~= previous and session:idle()
+      end))
+      eq(0, fake:count('session/prompt'))
+      eq(expected, input(session))
+    end)
+
+    it('does not restore a cancelled turn on disconnect', function()
+      local held = {}
+      script['session/prompt'] = fake_agent.defer(held)
+      open_composer(session)
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'cancel me' })
+      composer.send()
+      assert.is_true(vim.wait(1000, function()
+        return #held == 1
+      end))
+      session:cancel()
+      fake:exit(1)
+      eq(nil, Store():draft(session))
     end)
 
     it('flushes on close and cancels pending saves after sending', function()

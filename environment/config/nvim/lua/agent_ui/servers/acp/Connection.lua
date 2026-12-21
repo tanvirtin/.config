@@ -34,14 +34,11 @@ function Connection:constructor(transport, dir)
     dir = dir,
     _next_id = 0,
     _pending = {},
-    _methods = {},
-    _timers = {},
     _listeners = {},
     _early = {},
     _early_asks = {},
     _detached = {},
     _incoming = {},
-    _scopes = {},
     _elicitations = {},
     _terminals = {},
     _terminal_manager = Terminals(),
@@ -89,6 +86,15 @@ function Connection.exit_reason(out)
   return 'agent exited' .. (out and out.code and (' with code ' .. out.code) or '')
 end
 
+function Connection:_forget(id)
+  local request = self._pending[id]
+  if not request then return end
+
+  self._pending[id] = nil
+  if request.timer then request.timer:close() end
+  return request.future
+end
+
 function Connection:_closed(out, reason)
   if self.closed then return end
   reason = reason or Connection.exit_reason(out)
@@ -99,9 +105,8 @@ function Connection:_closed(out, reason)
   self.closed = true
   self._terminal_manager:close()
 
-  for id, future in pairs(self._pending) do
-    self:_forget(id)
-    future:set_exception(reason)
+  for id in pairs(self._pending) do
+    self:_forget(id):set_exception(reason)
   end
 
   for _, listener in pairs(self._listeners) do
@@ -111,25 +116,13 @@ function Connection:_closed(out, reason)
   async.drain()
 end
 
-function Connection:_forget(id)
-  self._pending[id] = nil
-  self._scopes[id] = nil
-  self._methods[id] = nil
-
-  local timer = self._timers[id]
-  if timer then timer:close() end
-  self._timers[id] = nil
-end
-
 function Connection:_expire(id, ms, reason)
-  local timer = self._timers[id] or Timer()
-  self._timers[id] = timer
-
-  timer:after(ms, function()
-    local future = self._pending[id]
+  local request = self._pending[id]
+  request.timer = Timer()
+  request.timer:after(ms, function()
+    local future = self:_forget(id)
     if not future then return end
 
-    self:_forget(id)
     future:set_exception(reason)
     async.drain()
   end)
@@ -147,9 +140,11 @@ function Connection:request(method, params)
   local id = self._next_id
   local future = async.Future.new()
 
-  self._pending[id] = future
-  self._methods[id] = method
-  if type(params) == 'table' and params.sessionId then self._scopes[id] = params.sessionId end
+  self._pending[id] = {
+    future = future,
+    method = method,
+    session_id = type(params) == 'table' and params.sessionId or nil,
+  }
   self.transport:send(jsonrpc.request(id, method, params))
 
   if self._pending[id] and method ~= 'session/prompt' then
@@ -230,16 +225,19 @@ function Connection:detach(session_id)
   end
 
   self._early_asks[session_id] = nil
+
+  for id, request in pairs(self._pending) do
+    if request.method == 'session/prompt' and request.session_id == session_id then
+      self:_forget(id):set_exception('session detached during prompt')
+    end
+  end
 end
 
 function Connection:_dispatch(message)
   if self.closed then return end
   if jsonrpc.is_response(message) then
-    local future = self._pending[message.id]
-
+    local future = self:_forget(message.id)
     if not future then return end
-
-    self:_forget(message.id)
 
     if message.error then
       future:set_exception(self:_failure(message.error))
@@ -361,7 +359,8 @@ end
 
 function Connection:_on_request(message)
   local params = message.params or {}
-  local session_id = params.sessionId or self._scopes[params.requestId]
+  local request = self._pending[params.requestId]
+  local session_id = params.sessionId or (request and request.session_id)
   local listener = session_id and self._listeners[session_id]
   local client_request = CLIENT_REQUESTS[message.method] and self[CLIENT_REQUESTS[message.method]]
 
@@ -729,13 +728,18 @@ function Connection:use_model(session_id, model)
 end
 
 function Connection:cancel(session_id)
-  self:notify('session/cancel', { sessionId = session_id })
-
-  for id, method in pairs(self._methods) do
-    if method == 'session/prompt' and self._scopes[id] == session_id then
-      self:_expire(id, self.CANCEL_GRACE_MS, 'the agent did not stop after cancel')
+  local pending, started = false, false
+  for id, request in pairs(self._pending) do
+    if request.method == 'session/prompt' and request.session_id == session_id then
+      pending = true
+      if not request.timer then
+        started = true
+        self:_expire(id, self.CANCEL_GRACE_MS, 'the agent did not stop after cancel')
+      end
     end
   end
+
+  if not pending or started then self:notify('session/cancel', { sessionId = session_id }) end
 end
 
 Connection.STEER_METHOD = '_session/steering'

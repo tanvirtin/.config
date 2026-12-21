@@ -164,11 +164,16 @@ function transport.process(cmd, opts)
   end
 
   function self:close()
-    pcall(function()
-      proc:write(nil)
-      proc:kill(15)
-      if not proc:wait(transport.CLOSE_TIMEOUT_MS) then proc:kill(9) end
-    end)
+    if self.closed then return end
+    self.closed = true
+
+    pcall(proc.write, proc, nil)
+    pcall(proc.kill, proc, 15)
+    local ok, result = pcall(proc.wait, proc, transport.CLOSE_TIMEOUT_MS)
+    if ok and result then return end
+
+    pcall(proc.kill, proc, 9)
+    pcall(proc.wait, proc, transport.CLOSE_TIMEOUT_MS)
   end
 
   return self

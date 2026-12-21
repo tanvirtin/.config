@@ -5,6 +5,7 @@ local scene = lazy('agent_ui.scene')
 local tools = lazy('nvim_mcp.tools')
 local async = lazy('agent_ui.async')
 local client = lazy('agent_ui.client')
+local object = lazy('core.utils.object')
 local context = lazy('agent_ui.context')
 local notice = lazy('agent_ui.ui.notice')
 local Buffer = lazy('core.editor.Buffer')
@@ -72,7 +73,7 @@ function PromptDestination:submit(text, message, opts)
 
   if #problems > 0 then PromptDestination.warn(table.concat(problems, '; ')) end
 
-  local sent, err = client.send(session, swarm.expand(text) or text, where, opts)
+  local sent, err = client.send(session, swarm.expand(text) or text, where, object.extend(opts, { draft = text }))
 
   if err then return false, tostring(err) end
 

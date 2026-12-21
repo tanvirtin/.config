@@ -357,9 +357,9 @@ function Workspace:reload(session)
   return changed
 end
 
-function Workspace:find(id)
+function Workspace:find(id, agent_name)
   for _, session in pairs(self.sessions) do
-    if session.id == id then return session end
+    if session.id == id and (not agent_name or session.agent.name == agent_name) then return session end
   end
 end
 
@@ -401,7 +401,7 @@ function Workspace:list(agent)
 end
 
 function Workspace:delete(agent, id)
-  local live = self:find(id)
+  local live = self:find(id, agent.name)
 
   if live then
     live:shutdown()

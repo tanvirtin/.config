@@ -144,12 +144,13 @@ describe('agent_ui.servers.acp.transport:', function()
     eq(string.rep('x', transport.STDERR_KEEP_BYTES), table.concat(proc.stderr))
   end)
 
-  local function closed_with(wait_result)
+  local function closed_with(wait_result, broken_pipe)
     local calls = {}
 
     process.system = function()
       return {
         write = function(_, data)
+          if broken_pipe then error('broken pipe') end
           calls[#calls + 1] = data == nil and 'eof' or 'write'
         end,
         kill = function(_, signal)
@@ -162,7 +163,9 @@ describe('agent_ui.servers.acp.transport:', function()
       }
     end
 
-    transport.process({ 'agent' }):close()
+    local proc = transport.process({ 'agent' })
+    proc:close()
+    proc:close()
 
     return calls
   end
@@ -172,6 +175,11 @@ describe('agent_ui.servers.acp.transport:', function()
   end)
 
   it('forces the child down when it will not exit', function()
-    eq({ 'eof', 'kill15', 'wait' .. transport.CLOSE_TIMEOUT_MS, 'kill9' }, closed_with(nil))
+    local wait = 'wait' .. transport.CLOSE_TIMEOUT_MS
+    eq({ 'eof', 'kill15', wait, 'kill9', wait }, closed_with(nil))
+  end)
+
+  it('still terminates and reaps the agent when stdin is already closed', function()
+    eq({ 'kill15', 'wait' .. transport.CLOSE_TIMEOUT_MS }, closed_with({ code = 0 }, true))
   end)
 end)

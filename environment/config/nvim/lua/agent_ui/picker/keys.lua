@@ -6,27 +6,8 @@ local keymaps = lazy('agent_ui.settings.keymaps')
 
 local keys = {}
 
-function keys:_fork_key()
-  return keymaps:get('sessions').fork
-end
-
-function keys:_delete_key()
-  return keymaps:get('sessions').delete
-end
-
-function keys:_fold_key()
-  return keymaps:get('sessions').fold
-end
-
-function keys:_message_key()
-  return keymaps:get('sessions').message
-end
-
-function keys:_mail_key()
-  return keymaps:get('sessions').mail
-end
-
 function keys:bind_controls(element, mode)
+  local bindings = keymaps:get('sessions')
   element:set_keymap(mode, '<CR>', function()
     self:select()
   end, 'Choose')
@@ -62,19 +43,19 @@ function keys:bind_controls(element, mode)
       self:_draw_footer()
     end, 'Show every key')
   end
-  element:set_keymap(mode, self:_fork_key(), function()
+  element:set_keymap(mode, bindings.fork, function()
     self:fork()
   end, 'Fork the session')
-  element:set_keymap(mode, self:_delete_key(), function()
+  element:set_keymap(mode, bindings.delete, function()
     self:delete()
   end, 'Delete the session (press twice)')
-  element:set_keymap(mode, self:_message_key(), function()
+  element:set_keymap(mode, bindings.message, function()
     self:compose()
   end, 'Message the selected session')
-  element:set_keymap(mode, self:_mail_key(), function()
+  element:set_keymap(mode, bindings.mail, function()
     self:mail()
   end, 'Read the mail of the selected session')
-  for _, key in ipairs(mode == 'n' and { self:_fold_key(), 'za' } or { self:_fold_key() }) do
+  for _, key in ipairs(mode == 'n' and { bindings.fold, 'za' } or { bindings.fold }) do
     element:set_keymap(mode, key, function()
       self:fold()
     end, 'Fold or unfold the swarm under this session')
@@ -116,13 +97,9 @@ function keys:bind_keys(body)
         return
       end
 
+      if self._compose then return end
       local value = line:sub(#prompt + 1)
-
-      if self._compose then
-        self._compose.draft = value
-      elseif value ~= self._query then
-        self:set_query(value)
-      end
+      if value ~= self._query then self:set_query(value) end
     end),
   })
 

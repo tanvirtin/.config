@@ -53,8 +53,10 @@ describe('keys the agent_ui names on screen:', function()
     with_keys('sessions', { fork = '<C-k>', delete = '<C-d>' }, function()
       local picker = require('agent_ui.picker.SessionPicker')({ dir = '/w' })
 
-      eq('<C-k>', picker:_fork_key())
-      eq('<C-d>', picker:_delete_key())
+      picker._footer_full = true
+      local hints = picker:_footer_hints()
+      eq({ '<C-k>', 'fork' }, hints[1])
+      eq({ '<C-d>', 'delete' }, hints[2])
     end)
   end)
 

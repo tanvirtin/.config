@@ -209,12 +209,27 @@ function Session:record_permission(tool, allowed)
   if self._turn then self._turn.permissions[#self._turn.permissions + 1] = { tool = tool, allowed = allowed } end
 end
 
+Session.RETURNED = dataclass.enum({ 'interrupted', 'failed', 'disconnected' })
+
+function Session:_return_queued(reason, draft)
+  local returned = self.prompts:take_all()
+
+  if draft then table.insert(returned, 1, draft) end
+  if #returned > 0 then self:notify({ kind = events.NOTICE.returned, texts = returned, reason = reason }) end
+
+  return returned
+end
+
 function Session:_on_close(reason)
   local running = self:running()
 
   if self.state == Session.STATE.lost or self.state == Session.STATE.closed then return end
 
   if self.log:replaying() then self.log:end_replay(false) end
+
+  if running and self._turn and self._turn.draft then
+    self:_return_queued(Session.RETURNED.disconnected, self._turn.draft)
+  end
 
   if self.on_lost then
     self:transition(Session.STATE.lost)
@@ -243,7 +258,7 @@ function Session:prompt(text, context, opts)
   self.watch:prompted(opts)
 
   self:transition(Session.STATE.running)
-  self._turn = { text = {}, permissions = {} }
+  self._turn = { text = {}, permissions = {}, draft = opts and opts.draft }
   if not (opts and opts.shown) then
     self:emit(events.prompt(text, { selections = content.labels(context, { skip_inline = true }) }))
   end
@@ -404,16 +419,6 @@ function Session:reattach(connection)
   return self
 end
 
-Session.RETURNED = dataclass.enum({ 'interrupted', 'failed' })
-
-function Session:_return_queued(reason)
-  local returned = self.prompts:take_all()
-
-  if #returned > 0 then self:notify({ kind = events.NOTICE.returned, texts = returned, reason = reason }) end
-
-  return returned
-end
-
 function Session:close_lost(note)
   if self.state == Session.STATE.closed then return end
 
@@ -448,8 +453,8 @@ function Session:record_edit(diff)
   return self.attribution:record(diff)
 end
 
-function Session:_queued(text, context)
-  local _, err = self:enqueue(text, context)
+function Session:_queued(text, context, opts)
+  local _, err = self:enqueue(text, context, opts)
 
   if err then return nil, err end
 
@@ -463,7 +468,7 @@ function Session:submit(text, context, opts)
     or self.state == Session.STATE.lost
     or (self:running() and not (opts and opts.steer))
   then
-    return self:_queued(text, context)
+    return self:_queued(text, context, opts)
   end
 
   if self:running() then
@@ -474,9 +479,9 @@ function Session:submit(text, context, opts)
     return { how = task and Session.SENT.steered or Session.SENT.queued, task = task }
   end
 
-  if self.admit and not self.admit(self) then return self:_queued(text, context) end
+  if self.admit and not self.admit(self) then return self:_queued(text, context, opts) end
 
-  local task, err = self:prompt(text, context)
+  local task, err = self:prompt(text, context, opts)
 
   if err then return nil, err end
 

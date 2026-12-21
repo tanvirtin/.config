@@ -14,9 +14,7 @@ local queued = 0
 
 function PromptQueue:_item(text, context, opts)
   queued = queued + 1
-  opts = opts or {}
-
-  return { text = text, context = context, shown = opts.shown, wake = opts.wake, order = queued }
+  return { text = text, context = context, opts = opts or {}, order = queued }
 end
 
 function PromptQueue:constructor(session)
@@ -42,7 +40,9 @@ function PromptQueue:since()
 end
 
 function PromptQueue:take_all()
-  local texts = self:queued()
+  local texts = object.map(function(item)
+    return item.opts.draft or item.text
+  end, self.items)
 
   for i = #self.items, 1, -1 do
     self.items[i] = nil
@@ -62,7 +62,7 @@ function PromptQueue:drain()
 
   self:_changed()
 
-  local _, err = session:prompt(next.text, next.context, { shown = next.shown, wake = next.wake })
+  local _, err = session:prompt(next.text, next.context, next.opts)
 
   if err then
     table.insert(self.items, 1, next)

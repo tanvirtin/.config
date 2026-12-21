@@ -41,6 +41,7 @@ function SessionHub:constructor(store)
     store = store or session_store,
     workspaces = {},
     _starting = {},
+    _loads = {},
     _fleets = {},
     _next_key = 0,
   }
@@ -239,42 +240,61 @@ function SessionHub:starting(key)
   return self._starting[key]
 end
 
-function SessionHub:load(opts)
-  return async.run(function()
-    local workspace = self:workspace(opts.dir)
-    local live = workspace:find(opts.id)
+function SessionHub:_load(workspace, a, opts)
+  local live = workspace:find(opts.id, a.name)
+  if live and live.state ~= Session.STATE.closed then return live end
 
-    if live and live.state ~= Session.STATE.closed then return live end
+  local shown
+  local session, load_err = workspace:load_session(
+    a,
+    opts.id,
+    self:_session_opts(a, {
+      key = self:_new_key(),
+      title = opts.title,
+      on_session = opts.on_session and function(session)
+        shown = self.store.add(session)
+        opts.on_session(session)
+      end,
+    })
+  )
 
-    local a, err = self:_resolve_agent(opts.agent)
-
-    if err then return nil, err end
-
-    local shown
-    local session, load_err = workspace:load_session(
-      a,
-      opts.id,
-      self:_session_opts(a, {
-        key = self:_new_key(),
-        title = opts.title,
-        on_session = opts.on_session and function(session)
-          shown = self.store.add(session)
-          opts.on_session(session)
-        end,
-      })
-    )
-
-    if load_err then
-      if shown then
-        self.store.remove(shown.key)
-        shown:close()
-      end
-
-      return nil, load_err
+  if load_err then
+    if shown then
+      self.store.remove(shown.key)
+      shown:close()
     end
 
-    return shown or self.store.add(session)
+    return nil, load_err
+  end
+
+  return shown or self.store.add(session)
+end
+
+function SessionHub:load(opts)
+  local workspace = self:workspace(opts.dir)
+  local a, err = self:_resolve_agent(opts.agent)
+
+  if err then
+    return async.run(function()
+      return nil, err
+    end)
+  end
+
+  local key = workspace.dir .. '\0' .. a.name .. '\0' .. opts.id
+  local pending = self._loads[key]
+  if pending and not pending.done then return pending end
+
+  local task = async.run(function()
+    return self:_load(workspace, a, opts)
   end)
+
+  self._loads[key] = task
+  async.detach(function()
+    async.await(task)
+    if self._loads[key] == task then self._loads[key] = nil end
+  end)
+
+  return task
 end
 
 function SessionHub:fork(session, message_id)
@@ -304,11 +324,11 @@ end
 function SessionHub:delete(opts)
   return async.run(function()
     local workspace = self:workspace(opts.dir)
-    local live = workspace:find(opts.id)
     local a, err = self:_resolve_agent(opts.agent)
 
     if err then return nil, err end
 
+    local live = workspace:find(opts.id, a.name)
     local _, delete_err = workspace:delete(a, opts.id)
 
     if live then self.store.remove(live.key) end
@@ -384,7 +404,7 @@ function SessionHub:shutdown()
   end
 
   self.store.clear()
-  self.workspaces, self._starting, self._fleets = {}, {}, {}
+  self.workspaces, self._starting, self._fleets, self._loads = {}, {}, {}, {}
 
   return self
 end
