@@ -182,6 +182,29 @@ function events.tool_name(call)
   end
 end
 
+function events.resolve_tool(call, fallback_input)
+  local raw_input = (type(call) == 'table' and input(call))
+    or (type(fallback_input) == 'table' and next(fallback_input) ~= nil and fallback_input)
+    or nil
+  local raw_name = events.tool_name(call) or (type(call) == 'table' and str(call.name)) or nil
+  local title = type(call) == 'table' and str(call.title) or nil
+
+  if type(raw_input) == 'table' then
+    local server = str(raw_input.ServerName)
+    local tool = str(raw_input.ToolName)
+    local wrapped = raw_name == 'call_mcp_tool' or (raw_name == nil and tool ~= nil and title == 'MCP Tool ' .. tool)
+
+    if wrapped and server and server ~= '' and tool and tool ~= '' and not server:find('__', 1, true) then
+      local args = type(raw_input.Arguments) == 'table' and next(raw_input.Arguments) ~= nil and raw_input.Arguments
+        or nil
+
+      return string.format('mcp__%s__%s', server, tool), args
+    end
+  end
+
+  return raw_name, raw_input
+end
+
 local function text_of(update)
   return events.block_text(update.content)
 end
@@ -204,16 +227,17 @@ end
 
 local function tool_event(kind, update, links)
   local list = terminals(update, links)
+  local name, tool_input = events.resolve_tool(update)
 
   return events.new({
     kind = kind,
     id = str(update.toolCallId),
     parent = events.parent_of(update),
-    name = events.tool_name(update),
+    name = name,
     category = str(update.kind),
     title = str(update.title),
     status = str(update.status),
-    input = input(update),
+    input = tool_input,
     locations = locations(update),
     output = output(update, list),
     diffs = tool_diffs(update),

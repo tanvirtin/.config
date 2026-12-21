@@ -1,6 +1,6 @@
 local read_only = {}
 
-read_only.SHELLS = { bash = true, shell = true }
+read_only.SHELLS = { bash = true, shell = true, run_command = true }
 
 read_only.TARGETS = { '^/tmp/', '^/private/tmp/' }
 
@@ -395,8 +395,9 @@ end
 function read_only.allows(request)
   local tool = type(request) == 'table' and type(request.tool) == 'string' and request.tool:lower() or ''
   local input = type(request) == 'table' and request.input or nil
+  local command = type(input) == 'table' and (input.command or input.CommandLine) or nil
 
-  return read_only.SHELLS[tool] == true and type(input) == 'table' and read_only.command(input.command)
+  return read_only.SHELLS[tool] == true and read_only.command(command)
 end
 
 return read_only

@@ -94,6 +94,57 @@ describe('agent_ui.servers.acp.translate:', function()
     )
   end)
 
+  it('unwraps call_mcp_tool into mcp__<server>__<tool> with its inner arguments', function()
+    local request = translate.permission_request({
+      toolCall = {
+        toolCallId = 't1',
+        name = 'call_mcp_tool',
+        title = 'MCP Tool buffer_read',
+        rawInput = { ServerName = 'nvim_h2', ToolName = 'buffer_read', Arguments = { path = 'a.lua' } },
+      },
+    })
+
+    eq('mcp__nvim_h2__buffer_read', request.tool)
+    eq({ path = 'a.lua' }, request.input)
+
+    local empty = translate.permission_request({
+      toolCall = {
+        toolCallId = 't2',
+        name = 'call_mcp_tool',
+        title = 'MCP Tool editor_state',
+        rawInput = { ServerName = 'nvim_h2', ToolName = 'editor_state', Arguments = {} },
+      },
+    })
+
+    eq('mcp__nvim_h2__editor_state', empty.tool)
+    eq(nil, empty.input)
+
+    local from_fallback = translate.permission_request({
+      toolCall = { toolCallId = 't3', name = 'call_mcp_tool', title = 'MCP Tool lua' },
+    }, { ServerName = 'nvim_h2', ToolName = 'lua', Arguments = { code = 'return 1' } })
+
+    eq('mcp__nvim_h2__lua', from_fallback.tool)
+    eq({ code = 'return 1' }, from_fallback.input)
+  end)
+
+  it('does not unwrap non-MCP tools or forged server names containing __', function()
+    local bash = translate.permission_request({
+      toolCall = {
+        name = 'Bash',
+        rawInput = { ServerName = 'nvim_h2', ToolName = 'buffer_read', Arguments = {} },
+      },
+    })
+    local forged = translate.permission_request({
+      toolCall = {
+        name = 'call_mcp_tool',
+        rawInput = { ServerName = 'nvim_h2__evil', ToolName = 'buffer_read', Arguments = {} },
+      },
+    })
+
+    eq('Bash', bash.tool)
+    eq('call_mcp_tool', forged.tool)
+  end)
+
   describe('elicitation_request', function()
     local function form(properties, required)
       return {

@@ -10,7 +10,9 @@ describe('agent_ui.transcript.model.tool_label:', function()
 
   it('names a tool and its main argument from the input', function()
     eq({ 'Bash', 'make test' }, label({ name = 'Bash', input = { command = 'make test' } }))
+    eq({ 'run_command', 'git status' }, label({ name = 'run_command', input = { CommandLine = 'git status' } }))
     eq({ 'Read', 'a.lua' }, label({ name = 'Read', input = { file_path = '/repo/a.lua' } }, '/repo'))
+    eq({ 'read_file', 'a.lua' }, label({ name = 'read_file', input = { Path = '/repo/a.lua' } }, '/repo'))
     eq({ 'Run', 'ls -la' }, label({ title = 'Run ls -la', input = { command = { 'ls', '-la' } } }))
   end)
 

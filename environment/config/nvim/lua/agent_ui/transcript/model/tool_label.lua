@@ -17,11 +17,13 @@ end
 
 local ARGUMENT_KEYS = {
   'command',
+  'CommandLine',
   'cmd',
   'file_path',
   'filePath',
   'absolute_path',
   'path',
+  'Path',
   'pattern',
   'query',
   'url',

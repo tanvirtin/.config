@@ -195,6 +195,19 @@ describe('agent_ui.servers.acp.updates:', function()
       eq(nil, events.tool_name(nil))
     end)
 
+    it('unwraps call_mcp_tool updates into mcp__<server>__<tool> with its inner arguments', function()
+      local event = events.from_update({
+        sessionUpdate = 'tool_call',
+        toolCallId = 't1',
+        title = 'MCP Tool buffer_read',
+        status = 'in_progress',
+        rawInput = { ServerName = 'nvim_h2', ToolName = 'buffer_read', Arguments = { path = 'a.lua' } },
+      })
+
+      eq('mcp__nvim_h2__buffer_read', event.name)
+      eq({ path = 'a.lua' }, event.input)
+    end)
+
     it('reads config options, the current mode and the agent\'s slash commands', function()
       eq(
         { kind = 'config', options = { { id = 'mode', current = 'plan', choices = {} } } },

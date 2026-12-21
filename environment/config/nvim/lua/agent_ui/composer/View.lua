@@ -106,7 +106,7 @@ ComposerView.IDLE = {
 function ComposerView:constructor(session, store, opts)
   opts = opts or {}
 
-  local destination = opts.answering and AnswerDestination(session, store, opts.display, opts.answering)
+  local destination = opts.answering and AnswerDestination(session, opts.answering)
     or PromptDestination(session, store, opts.display)
 
   return {
@@ -161,11 +161,13 @@ function ComposerView:hints()
   end, { keys = keys, send = send, inserting = inserting })
 
   if self.selection and self.selection:count() > 0 then header.add_hint(chunks, keys.context, 'context') end
-  header.add_hint(chunks, keys.slash, 'commands')
-  if self.destination:history_hint() then header.add_hint(chunks, keys.history, 'history') end
-  if session:mode() then header.add_hint(chunks, keys.cycle_mode, 'mode') end
-  if not inserting and session:choice('model') then header.add_hint(chunks, keys.model, 'model') end
-  if not inserting and self.destination:keeps_draft() then header.add_hint(chunks, keys.retarget, 'session') end
+  if self.destination:can_prompt() then
+    header.add_hint(chunks, keys.slash, 'commands')
+    header.add_hint(chunks, keys.history, 'history')
+    if session:mode() then header.add_hint(chunks, keys.cycle_mode, 'mode') end
+    if not inserting and session:choice('model') then header.add_hint(chunks, keys.model, 'model') end
+    if not inserting then header.add_hint(chunks, keys.retarget, 'session') end
+  end
   if not inserting then header.add_hint(chunks, keys.close, 'close') end
 
   return chunks
@@ -224,7 +226,7 @@ end
 
 function ComposerView:set_source(source, selection)
   self.source = source
-  if not self.destination:answers() then self.selection = selection or context.select(source) end
+  if self.destination:can_prompt() then self.selection = selection or context.select(source) end
   self:refresh_context()
 end
 
@@ -442,11 +444,8 @@ function ComposerView:close(discard, opts)
 
   if self.animator then self.animator:close() end
 
-  if not self.destination:keeps_draft() then
-    self.destination:closing()
-
-    discard = false
-  end
+  self.destination:closing()
+  discard = discard and self.destination:keeps_draft()
 
   if self:is_open() then
     local lines = self.element:get_lines()
@@ -523,22 +522,19 @@ function ComposerView:_send_after_write()
   Timer.schedule(function()
     self.write_pending = false
     local sent, why = self:_deliver(message)
-    if self:is_open() and self.element:get_buffer():get_changedtick() ~= tick then
-      self:save_draft()
-      if not sent then ComposerView.warn(why) end
-      return
-    end
-
     if not sent then
-      if self.destination:keeps_draft() then self.store:set_draft(message.session, message.lines) end
+      self:save_draft()
       return ComposerView.warn(why)
     end
 
-    if self:is_open() then
-      self:_sent(message, request)
-    elseif not request and self.display then
-      self.display.reveal(message.session, message.origin, message.source)
+    if not self:is_open() then
+      if self.destination:keeps_draft() then self.store:clear_if_sent(message.session, message.lines) end
+      if not request and self.display then self.display.reveal(message.session, message.origin, message.source) end
+      return
     end
+
+    if self.element:get_buffer():get_changedtick() ~= tick then return self:save_draft() end
+    self:_sent(message, request)
   end)
 
   return self
@@ -579,7 +575,7 @@ function ComposerView:_replace(text)
 end
 
 function ComposerView:recall_step(direction)
-  if self.destination:answers() then return false end
+  if not self.destination:can_prompt() then return false end
 
   local history = self:_history()
   local current = table.concat(self:lines(), '\n')
@@ -596,9 +592,10 @@ function ComposerView:recall_step(direction)
 end
 
 function ComposerView:pick_history()
+  if not self.destination:can_prompt() then return end
   local entries = self:_history().entries
 
-  if self.destination:answers() or #entries == 0 then return notice.info('no earlier prompts to recall') end
+  if #entries == 0 then return notice.info('no earlier prompts to recall') end
 
   local items = {}
 
@@ -665,7 +662,16 @@ function ComposerView:_bind(keys)
 
   element:set_keymap('n', keys.send, function()
     self:send()
-  end, 'Send, or queue while the agent works')
+  end, 'Submit text')
+  element:set_keymap('n', keys.close, function()
+    self:close()
+  end, 'Close composer')
+  element:set_keymap('i', keys.interrupt, function()
+    Window.stop_insert()
+  end, 'Leave insert mode')
+
+  element:set_buf_var('completion', false)
+  if not self.destination:can_prompt() then return self end
 
   for _, mode in ipairs({ 'n', 'i' }) do
     element:set_keymap(mode, keys.context, function()
@@ -675,35 +681,23 @@ function ComposerView:_bind(keys)
       Window.stop_insert()
       self:send({ steer = true })
     end, 'Steer the running turn')
+    element:set_keymap(mode, keys.cycle_mode, function()
+      session:cycle_mode()
+    end, 'Next session mode')
+    element:set_keymap(mode, keys.retarget, function()
+      Window.stop_insert()
+      self.delegate.retarget(self)
+    end, 'Send to another session, taking the draft along')
   end
 
   element:set_keymap('n', keys.interrupt, function()
     self.delegate.interrupt(session)
   end, 'Interrupt the running turn')
-  element:set_keymap('i', keys.interrupt, function()
-    Window.stop_insert()
-  end, 'Leave insert mode')
-
-  for _, mode in ipairs({ 'n', 'i' }) do
-    element:set_keymap(mode, keys.cycle_mode, function()
-      session:cycle_mode()
-    end, 'Next session mode')
-  end
 
   element:set_keymap('n', keys.model, function()
     self.delegate.model(session, self.display)
   end, 'Session model')
 
-  if self.destination:keeps_draft() then
-    for _, mode in ipairs({ 'n', 'i' }) do
-      element:set_keymap(mode, keys.retarget, function()
-        Window.stop_insert()
-        self.delegate.retarget(self)
-      end, 'Send to another session, taking the draft along')
-    end
-  end
-
-  element:set_buf_var('completion', false)
   element:set_buf_option('omnifunc', ComposerView.OMNIFUNC)
   element:set_buf_option('completeopt', 'menuone,noinsert')
   element:set_keymap({ mode = 'i', key = keys.slash, desc = 'Slash commands', expr = true }, function()
@@ -719,9 +713,6 @@ function ComposerView:_bind(keys)
     return self.delegate.next_item('<Tab>')
   end)
 
-  element:set_keymap('n', keys.close, function()
-    self:close()
-  end, 'Close (keeps the draft)')
   return self:_bind_history(keys)
 end
 

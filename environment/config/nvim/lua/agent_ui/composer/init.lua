@@ -196,7 +196,7 @@ function composer.set_chooser(fn)
 end
 
 function composer.retarget(view, session)
-  if not view.destination:keeps_draft() then return view:focus(true) end
+  if not view.destination:can_prompt() then return view:focus(true) end
   if session.key == view.session.key then return view:focus(true) end
 
   local lines, source, display = view:lines(), view.source, view.display

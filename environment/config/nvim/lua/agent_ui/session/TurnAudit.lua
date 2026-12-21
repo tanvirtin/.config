@@ -54,7 +54,7 @@ function TurnAudit:stale_runs()
         end
       end
 
-      local command = event.input and event.input.command
+      local command = event.input and (event.input.command or event.input.CommandLine)
 
       if event.category == 'execute' and type(command) == 'string' and not seen[event.id] then
         seen[event.id] = true

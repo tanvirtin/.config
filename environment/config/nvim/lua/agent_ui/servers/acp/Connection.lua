@@ -41,6 +41,7 @@ function Connection:constructor(transport, dir)
     _incoming = {},
     _elicitations = {},
     _terminals = {},
+    _tool_inputs = {},
     _terminal_manager = Terminals(),
     closed = false,
     agent_capabilities = {},
@@ -103,6 +104,7 @@ function Connection:_closed(out, reason)
   if stderr ~= '' then reason = reason .. ': ' .. stderr:sub(-500) end
 
   self.closed = true
+  self._tool_inputs = {}
   self._terminal_manager:close()
 
   for id in pairs(self._pending) do
@@ -174,7 +176,33 @@ function Connection:_notify_terminal(session_id, record)
   self:_terminal_event(session_id and self._listeners[session_id], record)
 end
 
-function Connection:_deliver(delegate, update)
+function Connection:_track_tool_input(session_id, update)
+  if not session_id or type(update) ~= 'table' or type(update.toolCallId) ~= 'string' then return end
+
+  local kind = update.sessionUpdate
+
+  if kind ~= 'tool_call' and kind ~= 'tool_call_update' then return end
+
+  if update.status == 'completed' or update.status == 'failed' then
+    local by_tool = self._tool_inputs[session_id]
+
+    if by_tool then
+      by_tool[update.toolCallId] = nil
+      if next(by_tool) == nil then self._tool_inputs[session_id] = nil end
+    end
+
+    return
+  end
+
+  if type(update.rawInput) == 'table' and next(update.rawInput) ~= nil then
+    self._tool_inputs[session_id] = self._tool_inputs[session_id] or {}
+    self._tool_inputs[session_id][update.toolCallId] = update.rawInput
+  end
+end
+
+function Connection:_deliver(delegate, update, session_id)
+  self:_track_tool_input(session_id, update)
+
   local unlinked = {}
 
   for _, id in ipairs(wire.references(update and update.content)) do
@@ -198,7 +226,7 @@ function Connection:attach(session_id, delegate)
   self._early[session_id] = nil
 
   for _, update in ipairs(early) do
-    self:_deliver(delegate, update)
+    self:_deliver(delegate, update, session_id)
   end
 
   local asks = self._early_asks[session_id] or {}
@@ -219,6 +247,7 @@ function Connection:detach(session_id)
   self._listeners[session_id] = nil
   self._detached[session_id] = true
   self._early[session_id] = nil
+  self._tool_inputs[session_id] = nil
 
   for _, message in ipairs(self._early_asks[session_id] or {}) do
     self:_refuse(message)
@@ -257,7 +286,7 @@ function Connection:_dispatch(message)
     local listener = self._listeners[params.sessionId]
 
     if listener then
-      self:_deliver(listener, params.update or {})
+      self:_deliver(listener, params.update or {}, params.sessionId)
     elseif params.sessionId and not self._detached[params.sessionId] then
       local early = self._early[params.sessionId] or {}
       early[#early + 1] = params.update or {}
@@ -378,7 +407,9 @@ function Connection:_on_request(message)
     return self:_refuse(message)
   end
 
-  local ok, result = pcall(listener.permission, translate.permission_request(params))
+  local tool_id = type(params.toolCall) == 'table' and params.toolCall.toolCallId or nil
+  local fallback = session_id and tool_id and self._tool_inputs[session_id] and self._tool_inputs[session_id][tool_id]
+  local ok, result = pcall(listener.permission, translate.permission_request(params, fallback))
 
   self:_settle(message, ok, result, function(kind)
     return { outcome = Connection.permission_outcome(params.options, kind) }

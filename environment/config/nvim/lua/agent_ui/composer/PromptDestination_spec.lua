@@ -37,7 +37,7 @@ describe('agent_ui.composer.PromptDestination:', function()
     eq(nil, destination:answers())
     eq(nil, destination:label())
     eq(true, destination:keeps_draft())
-    eq(true, destination:history_hint())
+    eq(true, destination:can_prompt())
     assert.truthy(destination:placeholder():find('ask anything', 1, true))
   end)
 
@@ -69,7 +69,6 @@ describe('agent_ui.composer.PromptDestination:', function()
     local sent = {}
     local remembered = {}
     local store = {
-      clear = function() end,
       remember = function(_, text)
         remembered[#remembered + 1] = text
       end,

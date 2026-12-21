@@ -75,6 +75,40 @@ describe('agent_ui.permissions:', function()
     it('falls back to allow once, allow always and reject when the agent sends no options', function()
       eq(permissions.CHOICES, permissions.choices(request('Bash')))
     end)
+
+    it('adds a session allow-always choice when the agent only offers allow once and reject', function()
+      local asked = request('run_command')
+
+      asked.choices = {
+        { kind = 'allow_once', label = 'Allow', option = 'allow' },
+        { kind = 'reject_once', label = 'Deny', option = 'deny' },
+      }
+
+      eq({
+        { key = '1', kind = 'allow_once', label = 'Allow', option = 'allow' },
+        { key = '2', kind = 'allow_always', label = 'Allow always (this session)' },
+        { key = '3', kind = 'reject_once', label = 'Deny', option = 'deny' },
+      }, permissions.choices(asked))
+    end)
+
+    it('does not synthesize allow always for always_ask tools', function()
+      tools.register('git', require('nvim_mcp.tools.git'))
+
+      local asked = request('mcp__nvim_h2__git_discard')
+
+      asked.choices = {
+        { kind = 'allow_once', label = 'Allow', option = 'allow' },
+        { kind = 'reject_once', label = 'Deny', option = 'deny' },
+      }
+
+      local choices = permissions.choices(asked)
+
+      tools.unregister('git')
+      eq({
+        { key = '1', kind = 'allow_once', label = 'Allow', option = 'allow' },
+        { key = '2', kind = 'reject_once', label = 'Deny', option = 'deny' },
+      }, choices)
+    end)
   end)
 
   describe('new', function()
@@ -361,6 +395,11 @@ describe('agent_ui.permissions:', function()
     it('shows the code or command the tool will run', function()
       eq('mcp__nvim__lua: print(1)', permissions.describe(request('mcp__nvim__lua', { code = 'print(1)' })))
       eq('Bash: ls', permissions.describe(request('Bash', { command = 'ls' })))
+      eq('run_command: git status', permissions.describe(request('run_command', { CommandLine = 'git status' })))
+      eq(
+        'write_file: notes/todo.md (2 lines)',
+        permissions.describe(request('write_file', { Path = 'notes/todo.md', Content = 'a\nb' }))
+      )
       eq('X', permissions.describe(request('X')))
     end)
 

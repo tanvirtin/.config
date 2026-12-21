@@ -1174,6 +1174,30 @@ describe('agent_ui.composer:', function()
       eq(nil, Store():draft(session))
     end)
 
+    it('keeps later edits when a pending write succeeds after close', function()
+      open_composer(session)
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'send this' })
+      vim.cmd('write')
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'keep this' })
+      composer.close(false, session)
+      assert.is_true(vim.wait(1000, function()
+        return #prompts(fake) == 1
+      end))
+      eq({ 'send this' }, prompts(fake))
+      eq({ 'keep this' }, Store():draft(session))
+    end)
+
+    it('clears the submitted draft when a pending write succeeds after close', function()
+      open_composer(session)
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'send this' })
+      vim.cmd('write')
+      composer.close(false, session)
+      assert.is_true(vim.wait(1000, function()
+        return #prompts(fake) == 1
+      end))
+      eq(nil, Store():draft(session))
+    end)
+
     it('flushes on close and cancels pending saves after sending', function()
       open_composer(session)
       vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'first draft' })
@@ -2064,6 +2088,13 @@ describe('agent_ui.composer:', function()
     open_composer(session, { answer = prompt })
 
     local buf = vim.api.nvim_get_current_buf()
+    local keys = require('agent_ui.settings.keymaps'):get('composer')
+    for _, mode in ipairs({ 'n', 'i' }) do
+      for _, key in ipairs({ keys.history, keys.steer, keys.context, keys.retarget }) do
+        assert.is_false(vim.fn.maparg(key, mode, false, true).buffer == 1)
+      end
+    end
+    eq(1, vim.fn.maparg(keys.send, 'n', false, true).buffer)
 
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'Ada' })
     vim.wait(100)

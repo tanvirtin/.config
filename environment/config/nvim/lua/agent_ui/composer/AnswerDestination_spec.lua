@@ -33,7 +33,7 @@ local function prompt(opts)
 end
 
 local function destination(fake)
-  return AnswerDestination({ key = 'h1', dir = '/w', can = function() end }, {}, nil, fake)
+  return AnswerDestination({ key = 'h1', dir = '/w', can = function() end }, fake)
 end
 
 describe('agent_ui.composer.AnswerDestination:', function()
@@ -44,11 +44,11 @@ describe('agent_ui.composer.AnswerDestination:', function()
     eq(fake, answering:answers())
     eq('Which database?', answering:label())
     eq(false, answering:keeps_draft())
-    eq(false, answering:history_hint())
+    eq(false, answering:can_prompt())
     eq('write your answer', answering:placeholder())
   end)
 
-  it('hints at answering while a field is being written, and like a prompt once it is not', function()
+  it('offers only answer actions and drops them when writing ends', function()
     local shown = { keys = { steer = '<C-s>', interrupt = '<C-c>' }, send = '<CR>', inserting = false }
     local labels = {}
     local function add(lhs, label)
@@ -58,17 +58,12 @@ describe('agent_ui.composer.AnswerDestination:', function()
     destination(prompt()):hints(add, shown)
     eq({ '<CR> answer' }, labels)
 
-    local session_running = {
-      running = function()
-        return false
-      end,
-      can = function() end,
-    }
-    local idle = AnswerDestination(session_running, {}, nil, prompt({ writing = false }))
-
+    local idle = destination(prompt({ writing = false }))
     labels = {}
     idle:hints(add, shown)
-    eq({ '<CR> send' }, labels)
+    eq({}, labels)
+    eq(false, idle:can_prompt())
+    eq({ false, AnswerDestination.GONE }, { idle:submit('text') })
   end)
 
   it('submits the text to the prompt, and says why when it cannot', function()

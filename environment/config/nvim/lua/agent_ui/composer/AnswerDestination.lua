@@ -1,20 +1,16 @@
 local lazy = require('core.lazy')
 
 local asks = lazy('agent_ui.asks')
-local PromptDestination = require('agent_ui.composer.PromptDestination')
+local Object = require('core.Object')
 
-local AnswerDestination = PromptDestination:extend()
+local AnswerDestination = Object:extend()
 
 AnswerDestination.GONE = 'the question was already answered or withdrawn'
 
 AnswerDestination.EMPTY = 'write an answer, or close to go back to the choices'
 
-function AnswerDestination:constructor(session, store, display, prompt)
-  local fields = PromptDestination.constructor(self, session, store, display)
-
-  fields.prompt = prompt
-
-  return fields
+function AnswerDestination:constructor(session, prompt)
+  return { session = session, prompt = prompt }
 end
 
 function AnswerDestination:answers()
@@ -37,8 +33,8 @@ function AnswerDestination:keeps_draft()
   return false
 end
 
-function AnswerDestination:history_hint()
-  return self:label() == nil
+function AnswerDestination:can_prompt()
+  return false
 end
 
 function AnswerDestination:placeholder()
@@ -46,9 +42,7 @@ function AnswerDestination:placeholder()
 end
 
 function AnswerDestination:hints(add, shown)
-  if self:label() then return add(shown.send, 'answer') end
-
-  PromptDestination.hints(self, add, shown)
+  if self:target() then add(shown.send, 'answer') end
 end
 
 function AnswerDestination:closing()

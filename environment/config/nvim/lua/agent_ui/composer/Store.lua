@@ -5,6 +5,7 @@ local fs = lazy('core.system.fs')
 local Object = lazy('core.Object')
 local json = lazy('core.utils.json')
 local console = lazy('core.console')
+local object = lazy('core.utils.object')
 
 local ComposerStore = Object:extend()
 
@@ -79,6 +80,10 @@ end
 
 function ComposerStore:clear(session)
   return self:set_draft(session, nil)
+end
+
+function ComposerStore:clear_if_sent(session, lines)
+  if object.deep_equal(self:draft(session), lines) then self:clear(session) end
 end
 
 return ComposerStore

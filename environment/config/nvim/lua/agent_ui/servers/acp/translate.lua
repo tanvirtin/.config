@@ -102,7 +102,7 @@ function translate.prompt(prompt, prompt_capabilities)
   return blocks
 end
 
-function translate.permission_request(params)
+function translate.permission_request(params, fallback_input)
   local call = type(params) == 'table' and type(params.toolCall) == 'table' and params.toolCall or {}
   local choices = {}
 
@@ -118,14 +118,13 @@ function translate.permission_request(params)
     end
   end
 
+  local name, tool_input = updates.resolve_tool(call, fallback_input)
+
   return permission.Request({
-    tool = updates.tool_name(call)
-      or (type(call.name) == 'string' and call.name)
-      or (type(call.title) == 'string' and call.title)
-      or '',
+    tool = name or (type(call.title) == 'string' and call.title) or '',
     id = type(call.toolCallId) == 'string' and call.toolCallId or nil,
     title = type(call.title) == 'string' and call.title or nil,
-    input = type(call.rawInput) == 'table' and next(call.rawInput) ~= nil and call.rawInput or nil,
+    input = tool_input,
     choices = choices,
   })
 end

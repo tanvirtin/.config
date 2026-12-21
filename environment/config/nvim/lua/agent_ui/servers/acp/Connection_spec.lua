@@ -233,6 +233,41 @@ describe('agent_ui.servers.acp.Connection:', function()
     eq('allow', agent:selected())
   end)
 
+  it('fills missing permission rawInput from the preceding tool_call and clears it on finish', function()
+    local conn, agent = connected()
+    local asked
+
+    conn:attach('s1', {
+      permission = function(request)
+        asked = request
+        return 'allow_once'
+      end,
+    })
+    agent:push(fake_agent.update('s1', {
+      sessionUpdate = 'tool_call',
+      toolCallId = 't1',
+      status = 'in_progress',
+      title = 'MCP Tool buffer_read',
+      rawInput = { ServerName = 'nvim_h2', ToolName = 'buffer_read', Arguments = { path = 'a.lua' } },
+    }))
+    agent:push(jsonrpc.request('perm-1', 'session/request_permission', {
+      sessionId = 's1',
+      toolCall = { toolCallId = 't1', name = 'call_mcp_tool', title = 'MCP Tool buffer_read' },
+      options = { { optionId = 'allow', kind = 'allow_once', name = 'Allow' } },
+    }))
+
+    eq('mcp__nvim_h2__buffer_read', asked.tool)
+    eq({ path = 'a.lua' }, asked.input)
+    eq('allow', agent:selected())
+
+    agent:push(fake_agent.update('s1', {
+      sessionUpdate = 'tool_call_update',
+      toolCallId = 't1',
+      status = 'completed',
+    }))
+    eq(nil, conn._tool_inputs['s1'])
+  end)
+
   it('answers requests it does not implement with method-not-found', function()
     local conn, agent = connected()
 

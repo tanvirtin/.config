@@ -35,7 +35,7 @@ function PromptDestination:keeps_draft()
   return true
 end
 
-function PromptDestination:history_hint()
+function PromptDestination:can_prompt()
   return true
 end
 
@@ -77,7 +77,6 @@ function PromptDestination:submit(text, message, opts)
 
   if err then return false, tostring(err) end
 
-  store:clear(session)
   store:remember(text)
 
   if Buffer.exists(source.buf) then tools.set_focus(source.win, source.buf) end

@@ -60,13 +60,25 @@ local KINDS = {
   [DECISION.reject_always] = true,
 }
 
+function permissions._is_destructive(request)
+  local name = request and permissions.tool_name(request.tool)
+
+  return name ~= nil and tools.always_ask(name)
+end
+
 function permissions.choices(request)
   local choices = {}
+  local has_allow, has_always, reject_at = false, false, nil
 
   for _, choice in ipairs(request and request.choices or {}) do
     if KINDS[choice.kind] and #choices < permissions.MAX_CHOICES then
+      if choice.kind == DECISION.allow_once then has_allow = true end
+      if choice.kind == DECISION.allow_always then has_always = true end
+      if not reject_at and (choice.kind == DECISION.reject_once or choice.kind == DECISION.reject_always) then
+        reject_at = #choices + 1
+      end
+
       choices[#choices + 1] = {
-        key = tostring(#choices + 1),
         kind = choice.kind,
         label = choice.label or choice.kind,
         option = choice.option,
@@ -74,7 +86,25 @@ function permissions.choices(request)
     end
   end
 
-  return #choices > 0 and choices or permissions.CHOICES
+  if #choices == 0 then return permissions.CHOICES end
+
+  if
+    has_allow
+    and not has_always
+    and not permissions._is_destructive(request)
+    and #choices < permissions.MAX_CHOICES
+  then
+    table.insert(choices, reject_at or (#choices + 1), {
+      kind = DECISION.allow_always,
+      label = 'Allow always (this session)',
+    })
+  end
+
+  for i, choice in ipairs(choices) do
+    choice.key = tostring(i)
+  end
+
+  return choices
 end
 
 function permissions.offers(request, kind)
@@ -98,16 +128,17 @@ function permissions.describe(request)
   local detail
 
   if type(input) == 'table' then
-    local code = input.code or input.command
+    local code = input.code or input.command or input.CommandLine
+    local file_path = input.file_path or input.Path
 
     if type(code) == 'string' then
       local lines = count_lines(str.trim(code))
       detail = str.split(str.trim(code), '\n', { plain = true })[1]
         .. (lines > 1 and ' (+' .. text.plural(lines - 1, 'line') .. ')' or '')
-    elseif type(input.file_path) == 'string' then
-      local content = input.content or input.new_string
+    elseif type(file_path) == 'string' then
+      local content = input.content or input.new_string or input.Content or input.Replacement
 
-      local path = fs.display(input.file_path)
+      local path = fs.display(file_path)
       local size = type(content) == 'string' and text.plural(count_lines(content), 'line') or nil
 
       if request.tool:find(path, 1, true) then

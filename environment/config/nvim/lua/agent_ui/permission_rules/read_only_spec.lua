@@ -115,6 +115,8 @@ describe('agent_ui.permission_rules.read_only:', function()
 
   it('allows only a shell tool whose command is read-only', function()
     eq(true, read_only.allows({ tool = 'Bash', input = { command = 'git status' } }))
+    eq(true, read_only.allows({ tool = 'run_command', input = { CommandLine = 'git status' } }))
+    eq(false, read_only.allows({ tool = 'run_command', input = { CommandLine = 'rm a' } }))
     eq(false, read_only.allows({ tool = 'Bash', input = { command = 'rm a' } }))
     eq(false, read_only.allows({ tool = 'Write', input = { command = 'git status' } }))
     eq(false, read_only.allows({ tool = 'Bash' }))
