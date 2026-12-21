@@ -12,6 +12,7 @@ local ToolSearchCallBlock = ToolCallBlock:extend()
 ToolSearchCallBlock.block_kind = 'tool-search-call'
 ToolSearchCallBlock.fields = {
   tool_name = { str, default = 'search_tools' },
+  raw_arguments = false,
   args = types.optional(types.union(str, tool_search.ToolSearchArgs)),
 }
 

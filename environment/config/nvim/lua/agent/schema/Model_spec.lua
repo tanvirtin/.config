@@ -214,4 +214,13 @@ describe('agent.schema.Model:', function()
     eq({ kind = 'cat' }, schema.dump(Cat, load(Cat, '{"kind":"cat"}')))
     eq({ { 'kind' } }, select(2, load(Cat, '{"kind":"dog"}')))
   end)
+
+  it('rejects duplicate serialized names across inherited fields', function()
+    local Parent = declare({ raw_arguments = { schema.optional(schema.str), serialized_name = 'args' } })
+    local Child = declare({ args = schema.optional(schema.str) }, Parent)
+
+    assert.has_error(function()
+      Child({})
+    end, 'duplicate serialized_name "args" on fields "args" and "raw_arguments"')
+  end)
 end)

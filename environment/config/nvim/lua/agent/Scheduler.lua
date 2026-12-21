@@ -119,25 +119,36 @@ end
 function Scheduler:start_group(indexes, stop, fn)
   local pending, tasks = {}, {}
   local outcomes, order, waiter = {}, {}, nil
+  local cancel_wake = nil
+  local closed = false
 
-  local function close(closed)
+  local function close(on_closed)
     stop.stopped = true
-    for _, cancel in pairs(pending) do
+    if cancel_wake then
+      cancel_wake()
+      cancel_wake = nil
+    end
+    for index, cancel in pairs(pending) do
+      pending[index] = nil
       cancel()
     end
 
+    if closed then return on_closed() end
+    closed = true
+
     local remaining = #tasks
-    if remaining == 0 then return closed() end
+    if remaining == 0 then return on_closed() end
 
     for _, task in ipairs(tasks) do
       task:close(function()
         remaining = remaining - 1
-        if remaining == 0 then closed() end
+        if remaining == 0 then on_closed() end
       end)
     end
   end
 
   local function wake()
+    cancel_wake = nil
     local resume = waiter
     waiter = nil
     if resume then resume() end
@@ -146,11 +157,11 @@ function Scheduler:start_group(indexes, stop, fn)
   local await = async.wrap(function(done)
     waiter = done
     return {
-      close = function(_, closed)
-        if waiter ~= done then return closed() end
+      close = function(_, on_closed)
+        if waiter ~= done then return on_closed() end
 
         waiter = nil
-        close(closed)
+        close(on_closed)
       end,
     }
   end, 1)
@@ -158,13 +169,14 @@ function Scheduler:start_group(indexes, stop, fn)
   for _, index in ipairs(indexes) do
     pending[index] = self:schedule_after(0, function()
       pending[index] = nil
+      if stop.stopped then return end
       tasks[#tasks + 1] = async.task(function()
         local outcome = fn(index)
         if stop.stopped then return end
 
         outcomes[index] = outcome
         order[#order + 1] = index
-        self:schedule_after(0, wake)
+        if not cancel_wake then cancel_wake = self:schedule_after(0, wake) end
       end)
     end)
   end
@@ -177,9 +189,7 @@ function Scheduler:start_group(indexes, stop, fn)
         await()
       end
     end,
-    cancel = function()
-      close(function() end)
-    end,
+    cancel = async.wrap(close, 1),
   }
 end
 

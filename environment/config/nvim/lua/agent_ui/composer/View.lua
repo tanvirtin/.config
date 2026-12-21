@@ -768,6 +768,11 @@ function ComposerView:_listen()
   element:on('BufWipeout', function()
     self:_release()
 
+    if not self.closing then
+      self.animator:close()
+      if not self.write_pending then self.destination:closing() end
+    end
+
     if not self.closing and self.element and self.element:is_mounted() then
       local element = self.element
 

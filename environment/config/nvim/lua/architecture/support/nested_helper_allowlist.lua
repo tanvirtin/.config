@@ -32,7 +32,7 @@ return {
   ['lua/agent_ui/picker/rows.lua:walk'] = 1,
   ['lua/agent_ui/presence.lua:add'] = 1,
   ['lua/agent_ui/servers/acp/Connection.lua:find'] = 1,
-  ['lua/agent_ui/servers/acp/Terminals.lua:waiter:cancel'] = 1,
+  ['lua/agent_ui/servers/acp/Terminals.lua:waiter.cancel'] = 1,
   ['lua/agent_ui/servers/acp/fake_agent.lua:agent:close'] = 1,
   ['lua/agent_ui/servers/acp/fake_agent.lua:agent:count'] = 1,
   ['lua/agent_ui/servers/acp/fake_agent.lua:agent:exit'] = 1,

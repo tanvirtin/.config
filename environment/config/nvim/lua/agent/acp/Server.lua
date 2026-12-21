@@ -127,9 +127,11 @@ function Acp:_handle_stream_event(session_id, turn, event)
 end
 
 function Acp:_capture_message(session_id, turn, message, history)
-  if turn.cancelled then return end
+  if turn.discard then return end
 
   turn.history = history
+  if turn.cancelled then return end
+
   if message.kind == 'request' then
     self:_send_request_updates(session_id, turn, message)
   elseif turn.stream then
@@ -507,7 +509,11 @@ function Acp:_finalize_interrupted_history(turn, history, persisted_history_leng
 end
 
 function Acp:_finish_turn(id, session_id, session, turn, err, result)
-  turn.text:flush()
+  if turn.discard then
+    turn.text:close()
+  else
+    turn.text:flush()
+  end
   session.turn = nil
 
   local history = turn.history
@@ -651,9 +657,15 @@ end
 function Acp:_cancel(session, discard)
   local turn = session.turn
 
-  if not turn or turn.cancelled then return end
+  if not turn then return end
 
-  turn.discard = discard
+  if discard then
+    turn.discard = true
+    turn.text:close()
+  end
+
+  if turn.cancelled then return end
+
   if not discard and not turn.waiting_on_pause and turn.stream then turn.stream:finish() end
 
   turn.cancelled = true

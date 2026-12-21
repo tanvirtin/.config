@@ -27,6 +27,10 @@ Connection.AUTH_REQUIRED = -32000
 
 Connection.REQUEST_TIMEOUT_MS = 30000
 Connection.CANCEL_GRACE_MS = 10000
+Connection.TURN_METHODS = {
+  ['session/prompt'] = true,
+  [paused_turn.METHOD] = true,
+}
 
 function Connection:constructor(transport, dir)
   local conn = {
@@ -149,7 +153,7 @@ function Connection:request(method, params)
   }
   self.transport:send(jsonrpc.request(id, method, params))
 
-  if self._pending[id] and method ~= 'session/prompt' then
+  if self._pending[id] and not Connection.TURN_METHODS[method] then
     local why = string.format('the agent did not answer %s within %d ms', method, self.REQUEST_TIMEOUT_MS)
     self:_expire(id, self.REQUEST_TIMEOUT_MS, why)
   end
@@ -256,7 +260,7 @@ function Connection:detach(session_id)
   self._early_asks[session_id] = nil
 
   for id, request in pairs(self._pending) do
-    if request.method == 'session/prompt' and request.session_id == session_id then
+    if Connection.TURN_METHODS[request.method] and request.session_id == session_id then
       self:_forget(id):set_exception('session detached during prompt')
     end
   end
@@ -761,7 +765,7 @@ end
 function Connection:cancel(session_id)
   local pending, started = false, false
   for id, request in pairs(self._pending) do
-    if request.method == 'session/prompt' and request.session_id == session_id then
+    if Connection.TURN_METHODS[request.method] and request.session_id == session_id then
       pending = true
       if not request.timer then
         started = true

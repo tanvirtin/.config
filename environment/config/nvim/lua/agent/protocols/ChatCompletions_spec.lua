@@ -165,4 +165,41 @@ describe('protocols.ChatCompletions:', function()
   it('ignores a payload that is not json', function()
     eq(nil, protocol:decode_event('data: nope'))
   end)
+
+  it('encodes latest request instructions, speech transcripts, and multimodal prompts', function()
+    local converted = protocol:convert_messages({
+      {
+        kind = 'request',
+        instructions = 'old instructions',
+        blocks = {
+          { block_kind = 'speech', speaker = 'user', transcript = 'spoken question' },
+        },
+      },
+      {
+        kind = 'request',
+        instructions = 'current instructions',
+        blocks = {
+          {
+            block_kind = 'prompt',
+            content = {
+              { kind = 'text-content', content = 'describe this' },
+              { kind = 'image-url', url = 'https://example.com/a.png' },
+            },
+          },
+        },
+      },
+    })
+
+    eq({
+      { role = 'system', content = 'current instructions' },
+      { role = 'user', content = 'spoken question' },
+      {
+        role = 'user',
+        content = {
+          { type = 'text', text = 'describe this' },
+          { type = 'image_url', image_url = { url = 'https://example.com/a.png' } },
+        },
+      },
+    }, converted)
+  end)
 end)

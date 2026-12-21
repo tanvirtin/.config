@@ -108,10 +108,25 @@ function Model:_compile()
   table.sort(names)
 
   local layout = { fields = {}, defaulted = {}, by_name = {}, check = self.check }
+  local seen_serialized = {}
 
   for index, name in ipairs(names) do
     local field = self:_resolve(name, specs[name])
+    local existing = seen_serialized[field.serialized_name]
 
+    if existing then
+      error(
+        string.format(
+          'duplicate serialized_name "%s" on fields "%s" and "%s"',
+          field.serialized_name,
+          existing,
+          field.name
+        ),
+        0
+      )
+    end
+
+    seen_serialized[field.serialized_name] = field.name
     layout.fields[index] = field
     layout.by_name[name] = field
 

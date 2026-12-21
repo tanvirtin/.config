@@ -170,8 +170,8 @@ function Terminals:wait(id)
 
   local waiter = async.Future.new()
 
-  function waiter:cancel()
-    self:set_result(json.empty_object())
+  function waiter.cancel()
+    waiter:set_result(json.empty_object())
   end
 
   terminal.waiters[#terminal.waiters + 1] = waiter

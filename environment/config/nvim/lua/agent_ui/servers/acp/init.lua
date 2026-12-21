@@ -19,7 +19,10 @@ function AcpServer.connect(agent, dir, opts)
 
   local _, err = connection:initialize()
 
-  if err then return nil, err end
+  if err then
+    connection:close()
+    return nil, err
+  end
 
   return connection
 end

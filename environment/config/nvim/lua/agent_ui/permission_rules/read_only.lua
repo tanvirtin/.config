@@ -39,17 +39,50 @@ local function positional(args)
   return out
 end
 
-local function script_of(args)
-  local scripts = {}
+local AWK_VALUE_FLAGS = {
+  ['-F'] = true,
+  ['-v'] = true,
+  ['-W'] = true,
+  ['--field-separator'] = true,
+  ['--assign'] = true,
+}
 
-  for i, arg in ipairs(args) do
-    if arg == '-f' or arg:match('^%-%-file') then return nil end
-    if arg == '-e' and args[i + 1] then scripts[#scripts + 1] = args[i + 1] end
+local function script_of(args, value_flags)
+  local scripts = {}
+  local first_positional
+  local i = 1
+
+  while i <= #args do
+    local arg = args[i]
+
+    if arg == '--' then
+      first_positional = first_positional or args[i + 1]
+      break
+    elseif arg:match('^%-[%a]*f') or arg:match('^%-%-file') then
+      return nil
+    elseif arg == '-e' or arg == '--expression' then
+      if not args[i + 1] then return nil end
+      scripts[#scripts + 1] = args[i + 1]
+      i = i + 2
+    elseif arg:match('^%-[%a]*e(.+)$') then
+      scripts[#scripts + 1] = arg:match('^%-[%a]*e(.+)$')
+      i = i + 1
+    elseif arg:match('^%-%-expression=(.*)$') then
+      scripts[#scripts + 1] = arg:match('^%-%-expression=(.*)$')
+      i = i + 1
+    elseif value_flags and value_flags[arg] then
+      i = i + 2
+    elseif flag(arg) then
+      i = i + 1
+    else
+      first_positional = first_positional or arg
+      i = i + 1
+    end
   end
 
   if #scripts > 0 then return table.concat(scripts, '\n') end
 
-  return positional(args)[1] or ''
+  return first_positional or ''
 end
 
 local GIT = {
@@ -191,7 +224,7 @@ local PROGRAMS = {
   end,
   tree = function(args)
     return none(args, function(arg)
-      return arg == '-o'
+      return arg:match('^%-o') or arg:match('^%-%-output')
     end)
   end,
   sed = function(args)
@@ -206,7 +239,7 @@ local PROGRAMS = {
       and not script:find('^[%d,$%s]*[wWe]')
   end,
   awk = function(args)
-    local script = script_of(args)
+    local script = script_of(args, AWK_VALUE_FLAGS)
 
     return script ~= nil and not script:find('system') and not script:find('getline') and not script:find('[>|]')
   end,

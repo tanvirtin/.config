@@ -36,4 +36,13 @@ function TextBatch:flush()
   self.deliver(text)
 end
 
+function TextBatch:close()
+  if self.timer then
+    self.timer:close()
+    self.timer = nil
+  end
+
+  self.chunks = {}
+end
+
 return TextBatch

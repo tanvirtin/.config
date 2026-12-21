@@ -196,8 +196,10 @@ function composer.set_chooser(fn)
 end
 
 function composer.retarget(view, session)
+  if not view:is_open() or composer.view(view.session) ~= view then return end
   if not view.destination:can_prompt() then return view:focus(true) end
   if session.key == view.session.key then return view:focus(true) end
+  if session.state == 'closed' then return notice.info('this session has ended') end
 
   local lines, source, display = view:lines(), view.source, view.display
   local inline = view.place and view.place:request() or nil

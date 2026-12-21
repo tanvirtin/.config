@@ -3224,7 +3224,7 @@ describe('Run stream scenarios:', function()
               '  text content="earlier answer"',
               'request complete instructions="Be brief."',
               '  prompt content="hi" source={source_kind="user"}',
-              'response complete failed_attempts=[{error="ProviderHttpError: status_code: 500, model_name: model-0, body: upstream failure",kind="fallback",model_name="model-0",outcome="error",timestamp="2000-01-01T00:00:00Z"}] model_name="model-1" usage={input_tokens=50,output_tokens=3}',
+              'response complete failed_attempts=[{duration="PT0S",error="ProviderHttpError: status_code: 500, model_name: model-0, body: upstream failure",kind="fallback",model_name="model-0",outcome="error",timestamp="2000-01-01T00:00:00Z"}] model_name="model-1" usage={input_tokens=50,output_tokens=3}',
               '  text content="from fallback"',
             },
             events = {
@@ -3261,7 +3261,7 @@ describe('Run stream scenarios:', function()
             history = {
               'request complete',
               '  prompt content="pending question" source={source_kind="user"}',
-              'response complete failed_attempts=[{error="ProviderRateLimit: rate limited",kind="fallback",model_name="model-0",outcome="error",timestamp="2000-01-01T00:00:00Z"}] model_name="model-1" usage={input_tokens=50,output_tokens=3}',
+              'response complete failed_attempts=[{duration="PT0S",error="ProviderRateLimit: rate limited",kind="fallback",model_name="model-0",outcome="error",timestamp="2000-01-01T00:00:00Z"}] model_name="model-1" usage={input_tokens=50,output_tokens=3}',
               '  text content="from fallback"',
             },
             events = {

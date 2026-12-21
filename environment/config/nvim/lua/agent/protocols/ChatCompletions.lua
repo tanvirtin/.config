@@ -77,11 +77,41 @@ local REQUEST_ROLES = {
   compaction = 'user',
 }
 
+function ChatCompletions:_encode_prompt_content(value)
+  if type(value) ~= 'table' then return self:_format_text(value) end
+
+  local parts = {}
+
+  for _, item in ipairs(value) do
+    if type(item) == 'string' then
+      parts[#parts + 1] = { type = 'text', text = item }
+    elseif type(item) == 'table' then
+      if item.kind == 'text-content' then
+        parts[#parts + 1] = { type = 'text', text = item.content or '' }
+      else
+        local image = self:_extract_image({ content = item })
+
+        parts[#parts + 1] = image or { type = 'text', text = self:_format_text(item) }
+      end
+    end
+  end
+
+  return parts
+end
+
 function ChatCompletions:_encode_request_block(block)
   local kind = block.block_kind
-  local role = REQUEST_ROLES[kind]
 
-  if kind == 'speech' then role = block.speaker == 'assistant' and 'assistant' or 'user' end
+  if kind == 'speech' then
+    local role = block.speaker == 'assistant' and 'assistant' or 'user'
+    local text = block.transcript ~= nil and block.transcript or block.content
+
+    return { role = role, content = self:_format_text(text) }
+  end
+
+  if kind == 'prompt' then return { role = 'user', content = self:_encode_prompt_content(block.content) } end
+
+  local role = REQUEST_ROLES[kind]
   if role then return { role = role, content = self:_format_text(block.content) } end
 
   if kind == 'tool-return' then
@@ -144,6 +174,14 @@ end
 
 function ChatCompletions:convert_messages(history)
   local out = {}
+
+  for index = #history, 1, -1 do
+    local message = history[index]
+    if message.kind == 'request' and type(message.instructions) == 'string' and message.instructions ~= '' then
+      out[#out + 1] = { role = 'system', content = message.instructions }
+      break
+    end
+  end
 
   for index, message in ipairs(history) do
     if message.kind == 'request' then

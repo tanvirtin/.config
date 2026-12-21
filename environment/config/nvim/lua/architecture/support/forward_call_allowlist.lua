@@ -155,7 +155,6 @@ return {
   ['lua/agent_ui/transcript/view/TranscriptView.lua:TranscriptView.write -> TranscriptView.fold_fleets'] = 1,
   ['lua/agent_ui/transcript/view/TranscriptView.lua:TranscriptView.write -> TranscriptView.fold_subagents'] = 1,
   ['lua/agent_ui/transcript/view/winbar.lua:status -> winbar.context'] = 1,
-  ['lua/agent_ui/ui/PermissionsView.lua:PermissionsView.open -> PermissionsView.close'] = 1,
   ['lua/agent_ui/ui/PermissionsView.lua:PermissionsView.render -> PermissionsView.footer'] = 1,
   ['lua/agent_ui/ui/display.lua:display.target -> display._elsewhere'] = 1,
   ['lua/agent_ui/ui/status.lua:status.open_current -> status.jump'] = 1,

@@ -12,6 +12,7 @@ local LoadCapabilityCallBlock = ToolCallBlock:extend()
 LoadCapabilityCallBlock.block_kind = 'capability-load-call'
 LoadCapabilityCallBlock.fields = {
   tool_name = { str, default = 'load_capability' },
+  raw_arguments = false,
   args = types.optional(types.union(str, deferred_capabilities.LoadCapabilityArgs)),
 }
 

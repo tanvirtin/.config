@@ -12,6 +12,7 @@ local NativeToolSearchCallBlock = ToolCallBlock:extend()
 NativeToolSearchCallBlock.block_kind = 'native-tool-search-call'
 NativeToolSearchCallBlock.fields = {
   tool_name = { str, default = 'tool_search' },
+  raw_arguments = false,
   args = types.optional(types.union(str, tool_search.ToolSearchArgs)),
 }
 

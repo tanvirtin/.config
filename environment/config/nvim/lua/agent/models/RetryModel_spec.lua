@@ -61,6 +61,7 @@ describe('models.RetryModel:', function()
     eq('retry', failures[1].kind)
     eq('ProviderRateLimited: rate limited', failures[1].error)
     eq(2.5, failures[1].retry_after)
+    assert.is_number(failures[1].duration)
     eq(false, scheduler:advance())
   end)
 
@@ -86,6 +87,9 @@ describe('models.RetryModel:', function()
         return failure.provider_name .. '/' .. failure.model_name .. ':' .. failure.kind
       end, result.history[2].failed_attempts)
     )
+    for _, failure in ipairs(result.history[2].failed_attempts) do
+      assert.is_number(failure.duration)
+    end
   end)
 
   for _, case in ipairs({

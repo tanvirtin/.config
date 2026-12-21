@@ -218,6 +218,13 @@ function PermissionsView:act()
   return true
 end
 
+function PermissionsView:close()
+  if self._unsubscribe then self._unsubscribe() end
+  self._unsubscribe = nil
+
+  Surface.close(self)
+end
+
 function PermissionsView:open()
   local lines = self:refresh()
   local keys = settings.keymaps:get('transcript')
@@ -260,16 +267,13 @@ function PermissionsView:open()
     if PermissionsView.REFRESH[event.kind] and self:is_open() then self:refresh() end
   end)
 
+  self._body:on('BufWipeout', function()
+    self:close()
+  end)
+
   self:set_state('ready')
 
   return self
-end
-
-function PermissionsView:close()
-  if self._unsubscribe then self._unsubscribe() end
-  self._unsubscribe = nil
-
-  Surface.close(self)
 end
 
 PermissionsView.COMMANDS = {

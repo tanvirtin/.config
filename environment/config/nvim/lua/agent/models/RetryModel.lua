@@ -65,12 +65,14 @@ function RetryModel:request(history, settings, options)
   local response
 
   for index = 1, self.max_attempts do
+    local started = types.now(self.env)
     local ok, outcome = pcall(self.model.request, self.model, history, settings, options)
     if ok then
       response = outcome
       break
     end
 
+    local finished = types.now(self.env)
     local partial = stream and #stream.response.blocks > 0
     local delay = not partial and index < self.max_attempts and self:_calculate_delay(outcome, index) or nil
     local remaining = context.remaining_time()
@@ -89,7 +91,8 @@ function RetryModel:request(history, settings, options)
       kind = 'retry',
       outcome = 'error',
       error = errors.describe(outcome),
-      timestamp = types.now(self.env),
+      timestamp = finished,
+      duration = math.max(0, (finished.seconds - started.seconds) + (finished.micro - started.micro) / 1000000),
       retry_after = outcome.retry_after,
     }, self.env)
     self.scheduler:sleep(delay)

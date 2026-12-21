@@ -144,7 +144,7 @@ function AgentFeature:start(args)
 
   if not model then return notifier.notify(err, vim.log.levels.ERROR, { title = 'Agent' }) end
 
-  local tools = bridge.lua()
+  local tools = { bridge.lua() }
 
   self:_buffer()
   self:_append('# ' .. model:get_model_route() .. '\n\n')
