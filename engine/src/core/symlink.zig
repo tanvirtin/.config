@@ -71,8 +71,26 @@ pub fn link(self: *const Symlink) !void {
 }
 
 fn copyInto(self: *const Symlink) !void {
-    try self.unlink();
-    try fs.copyFile(self.source, self.target);
+    try fs.ensureParentDirExists(self.target);
+    const io = runtime.io();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    var attempt: usize = 0;
+    while (attempt < 16) : (attempt += 1) {
+        var rand: [8]u8 = undefined;
+        io.random(&rand);
+        const suffix = std.fmt.bytesToHex(rand, .lower);
+        const tmp = try std.fmt.bufPrint(&buf, "{s}.tin-tmp.{s}", .{ self.target, suffix });
+        const placeholder = std.Io.Dir.createFileAbsolute(io, tmp, .{ .exclusive = true }) catch |e| switch (e) {
+            error.PathAlreadyExists => continue,
+            else => return e,
+        };
+        placeholder.close(io);
+        errdefer std.Io.Dir.deleteFileAbsolute(io, tmp) catch {};
+        try fs.copyFile(self.source, tmp);
+        try std.Io.Dir.renameAbsolute(tmp, self.target, io);
+        return;
+    }
+    return error.PathAlreadyExists;
 }
 
 pub const RepairError = error{ BackupFailed, LinkFailed };
@@ -80,7 +98,10 @@ pub const RepairError = error{ BackupFailed, LinkFailed };
 pub fn repair(self: *const Symlink, allocator: std.mem.Allocator, current: Status) RepairError!bool {
     const backed_up = self.backupBeforeRepair(current);
     if (backed_up) self.backup(allocator) catch return error.BackupFailed;
-    self.link() catch return error.LinkFailed;
+    self.link() catch {
+        if (backed_up) self.restore(allocator) catch {};
+        return error.LinkFailed;
+    };
     return backed_up;
 }
 
@@ -94,7 +115,7 @@ pub fn unlink(self: *const Symlink) !void {
     std.Io.Dir.deleteFileAbsolute(runtime.io(), self.target) catch |e| switch (e) {
         error.FileNotFound => return,
         error.IsDir => {
-            std.Io.Dir.cwd().deleteTree(runtime.io(), self.target) catch return;
+            try std.Io.Dir.cwd().deleteTree(runtime.io(), self.target);
         },
         else => return e,
     };
@@ -272,6 +293,22 @@ test "repair replaces a wrong-target symlink" {
     std.Io.Dir.deleteFileAbsolute(runtime.io(), target) catch {};
     std.Io.Dir.deleteFileAbsolute(runtime.io(), source) catch {};
     std.Io.Dir.deleteFileAbsolute(runtime.io(), "/tmp/tin_test_repair_target.tin.bak") catch {};
+}
+
+test "copy link preserves existing target when source is missing" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const dir = try fs.realPathAlloc(a, tmp.parent_dir, &tmp.sub_path);
+    const target = try std.fs.path.join(a, &.{ dir, "target.txt" });
+    const missing = try std.fs.path.join(a, &.{ dir, "missing.txt" });
+    try fs.writeFile(target, "keep-me");
+
+    const s = Symlink{ .source = missing, .target = target, .name = "test", .copy = true };
+    try std.testing.expectError(error.FileNotFound, s.link());
+    try std.testing.expectEqualStrings("keep-me", try fs.readFileAlloc(a, target));
 }
 
 fn isSymlink(path: []const u8) bool {

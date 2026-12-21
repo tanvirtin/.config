@@ -230,7 +230,7 @@ fn executeAction(allocator: std.mem.Allocator, action: Action, vars: []const Env
             const to_expanded = renderField(allocator, dl.to, vars);
             const to_resolved = paths.absolutePath(allocator, to_expanded) catch to_expanded;
             const rendered_url = renderField(allocator, dl.url, vars);
-            try process.run(allocator, &.{ "curl", "-fsSL", "-o", to_resolved, rendered_url });
+            try process.run(allocator, &.{ "curl", "-fsSL", "-o", to_resolved, "--", rendered_url });
         },
         .clone => |cl| {
             const to_expanded = renderField(allocator, cl.to, vars);

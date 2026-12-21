@@ -78,7 +78,17 @@ pub const RecipeSearch = struct {
         for (self.layers[0..self.count]) |layer| allocator.free(layer.dir);
     }
 
+    pub fn isSafeName(name: []const u8) bool {
+        if (name.len == 0) return false;
+        if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) return false;
+        for (name) |c| {
+            if (c == '/' or c == '\\' or c == 0) return false;
+        }
+        return true;
+    }
+
     pub fn resolve(self: RecipeSearch, allocator: std.mem.Allocator, name: []const u8) !?struct { path: []const u8, origin: []const u8 } {
+        if (!isSafeName(name)) return null;
         for (self.layers[0..self.count]) |layer| {
             const candidate = try std.fmt.allocPrint(allocator, "{s}/{s}.yml", .{ layer.dir, name });
             if (fs.pathExists(candidate)) {
@@ -404,4 +414,16 @@ test "tinrcPath keeps returning the personal path for a dangling symlink" {
 
     const path = try f.paths.tinrcPath(a);
     try std.testing.expectEqualStrings(f.personal_file, path);
+}
+
+test "RecipeSearch rejects path traversal and separators" {
+    try std.testing.expect(!RecipeSearch.isSafeName(""));
+    try std.testing.expect(!RecipeSearch.isSafeName("."));
+    try std.testing.expect(!RecipeSearch.isSafeName(".."));
+    try std.testing.expect(!RecipeSearch.isSafeName("../secret"));
+    try std.testing.expect(!RecipeSearch.isSafeName("sub/recipe"));
+    try std.testing.expect(!RecipeSearch.isSafeName("sub\\recipe"));
+    try std.testing.expect(!RecipeSearch.isSafeName("/etc/passwd"));
+    try std.testing.expect(RecipeSearch.isSafeName("git"));
+    try std.testing.expect(RecipeSearch.isSafeName("skill.yaml"));
 }

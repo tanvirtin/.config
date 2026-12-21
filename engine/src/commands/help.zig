@@ -4,6 +4,7 @@ const router = @import("../router.zig");
 const output = @import("../lib/output.zig");
 const shared = @import("shared.zig");
 const fs = @import("../lib/fs.zig");
+const RecipeSearch = @import("../core/environment/paths.zig").RecipeSearch;
 
 pub const meta = .{
     .name = "help",
@@ -99,6 +100,10 @@ fn printDetail(topic: []const u8, detail: []const u8) void {
 }
 
 fn printSchema(allocator: std.mem.Allocator, filename: []const u8) void {
+    if (!RecipeSearch.isSafeName(filename)) {
+        output.err("invalid schema name: {s}", .{filename});
+        return;
+    }
     const paths = shared.paths(allocator) orelse return;
     const path = std.fmt.allocPrint(allocator, "{s}/engine/src/schemas/{s}", .{ paths.tin_dir, filename }) catch return;
     defer allocator.free(path);

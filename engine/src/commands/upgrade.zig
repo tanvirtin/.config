@@ -54,7 +54,7 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) u8 {
     const installed = paths.readRevision(allocator);
     const tag = upgrade.fetchLatestTag(allocator) orelse {
         output.warn("could not determine the latest release; check your network", .{});
-        return 0;
+        return 1;
     };
     const latest = upgrade.fetchTagRevision(allocator, tag);
     const state = upgrade.classify(installed, latest);
@@ -98,16 +98,40 @@ fn validVersion(version: []const u8) bool {
     return true;
 }
 
+fn createInstallerScript(allocator: std.mem.Allocator, tin_dir: []const u8) ![]const u8 {
+    const io = runtime.io();
+    var attempt: usize = 0;
+    while (attempt < 16) : (attempt += 1) {
+        var rand: [8]u8 = undefined;
+        io.random(&rand);
+        const suffix = std.fmt.bytesToHex(rand, .lower);
+        const script = try std.fmt.allocPrint(allocator, "{s}/.tin-upgrade-{s}.sh", .{ tin_dir, suffix });
+        const file = std.Io.Dir.createFileAbsolute(io, script, .{ .exclusive = true }) catch |e| switch (e) {
+            error.PathAlreadyExists => {
+                allocator.free(script);
+                continue;
+            },
+            else => {
+                allocator.free(script);
+                return e;
+            },
+        };
+        file.close(io);
+        return script;
+    }
+    return error.PathAlreadyExists;
+}
+
 fn applyInstaller(allocator: std.mem.Allocator, paths: Paths, extra: []const []const u8) u8 {
     const url = upgrade.installerUrl(allocator);
-    const script = std.fmt.allocPrint(allocator, "{s}/.tin-upgrade-{d}.sh", .{ paths.tin_dir, std.Io.Timestamp.now(runtime.io(), .real).toSeconds() }) catch {
+    const script = createInstallerScript(allocator, paths.tin_dir) catch {
         output.err("could not prepare the installer path", .{});
         return 1;
     };
     defer std.Io.Dir.deleteFileAbsolute(runtime.io(), script) catch {};
 
     output.info("downloading installer from {s}", .{url});
-    const download = process.capture(allocator, &.{ "curl", "-fsSL", "--max-time", "60", url, "-o", script }) catch {
+    const download = process.capture(allocator, &.{ "curl", "-fsSL", "--max-time", "60", "-o", script, "--", url }) catch {
         output.err("could not run curl", .{});
         return 1;
     };

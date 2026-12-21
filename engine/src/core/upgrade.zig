@@ -61,6 +61,7 @@ fn httpGet(allocator: std.mem.Allocator, url: []const u8) ?[]const u8 {
         "Accept: application/vnd.github+json",
         "-H",
         "User-Agent: tin",
+        "--",
         url,
     }) catch return null;
     defer result.deinit(allocator);
