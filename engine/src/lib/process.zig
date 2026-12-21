@@ -50,6 +50,29 @@ pub fn runShell(allocator: std.mem.Allocator, cmd: []const u8) !void {
     try run(allocator, &.{ "sh", "-c", cmd });
 }
 
+pub const EnvVar = struct {
+    key: []const u8,
+    value: []const u8,
+};
+
+pub fn runShellWithEnv(allocator: std.mem.Allocator, cmd: []const u8, extra: []const EnvVar) !void {
+    var env_map = try runtime.envMap().clone(allocator);
+    defer env_map.deinit();
+    for (extra) |entry| {
+        try env_map.put(entry.key, entry.value);
+    }
+    var child = try std.process.spawn(runtime.io(), .{
+        .argv = &.{ "sh", "-c", cmd },
+        .environ_map = &env_map,
+    });
+    const term = try child.wait(runtime.io());
+    const code: u8 = switch (term) {
+        .exited => |c| c,
+        else => 255,
+    };
+    if (code != 0) return ProcessError.CommandFailed;
+}
+
 test "runShell succeeds for true" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

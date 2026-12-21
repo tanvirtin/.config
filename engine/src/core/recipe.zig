@@ -210,7 +210,22 @@ fn executeAction(allocator: std.mem.Allocator, action: Action, vars: []const Env
     switch (action) {
         .run => |cmd| {
             const rendered = renderField(allocator, cmd, vars);
-            try process.runShell(allocator, rendered);
+            var env_vars: std.ArrayListUnmanaged(process.EnvVar) = .empty;
+            defer {
+                for (env_vars.items) |entry| allocator.free(entry.key);
+                env_vars.deinit(allocator);
+            }
+            for (vars) |v| {
+                const var_key = v[0];
+                const var_val = v[1];
+                const key = try allocator.alloc(u8, "TIN_".len + var_key.len);
+                @memcpy(key[0.."TIN_".len], "TIN_");
+                for (var_key, 0..) |c, idx| {
+                    key["TIN_".len + idx] = if (c == '.' or c == '-') '_' else std.ascii.toUpper(c);
+                }
+                try env_vars.append(allocator, .{ .key = key, .value = var_val });
+            }
+            try process.runShellWithEnv(allocator, rendered, env_vars.items);
         },
         .install => |pkg| {
             try platform.installPackage(allocator, pkg);

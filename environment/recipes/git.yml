@@ -3,10 +3,10 @@ description: Configure git user and editor
 
 steps:
   - name: Set user name
-    run: git config --global user.name "{{ identity.name }}"
+    run: '[ -n "${TIN_IDENTITY_NAME:-}" ] && git config --global user.name "$TIN_IDENTITY_NAME" || true'
 
   - name: Set user email
-    run: git config --global user.email {{ identity.email }}
+    run: '[ -n "${TIN_IDENTITY_EMAIL:-}" ] && git config --global user.email "$TIN_IDENTITY_EMAIL" || true'
 
   - name: Set editor
     run: git config --global core.editor 'nvim'
