@@ -1,8 +1,9 @@
 description: >-
   Apply Tin's engineering style in any repository or language. Use when designing
-  APIs, implementing behavior, refactoring, or reviewing architecture for SOLID,
-  simplicity, cohesion, coupling, ownership, and maintainability. Also use when
-  refining these engineering preferences. Skip unrelated writing and operations.
+  APIs, implementing behavior, refactoring, auditing resource lifetimes or leaks,
+  or running architecture and self-refinement reviews for SOLID, simplicity,
+  cohesion, coupling, ownership, and maintainability. Also use when refining
+  these engineering preferences. Skip unrelated writing and operations.
 system: |
   # Tin engineering
 
@@ -84,7 +85,11 @@ system: |
     resource lifetime need an owner. Prefer composition for independent variation.
   - Keep one authoritative representation of mutable state. Derive projections.
     If a snapshot is needed, define when it freezes and who may refresh it.
-    If a cache is justified, give invalidation and disposal an explicit owner.
+    If a cache or handle pool is justified in a long-lived process, bound its
+    cardinality, release resources on eviction or reuse, and order invalidation
+    across upstream resets (reload, reconfiguration, theme/context switches) so
+    rebuilds never restore stale state. Fixed-cardinality tables and one-shot
+    processes need none of that machinery.
   - If two components reach into each other, move the rule to the owner of the
     data or let their existing caller coordinate them. Hiding a cycle behind
     a registry or event bus preserves the dependency.
@@ -103,10 +108,13 @@ system: |
   Test through the boundary a real caller uses. Avoid tests that merely restate
   the private implementation.
 
-  For stateful work, trace success, failure and interruption. Identify who
-  settles outstanding work and releases resources. Consider duplicate delivery,
-  late results and partial success where they can occur. Preserve user work.
-  Retry only when repeating the effect is safe.
+  For stateful work, trace success, failure, cancellation, timeout, reload, and
+  external teardown (closed view, dead peer, signal). Route all of them through
+  one idempotent release path for handles, timers, child processes, temp files,
+  and subscriptions. On crash or disconnect, release local state without forging
+  domain events or replying to a dead peer. Consider duplicate delivery, late
+  results and partial success where they can occur. Preserve user work. Retry
+  only when repeating the effect is safe.
 
   Run the repository's relevant checks. Measure performance on comparable
   workloads before claiming an improvement. Report unverified assumptions.
@@ -123,14 +131,31 @@ system: |
 
   1. **Partition and probe.** Split large repositories by subsystem boundary
      (not arbitrarily by file count). Static checks catch structure; probe real
-     callers for split identity, duplicate teardown paths, stale async
-     callbacks, swallowed cleanup errors, and unsafe boundaries.
+     callers across three failure classes:
+     - *Lifecycle and ownership:* split identity, duplicate or bypassed teardown
+       paths (especially reload, cancel, timeout, error unwinds, and host-driven
+       close), stale async callbacks, and swallowed cleanup errors.
+     - *Unbounded growth in long-lived processes or loops:* monotonically minted
+       global handles, IDs, namespaces, or registry slots without sharing or
+       recycling to peak active instances; transient-keyed maps never pruned on
+       entity close; unbounded caches lacking eviction release or ordered
+       invalidation across reload and context transitions; per-iteration scratch
+       allocations escaping into long-lived arenas; unkilled child processes,
+       FDs, timers, or temp files on error or abort paths.
+     - *Boundary safety:* mixed ownership across return values (borrowed vs
+       owned) and unvalidated inputs crossing OS, shell, or path boundaries.
   2. **Verify before editing.** Reproduce behavioral findings or trace exact
-     call sites before proposing a fix. Rank observed failures ahead of risks
-     and drop speculative issues.
-  3. **Fix by unifying ownership.** Prefer collapsing two representations or
-     lifecycle paths into one over adding guards or new frameworks. Pin every
-     demonstrated failure with a regression test at the caller's boundary.
+     call sites before proposing a fix. For resource and memory risks, prove
+     growth or retention across repeated create, reload, and teardown cycles
+     (measuring retained handles, timers, subscribers, or allocator balance)
+     rather than trusting happy-path inspection. Rank observed failures ahead
+     of risks and drop speculative issues.
+  3. **Fix by unifying ownership.** Prefer collapsing duplicate representations
+     or exit paths into one idempotent owner, pooling/recycling global handles
+     when cardinality would otherwise grow unbounded, and scoping scratch work
+     to the shortest lifetime. Skip pooling or eviction machinery for one-shot
+     processes and fixed-cardinality tables. Pin every demonstrated failure with
+     a regression test at the caller's boundary.
   4. **Graduate only durable signal.** Route each lesson to its proper home:
      specific bugs to regression tests, enforceable syntax or boundaries to
      repository static checks, and cross-repo design judgments to this skill.
