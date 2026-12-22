@@ -79,7 +79,7 @@ fn printPrefix(writer: anytype, color: Color) void {
     }
 }
 
-fn writeJsonString(writer: anytype, s: []const u8) !void {
+pub fn writeJsonString(writer: anytype, s: []const u8) !void {
     try writer.writeByte('"');
     for (s) |c| {
         switch (c) {

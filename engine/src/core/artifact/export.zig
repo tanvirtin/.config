@@ -94,23 +94,7 @@ fn statKind(path: []const u8) Kind {
 }
 
 fn resolveSystem(allocator: std.mem.Allocator, skill: Skill, rules: []const Rule) ![]const u8 {
-    const system = skill.system orelse return "";
-    if (skill.include.len == 0) return system;
-
-    var vars: std.ArrayListUnmanaged(struct { []const u8, []const u8 }) = .empty;
-    defer vars.deinit(allocator);
-    for (skill.include) |rule_id| {
-        var found = false;
-        for (rules) |rule| {
-            if (std.mem.eql(u8, rule.id, rule_id)) {
-                try vars.append(allocator, .{ rule_id, rule.content });
-                found = true;
-                break;
-            }
-        }
-        if (!found) return Error.UnresolvedRule;
-    }
-    return template.render(allocator, system, vars.items);
+    return skill.resolveSystem(allocator, rules);
 }
 
 pub fn renderSkillMd(allocator: std.mem.Allocator, skill: Skill) ![]const u8 {

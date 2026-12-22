@@ -58,17 +58,26 @@ fn printIndex() void {
     inline for (router.command_entries) |entry| {
         if (!first) writer.writeAll(",") catch return;
         first = false;
-        writer.print("\"{s}\":{{\"description\":\"{s}\"}}", .{ entry.name, entry.description }) catch return;
+        output.writeJsonString(writer, entry.name) catch return;
+        writer.writeAll(":{\"description\":") catch return;
+        output.writeJsonString(writer, entry.description) catch return;
+        writer.writeAll("}") catch return;
     }
     writer.writeAll("},\"topics\":[") catch return;
     for (topics, 0..) |topic, i| {
         if (i > 0) writer.writeAll(",") catch return;
-        writer.print("{{\"name\":\"{s}\",\"description\":\"{s}\",\"children\":[", .{ topic.name, topic.description }) catch return;
+        writer.writeAll("{\"name\":") catch return;
+        output.writeJsonString(writer, topic.name) catch return;
+        writer.writeAll(",\"description\":") catch return;
+        output.writeJsonString(writer, topic.description) catch return;
+        writer.writeAll(",\"children\":[") catch return;
         for (topic.children, 0..) |child, j| {
             if (j > 0) writer.writeAll(",") catch return;
-            writer.print("\"{s}\"", .{child}) catch return;
+            output.writeJsonString(writer, child) catch return;
         }
-        writer.print("],\"usage\":\"{s}\"}}", .{topic.usage}) catch return;
+        writer.writeAll("],\"usage\":") catch return;
+        output.writeJsonString(writer, topic.usage) catch return;
+        writer.writeAll("}") catch return;
     }
     writer.writeAll("],\"resources\":[\"skill-catalog\"]}\n") catch return;
 }

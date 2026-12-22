@@ -118,8 +118,8 @@ fn renderDef(allocator: std.mem.Allocator, engine: *const Artifact, path: []cons
     return 1;
 }
 
-fn resolveSkill(allocator: std.mem.Allocator, skill: Artifact.Skill, rules: []const Artifact.Rule) Artifact.Skill {
-    const resolved_system = skill.resolveSystem(allocator, rules) catch return skill;
+fn resolveSkill(allocator: std.mem.Allocator, skill: Artifact.Skill, rules: []const Artifact.Rule) !Artifact.Skill {
+    const resolved_system = try skill.resolveSystem(allocator, rules);
     var resolved = skill;
     resolved.system = resolved_system;
     return resolved;
@@ -189,7 +189,10 @@ fn findAndRenderSkill(allocator: std.mem.Allocator, engine: *const Artifact, id:
 
     for (skills) |skill| {
         if (std.mem.eql(u8, skill.id, id)) {
-            const resolved = resolveSkill(allocator, skill, rules);
+            const resolved = resolveSkill(allocator, skill, rules) catch |e| {
+                output.err("failed to resolve {s}: {s}", .{ id, @errorName(e) });
+                return false;
+            };
             formatter.render(allocator, resolved) catch |e| {
                 output.err("failed to render {s}: {s}", .{ id, @errorName(e) });
                 return false;
@@ -202,7 +205,9 @@ fn findAndRenderSkill(allocator: std.mem.Allocator, engine: *const Artifact, id:
 
 fn renderSkillJson(allocator: std.mem.Allocator, skill: Artifact.Skill) !void {
     var props_buf: std.ArrayListUnmanaged(u8) = .empty;
+    defer props_buf.deinit(allocator);
     var required_buf: std.ArrayListUnmanaged(u8) = .empty;
+    defer required_buf.deinit(allocator);
 
     try props_buf.appendSlice(allocator, "{");
     try required_buf.appendSlice(allocator, "[");
@@ -220,14 +225,18 @@ fn renderSkillJson(allocator: std.mem.Allocator, skill: Artifact.Skill) !void {
         else
             "string";
         const desc = try utils.escapeJson(allocator, param.description orelse "");
+        defer allocator.free(desc);
         const name = try utils.escapeJson(allocator, param.name);
+        defer allocator.free(name);
         const prop = try std.fmt.allocPrint(allocator, "\"{s}\":{{\"type\":\"{s}\",\"description\":\"{s}\"}}", .{ name, json_type, desc });
+        defer allocator.free(prop);
         try props_buf.appendSlice(allocator, prop);
 
         if (param.required) {
             if (!first_req) try required_buf.appendSlice(allocator, ",");
             first_req = false;
             const req = try std.fmt.allocPrint(allocator, "\"{s}\"", .{name});
+            defer allocator.free(req);
             try required_buf.appendSlice(allocator, req);
         }
     }
@@ -235,10 +244,15 @@ fn renderSkillJson(allocator: std.mem.Allocator, skill: Artifact.Skill) !void {
     try props_buf.appendSlice(allocator, "}");
     try required_buf.appendSlice(allocator, "]");
 
+    const id_json = try utils.escapeJson(allocator, skill.id);
+    defer allocator.free(id_json);
+    const desc_json = try utils.escapeJson(allocator, skill.description);
+    defer allocator.free(desc_json);
     const cmd = try utils.escapeJson(allocator, skill.command orelse "");
+    defer allocator.free(cmd);
     output.plain("{{\"name\":\"{s}\",\"description\":\"{s}\",\"command\":\"{s}\",\"input_schema\":{{\"type\":\"object\",\"properties\":{s},\"required\":{s}}}}}", .{
-        try utils.escapeJson(allocator, skill.id),
-        try utils.escapeJson(allocator, skill.description),
+        id_json,
+        desc_json,
         cmd,
         props_buf.items,
         required_buf.items,
@@ -498,6 +512,18 @@ test "resolveSkill merges rule content into system" {
         .description = "clarity",
         .content = "RULES",
     }};
-    const resolved = resolveSkill(arena.allocator(), skill, rules);
+    const resolved = try resolveSkill(arena.allocator(), skill, rules);
     try std.testing.expect(std.mem.indexOf(u8, resolved.system.?, "RULES") != null);
+}
+
+test "resolveSkill returns error when included rule is missing" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const skill = Artifact.Skill{
+        .id = "test",
+        .description = "test",
+        .system = "before {{ missing }} after",
+        .include = &.{"missing"},
+    };
+    try std.testing.expectError(error.UnresolvedRule, resolveSkill(arena.allocator(), skill, &.{}));
 }

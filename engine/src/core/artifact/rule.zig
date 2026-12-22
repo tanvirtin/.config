@@ -14,12 +14,15 @@ pub fn compose(allocator: std.mem.Allocator, text: []const u8, include: []const 
     var vars: std.ArrayListUnmanaged(struct { []const u8, []const u8 }) = .empty;
     defer vars.deinit(allocator);
     for (include) |rule_id| {
+        var found = false;
         for (rules) |rule| {
             if (std.mem.eql(u8, rule.id, rule_id)) {
                 try vars.append(allocator, .{ rule_id, rule.content });
+                found = true;
                 break;
             }
         }
+        if (!found) return error.UnresolvedRule;
     }
 
     return template.render(allocator, text, vars.items);
