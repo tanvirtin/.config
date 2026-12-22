@@ -7,6 +7,7 @@ local Permission = lazy('agent_ui.asks.Permission')
 local Elicitation = lazy('agent_ui.asks.Elicitation')
 local winbar = lazy('agent_ui.transcript.view.winbar')
 local FoldText = lazy('agent_ui.transcript.view.FoldText')
+local text_renderer = lazy('agent_ui.transcript.model.text_renderer')
 local TranscriptView = lazy('agent_ui.transcript.view.TranscriptView')
 
 local transcript = {}
@@ -28,7 +29,7 @@ transcript.elicit = Elicitation.ask
 transcript.report = TranscriptView.report
 
 function transcript.render(history, title)
-  return require('agent_ui.transcript.model.text_renderer').render(history, title)
+  return text_renderer.render(history, title)
 end
 
 function transcript.opener()

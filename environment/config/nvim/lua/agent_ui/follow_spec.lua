@@ -163,4 +163,31 @@ describe('agent_ui.follow:', function()
 
     eq('file', follow.source(session))
   end)
+
+  it('stops following a file-watched session when the store closes it without leaking close listeners', function()
+    local store = require('agent_ui.session.store')
+    local registrations = 0
+    local original_on = store.on
+
+    rawset(store, 'on', function(...)
+      registrations = registrations + 1
+      return original_on(...)
+    end)
+
+    local ok, err = pcall(function()
+      follow.start(session)
+      eq(true, follow.is_following(session))
+      store.dispatch('close', session)
+      eq(false, follow.is_following(session))
+
+      vim.fn.delete(path)
+      session.connection.agent_capabilities = { sessionCapabilities = { list = {} } }
+      follow.start(session)
+      settle(settings:get('poll_ms') * 4)
+      eq(true, registrations <= 1)
+    end)
+
+    store.on = original_on
+    assert.is_true(ok, tostring(err))
+  end)
 end)

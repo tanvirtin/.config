@@ -1,8 +1,5 @@
 return {
   ['init.lua'] = 'vim.env.NVIM_LOG_FILE vim.async vim.hl.hl_op vim.api.nvim_win_resize',
-  ['lua/agent_ui/sim/picker_scene.lua'] = 'vim.fn.getcwd',
-  ['lua/agent_ui/sim/scene.lua'] = 'vim.cmd',
-  ['lua/agent_ui/sim/thread_scene.lua'] = 'vim.api.nvim_win_get_height vim.api.nvim_win_get_position vim.api.nvim_win_get_width vim.fn.bufwinid',
   ['lua/compact.lua'] = 'vim.fn.fnamemodify vim.fn.strcharpart vim.fn.strcharpart vim.fn.strchars vim.fn.strchars',
   ['lua/config/autocmds.lua'] = 'vim.api.nvim_create_augroup vim.api.nvim_create_autocmd vim.hl.hl_op',
   ['lua/config/diagnostics.lua'] = 'vim.fn.sign_define vim.fn.sign_define vim.fn.sign_define vim.fn.sign_define',
@@ -20,6 +17,5 @@ return {
   ['lua/plugins/lsp/init.lua'] = 'vim.diagnostic.config vim.lsp.config vim.lsp.enable',
   ['lua/plugins/treesitter.lua'] = 'vim.api.nvim_create_autocmd vim.bo.filetype vim.bo.indentexpr vim.fn.stdpath vim.treesitter.language.add vim.treesitter.language.get_lang vim.treesitter.query.set vim.treesitter.start',
   ['lua/plugins/ui.lua'] = 'vim.api.nvim_create_augroup vim.api.nvim_create_autocmd vim.bo.fileencoding vim.bo.fileformat vim.fn.reg_recording vim.fn.searchcount vim.lsp.get_clients vim.v.hlsearch',
-  ['lua/ui/mount.lua'] = 'vim.api.nvim_buf_delete vim.api.nvim_buf_is_valid vim.api.nvim_list_bufs vim.api.nvim_list_wins vim.api.nvim_list_wins vim.api.nvim_win_close vim.api.nvim_win_get_config vim.api.nvim_win_get_config',
   ['lua/ui/notifier/init.lua'] = 'vim.notify vim.notify vim.notify',
 }

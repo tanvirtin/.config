@@ -1,10 +1,13 @@
 local lazy = require('core.lazy')
 
 local compact = require('compact')
+local console = lazy('core.console')
 local client = lazy('agent_ui.client')
 local glyph = require('ui.design.glyph')
+local Window = lazy('core.editor.Window')
 local display = lazy('agent_ui.ui.display')
 local theme = lazy('agent_ui.transcript.theme')
+local session_types = lazy('agent_ui.types.session')
 local motions = lazy('agent_ui.transcript.view.motions')
 local SessionPicker = lazy('agent_ui.picker.SessionPicker')
 
@@ -88,7 +91,7 @@ function status.current_text()
   if not session then return '' end
 
   local state = #(session:waiting() or {}) > 0 and 'waiting' or session:running() and 'running' or 'idle'
-  local title = compact.line(require('agent_ui.types.session').label(session), 32)
+  local title = compact.line(session_types.label(session), 32)
 
   return glyph.STATUS.current .. ' ' .. session.key .. ' ' .. title .. glyph.SEPARATOR .. state
 end
@@ -122,7 +125,7 @@ end
 function status.to_waiting()
   local waiting = status.waiting()
 
-  if #waiting == 0 then return require('core.console').notify_now('Agent: no session is waiting for you', 'info') end
+  if #waiting == 0 then return console.notify_now('Agent: no session is waiting for you', 'info') end
 
   if #waiting > 1 then return SessionPicker.launch({ dir = client.dir() }) end
 
@@ -131,7 +134,7 @@ function status.to_waiting()
 
   if not view then return end
 
-  local window = require('core.editor.Window').get_current()
+  local window = Window.get_current()
 
   if window:get_buffer().bufnr == view.bufnr then
     window:set_cursor({ 1, 0 })

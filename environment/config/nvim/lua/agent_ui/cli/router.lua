@@ -2,6 +2,7 @@ local lazy = require('core.lazy')
 
 local event = lazy('core.event')
 local object = lazy('core.utils.object')
+local hub = lazy('agent_ui.session.hub')
 
 local router = {}
 
@@ -39,7 +40,7 @@ function router.setup()
   local group = event.augroup('agent_ui')
 
   group.on('VimLeavePre', function()
-    require('agent_ui.session.hub').shutdown()
+    hub.shutdown()
   end)
 
   disposers[#disposers + 1] = group.dispose

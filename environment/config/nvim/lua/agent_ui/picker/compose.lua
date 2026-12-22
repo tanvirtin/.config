@@ -7,6 +7,7 @@ local client = lazy('agent_ui.client')
 local notice = lazy('agent_ui.ui.notice')
 local inbox = lazy('agent_ui.picker.inbox')
 local format = require('agent_ui.picker.format')
+local ThreadPanel = lazy('agent_ui.picker.ThreadPanel')
 
 local PROMPT = format.PROMPT
 
@@ -24,7 +25,7 @@ function composer:mail()
   self:close()
 
   Timer.schedule(function()
-    require('agent_ui.picker.ThreadPanel').launch({ session = session })
+    ThreadPanel.launch({ session = session })
   end)
 
   return self

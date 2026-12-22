@@ -119,7 +119,7 @@ function Scene.unfold()
 
   for _, window in ipairs(view and view:windows() or {}) do
     window:focus()
-    vim.cmd('normal! zR')
+    window:normal('zR')
   end
 
   beat()

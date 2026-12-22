@@ -280,17 +280,7 @@ rules.DYNAMIC_ALLOWED = {
   ['agent_ui.settings'] = 1,
 }
 
-rules.REQUIRE_SCOPE_ALLOWED = {
-  ['agent_ui.cli.router'] = 1,
-  ['agent_ui.follow'] = 2,
-  ['agent_ui.picker.SessionPicker'] = 1,
-  ['agent_ui.picker.ThreadPanel'] = 1,
-  ['agent_ui.picker.compose'] = 1,
-  ['agent_ui.picker.rows'] = 1,
-  ['agent_ui.transcript.view'] = 1,
-  ['agent_ui.ui.actions'] = 1,
-  ['agent_ui.ui.status'] = 3,
-}
+rules.REQUIRE_SCOPE_ALLOWED = {}
 
 rules.WIRE_FIELDS = { _meta = true }
 

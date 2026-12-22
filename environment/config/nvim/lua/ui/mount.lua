@@ -1,5 +1,7 @@
-local Component = require('ui.Component')
 local View = require('ui.View')
+local Component = require('ui.Component')
+local Buffer = require('core.editor.Buffer')
+local Window = require('core.editor.Window')
 local LayoutSpec = require('ui.layout.LayoutSpec')
 
 local M = {}
@@ -31,23 +33,21 @@ end
 
 function M.cleanup_ui()
   pcall(function()
-    for _, win_id in ipairs(vim.api.nvim_list_wins()) do
-      local config = vim.api.nvim_win_get_config(win_id)
-      if config.relative and config.relative ~= '' then pcall(vim.api.nvim_win_close, win_id, true) end
+    for _, window in ipairs(Window.list()) do
+      if window:is_floating() then pcall(window.close, window) end
     end
   end)
   pcall(function()
-    for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
-      if vim.api.nvim_buf_is_valid(bufnr) then pcall(vim.api.nvim_buf_delete, bufnr, { force = true }) end
+    for _, buffer in ipairs(Buffer.get_all()) do
+      if buffer:is_valid() then pcall(buffer.delete, buffer, { force = true }) end
     end
   end)
 end
 
 function M.count_floating_windows()
   local count = 0
-  for _, win_id in ipairs(vim.api.nvim_list_wins()) do
-    local config = vim.api.nvim_win_get_config(win_id)
-    if config.relative and config.relative ~= '' then count = count + 1 end
+  for _, window in ipairs(Window.list()) do
+    if window:is_floating() then count = count + 1 end
   end
   return count
 end

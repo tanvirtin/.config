@@ -2,16 +2,19 @@ local lazy = require('core.lazy')
 
 local Timer = lazy('core.Timer')
 local async = lazy('agent_ui.async')
+local hub = lazy('agent_ui.session.hub')
 local events = lazy('agent_ui.types.events')
+local store = lazy('agent_ui.session.store')
 local FileWatch = lazy('core.system.FileWatch')
 local settings = lazy('agent_ui.settings.follow')
 
 local follow = {}
 
 local followers = {}
+local listening = false
 
 function follow.reload_session(session)
-  return require('agent_ui.session.hub').reload(session)
+  return hub.reload(session)
 end
 
 local function own_writes(session)
@@ -80,10 +83,6 @@ local function watch_file(session, follower, path)
 end
 
 local function visible(follower)
-  require('agent_ui.session.store').on('close', function(session)
-    follow.stop(session)
-  end)
-
   return follower.visible == nil or follower.visible()
 end
 
@@ -102,7 +101,7 @@ local function poll(session, follower)
     if not visible(follower) or not session:can('list') then return end
 
     async.run(function()
-      for _, entry in ipairs(session.connection:list_sessions(session.dir)) do
+      for _, entry in ipairs(session.connection:list_sessions(session.dir) or {}) do
         if entry.id == session.id then
           local changed = follower.updated and entry.updated_at ~= follower.updated
 
@@ -114,8 +113,26 @@ local function poll(session, follower)
   end)
 end
 
+function follow.stop(session)
+  local follower = followers[session]
+
+  if not follower then return end
+
+  followers[session] = nil
+  follower.grace:close()
+  if follower.watch then follower.watch:stop() end
+  if follower.poller then follower.poller:close() end
+end
+
 function follow.start(session, opts)
   if followers[session] or not session.id then return followers[session] end
+
+  if not listening then
+    listening = true
+    store.on('close', function(closed)
+      follow.stop(closed)
+    end)
+  end
 
   local follower = { grace = Timer(), visible = opts and opts.visible }
   local path = session.agent and session.agent.transcript and session.agent:transcript(session.id)
@@ -129,17 +146,6 @@ function follow.start(session, opts)
   end
 
   return follower
-end
-
-function follow.stop(session)
-  local follower = followers[session]
-
-  if not follower then return end
-
-  followers[session] = nil
-  follower.grace:close()
-  if follower.watch then follower.watch:stop() end
-  if follower.poller then follower.poller:close() end
 end
 
 function follow.is_following(session)

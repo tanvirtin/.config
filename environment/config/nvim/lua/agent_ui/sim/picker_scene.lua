@@ -1,9 +1,10 @@
 local Look = require('ui.sim.Look')
+local fs = require('core.system.fs')
 local Terminal = require('core.testing.Terminal')
 
 local Scene = {}
 
-Scene.ROOT = vim.fn.getcwd()
+Scene.ROOT = fs.cwd()
 
 Scene.LOOKS = {
   { name = 'default dark', theme = 'default', background = 'dark' },

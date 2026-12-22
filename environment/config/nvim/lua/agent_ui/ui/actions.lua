@@ -14,6 +14,7 @@ local compose = lazy('agent_ui.ui.compose')
 local display = lazy('agent_ui.ui.display')
 local transcript = lazy('agent_ui.transcript.view')
 local edits = lazy('agent_ui.transcript.view.edits')
+local SessionPicker = lazy('agent_ui.picker.SessionPicker')
 
 local actions = {}
 
@@ -199,7 +200,7 @@ function actions.retarget(view)
 end
 
 function actions.switch()
-  return require('agent_ui.picker.SessionPicker').launch({ dir = client.dir() })
+  return SessionPicker.launch({ dir = client.dir() })
 end
 
 composer.set_chooser(actions.retarget)

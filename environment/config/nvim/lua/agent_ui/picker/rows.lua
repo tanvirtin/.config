@@ -10,6 +10,7 @@ local format = require('agent_ui.picker.format')
 local session_types = lazy('agent_ui.types.session')
 local session_search = lazy('agent_ui.picker.search')
 local FleetMember = lazy('agent_ui.transcript.model.FleetMember')
+local TranscriptView = lazy('agent_ui.transcript.view.TranscriptView')
 
 local ago, home, one_line, state_of = format.ago, format.home, format.one_line, format.state_of
 local CORPUS_KINDS, STATE_INDICATOR, STATE_ROLE = format.CORPUS_KINDS, format.STATE_INDICATOR, format.STATE_ROLE
@@ -279,7 +280,7 @@ function rows:_live_facts(session, status, agent_name)
   local now = Timer.now()
 
   if status == 'running' then
-    local started = lazy('agent_ui.transcript.view.TranscriptView').turn_started(session)
+    local started = TranscriptView.turn_started(session)
     local elapsed = started and theme.duration(now - started)
 
     parts[#parts + 1] = elapsed and ('working ' .. elapsed) or 'working'

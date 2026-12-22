@@ -2,6 +2,7 @@ local jsonrpc = require('acp.jsonrpc')
 local async = require('agent_ui.async')
 local hub = require('agent_ui.session.hub')
 local mail = require('agent_ui.types.mail')
+local Buffer = require('core.editor.Buffer')
 local Scene = require('agent_ui.sim.scene')
 local ThreadPanel = require('agent_ui.picker.ThreadPanel')
 
@@ -96,12 +97,12 @@ end
 function ThreadScene.rect()
   local panel = assert(state.panel, 'no panel is open')
   local bufnr = panel:get_bufnr()
-  local win = vim.fn.bufwinid(bufnr)
+  local win = bufnr and Buffer(bufnr):get_windows()[1]
 
-  if win == nil or win < 0 then return nil end
+  if not win or not win:is_valid() then return nil end
 
-  local row, col = unpack(vim.api.nvim_win_get_position(win))
-  local width, height = vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win)
+  local row, col = unpack(win:get_position())
+  local width, height = win:get_width(), win:get_height()
 
   return { row = row, col = col, width = width, height = height, border = 1 }
 end

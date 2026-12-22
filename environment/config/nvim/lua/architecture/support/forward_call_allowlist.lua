@@ -21,7 +21,6 @@ return {
   ['lua/agent_ui/composer/View.lua:leave -> ComposerView.close'] = 2,
   ['lua/agent_ui/composer/init.lua:composer.retarget -> composer.open'] = 1,
   ['lua/agent_ui/features/SkillSync.lua:SkillSync.register_events -> SkillSync.cleanup'] = 1,
-  ['lua/agent_ui/follow.lua:visible -> follow.stop'] = 1,
   ['lua/agent_ui/permission_rules/read_only.lua:<module> -> read_only._check_command'] = 1,
   ['lua/agent_ui/picker/SessionPicker.lua:SessionPicker._tick -> SessionPicker.refresh'] = 1,
   ['lua/agent_ui/picker/SessionPicker.lua:SessionPicker.fold -> SessionPicker.refresh'] = 1,

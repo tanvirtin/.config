@@ -180,6 +180,10 @@ function Buffer.exists(bufnr)
   return type(bufnr) == 'number' and vim.api.nvim_buf_is_valid(bufnr)
 end
 
+function Buffer.get_all()
+  return vim.tbl_map(Buffer, vim.api.nvim_list_bufs())
+end
+
 function Buffer:get_windows()
   local Window = require('core.editor.Window')
 

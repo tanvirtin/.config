@@ -2,6 +2,7 @@ local lazy = require('core.lazy')
 
 local text = lazy('core.text')
 local Timer = lazy('core.Timer')
+local surfaces = lazy('surfaces')
 local str = lazy('core.utils.str')
 local list = lazy('core.utils.list')
 local client = lazy('agent_ui.client')
@@ -178,7 +179,7 @@ function ThreadPanel:close()
 end
 
 function ThreadPanel.launch(opts)
-  local panel = require('surfaces').add(ThreadPanel(opts))
+  local panel = surfaces.add(ThreadPanel(opts))
   local ok, err = pcall(panel.open, panel)
 
   if not ok then

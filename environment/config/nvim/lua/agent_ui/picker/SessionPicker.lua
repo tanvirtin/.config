@@ -3,6 +3,7 @@ local lazy = require('core.lazy')
 local View = lazy('ui.View')
 local clock = lazy('ui.clock')
 local Timer = lazy('core.Timer')
+local surfaces = lazy('surfaces')
 local schema = lazy('core.schema')
 local client = lazy('agent_ui.client')
 local Surface = lazy('surfaces.Surface')
@@ -464,7 +465,7 @@ SessionPicker.COMMANDS = {
 }
 
 function SessionPicker.launch(opts)
-  local picker = require('surfaces').add(SessionPicker(opts or {}))
+  local picker = surfaces.add(SessionPicker(opts or {}))
   local ok, err = pcall(picker.open, picker)
 
   if not ok then
