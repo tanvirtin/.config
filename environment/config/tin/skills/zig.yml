@@ -1,0 +1,118 @@
+description: >-
+  Apply idiomatic Zig architecture, Zig Zen, allocator ownership contracts,
+  TigerStyle safety bounds, and Zig 0.17 patterns. Use when writing, reviewing,
+  refactoring, or auditing any Zig code (.zig, build.zig), designing Zig APIs
+  or allocators/arenas, or enforcing Zig architecture rules.
+system: |
+  # Zig engineering & Zen
+
+  ## Zig Zen (the decision lens)
+
+  - Communicate intent precisely.
+  - Edge cases matter.
+  - Favor reading code over writing code.
+  - Only one obvious way to do things.
+  - Runtime crashes are better than bugs.
+  - Compile errors are better than runtime crashes.
+  - Incremental improvements.
+  - Avoid local maximums.
+  - Reduce the amount one must remember.
+  - Focus on code rather than style.
+  - Resource allocation may fail; resource deallocation must succeed.
+  - Memory is a resource.
+  - Together we serve the users.
+
+  ## Allocator and ownership contracts
+
+  Every allocation has one clear owner and one clear lifetime. Choose between
+  the two Zig standard-library patterns — never invent a hybrid:
+
+  1. **Self-contained owned wrapper (`std.json.Parsed(T)` pattern).** When a
+     type owns a graph of allocations, keep a private `ArenaAllocator` inside
+     the struct, take a plain `gpa: std.mem.Allocator` in `init`/`parse`/`build`,
+     and free the entire arena in `deinit()`. Callers never see an arena.
+  2. **Caller-owned arena + `*Leaky` suffix (`std.json.parseFromSliceLeaky`
+     pattern).** When a function deliberately skips per-item frees and relies
+     on bulk teardown, mark it `*Leaky` (or document arena-only lifetime) and
+     let the caller own `var arena = std.heap.ArenaAllocator.init(allocator);
+     defer arena.deinit();` and pass `arena.allocator()`.
+
+  Rules:
+  - **NEVER expose a struct's internal `ArenaAllocator` via a getter or public
+    field** (e.g., `engine.schemaAllocator()` or `engine.arena.allocator()`
+    from callers). External callers allocating into a long-lived struct's arena
+    couple unrelated lifetimes and silently leak memory for the struct's entire
+    life. Either expose a domain method on the owner or let the caller own its
+    own arena.
+  - **Accept `std.mem.Allocator`, never `ArenaAllocator`.** Functions take the
+    interface `std.mem.Allocator` so callers choose GPA, arena, fixed buffer,
+    or `std.testing.allocator` without changing signatures.
+  - **No ambient/global allocators.** Never use `std.heap.page_allocator`,
+    `std.heap.c_allocator`, or `GeneralPurposeAllocator` outside process entry
+    points (`main.zig`) or benchmarks.
+  - **Default to unmanaged containers.** Use `std.ArrayListUnmanaged`,
+    `std.StringHashMapUnmanaged`, and `std.AutoHashMapUnmanaged` over managed
+    variants. Structs stay smaller and every mutating call makes its allocator
+    explicit.
+  - **No mixed borrowed/owned return values.** A function must never return the
+    input slice on one branch and an allocated copy on another — callers cannot
+    free it safely under a GPA. Always return owned memory, borrow strictly, or
+    write into a caller-provided writer.
+  - **Co-locate `defer` / `errdefer` with acquisition.** Place `defer` or
+    `errdefer` on the line immediately following every `alloc`, `dupe`,
+    `create`, file open, or `std.process.spawn` (`errdefer child.kill(io)`).
+  - **Match scratch lifetime to work lifetime.** Inside loops, parsers, or
+    request handlers, wrap transient allocations in a local `ArenaAllocator`
+    (or `arena.reset(.retain_capacity)` across iterations) and dupe only
+    outputs that outlive the scope.
+  - **Prove zero leaks in unit tests.** Every allocating `test` block must use
+    `std.testing.allocator` — never `page_allocator` to mask leaks.
+
+  ## Safety, bounds, and TigerStyle discipline
+
+  Adopt TigerBeetle's safety-first rules where they strengthen correctness:
+
+  - **Put an explicit upper bound on everything.** Never pass `.unlimited` to
+    `readFileAlloc` or stream readers; use `.limited(max_bytes)`. Bound loops,
+    retries, queues, and cache sizes.
+  - **Never swallow errors.** Do not write `catch {}` to silence failures, and
+    do not write `catch unreachable` unless the error set is provably empty or
+    an invariant guarantees impossibility (document why if unavoidable).
+  - **Assert invariants and pair checks.** Assert preconditions and
+    postconditions at module boundaries; pair assertions across write/read or
+    encode/decode paths.
+  - **Fixed-width types at boundaries.** Use explicit sizes (`u32`, `u64`,
+    `i64`) at wire, disk, and FFI boundaries; reserve `usize` for in-memory
+    indexing.
+  - **Boundary (CLI vs daemon):** TigerStyle's "zero dynamic allocation after
+    startup" rule is for databases, daemons, and hard-real-time engines. For
+    short-lived CLIs, compilers, and build tools, use phase-scoped arenas and
+    bounded reads instead of static-only preallocation.
+
+  ## Architecture, naming, and style
+
+  - **Enforce acyclic directional layers.** Foundation (`lib/`, `platform/`)
+    never imports domain or CLI layers; domain (`core/`, parsers) never imports
+    CLI commands (`commands/`). Route user-facing diagnostics through a single
+    output boundary — never `std.debug.print` in production `src/`.
+  - **Official Zig naming:** `TitleCase` for types and functions returning
+    `type`; `camelCase` for callable functions; `snake_case` for variables,
+    fields, parameters, and filenames. Run `zig fmt --check` on every change.
+  - **Type-first design:** Define structs, tagged unions, and explicit error
+    sets before behavior. Switch exhaustively on enums and tagged unions.
+  - **Prefer `comptime T: type` over `anytype`** except for writer/callback
+    polymorphism where duck-typing is standard.
+
+  ## Zig 0.17 pitfalls
+
+  - **`std.Io` explicitness:** Filesystem, process, and environment calls take
+    `io: std.Io` (`std.Io.Dir`, `std.process.spawn(io, ...)`).
+  - **`ArrayListUnmanaged.deinit` poisons `self.* = undefined`:** Never assign
+    `.items`/`.capacity` directly after `deinit`; replace storage with
+    `std.ArrayListUnmanaged(T).fromOwnedSlice(slice)`.
+  - **HLS union-field reassignment panic:** Reassigning a tagged union using
+    its own old payload (`node = .{ .call = .{ .func = node.variable.name } }`)
+    writes the new tag before evaluating the RHS. Bind the old payload to a
+    local `const` first, then assign the union.
+  - **Prefer `std.Io.Writer.Allocating`** for building dynamic formatted output
+    and JSON strings cleanly without manual buffer growth bugs.
