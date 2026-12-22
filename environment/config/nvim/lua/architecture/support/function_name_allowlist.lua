@@ -167,7 +167,7 @@ return {
   ['lua/agent_ui/transcript/effects/Flashes_spec.lua'] = 'cells rows tool',
   ['lua/agent_ui/transcript/effects/init.lua'] = 'transcript_motion.before transcript_motion.effects',
   ['lua/agent_ui/transcript/effects_spec.lua'] = 'ids',
-  ['lua/agent_ui/transcript/meter.lua'] = 'chunk_of fg_of meter.bar meter.diffstat meter.greens meter.ring pool',
+  ['lua/agent_ui/transcript/meter.lua'] = 'chunk_of fg_of meter.bar meter.diffstat meter.greens meter.ring',
   ['lua/agent_ui/transcript/meter_spec.lua'] = 'Tile.available Tile.available alpha cells drawn solid weight',
   ['lua/agent_ui/transcript/model/Block.lua'] = 'Block.file_line',
   ['lua/agent_ui/transcript/model/BlockBuilder.lua'] = 'BlockBuilder.artifact BlockBuilder.frame BlockBuilder.group BlockBuilder.group_label BlockBuilder.groupable BlockBuilder.last_activity BlockBuilder.lines BlockBuilder.nest BlockBuilder.queued BlockBuilder.tighten BlockBuilder:_collapsed BlockBuilder:_invalidate',

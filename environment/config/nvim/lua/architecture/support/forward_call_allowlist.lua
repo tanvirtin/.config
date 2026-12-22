@@ -53,8 +53,6 @@ return {
   ['lua/agent_ui/presence.lua:Presence.start -> Presence.observe'] = 1,
   ['lua/agent_ui/presence.lua:Presence.start -> Presence.safely'] = 1,
   ['lua/agent_ui/presence.lua:Presence.start -> Presence.tick'] = 1,
-  ['lua/agent_ui/presence.lua:Presence.tick -> Presence.dispose'] = 1,
-  ['lua/agent_ui/presence.lua:presence.show -> presence.clear'] = 1,
   ['lua/agent_ui/servers/acp/Connection.lua:Connection._dispatch -> Connection._failure'] = 1,
   ['lua/agent_ui/servers/acp/Connection.lua:Connection._dispatch -> Connection._on_cancel'] = 1,
   ['lua/agent_ui/servers/acp/Connection.lua:Connection._dispatch -> Connection._on_elicitation_complete'] = 1,

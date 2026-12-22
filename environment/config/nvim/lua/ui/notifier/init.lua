@@ -90,7 +90,12 @@ function notifier.notify(message, level, opts)
 
   if ok then
     last = item
-    if key then by_key[key] = item end
+    if key then
+      for existing_key, existing in pairs(by_key) do
+        if not visible(existing) then by_key[existing_key] = nil end
+      end
+      by_key[key] = item
+    end
   else
     echo(item)
   end
@@ -100,10 +105,14 @@ end
 
 function notifier.dismiss(id)
   if stack then stack:dismiss(id) end
+  for existing_key, existing in pairs(by_key) do
+    if existing.id == id or not visible(existing) then by_key[existing_key] = nil end
+  end
 end
 
 function notifier.dismiss_all()
   if stack then stack:dismiss_all() end
+  by_key = {}
 end
 
 function notifier.visible()

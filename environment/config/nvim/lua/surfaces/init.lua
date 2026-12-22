@@ -19,6 +19,9 @@ function surfaces.add(surface)
 
   surface:on('close', function()
     open[surface.id] = nil
+    for i = #order, 1, -1 do
+      if order[i] == surface.id then table.remove(order, i) end
+    end
     table.insert(recent, 1, surface)
     recent[RECENT + 1] = nil
   end)

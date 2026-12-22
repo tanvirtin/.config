@@ -138,7 +138,6 @@ return {
   ['lua/ui/declare_component.lua:Class:on_unmount'] = 1,
   ['lua/ui/elements/Element.lua:self._buffer.on_render'] = 1,
   ['lua/ui/hl.lua:channel'] = 1,
-  ['lua/ui/hl.lua:hl.COMPUTED[group]'] = 1,
   ['lua/ui/hl.lua:hl.COMPUTED[prefix .. i]'] = 1,
   ['lua/ui/markup.lua:push'] = 1,
   ['lua/ui/pixel/Bitmap.lua:coverage'] = 2,

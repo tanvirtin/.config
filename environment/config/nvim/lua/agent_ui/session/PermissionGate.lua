@@ -31,7 +31,7 @@ function PermissionGate:request(request)
   local pending = { tool = tool, answer = answer, id = request.id, title = request.title }
 
   local function decide(value)
-    if answer.done then return end
+    if answer.done or pending.dismissed then return end
 
     self.pending[pending] = nil
     session:notify({ kind = events.NOTICE.waiting })
@@ -87,6 +87,21 @@ function PermissionGate:waiting()
   end
 
   return out
+end
+
+function PermissionGate:dismiss_all()
+  local dismissed = false
+
+  for pending in pairs(self.pending) do
+    self.pending[pending] = nil
+    pending.dismissed = true
+    dismissed = true
+    if pending.dismiss then pcall(pending.dismiss) end
+  end
+
+  if dismissed then self.session:notify({ kind = events.NOTICE.waiting }) end
+
+  async.drain()
 end
 
 function PermissionGate:cancel_all()

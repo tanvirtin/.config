@@ -14,6 +14,7 @@ local tokens = lazy('ui.design.motion')
 local object = lazy('core.utils.object')
 local Window = lazy('core.editor.Window')
 local events = lazy('agent_ui.types.events')
+local store = lazy('agent_ui.session.store')
 local theme = lazy('agent_ui.transcript.theme')
 
 local Presence = Object:extend()
@@ -25,6 +26,7 @@ Presence.ACTIVITY_WIDTH = 46
 Presence.QUEUE_ROWS = 3
 
 local active = {}
+local watching_close = false
 
 local function signature(chunks)
   local parts = {}
@@ -344,15 +346,6 @@ function Presence:draw(now)
   return true
 end
 
-function Presence:tick()
-  local now = Timer.now()
-
-  if self.finished and now - self.finished > Presence.LINGER_MS then return self:dispose() end
-
-  self.frame = self.frame + 1
-  self:safely(now)
-end
-
 function Presence:dispose()
   if active[self.session.key] == self then active[self.session.key] = nil end
 
@@ -364,11 +357,33 @@ function Presence:dispose()
   self.unsubscribe, self.held, self.lens = nil, nil, nil
 end
 
+function Presence:tick()
+  if self.session.state == 'closed' then return self:dispose() end
+
+  local now = Timer.now()
+
+  if self.finished and now - self.finished > Presence.LINGER_MS then return self:dispose() end
+
+  self.frame = self.frame + 1
+  self:safely(now)
+end
+
 local presence = {}
 
 presence.Presence = Presence
 
+function presence.clear(key)
+  if active[key] then active[key]:dispose() end
+end
+
 function presence.show(session, request)
+  if not watching_close then
+    watching_close = true
+    store.on('close', function(closed)
+      presence.clear(closed.key)
+    end)
+  end
+
   presence.clear(session.key)
 
   local shown = Presence(session, request):start()
@@ -392,10 +407,6 @@ end
 
 function presence.get(key)
   return active[key]
-end
-
-function presence.clear(key)
-  if active[key] then active[key]:dispose() end
 end
 
 function presence.clear_all()

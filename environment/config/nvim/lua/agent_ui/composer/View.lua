@@ -769,7 +769,7 @@ function ComposerView:_listen()
     self:_release()
 
     if not self.closing then
-      self.animator:close()
+      if self.animator then self.animator:close() end
       if not self.write_pending then self.destination:closing() end
     end
 

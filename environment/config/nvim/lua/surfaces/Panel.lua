@@ -3,7 +3,6 @@ local str = require('core.utils.str')
 local object = require('core.utils.object')
 local Window = require('core.editor.Window')
 local Surface = require('surfaces.Surface')
-local View = require('ui.View')
 local LinesComponent = require('ui.components.LinesComponent')
 local Renderer = require('ui.markdown.Renderer')
 local compact = require('compact')
@@ -39,8 +38,7 @@ function Panel:open()
     border = 'rounded',
     win_options = { conceallevel = 2, concealcursor = 'nc', linebreak = true },
   })
-  self._view = View()
-  self._view:render({
+  self:_render_view({
     component = self._body,
     mode = 'popup',
     width = self._width,

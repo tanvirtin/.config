@@ -83,6 +83,10 @@ function Scheduler:await_scheduled_timeout(timeout, timeout_value, fn, ...)
       if settled then return end
 
       settled = true
+      if cancel_timer then
+        cancel_timer()
+        cancel_timer = nil
+      end
       done(outcome)
     end
 
@@ -97,6 +101,12 @@ function Scheduler:await_scheduled_timeout(timeout, timeout_value, fn, ...)
 
       if not settled then
         cancel_timer = self:schedule_after(timeout, function()
+          cancel_timer = nil
+          if settled then return end
+
+          local active = task
+          task = nil
+          if active then active:close(function() end) end
           finish(timeout_value)
         end)
       end

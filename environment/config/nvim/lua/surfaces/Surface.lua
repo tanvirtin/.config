@@ -2,6 +2,7 @@ local Object = require('core.Object')
 local console = require('core.console')
 local schema = require('core.schema')
 local object = require('core.utils.object')
+local View = require('ui.View')
 
 local Surface = Object:extend()
 
@@ -111,10 +112,20 @@ function Surface:is_open()
 end
 
 function Surface:close()
-  if self._view then self._view:destroy() end
+  if self.state == 'closed' then return end
 
   self:set_state('closed')
+  if self._view then self._view:destroy() end
   self:emit('close')
+end
+
+function Surface:_render_view(config)
+  self._view = View()
+  self._view:render(object.extend(config, {
+    on_destroy = function()
+      self:close()
+    end,
+  }))
 end
 
 function Surface:on(event, fn)

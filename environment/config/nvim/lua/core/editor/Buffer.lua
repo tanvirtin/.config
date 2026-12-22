@@ -43,6 +43,10 @@ function Buffer:attach_to_renderer(on_render)
   if not self._is_attached_to_screen then
     renderer.attach(self)
     self._is_attached_to_screen = true
+    event.buffer_on(self, 'BufWipeout', function()
+      renderer.detach(self)
+      self._is_attached_to_screen = false
+    end)
   end
 
   return self
@@ -199,6 +203,8 @@ function Buffer:get_changedtick()
 end
 
 function Buffer:_guard_checktime(attempt)
+  if not Buffer.exists(self.bufnr) then return self end
+
   local ok, err = pcall(vim.cmd.checktime, self.bufnr)
 
   if ok then return self end
@@ -210,6 +216,7 @@ function Buffer:_guard_checktime(attempt)
   end
 
   local retries = (attempt or 0) + 1
+  if retries > 20 then return self end
 
   vim.defer_fn(function()
     self:_guard_checktime(retries)

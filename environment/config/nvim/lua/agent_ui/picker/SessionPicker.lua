@@ -1,6 +1,5 @@
 local lazy = require('core.lazy')
 
-local View = lazy('ui.View')
 local clock = lazy('ui.clock')
 local Timer = lazy('core.Timer')
 local surfaces = lazy('surfaces')
@@ -113,8 +112,7 @@ function SessionPicker:open()
   self._origin = Window.get_current()
   self._stored = stored_cache.get(self._dir, client.agents()) or {}
   self._body = SessionPickerBody({ picker = self })
-  self._view = View()
-  self._view:render({ component = self._body, mode = 'popup' })
+  self:_render_view({ component = self._body, mode = 'popup' })
   self:set_state('ready')
 
   self._unsubscribe = client.on({ 'start', 'event', 'close' }, function()

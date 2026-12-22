@@ -10,8 +10,10 @@ Tile.CELL = { 16, 32 }
 Tile.GROUP = 'UiPixelTile'
 Tile.MAX_CELLS = graphics.MAX_CELLS
 Tile.FRAMES = 1024
+Tile.POOL_CAP = 16
 
 local free = {}
+local free_ids = {}
 local frames, count, clock, showing = {}, 0, 0, {}
 
 function Tile.group(id)
@@ -34,6 +36,7 @@ local function forget(key)
   frames[key] = nil
   count = count - 1
   graphics.delete(frame.id)
+  free_ids[#free_ids + 1] = frame.id
 end
 
 local function evict()
@@ -62,7 +65,8 @@ local function image(key, bytes, width, height, cols, rows)
   if not frame then
     if count >= Tile.FRAMES then evict() end
 
-    frame = { id = graphics.id(), hits = 0 }
+    local id = table.remove(free_ids) or graphics.id()
+    frame = { id = id, hits = 0 }
     frames[key] = frame
     count = count + 1
     graphics.upload(frame.id, bytes, width, height, cols, rows)
@@ -151,12 +155,20 @@ function Tile:bake(n, draw)
   self:unbake()
 
   local ids = {}
+  local ok, err = pcall(function()
+    for index = 1, n do
+      ids[index] = render(self, function(bitmap)
+        draw(bitmap, index)
+      end)
+      hold(ids[index])
+    end
+  end)
 
-  for index = 1, n do
-    ids[index] = render(self, function(bitmap)
-      draw(bitmap, index)
-    end)
-    hold(ids[index])
+  if not ok then
+    for _, id in ipairs(ids) do
+      drop(id)
+    end
+    error(err, 0)
   end
 
   self.baked = ids
@@ -200,13 +212,14 @@ function Tile:release()
   local key = self.cols .. 'x' .. self.rows
 
   free[key] = free[key] or {}
-  table.insert(free[key], self)
+  if #free[key] < Tile.POOL_CAP then table.insert(free[key], self) end
 
   return self
 end
 
 function Tile.drain()
   free = {}
+  free_ids = {}
   frames, count, clock, showing = {}, 0, 0, {}
 end
 

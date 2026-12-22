@@ -241,7 +241,12 @@ function Session:_on_close(reason)
   end
 
   self:transition(Session.STATE.closed)
+  self.permissions:dismiss_all()
   self.elicitations:cancel_all()
+  self.subagents:detach_all()
+  self.watch:clear()
+  if self.background then self.background:stop() end
+  if self.id and self.connection and self.connection.detach then self.connection:detach(self.id) end
 
   if not running then self:emit(events.error(reason)) end
 end
@@ -424,7 +429,12 @@ function Session:close_lost(note)
 
   if self.log:replaying() then self.log:end_replay(false) end
   self:transition(Session.STATE.closed)
+  self.permissions:dismiss_all()
   self.elicitations:cancel_all()
+  self.subagents:detach_all()
+  self.watch:clear()
+  if self.background then self.background:stop() end
+  if self.id and self.connection and self.connection.detach then self.connection:detach(self.id) end
 
   self:_return_queued(Session.RETURNED.failed)
   if note then self:emit(events.error(note)) end

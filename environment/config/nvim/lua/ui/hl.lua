@@ -463,15 +463,24 @@ for n = 0, 15 do
   end
 end
 
+hl.ANSI_RGB_CAP = 256
+
+local ansi_rgb_specs = {}
+local ansi_rgb_order = {}
+
 function hl.ansi_rgb(kind, hex)
   local group = (kind == 'bg' and 'UiAnsiBg' or 'UiAnsiFg') .. hex:gsub('^#', '')
 
-  if not hl.COMPUTED[group] then
+  if not ansi_rgb_specs[group] then
+    if #ansi_rgb_order >= hl.ANSI_RGB_CAP then
+      local oldest = table.remove(ansi_rgb_order, 1)
+      ansi_rgb_specs[oldest] = nil
+    end
+
     local spec = { [kind == 'bg' and 'bg' or 'fg'] = hex }
 
-    hl.COMPUTED[group] = function()
-      return spec
-    end
+    ansi_rgb_specs[group] = spec
+    ansi_rgb_order[#ansi_rgb_order + 1] = group
     highlight.set(group, spec)
   end
 
@@ -613,6 +622,10 @@ function hl.define()
 
   for group, compute in pairs(hl.COMPUTED) do
     highlight.set(group, compute())
+  end
+
+  for group, spec in pairs(ansi_rgb_specs) do
+    highlight.set(group, spec)
   end
 
   for group, spec in pairs(overrides) do

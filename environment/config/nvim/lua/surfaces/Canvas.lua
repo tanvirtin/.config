@@ -4,7 +4,6 @@ local Window = require('core.editor.Window')
 local console = require('core.console')
 local text = require('core.text')
 local Surface = require('surfaces.Surface')
-local View = require('ui.View')
 local LinesComponent = require('ui.components.LinesComponent')
 local markup = require('ui.markup')
 local catalog = require('ui.pixel.catalog')
@@ -257,8 +256,7 @@ function Canvas:_show()
     title = self.title,
     focus = false,
   })
-  self._view = View()
-  self._view:render({ component = self._body, mode = 'popup', width = width, height = height })
+  self:_render_view({ component = self._body, mode = 'popup', width = width, height = height })
 
   for _, key in ipairs({ 'q', '<Esc>' }) do
     self._body:set_keymap('n', key, function()

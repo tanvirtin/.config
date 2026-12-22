@@ -128,4 +128,68 @@ describe('providers.Transport:', function()
     eq(false, spawned)
     assert.is_truthy(tostring(err):find('failed to open temporary file: permission denied', 1, true))
   end)
+
+  it('removes temporary files when an in-flight stream is cancelled and kills curl on consumer errors', function()
+    local killed, config_used = 0, nil
+    local exit_cb
+    local cancelling_transport = Transport({
+      process = {
+        system = function(cmd, _, on_exit)
+          config_used = cmd[3]
+          exit_cb = on_exit
+          return {
+            kill = function()
+              killed = killed + 1
+              vim.schedule(function()
+                exit_cb({ code = 143 })
+              end)
+            end,
+          }
+        end,
+      },
+    })
+
+    local task = async.task(function()
+      return cancelling_transport:stream({ url = 'https://example.com', body = '{}' })
+    end)
+    assert.is_true(vim.wait(500, function()
+      return config_used ~= nil
+    end, 5))
+
+    local closed = false
+    task:close(function()
+      closed = true
+    end)
+    assert.is_true(vim.wait(500, function()
+      return closed
+    end, 5))
+    eq(1, killed)
+    eq(0, vim.fn.filereadable(config_used))
+
+    local consumer_killed = 0
+    local erroring_transport = Transport({
+      process = {
+        system = function(_, opts, on_exit)
+          vim.schedule(function()
+            opts.stdout(nil, 'data: boom\n')
+          end)
+          return {
+            kill = function()
+              consumer_killed = consumer_killed + 1
+              on_exit({ code = 143 })
+            end,
+          }
+        end,
+      },
+    })
+
+    local error_task = async.task(function()
+      return erroring_transport:stream({ url = 'https://example.com' }, function()
+        error('stop stream', 0)
+      end)
+    end)
+    local ok = error_task:pwait(1000)
+    eq(false, ok)
+    eq(1, consumer_killed)
+  end)
 end)

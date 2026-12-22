@@ -1,5 +1,5 @@
 local Tile = require('ui.pixel.Tile')
-local Tiles = require('ui.pixel.Tiles')
+local paint = require('ui.pixel.paint')
 local Bitmap = require('ui.pixel.Bitmap')
 local catalog = require('ui.pixel.catalog')
 local indicators = require('ui.pixel.indicators')
@@ -11,33 +11,51 @@ local meter = {}
 
 meter.SQUARES = 5
 meter.DIFFSTAT_COLS = 3
+meter.MAX_CACHE = 256
 
 local SQUARE, GAP, RADIUS = 8, 2, 2
 local RING_INSET = 4
 local ADDED, REMOVED = 'UiAdded', 'UiRemoved'
 
-local tiles
 local cache = {}
-
-local function pool()
-  tiles = tiles or Tiles()
-
-  return tiles
-end
+local cache_count = 0
+local cache_clock = 0
 
 local function fg_of(group)
   return highlight.get_hl_by_name(group).fg
 end
 
 local function chunk_of(key, cols, build)
-  local tile = cache[key]
+  local entry = cache[key]
 
-  if not tile then
-    tile = pool():add(cols, 1, build())
-    cache[key] = tile
+  if not entry then
+    if cache_count >= meter.MAX_CACHE then
+      local oldest_key, oldest_used
+      for existing_key, existing in pairs(cache) do
+        if not oldest_used or existing.used < oldest_used then
+          oldest_key, oldest_used = existing_key, existing.used
+        end
+      end
+      if oldest_key then
+        cache[oldest_key].tile:release()
+        cache[oldest_key] = nil
+        cache_count = cache_count - 1
+      end
+    end
+
+    local tile = Tile.acquire(cols, 1)
+    tile:paint(function(bitmap)
+      paint.run(bitmap, build())
+    end)
+    entry = { tile = tile, used = 0 }
+    cache[key] = entry
+    cache_count = cache_count + 1
   end
 
-  return { tile:chunks(1)[1] }
+  cache_clock = cache_clock + 1
+  entry.used = cache_clock
+
+  return { entry.tile:chunks(1)[1] }
 end
 
 function meter.bar(value, cols, group)
@@ -144,10 +162,15 @@ function meter.count()
 end
 
 function meter.stop()
-  if tiles then tiles:release() end
+  for _, entry in pairs(cache) do
+    entry.tile:release()
+  end
 
-  tiles = nil
   cache = {}
+  cache_count = 0
+  cache_clock = 0
 end
+
+highlight.on_colorscheme('agent_ui.transcript.meter', meter.stop)
 
 return meter

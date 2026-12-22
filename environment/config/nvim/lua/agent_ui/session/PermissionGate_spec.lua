@@ -71,6 +71,31 @@ describe('agent_ui.session.PermissionGate:', function()
     eq({}, gate:waiting())
   end)
 
+  it('dismisses open prompts silently without emitting or answering late resolutions', function()
+    local dismissed = 0
+    local later
+    local session = fake.session({
+      approve = function()
+        later = async.Future.new()
+        later.dismiss = function()
+          dismissed = dismissed + 1
+          later:set_result('cancelled')
+        end
+        return later
+      end,
+    })
+    local gate = PermissionGate(session)
+    local answer = gate:request(PARAMS)
+
+    gate:dismiss_all()
+
+    eq(1, dismissed)
+    eq({}, gate:waiting())
+    assert.is_false(answer.done)
+    eq({}, session.emitted)
+    eq({}, gate:decisions())
+  end)
+
   it('logs each decision with the label of the option picked, and cancellations', function()
     local later = async.Future.new()
     local plan = permission.Request({

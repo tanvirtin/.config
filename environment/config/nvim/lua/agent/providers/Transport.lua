@@ -123,17 +123,30 @@ function Transport:parse_data(line)
   return payload
 end
 
-function Transport:_run_curl(config_path, consume, stderr)
+function Transport:_remove_temp_files(paths)
+  for index = 1, #paths do
+    local path = paths[index]
+    if path then
+      paths[index] = nil
+      os.remove(path)
+    end
+  end
+end
+
+function Transport:_run_curl(config_path, consume, stderr, cleanup)
   local code
   local failure = suspend.wait(function(done)
     local pending = {}
-    local on_close, consumer_error, scheduled, exited
+    local on_close, consumer_error, scheduled, exited, job
     local function drain()
       scheduled = false
       if exited then code = exited.code end
 
       if on_close then
-        if exited then on_close() end
+        if exited then
+          if cleanup then cleanup() end
+          on_close()
+        end
         return
       end
 
@@ -143,6 +156,7 @@ function Transport:_run_curl(config_path, consume, stderr)
         local consumed, failure = pcall(consume, data)
         if not consumed then
           consumer_error = true
+          if not exited then job:kill(15) end
           return done(failure)
         end
       end
@@ -155,7 +169,7 @@ function Transport:_run_curl(config_path, consume, stderr)
       Timer.schedule(drain)
     end
 
-    local job = self.process.system({ self.curl, '--config', config_path }, {
+    job = self.process.system({ self.curl, '--config', config_path }, {
       stdout = function(_, data)
         if not data or data == '' or on_close or consumer_error then return end
         pending[#pending + 1] = data
@@ -173,6 +187,7 @@ function Transport:_run_curl(config_path, consume, stderr)
       close = function(_, closed)
         if exited then
           consumer_error = true
+          if cleanup then cleanup() end
           return closed()
         end
 
@@ -215,18 +230,19 @@ function Transport:stream(request, on_line)
     end
   end
 
+  local temp_files = { body_path, headers_path, config_path }
   local ok, err = pcall(function()
     if request.body ~= nil then self:_write_temp_file(body_path, { request.body }) end
     self:_write_temp_file(config_path, { self:build_config(request, body_path, headers_path) })
-    code = self:_run_curl(config_path, consume, stderr)
+    code = self:_run_curl(config_path, consume, stderr, function()
+      self:_remove_temp_files(temp_files)
+    end)
     consume_line(buffer:gsub('\r$', ''))
   end)
 
   local response_headers = ok and self:_read_header_lines(headers_path) or nil
 
-  os.remove(body_path)
-  os.remove(headers_path)
-  os.remove(config_path)
+  self:_remove_temp_files(temp_files)
 
   if not ok then error(err, 0) end
 

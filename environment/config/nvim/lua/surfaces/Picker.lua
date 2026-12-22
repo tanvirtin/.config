@@ -4,7 +4,6 @@ local Window = require('core.editor.Window')
 local keymap = require('core.editor.keymap')
 local console = require('core.console')
 local Surface = require('surfaces.Surface')
-local View = require('ui.View')
 local list = require('core.utils.list')
 local SearchComponent = require('ui.components.SearchComponent')
 local compact = require('compact')
@@ -187,8 +186,7 @@ function Picker:open()
     end or nil,
   })
 
-  self._view = View()
-  self._view:render({ component = self._search, mode = 'popup' })
+  self:_render_view({ component = self._search, mode = 'popup' })
 
   if not self._opts.on_select then
     for key, how in pairs({ ['<C-v>'] = 'vsplit', ['<C-s>'] = 'split', ['<C-t>'] = 'tab' }) do

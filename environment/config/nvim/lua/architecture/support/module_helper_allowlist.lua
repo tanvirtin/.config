@@ -38,7 +38,7 @@ return {
   ['lua/agent_ui/transcript/decorators/thought.lua'] = 'body elapsed gist plain preview tail',
   ['lua/agent_ui/transcript/decorators/tool.lua'] = 'count_lines icon_of subagent_summary tail_of tail_position took verb_of',
   ['lua/agent_ui/transcript/effects/init.lua'] = 'run',
-  ['lua/agent_ui/transcript/meter.lua'] = 'chunk_of draw_ring fg_of pool',
+  ['lua/agent_ui/transcript/meter.lua'] = 'chunk_of draw_ring fg_of',
   ['lua/agent_ui/transcript/model/calculators/Layout.lua'] = 'fenced same_lines unquoted',
   ['lua/agent_ui/transcript/model/code_spans.lua'] = 'dedent language_of span_of',
   ['lua/agent_ui/transcript/model/content/init.lua'] = 'matches sort',

@@ -44,6 +44,11 @@ end
 
 function LiveReload:stop(buffer)
   local entry = self._watched[buffer.bufnr]
+  local prefix = buffer.bufnr .. ':'
+
+  for key in pairs(self._warned) do
+    if key:sub(1, #prefix) == prefix then self._warned[key] = nil end
+  end
 
   if not entry then return end
 

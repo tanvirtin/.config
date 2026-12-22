@@ -83,12 +83,8 @@ end
 
 function event.buffer_on(buffer, event_name, callback)
   ensure_augroup()
-  local group = event_name
-  if type(event_name) == 'table' then group = '::' .. table.concat(event_name, '::') end
-  group = event.group .. '::' .. group .. '::' .. buffer.bufnr
-  vim.api.nvim_create_augroup(group, { clear = false })
   vim.api.nvim_create_autocmd(event_name, {
-    group = group,
+    group = event.group,
     buffer = buffer.bufnr,
     callback = event.async(callback),
   })

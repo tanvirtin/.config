@@ -21,6 +21,7 @@ function View:constructor()
     _root_component = nil,
     _tracked_elements = {},
     _lifecycle_cleanup = nil,
+    _on_destroy = nil,
     _layout_spec = nil,
     _split_windows = {},
     _split_window_index = 0,
@@ -287,6 +288,7 @@ end
 
 function View:render(layout_config)
   if self._context then error('View:render() called twice on the same View instance') end
+  self._on_destroy = layout_config and layout_config.on_destroy or nil
   self:_prepare_layout(layout_config)
   local scratch_buffer
   if self._context:is_screen_mode() then
@@ -320,7 +322,7 @@ function View:destroy()
   self._component_group:unmount()
 
   for _, el in ipairs(self._tracked_elements) do
-    if el:is_valid() then el:unmount() end
+    if el:is_mounted() then el:unmount() end
   end
 
   self._tracked_elements = {}
@@ -328,6 +330,10 @@ function View:destroy()
   self._split_window_index = 0
 
   if self._context then self._context:restore_window_options() end
+
+  local on_destroy = self._on_destroy
+  self._on_destroy = nil
+  if on_destroy then on_destroy() end
 end
 
 function View:is_destroyed()

@@ -235,5 +235,19 @@ describe('surfaces.Canvas components:', function()
       eq(0, clock.count())
       canvas:close()
     end)
+
+    it('closes the canvas and stops its ticker when the popup view is destroyed externally', function()
+      local canvas = surfaces.canvas({
+        title = 'Leave',
+        components = { { id = 'r', type = 'ring', indeterminate = true } },
+        lines = { '{@r}' },
+      })
+
+      eq(1, clock.count())
+      canvas._view:destroy()
+      eq('closed', canvas.state)
+      eq(0, clock.count())
+      eq(nil, surfaces.get(canvas.id))
+    end)
   end)
 end)

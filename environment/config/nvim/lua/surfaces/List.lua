@@ -1,6 +1,5 @@
 local Window = require('core.editor.Window')
 local Surface = require('surfaces.Surface')
-local View = require('ui.View')
 local list = require('core.utils.list')
 local LinesComponent = require('ui.components.LinesComponent')
 local compact = require('compact')
@@ -71,8 +70,7 @@ function List:open()
   self._rows, self._lnums = rows, lnums
   self._origin = Window.get_current().win_id
   self._body = LinesComponent({ lines = lines, highlights = highlights, filetype = 'surface_list' })
-  self._view = View()
-  self._view:render({
+  self:_render_view({
     component = self._body,
     mode = 'split',
     split_height = self._height or math.min(#lines, 15),

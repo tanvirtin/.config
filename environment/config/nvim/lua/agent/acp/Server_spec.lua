@@ -83,7 +83,7 @@ describe('agent.acp.Server sessions:', function()
     store.get_root = original
   end)
 
-  it('advertises loading, listing and deleting sessions', function()
+  it('advertises loading, listing, closing and deleting sessions', function()
     local _, sent = start_server()
     local capabilities = sent[1].result.agentCapabilities
 
@@ -91,7 +91,7 @@ describe('agent.acp.Server sessions:', function()
     local names = vim.tbl_keys(capabilities.sessionCapabilities)
 
     table.sort(names)
-    eq({ 'delete', 'list' }, names)
+    eq({ 'close', 'delete', 'list' }, names)
   end)
 
   it('batches a burst while the model is still running and flushes the tail before the prompt reply', function()
@@ -550,5 +550,14 @@ describe('agent.acp.Server sessions:', function()
     eq('hi there', history[#history].blocks[1].content)
     eq(session_id, history[#history].conversation_id)
     eq('hi there', filter_updates(replayed, 'agent_message_chunk')[1].content.text)
+  end)
+
+  it('releases in-memory session state on session/close without deleting stored history', function()
+    local server, _, send = start_server()
+    local session_id = send('session/new', { cwd = cwd }).result.sessionId
+
+    assert.is_table(server.sessions[session_id])
+    eq({}, send('session/close', { sessionId = session_id }).result)
+    eq(nil, server.sessions[session_id])
   end)
 end)

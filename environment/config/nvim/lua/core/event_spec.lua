@@ -63,6 +63,32 @@ describe('event:', function()
 
       eq({ 'first', 'second' }, calls)
     end)
+
+    it('reuses the shared augroup instead of minting per-buffer augroups', function()
+      local created = 0
+      local original = vim.api.nvim_create_augroup
+
+      rawset(vim.api, 'nvim_create_augroup', function(...)
+        created = created + 1
+        return original(...)
+      end)
+
+      local ok, err = pcall(function()
+        local first = Buffer(vim.api.nvim_create_buf(false, true))
+        local second = Buffer(vim.api.nvim_create_buf(false, true))
+
+        event.buffer_on(first, 'BufWipeout', function() end)
+        local after_first = created
+        event.buffer_on(second, 'BufWipeout', function() end)
+        eq(after_first, created)
+
+        vim.api.nvim_buf_delete(first.bufnr, { force = true })
+        vim.api.nvim_buf_delete(second.bufnr, { force = true })
+      end)
+
+      rawset(vim.api, 'nvim_create_augroup', original)
+      assert.is_true(ok, tostring(err))
+    end)
   end)
 
   describe('emit', function()

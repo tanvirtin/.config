@@ -183,7 +183,11 @@ function Acp:_initialize(id, params)
     agentCapabilities = {
       _meta = { [paused_turn.CAPABILITY] = true },
       loadSession = true,
-      sessionCapabilities = { list = json.empty_object(), delete = json.empty_object() },
+      sessionCapabilities = {
+        close = json.empty_object(),
+        list = json.empty_object(),
+        delete = json.empty_object(),
+      },
     },
   }))
 end
@@ -691,6 +695,21 @@ function Acp:_resolve_permission_response(id, result)
   resolve('invalid')
 end
 
+function Acp:_close_session(id, params)
+  local session_id = params.sessionId
+
+  if type(session_id) ~= 'string' then return self.send(jsonrpc.error(id, -32602, 'sessionId is required')) end
+
+  local session = self.sessions[session_id]
+
+  if session then
+    self:_cancel(session, true)
+    self.sessions[session_id] = nil
+  end
+
+  self.send(jsonrpc.result(id, json.empty_object()))
+end
+
 function Acp:_handle_prompt(id, params)
   local session = self.sessions[params.sessionId]
   if not session then return self.send(jsonrpc.error(id, -32602, 'Unknown session')) end
@@ -702,6 +721,7 @@ local REQUEST_HANDLERS = {
   ['session/new'] = Acp._create_session,
   ['session/list'] = Acp._enumerate_sessions,
   ['session/load'] = Acp._load,
+  ['session/close'] = Acp._close_session,
   ['session/delete'] = Acp._delete,
   ['session/prompt'] = Acp._handle_prompt,
   [paused_turn.METHOD] = Acp._continue_paused_turn,
@@ -738,13 +758,15 @@ function Acp:receive(message)
 end
 
 function Acp:close()
-  for _, session in pairs(self.sessions) do
+  for session_id, session in pairs(self.sessions) do
     local turn = session.turn
 
     if turn then
-      self:_cancel(session)
+      self:_cancel(session, true)
       turn.task:pwait(1000)
     end
+
+    self.sessions[session_id] = nil
   end
 end
 

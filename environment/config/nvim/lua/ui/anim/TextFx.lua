@@ -10,6 +10,7 @@ TextFx.__index = TextFx
 
 TextFx.NAMESPACE = 'ui_anim_text'
 TextFx._next_id = 0
+TextFx._free_namespaces = {}
 TextFx.GLITCH = { '▒', '░', '#', '%', '$', '@', '?', '/', '\\', '▚', '▞' }
 TextFx.RAIN = { 'ｱ', 'ｲ', 'ｳ', 'ｴ', 'ｵ', 'ｶ', 'ｷ', '0', '1', '7', '*', ':' }
 TextFx.EFFECTS = { 'reveal', 'sweep', 'glitch', 'rain' }
@@ -148,7 +149,11 @@ function EFFECT.rain(ctx)
 end
 
 function TextFx.new(spec, window)
-  TextFx._next_id = TextFx._next_id + 1
+  local namespace = table.remove(TextFx._free_namespaces)
+  if not namespace then
+    TextFx._next_id = TextFx._next_id + 1
+    namespace = Buffer.namespace(TextFx.NAMESPACE .. ':' .. TextFx._next_id)
+  end
 
   return setmetatable({
     effect = spec.effect,
@@ -156,7 +161,7 @@ function TextFx.new(spec, window)
     ms = spec.ms or 1500,
     window = window,
     buffer = window:get_buffer(),
-    namespace = Buffer.namespace(TextFx.NAMESPACE .. ':' .. TextFx._next_id),
+    namespace = namespace,
   }, TextFx)
 end
 
@@ -165,7 +170,7 @@ function TextFx:duration()
 end
 
 function TextFx:_clear()
-  if self.buffer:is_valid() then self.buffer:clear_namespace(self.namespace) end
+  if self.namespace and self.buffer:is_valid() then self.buffer:clear_namespace(self.namespace) end
 end
 
 function TextFx:update(ms)
@@ -197,6 +202,10 @@ end
 
 function TextFx:destroy()
   self:_clear()
+  if self.namespace then
+    TextFx._free_namespaces[#TextFx._free_namespaces + 1] = self.namespace
+    self.namespace = nil
+  end
 end
 
 return TextFx

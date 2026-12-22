@@ -45,6 +45,7 @@ function Connection:constructor(transport, dir)
     _incoming = {},
     _elicitations = {},
     _terminals = {},
+    _session_terminals = {},
     _tool_inputs = {},
     _terminal_manager = Terminals(),
     closed = false,
@@ -109,13 +110,23 @@ function Connection:_closed(out, reason)
 
   self.closed = true
   self._tool_inputs = {}
+  self._terminals = {}
+  self._session_terminals = {}
+  self._early = {}
+  self._early_asks = {}
+  self._incoming = {}
+  self._elicitations = {}
+  self._detached = {}
   self._terminal_manager:close()
 
   for id in pairs(self._pending) do
     self:_forget(id):set_exception(reason)
   end
 
-  for _, listener in pairs(self._listeners) do
+  local listeners = self._listeners
+  self._listeners = {}
+
+  for _, listener in pairs(listeners) do
     if listener.close then listener.close(reason) end
   end
 
@@ -259,6 +270,13 @@ function Connection:detach(session_id)
 
   self._early_asks[session_id] = nil
 
+  local owned = self._session_terminals[session_id]
+  self._session_terminals[session_id] = nil
+  for terminal_id in pairs(owned or {}) do
+    self._terminals[terminal_id] = nil
+    pcall(self._terminal_manager.release, self._terminal_manager, terminal_id)
+  end
+
   for id, request in pairs(self._pending) do
     if Connection.TURN_METHODS[request.method] and request.session_id == session_id then
       self:_forget(id):set_exception('session detached during prompt')
@@ -369,6 +387,11 @@ function Connection:_terminal_create(params, session_id)
     self:_notify_terminal(session_id, change)
   end)
 
+  if session_id then
+    self._session_terminals[session_id] = self._session_terminals[session_id] or {}
+    self._session_terminals[session_id][id] = true
+  end
+
   self:_notify_terminal(session_id, self._terminal_manager:info(id))
 
   return { terminalId = id }
@@ -387,7 +410,12 @@ function Connection:_terminal_kill(params)
 end
 
 function Connection:_terminal_release(params)
-  return self._terminal_manager:release(params.terminalId)
+  local id = params.terminalId
+  self._terminals[id] = nil
+  for _, owned in pairs(self._session_terminals) do
+    owned[id] = nil
+  end
+  return self._terminal_manager:release(id)
 end
 
 function Connection:_on_request(message)

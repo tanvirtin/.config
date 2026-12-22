@@ -1,7 +1,6 @@
 local lazy = require('core.lazy')
 
 local text = lazy('core.text')
-local View = require('ui.View')
 local Timer = lazy('core.Timer')
 local fs = lazy('core.system.fs')
 local compact = require('compact')
@@ -236,8 +235,7 @@ function PermissionsView:open()
     border = 'rounded',
     title = self.title,
   })
-  self._view = View()
-  self._view:render({
+  self:_render_view({
     component = self._body,
     mode = 'popup',
     width = '70vw',
