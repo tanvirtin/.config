@@ -114,8 +114,8 @@ pub fn validateMapping(v: *Validator, map: *MapSchema, value: yaml.Value, span: 
         }
         try core.validateImpl(&key_v, map.keys, yaml.Value{ .tree = value.tree, .idx = child, .arena = value.arena });
         for (key_v.diagnostics.items) |d| try v.diagnostics.append(v.allocator, try diagnostics.cloneDiagnostic(v.allocator, d));
-        for (key_v.pending_refs.items) |pr| try v.pending_refs.append(v.allocator, pr);
-        key_v.pending_refs = .empty;
+        try v.pending_refs.appendSlice(v.allocator, key_v.pending_refs.items);
+        key_v.pending_refs.clearAndFree(v.allocator);
 
         try core.validateImpl(v, map.values, val);
 
@@ -215,8 +215,8 @@ pub fn validateAnyOf(v: *Validator, schemas: []*Schema, value: yaml.Value, span:
         }
         try core.validateImpl(&sub_v, sub, value);
         if (!sub_v.hasErrors()) {
-            for (sub_v.pending_refs.items) |pr| try v.pending_refs.append(v.allocator, pr);
-            sub_v.pending_refs = .empty;
+            try v.pending_refs.appendSlice(v.allocator, sub_v.pending_refs.items);
+            sub_v.pending_refs.clearAndFree(v.allocator);
             sub_v.scopes = .empty;
             sub_v.deinit();
             return;
@@ -314,7 +314,9 @@ pub fn validateSublang(v: *Validator, s: SublangSchema, value: yaml.Value, span:
             if (registry.get(s.grammar)) |plugin| {
                 try plugin.validate(v.allocator, str, span, v.context, &v.diagnostics, sm);
             } else {
-                try v.emit(span, "unknown_grammar", try std.fmt.allocPrint(v.allocator, "unknown grammar: {s}", .{s.grammar}));
+                const msg = try std.fmt.allocPrint(v.allocator, "unknown grammar: {s}", .{s.grammar});
+                defer v.allocator.free(msg);
+                try v.emit(span, "unknown_grammar", msg);
             }
         } else {
             try v.emit(span, "no_sublang_registry", "no sublanguage registry provided");

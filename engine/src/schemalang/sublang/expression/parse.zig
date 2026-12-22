@@ -152,6 +152,7 @@ pub const Parser = struct {
             } else if (try self.match(.lparen)) {
                 if (node != .variable) return error.InvalidCall;
                 var args: std.ArrayListUnmanaged(Node) = .empty;
+                errdefer args.deinit(self.allocator);
                 if (self.current_token.tag != .rparen) {
                     while (true) {
                         try args.append(self.allocator, try self.parseExpression());
@@ -159,7 +160,7 @@ pub const Parser = struct {
                     }
                 }
                 try self.expect(.rparen);
-                const func_name = try self.allocator.dupe(u8, node.variable.name);
+                const func_name = node.variable.name;
                 node = .{ .call = .{ .func = func_name, .args = try args.toOwnedSlice(self.allocator) } };
             } else {
                 break;

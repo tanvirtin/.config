@@ -113,6 +113,10 @@ pub const Validator = struct {
     pub fn pushScope(self: *Validator, kind: ReferenceKind) !void {
         const parent = self.currentScope();
         const scope = try self.allocator.create(Scope);
+        errdefer {
+            scope.deinit(self.allocator);
+            self.allocator.destroy(scope);
+        }
         scope.* = Scope.init(self.allocator, kind, parent);
         try self.scopes.append(self.allocator, scope);
         errdefer _ = self.scopes.pop();
@@ -189,13 +193,13 @@ pub fn validateImpl(v: *Validator, schema: *const Schema, value: yaml.Value) Val
     defer if (schema.push_scope != null) v.popScope();
 
     const old_context = v.context;
+    var new_env: ContextEnv = undefined;
     if (schema.contexts) |cd| {
-        const new_env = try v.allocator.create(ContextEnv);
-        new_env.* = ContextEnv{
+        new_env = ContextEnv{
             .parent = v.context,
             .contributions = .{ .map = cd.map },
         };
-        v.context = new_env;
+        v.context = &new_env;
     }
     defer v.context = old_context;
 
@@ -205,12 +209,16 @@ pub fn validateImpl(v: *Validator, schema: *const Schema, value: yaml.Value) Val
 
     if (schema.ref_to) |rt| {
         if (value.getString()) |name| {
+            const dup_name = try v.allocator.dupe(u8, name);
+            errdefer v.allocator.free(dup_name);
+            var parsed_path = try resolve_mod.PathExpression.parse(v.allocator, rt.path);
+            errdefer parsed_path.deinit(v.allocator);
             try v.pending_refs.append(v.allocator, .{
                 .span = span,
                 .kind = rt.kind,
-                .name = try v.allocator.dupe(u8, name),
+                .name = dup_name,
                 .scope = v.currentScope(),
-                .path = try resolve_mod.PathExpression.parse(v.allocator, rt.path),
+                .path = parsed_path,
                 .catalog_kind = rt.catalog,
             });
         }
@@ -269,6 +277,7 @@ pub fn validate(
     catalog: ?*const Catalog,
 ) ![]const Diagnostic {
     var v = Validator.init(allocator, resolver, sublangs, catalog);
+    defer v.deinit();
     try validateImpl(&v, schema, value);
 
     for (v.pending_refs.items) |pr| {
@@ -285,14 +294,13 @@ pub fn validate(
         }
 
         if (checkable and decl == null) {
-            try v.emit(pr.span, "undefined_reference", try std.fmt.allocPrint(v.allocator, "undefined reference: {s}", .{pr.name}));
+            const msg = try std.fmt.allocPrint(v.allocator, "undefined reference: {s}", .{pr.name});
+            defer v.allocator.free(msg);
+            try v.emit(pr.span, "undefined_reference", msg);
         }
     }
 
-    const diags = v.diagnostics.toOwnedSlice(allocator);
-    v.diagnostics = .empty;
-    v.deinit();
-    return diags;
+    return try v.diagnostics.toOwnedSlice(allocator);
 }
 
 fn expectSuccess(allocator: std.mem.Allocator, schema: *const Schema, value: yaml.Value) !void {

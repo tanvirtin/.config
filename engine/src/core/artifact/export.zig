@@ -127,12 +127,14 @@ pub fn renderSkillMd(allocator: std.mem.Allocator, skill: Skill) ![]const u8 {
 
 fn readManifest(allocator: std.mem.Allocator, base_dir: []const u8) !Manifest {
     const path = try manifestPath(allocator, base_dir);
+    defer allocator.free(path);
     switch (statKind(path)) {
         .absent => return .{ .present = false, .legacy = false, .entries = &.{}, .legacy_slugs = &.{} },
         .file => {},
         else => return Error.ManifestUnreadable,
     }
     const content = fs.readFileAlloc(allocator, path) catch return Error.ManifestUnreadable;
+    defer allocator.free(content);
 
     const first_line = blk: {
         var it = std.mem.splitScalar(u8, content, '\n');
@@ -291,6 +293,7 @@ pub fn prepareWithOptions(
         }
 
         const current = fs.readFileAlloc(allocator, skill_file) catch return Error.ReadFailed;
+        defer allocator.free(current);
         if (std.mem.eql(u8, &utils.sha256Hex(current), &recorded.hash)) {
             try entries.append(allocator, .{
                 .id = recorded.slug,
@@ -381,6 +384,7 @@ fn appendManaged(
     }
 
     const current = fs.readFileAlloc(allocator, path) catch return Error.ReadFailed;
+    defer allocator.free(current);
     const current_hash = utils.sha256Hex(current);
     if (std.mem.eql(u8, &current_hash, &r.hash)) {
         try entries.append(allocator, .{
@@ -416,6 +420,7 @@ fn appendLegacy(
 ) !void {
     if (file_kind == .file) {
         const current = fs.readFileAlloc(allocator, path) catch return Error.ReadFailed;
+        defer allocator.free(current);
         const matches = std.mem.eql(u8, &utils.sha256Hex(current), &r.hash);
         if (!matches) {
             try entries.append(allocator, conflictEntry(r, path, .legacy, "legacy output differs from current rendering; preserved"));
@@ -455,11 +460,13 @@ fn manifestPath(allocator: std.mem.Allocator, base_dir: []const u8) ![]const u8 
 
 fn writeManifest(allocator: std.mem.Allocator, base_dir: []const u8, entries: []const ManifestEntry) !void {
     var buf: std.Io.Writer.Allocating = .init(allocator);
+    defer buf.deinit();
     const w = &buf.writer;
     try w.print("{s}\n", .{manifest_header});
     for (entries) |e| try w.print("{s}\t{s}\n", .{ e.slug, e.hash });
 
     const dest = try manifestPath(allocator, base_dir);
+    defer allocator.free(dest);
     try writeAtomic(allocator, dest, buf.written());
 }
 
@@ -473,6 +480,7 @@ fn writeAtomic(allocator: std.mem.Allocator, path: []const u8, content: []const 
         io.random(&rand);
         const suffix = std.fmt.bytesToHex(rand, .lower);
         const tmp = try std.fmt.allocPrint(allocator, "{s}.tin-tmp.{s}", .{ path, suffix });
+        defer allocator.free(tmp);
         const file = std.Io.Dir.createFileAbsolute(io, tmp, .{ .exclusive = true }) catch |e| switch (e) {
             error.PathAlreadyExists => continue,
             else => return e,
@@ -503,6 +511,7 @@ pub fn apply(allocator: std.mem.Allocator, prepared: Prepared) !void {
     fs.ensureDirectoryExists(prepared.base_dir) catch return Error.WriteFailed;
 
     const lock_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ prepared.base_dir, lock_name });
+    defer allocator.free(lock_path);
     const lock = std.Io.Dir.createFileAbsolute(runtime.io(), lock_path, .{ .exclusive = true }) catch |e| switch (e) {
         error.PathAlreadyExists => return Error.Locked,
         else => return Error.WriteFailed,
@@ -511,6 +520,7 @@ pub fn apply(allocator: std.mem.Allocator, prepared: Prepared) !void {
     defer std.Io.Dir.deleteFileAbsolute(runtime.io(), lock_path) catch {};
 
     var owned: std.ArrayListUnmanaged(ManifestEntry) = .empty;
+    defer owned.deinit(allocator);
 
     for (prepared.entries) |entry| {
         switch (entry.action) {

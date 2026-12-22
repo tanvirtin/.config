@@ -265,8 +265,8 @@ fn applySecret(
             if (server_type != .http) return;
             const key = secret.key orelse "token";
             const remaining = try removePath(allocator, fields.items, path);
-            fields.items = remaining;
-            fields.capacity = remaining.len;
+            fields.deinit(allocator);
+            fields.* = std.ArrayListUnmanaged(Field).fromOwnedSlice(remaining);
             try fields.append(allocator, .{ .key = key, .value = .{ .string = name } });
         },
     }
@@ -404,10 +404,14 @@ pub fn mergeJson(
     dialect: Dialect,
     entries: []const Entry,
 ) ![]const u8 {
+    var scratch = std.heap.ArenaAllocator.init(allocator);
+    defer scratch.deinit();
+    const a = scratch.allocator();
+
     var root: std.json.Value = .{ .object = std.json.ObjectMap.empty };
     if (existing) |text| {
         if (std.mem.trim(u8, text, " \t\r\n").len > 0) {
-            const parsed = std.json.parseFromSlice(std.json.Value, allocator, text, .{}) catch
+            const parsed = std.json.parseFromSlice(std.json.Value, a, text, .{}) catch
                 return error.InvalidExistingConfig;
             switch (parsed.value) {
                 .object => root = parsed.value,
@@ -422,16 +426,16 @@ pub fn mergeJson(
             else => return error.InvalidExistingConfig,
         }
     } else {
-        try root.object.put(allocator, dialect.container, .{ .object = std.json.ObjectMap.empty });
+        try root.object.put(a, dialect.container, .{ .object = std.json.ObjectMap.empty });
     }
     const container = root.object.getPtr(dialect.container).?;
 
     for (entries) |entry| {
         var object = std.json.ObjectMap.empty;
         for (entry.fields) |field| {
-            try object.put(allocator, field.key, try fieldValueToJson(allocator, field.value));
+            try object.put(a, field.key, try fieldValueToJson(a, field.value));
         }
-        try container.object.put(allocator, entry.name, .{ .object = object });
+        try container.object.put(a, entry.name, .{ .object = object });
     }
 
     var needs_input = false;
@@ -442,18 +446,19 @@ pub fn mergeJson(
             const input_id = secret.input_id orelse "tin";
             if (root.object.getPtr(input_key) == null) {
                 var spec = std.json.ObjectMap.empty;
-                try spec.put(allocator, "type", .{ .string = "promptString" });
-                try spec.put(allocator, "id", .{ .string = input_id });
-                try spec.put(allocator, "description", .{ .string = "tin secret" });
-                try spec.put(allocator, "password", .{ .bool = true });
-                var array = std.json.Array.init(allocator);
+                try spec.put(a, "type", .{ .string = "promptString" });
+                try spec.put(a, "id", .{ .string = input_id });
+                try spec.put(a, "description", .{ .string = "tin secret" });
+                try spec.put(a, "password", .{ .bool = true });
+                var array = std.json.Array.init(a);
                 try array.append(.{ .object = spec });
-                try root.object.put(allocator, input_key, .{ .array = array });
+                try root.object.put(a, input_key, .{ .array = array });
             }
         }
     }
 
     var out = std.Io.Writer.Allocating.init(allocator);
+    errdefer out.deinit();
     try std.json.Stringify.value(root, .{ .whitespace = .indent_2 }, &out.writer);
     try out.writer.writeAll("\n");
     return out.toOwnedSlice();
@@ -618,7 +623,11 @@ pub fn mergeToml(
     dialect: Dialect,
     entries: []const Entry,
 ) ![]const u8 {
-    var kept = std.Io.Writer.Allocating.init(allocator);
+    var scratch = std.heap.ArenaAllocator.init(allocator);
+    defer scratch.deinit();
+    const a = scratch.allocator();
+
+    var kept = std.Io.Writer.Allocating.init(a);
     if (existing) |text| {
         var skipping = false;
         var lines = std.mem.splitScalar(u8, text, '\n');
@@ -635,14 +644,15 @@ pub fn mergeToml(
     }
     const kept_text = std.mem.trimEnd(u8, kept.written(), "\n");
 
-    var rendered = std.Io.Writer.Allocating.init(allocator);
+    var rendered = std.Io.Writer.Allocating.init(a);
     for (entries, 0..) |entry, i| {
         if (i > 0) try rendered.writer.writeAll("\n\n");
-        try renderTomlEntry(allocator, &rendered.writer, dialect, entry);
+        try renderTomlEntry(a, &rendered.writer, dialect, entry);
     }
     const rendered_text = std.mem.trimEnd(u8, rendered.written(), "\n");
 
     var out = std.Io.Writer.Allocating.init(allocator);
+    errdefer out.deinit();
     if (kept_text.len > 0) {
         try out.writer.writeAll(kept_text);
         if (rendered_text.len > 0) try out.writer.writeAll("\n\n");

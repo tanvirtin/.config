@@ -32,12 +32,13 @@ mcp_schema: Schema,
 dialect_schema: Schema,
 agent_schema: Schema,
 catalog: Catalog,
+docs: std.ArrayListUnmanaged(yaml.DocNode) = .empty,
 
 pub fn init(allocator: std.mem.Allocator, tin_dir: []const u8, artifacts_dir: []const u8) !Artifact {
     const owned_dir = try allocator.dupe(u8, artifacts_dir);
+    errdefer allocator.free(owned_dir);
 
     var dir = std.Io.Dir.openDirAbsolute(runtime.io(), owned_dir, .{}) catch {
-        allocator.free(owned_dir);
         return Error.DirectoryNotFound;
     };
     dir.close(runtime.io());
@@ -46,6 +47,7 @@ pub fn init(allocator: std.mem.Allocator, tin_dir: []const u8, artifacts_dir: []
     defer allocator.free(schemas_dir);
 
     var engine = try Engine.initWithSchemasDir(allocator, schemas_dir);
+    errdefer engine.deinit();
 
     const skill_schema = try loadSchemaFile(allocator, &engine, schemas_dir, "skill.yaml");
     const rule_schema = try loadSchemaFile(allocator, &engine, schemas_dir, "rule.yaml");
@@ -76,6 +78,8 @@ fn loadSchemaFile(allocator: std.mem.Allocator, engine: *Engine, schemas_dir: []
 
 pub fn deinit(self: *Artifact) void {
     self.catalog.deinit();
+    for (self.docs.items) |*doc| doc.deinit();
+    self.docs.deinit(self.allocator);
     self.engine.deinit();
     self.allocator.free(self.artifacts_dir);
 }
@@ -163,8 +167,11 @@ fn processArtifactFile(ctx: *ValidateCtx, file_path: []const u8) anyerror!void {
     const content = fs.readFileAlloc(self.allocator, file_path) catch return;
     defer self.allocator.free(content);
     const id = try deriveId(self.allocator, ctx.base_dir, file_path);
+    defer self.allocator.free(id);
 
-    const doc = try yaml.parse(self.allocator, content);
+    var doc = try yaml.parse(self.allocator, content);
+    var doc_retained = false;
+    defer if (!doc_retained) doc.deinit();
     var v = validate_mod.Validator.init(self.allocator, null, &self.engine.sublangs, &self.catalog);
     defer v.deinit();
     try validate_mod.validateImpl(&v, ctx.schema, doc.value);
@@ -173,12 +180,12 @@ fn processArtifactFile(ctx: *ValidateCtx, file_path: []const u8) anyerror!void {
         try ctx.diagnostics.append(self.allocator, try cloneDiagnostic(self.allocator, d));
     }
 
-    for (v.pending_refs.items) |pr| {
-        try ctx.pending.append(self.allocator, pr);
-    }
-    v.pending_refs = .empty;
+    try ctx.pending.appendSlice(self.allocator, v.pending_refs.items);
+    v.pending_refs.clearAndFree(self.allocator);
 
     if (!v.hasErrors()) {
+        try self.docs.append(self.allocator, doc);
+        doc_retained = true;
         try self.catalog.register(ctx.catalog_kind, id, .{
             .span = .{ .file_id = 0, .start = 0, .end = @intCast(content.len) },
             .node = doc.value,
@@ -331,10 +338,11 @@ fn parseCustomFile(ctx: anytype, file_path: []const u8) anyerror!void {
     defer allocator.free(content);
     const id = deriveId(allocator, ctx.base_dir, file_path) catch return;
 
-    const doc = yaml.parse(allocator, content) catch {
+    var doc = yaml.parse(allocator, content) catch {
         allocator.free(id);
         return;
     };
+    defer doc.deinit();
     var item = Ctx.Parse(allocator, doc.value) catch {
         allocator.free(id);
         return;
@@ -387,7 +395,8 @@ fn parseOneFileStrict(ctx: anytype, file_path: []const u8) anyerror!void {
 }
 
 fn parseYaml(comptime T: type, allocator: std.mem.Allocator, content: []const u8) !T {
-    const doc = yaml.parse(allocator, content) catch return Error.ParseFailed;
+    var doc = yaml.parse(allocator, content) catch return Error.ParseFailed;
+    defer doc.deinit();
     const item = yaml.decode(T, allocator, doc) catch return Error.ParseFailed;
     if (@hasDecl(T, "validate")) try item.validate();
     return item;

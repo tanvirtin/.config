@@ -23,6 +23,7 @@ fn run(allocator: std.mem.Allocator, source: []const u8, command: []const u8) ![
         .stdout = .pipe,
         .stderr = .pipe,
     });
+    errdefer child.kill(io);
 
     try child.stdin.?.writeStreamingAll(io, source);
     child.stdin.?.close(io);

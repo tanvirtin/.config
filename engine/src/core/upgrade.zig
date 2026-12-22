@@ -14,16 +14,16 @@ pub fn classify(installed: ?[]const u8, latest: ?[]const u8) State {
     return if (std.mem.eql(u8, local, remote)) .current else .behind;
 }
 
-pub fn repoSlug(allocator: std.mem.Allocator) []const u8 {
-    return runtime.getEnvVarOwned(allocator, "TIN_REPO_SLUG") catch default_repo_slug;
+pub fn repoSlug(_: std.mem.Allocator) []const u8 {
+    return runtime.env("TIN_REPO_SLUG") orelse default_repo_slug;
 }
 
-pub fn installerUrl(allocator: std.mem.Allocator) []const u8 {
-    return runtime.getEnvVarOwned(allocator, "TIN_INSTALLER_URL") catch default_installer_url;
+pub fn installerUrl(_: std.mem.Allocator) []const u8 {
+    return runtime.env("TIN_INSTALLER_URL") orelse default_installer_url;
 }
 
-pub fn apiBase(allocator: std.mem.Allocator) []const u8 {
-    return runtime.getEnvVarOwned(allocator, "TIN_API_BASE_URL") catch default_api_base;
+pub fn apiBase(_: std.mem.Allocator) []const u8 {
+    return runtime.env("TIN_API_BASE_URL") orelse default_api_base;
 }
 
 pub fn parseTagName(json: []const u8) ?[]const u8 {
@@ -41,14 +41,20 @@ pub fn parseCommitSha(json: []const u8) ?[]const u8 {
 
 pub fn fetchLatestTag(allocator: std.mem.Allocator) ?[]const u8 {
     const url = std.fmt.allocPrint(allocator, "{s}/repos/{s}/releases/latest", .{ apiBase(allocator), repoSlug(allocator) }) catch return null;
+    defer allocator.free(url);
     const body = httpGet(allocator, url) orelse return null;
-    return parseTagName(body);
+    defer allocator.free(body);
+    const tag = parseTagName(body) orelse return null;
+    return allocator.dupe(u8, tag) catch null;
 }
 
 pub fn fetchTagRevision(allocator: std.mem.Allocator, tag: []const u8) ?[]const u8 {
     const url = std.fmt.allocPrint(allocator, "{s}/repos/{s}/commits/{s}", .{ apiBase(allocator), repoSlug(allocator), tag }) catch return null;
+    defer allocator.free(url);
     const body = httpGet(allocator, url) orelse return null;
-    return parseCommitSha(body);
+    defer allocator.free(body);
+    const sha = parseCommitSha(body) orelse return null;
+    return allocator.dupe(u8, sha) catch null;
 }
 
 fn httpGet(allocator: std.mem.Allocator, url: []const u8) ?[]const u8 {

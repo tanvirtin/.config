@@ -3,7 +3,6 @@ const Artifact = @import("../core/artifact.zig");
 const output = @import("../lib/output.zig");
 const shared = @import("shared.zig");
 const Environment = @import("../core/environment.zig");
-const utils = @import("../lib/utils.zig");
 const fs = @import("../lib/fs.zig");
 
 const export_mod = Artifact.exporter;
@@ -100,6 +99,7 @@ fn showHelp(allocator: std.mem.Allocator, env: *const Environment) void {
         output.plain("  Targets: (none — add `exports:` to tinrc.yml)", .{});
     } else {
         var buf: std.Io.Writer.Allocating = .init(allocator);
+        defer buf.deinit();
         const w = &buf.writer;
         for (targets) |t| w.print(" {s}", .{t.name}) catch {};
         output.plain("  Targets:{s}", .{buf.written()});
@@ -204,59 +204,46 @@ fn findAndRenderSkill(allocator: std.mem.Allocator, engine: *const Artifact, id:
 }
 
 fn renderSkillJson(allocator: std.mem.Allocator, skill: Artifact.Skill) !void {
-    var props_buf: std.ArrayListUnmanaged(u8) = .empty;
-    defer props_buf.deinit(allocator);
-    var required_buf: std.ArrayListUnmanaged(u8) = .empty;
-    defer required_buf.deinit(allocator);
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    defer out.deinit();
+    const w = &out.writer;
 
-    try props_buf.appendSlice(allocator, "{");
-    try required_buf.appendSlice(allocator, "[");
+    try w.writeAll("{\"name\":");
+    try output.writeJsonString(w, skill.id);
+    try w.writeAll(",\"description\":");
+    try output.writeJsonString(w, skill.description);
+    try w.writeAll(",\"command\":");
+    try output.writeJsonString(w, skill.command orelse "");
+    try w.writeAll(",\"input_schema\":{\"type\":\"object\",\"properties\":{");
 
-    var first_prop = true;
-    var first_req = true;
-    for (skill.input) |param| {
-        if (!first_prop) try props_buf.appendSlice(allocator, ",");
-        first_prop = false;
-
+    for (skill.input, 0..) |param, idx| {
+        if (idx > 0) try w.writeAll(",");
         const json_type = if (std.mem.eql(u8, param.type, "bool"))
             "boolean"
         else if (std.mem.eql(u8, param.type, "integer"))
             "integer"
         else
             "string";
-        const desc = try utils.escapeJson(allocator, param.description orelse "");
-        defer allocator.free(desc);
-        const name = try utils.escapeJson(allocator, param.name);
-        defer allocator.free(name);
-        const prop = try std.fmt.allocPrint(allocator, "\"{s}\":{{\"type\":\"{s}\",\"description\":\"{s}\"}}", .{ name, json_type, desc });
-        defer allocator.free(prop);
-        try props_buf.appendSlice(allocator, prop);
-
-        if (param.required) {
-            if (!first_req) try required_buf.appendSlice(allocator, ",");
-            first_req = false;
-            const req = try std.fmt.allocPrint(allocator, "\"{s}\"", .{name});
-            defer allocator.free(req);
-            try required_buf.appendSlice(allocator, req);
-        }
+        try output.writeJsonString(w, param.name);
+        try w.writeAll(":{\"type\":\"");
+        try w.writeAll(json_type);
+        try w.writeAll("\",\"description\":");
+        try output.writeJsonString(w, param.description orelse "");
+        try w.writeAll("}");
     }
 
-    try props_buf.appendSlice(allocator, "}");
-    try required_buf.appendSlice(allocator, "]");
+    try w.writeAll("},\"required\":[");
+    var first_req = true;
+    for (skill.input) |param| {
+        if (param.required) {
+            if (!first_req) try w.writeAll(",");
+            first_req = false;
+            try output.writeJsonString(w, param.name);
+        }
+    }
+    try w.writeAll("]}}");
 
-    const id_json = try utils.escapeJson(allocator, skill.id);
-    defer allocator.free(id_json);
-    const desc_json = try utils.escapeJson(allocator, skill.description);
-    defer allocator.free(desc_json);
-    const cmd = try utils.escapeJson(allocator, skill.command orelse "");
-    defer allocator.free(cmd);
-    output.plain("{{\"name\":\"{s}\",\"description\":\"{s}\",\"command\":\"{s}\",\"input_schema\":{{\"type\":\"object\",\"properties\":{s},\"required\":{s}}}}}", .{
-        id_json,
-        desc_json,
-        cmd,
-        props_buf.items,
-        required_buf.items,
-    });
+    output.plain("{s}", .{out.written()});
 }
 
 fn list(allocator: std.mem.Allocator, engine: *const Artifact, args: []const []const u8) u8 {
@@ -360,6 +347,7 @@ fn exportTarget(allocator: std.mem.Allocator, engine: *const Artifact, env: *con
 
     if (!matched) {
         var buf: std.Io.Writer.Allocating = .init(allocator);
+        defer buf.deinit();
         const w = &buf.writer;
         for (targets) |target| w.print("{s} ", .{target.name}) catch {};
         for (agent_exports) |target| w.print("{s} ", .{target.name}) catch {};

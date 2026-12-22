@@ -35,6 +35,7 @@ pub const Tree = struct {
 
     pub fn init(allocator: std.mem.Allocator, source: []const u8) !*Tree {
         const self = try allocator.create(Tree);
+        errdefer allocator.destroy(self);
         self.* = .{ .source = source };
         try self.nodes.append(allocator, .{ .tag = .null });
         return self;

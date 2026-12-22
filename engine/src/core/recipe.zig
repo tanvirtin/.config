@@ -168,19 +168,21 @@ pub fn runSteps(
         output.plain("  {s}", .{desc});
     }
 
+    var cond_arena = std.heap.ArenaAllocator.init(allocator);
+    defer cond_arena.deinit();
     var cond_env: expression.EvalEnv = undefined;
     var cond_env_ready = false;
 
     for (self.steps) |step| {
         if (step.condition) |condition| {
             if (!cond_env_ready) {
-                cond_env = buildConditionEnv(allocator) catch |err| {
+                cond_env = buildConditionEnv(cond_arena.allocator()) catch |err| {
                     output.err("could not build condition environment: {s}", .{@errorName(err)});
                     return RecipeError.ExecutionFailed;
                 };
                 cond_env_ready = true;
             }
-            if (!checkCondition(condition, allocator, &cond_env)) {
+            if (!checkCondition(condition, cond_arena.allocator(), &cond_env)) {
                 if (step.name) |name| {
                     output.record(.info, .{ .action = "step", .target = name, .status = "skipped" }, "  skip {s} (condition not met)", .{name});
                 }
@@ -219,6 +221,7 @@ fn executeAction(allocator: std.mem.Allocator, action: Action, vars: []const Env
                 const var_key = v[0];
                 const var_val = v[1];
                 const key = try allocator.alloc(u8, "TIN_".len + var_key.len);
+                errdefer allocator.free(key);
                 @memcpy(key[0.."TIN_".len], "TIN_");
                 for (var_key, 0..) |c, idx| {
                     key["TIN_".len + idx] = if (c == '.' or c == '-') '_' else std.ascii.toUpper(c);

@@ -12,6 +12,7 @@ pub fn run(allocator: std.mem.Allocator, argv: []const []const u8) !void {
 
 pub fn runCode(_: std.mem.Allocator, argv: []const []const u8) !u8 {
     var child = try std.process.spawn(runtime.io(), .{ .argv = argv });
+    errdefer child.kill(runtime.io());
     const term = try child.wait(runtime.io());
     return switch (term) {
         .exited => |code| code,
@@ -65,6 +66,7 @@ pub fn runShellWithEnv(allocator: std.mem.Allocator, cmd: []const u8, extra: []c
         .argv = &.{ "sh", "-c", cmd },
         .environ_map = &env_map,
     });
+    errdefer child.kill(runtime.io());
     const term = try child.wait(runtime.io());
     const code: u8 = switch (term) {
         .exited => |c| c,

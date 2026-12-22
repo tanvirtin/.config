@@ -25,7 +25,7 @@ pub fn get(allocator: std.mem.Allocator) !Schema {
             .optional = true,
         };
 
-        const bootstrap_fields = try allocator.alloc(FieldDef, 29);
+        const bootstrap_fields = try allocator.alloc(FieldDef, 32);
         bootstrap_fields[0] = FieldDef{ .name = "type", .schema = string_schema, .required = false, .optional = true };
         bootstrap_fields[1] = FieldDef{ .name = "value", .schema = any_schema, .required = false, .optional = true };
         bootstrap_fields[2] = FieldDef{ .name = "values", .schema = any_schema, .required = false, .optional = true };
@@ -55,15 +55,12 @@ pub fn get(allocator: std.mem.Allocator) !Schema {
         bootstrap_fields[26] = FieldDef{ .name = "contexts", .schema = any_schema, .required = false, .optional = true };
         bootstrap_fields[27] = FieldDef{ .name = "decl_as", .schema = string_schema, .required = false, .optional = true };
         bootstrap_fields[28] = FieldDef{ .name = "push_scope", .schema = string_schema, .required = false, .optional = true };
-
-        const bootstrap_fields_final = try allocator.alloc(FieldDef, 32);
-        @memcpy(bootstrap_fields_final[0..29], bootstrap_fields);
-        bootstrap_fields_final[26] = FieldDef{ .name = "required", .schema = any_schema, .required = false, .optional = true };
-        bootstrap_fields_final[27] = FieldDef{ .name = "optional", .schema = any_schema, .required = false, .optional = true };
-        bootstrap_fields_final[28] = FieldDef{ .name = "definitions", .schema = any_schema, .required = false, .optional = true };
+        bootstrap_fields[29] = FieldDef{ .name = "required", .schema = any_schema, .required = false, .optional = true };
+        bootstrap_fields[30] = FieldDef{ .name = "optional", .schema = any_schema, .required = false, .optional = true };
+        bootstrap_fields[31] = FieldDef{ .name = "definitions", .schema = any_schema, .required = false, .optional = true };
 
         const obj_schema = try allocator.create(ObjectSchema);
-        obj_schema.* = ObjectSchema{ .fields = bootstrap_fields_final, .additional = .{ .allow = {} }, .min_properties = null, .max_properties = null };
+        obj_schema.* = ObjectSchema{ .fields = bootstrap_fields, .additional = .{ .allow = {} }, .min_properties = null, .max_properties = null };
 
         return Schema{
             .span = undefined,

@@ -80,6 +80,10 @@ pub fn getManagedSymlinks(allocator: std.mem.Allocator, config: Config, paths: P
 
         for (entries) |entry_val| {
             const entry = yaml.decodeValue(SymlinkEntry, allocator, entry_val) catch continue;
+            defer {
+                allocator.free(entry.source);
+                allocator.free(entry.target);
+            }
             const target = try paths.absolutePath(allocator, entry.target);
             const source = try paths.absolutePath(allocator, entry.source);
 
@@ -98,10 +102,12 @@ pub fn getManagedSymlinks(allocator: std.mem.Allocator, config: Config, paths: P
 }
 
 pub fn getFontSourceDir(allocator: std.mem.Allocator, config: Config, paths: Paths) ![]const u8 {
-    const default_path = try std.fs.path.join(allocator, &.{ paths.tin_dir, "environment", "config", "fonts" });
-    const fonts_val = config.getMapping("fonts") orelse return default_path;
-    const fonts_path = fonts_val.getString() orelse return default_path;
-    return paths.absolutePath(allocator, fonts_path);
+    if (config.getMapping("fonts")) |fonts_val| {
+        if (fonts_val.getString()) |fonts_path| {
+            return paths.absolutePath(allocator, fonts_path);
+        }
+    }
+    return std.fs.path.join(allocator, &.{ paths.tin_dir, "environment", "config", "fonts" });
 }
 
 pub const ExportTarget = struct {
@@ -218,6 +224,7 @@ pub fn getRuntimes(allocator: std.mem.Allocator, config: Config, paths: Paths) !
     if (node.tag != .mapping) return &.{};
 
     const cwd = fs.realPathAlloc(allocator, std.Io.Dir.cwd(), ".") catch null;
+    defer if (cwd) |c| allocator.free(c);
 
     var list: std.ArrayListUnmanaged(Runtime) = .empty;
     var child = node.first_child;

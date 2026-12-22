@@ -149,59 +149,64 @@ pub fn renderExport(
     servers: []const mcp_mod.Server,
     default_agent: ?[]const u8,
 ) ![]const u8 {
-    const sorted = try allocator.dupe(Agent, agents);
+    var scratch = std.heap.ArenaAllocator.init(allocator);
+    defer scratch.deinit();
+    const a = scratch.allocator();
+
+    const sorted = try a.dupe(Agent, agents);
     std.mem.sort(Agent, sorted, {}, lessThan);
 
     var by_id = std.json.ObjectMap.empty;
     for (sorted) |agent| {
         var object = std.json.ObjectMap.empty;
-        try object.put(allocator, "description", .{ .string = agent.description });
-        try object.put(allocator, "command", .{ .string = agent.command });
-        try object.put(allocator, "args", try strings(allocator, agent.args));
+        try object.put(a, "description", .{ .string = agent.description });
+        try object.put(a, "command", .{ .string = agent.command });
+        try object.put(a, "args", try strings(a, agent.args));
 
         var env = std.json.ObjectMap.empty;
         for (agent.env) |field| switch (field.value) {
-            .string => |s| try env.put(allocator, field.key, .{ .string = s }),
+            .string => |s| try env.put(a, field.key, .{ .string = s }),
             else => {},
         };
-        try object.put(allocator, "env", .{ .object = env });
+        try object.put(a, "env", .{ .object = env });
 
-        const system = try agent.resolveSystem(allocator, rules);
-        if (system.len > 0) try object.put(allocator, "system", .{ .string = system });
+        const system = try agent.resolveSystem(a, rules);
+        if (system.len > 0) try object.put(a, "system", .{ .string = system });
 
-        var mcp_servers = std.json.Array.init(allocator);
+        var mcp_servers = std.json.Array.init(a);
         for (agent.mcp) |id| {
             const server = findServer(servers, id) orelse return Error.UnknownMcpServer;
-            try mcp_servers.append(try acpServer(allocator, server));
+            try mcp_servers.append(try acpServer(a, server));
         }
-        try object.put(allocator, "mcp", .{ .array = mcp_servers });
+        try object.put(a, "mcp", .{ .array = mcp_servers });
 
         var policy = std.json.ObjectMap.empty;
-        if (agent.policy.auto_allow) |flag| try policy.put(allocator, "auto_allow", .{ .bool = flag });
-        try object.put(allocator, "policy", .{ .object = policy });
+        if (agent.policy.auto_allow) |flag| try policy.put(a, "auto_allow", .{ .bool = flag });
+        try object.put(a, "policy", .{ .object = policy });
 
-        if (agent.model) |model| try object.put(allocator, "model", .{ .string = model });
-        if (agent.server) |server| try object.put(allocator, "server", .{ .string = server });
-        if (agent.login) |login| try object.put(allocator, "login", .{ .string = login });
-        if (agent.fork_at_message) |flag| try object.put(allocator, "fork_at_message", .{ .bool = flag });
-        if (agent.transcripts) |transcripts| try object.put(allocator, "transcripts", .{ .string = transcripts });
+        if (agent.model) |model| try object.put(a, "model", .{ .string = model });
+        if (agent.server) |server| try object.put(a, "server", .{ .string = server });
+        if (agent.login) |login| try object.put(a, "login", .{ .string = login });
+        if (agent.fork_at_message) |flag| try object.put(a, "fork_at_message", .{ .bool = flag });
+        if (agent.transcripts) |transcripts| try object.put(a, "transcripts", .{ .string = transcripts });
         if (agent.permission_rules) |permission_rules| {
             var rules_object = std.json.ObjectMap.empty;
-            try rules_object.put(allocator, "format", .{ .string = permission_rules.format });
-            try rules_object.put(allocator, "paths", try strings(allocator, permission_rules.paths));
-            try object.put(allocator, "permission_rules", .{ .object = rules_object });
+            try rules_object.put(a, "format", .{ .string = permission_rules.format });
+            try rules_object.put(a, "paths", try strings(a, permission_rules.paths));
+            try object.put(a, "permission_rules", .{ .object = rules_object });
         }
-        if (agent.recipe) |recipe| try object.put(allocator, "recipe", .{ .string = recipe });
+        if (agent.recipe) |recipe| try object.put(a, "recipe", .{ .string = recipe });
 
-        try by_id.put(allocator, agent.id, .{ .object = object });
+        try by_id.put(a, agent.id, .{ .object = object });
     }
 
     var root = std.json.ObjectMap.empty;
-    try root.put(allocator, "agents", .{ .object = by_id });
+    try root.put(a, "agents", .{ .object = by_id });
 
-    if (default_agent) |id| try root.put(allocator, "default", .{ .string = id });
+    if (default_agent) |id| try root.put(a, "default", .{ .string = id });
 
     var out = std.Io.Writer.Allocating.init(allocator);
+    errdefer out.deinit();
     try std.json.Stringify.value(std.json.Value{ .object = root }, .{ .whitespace = .indent_2 }, &out.writer);
     try out.writer.writeAll("\n");
     return out.toOwnedSlice();

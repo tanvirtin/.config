@@ -11,6 +11,13 @@ pub const Declaration = struct {
     path: []const PathSegment = &.{},
 };
 
+fn freePath(allocator: std.mem.Allocator, path: []const PathSegment) void {
+    for (path) |s| {
+        if (s == .key) allocator.free(s.key);
+    }
+    if (path.len > 0) allocator.free(path);
+}
+
 pub const Scope = struct {
     kind: ReferenceKind,
     parent: ?*Scope,
@@ -26,12 +33,21 @@ pub const Scope = struct {
 
     pub fn deinit(self: *Scope, allocator: std.mem.Allocator) void {
         var it = self.declarations.iterator();
-        while (it.next()) |entry| allocator.free(entry.key_ptr.*);
+        while (it.next()) |entry| {
+            allocator.free(entry.key_ptr.*);
+            freePath(allocator, entry.value_ptr.path);
+        }
         self.declarations.deinit();
     }
 
     pub fn declare(self: *Scope, name: []const u8, decl: Declaration) !void {
-        try self.declarations.put(name, decl);
+        const allocator = self.declarations.allocator;
+        const gop = try self.declarations.getOrPut(name);
+        if (gop.found_existing) {
+            allocator.free(name);
+            freePath(allocator, gop.value_ptr.path);
+        }
+        gop.value_ptr.* = decl;
     }
 
     pub fn resolve(self: *const Scope, name: []const u8, pattern: ?PathExpression) ?Declaration {
@@ -59,6 +75,12 @@ pub const PathExpression = struct {
     pub fn parse(allocator: std.mem.Allocator, path: []const u8) !PathExpression {
         if (!std.mem.startsWith(u8, path, "#/")) return error.InvalidPath;
         var segments: std.ArrayListUnmanaged(PathSegment) = .empty;
+        errdefer {
+            for (segments.items) |s| {
+                if (s == .key) allocator.free(s.key);
+            }
+            segments.deinit(allocator);
+        }
         var it = std.mem.splitSequence(u8, path[2..], "/");
         while (it.next()) |s| {
             if (std.mem.eql(u8, s, "*")) {
@@ -66,7 +88,9 @@ pub const PathExpression = struct {
             } else if (std.mem.eql(u8, s, "**")) {
                 try segments.append(allocator, .recursive);
             } else {
-                try segments.append(allocator, .{ .key = try allocator.dupe(u8, s) });
+                const dup_key = try allocator.dupe(u8, s);
+                errdefer allocator.free(dup_key);
+                try segments.append(allocator, .{ .key = dup_key });
             }
         }
         return .{ .segments = try segments.toOwnedSlice(allocator) };
@@ -150,7 +174,11 @@ pub const Catalog = struct {
             res.key_ptr.* = try self.allocator.dupe(u8, kind);
             res.value_ptr.* = std.StringHashMap(Declaration).init(self.allocator);
         }
-        try res.value_ptr.put(try self.allocator.dupe(u8, name), decl);
+        const inner = try res.value_ptr.getOrPut(name);
+        if (!inner.found_existing) {
+            inner.key_ptr.* = try self.allocator.dupe(u8, name);
+        }
+        inner.value_ptr.* = decl;
     }
 
     pub fn resolve(self: *const Catalog, kind: []const u8, name: []const u8) ?Declaration {

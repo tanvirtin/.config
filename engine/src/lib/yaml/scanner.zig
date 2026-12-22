@@ -708,6 +708,7 @@ pub const Scanner = struct {
         }
 
         var result: std.ArrayListUnmanaged(u8) = .empty;
+        errdefer result.deinit(self.alloc);
         var trailing_breaks: usize = 0;
 
         var source_map_entries: std.ArrayListUnmanaged(token.SourceMap.Entry) = .empty;
@@ -790,8 +791,10 @@ pub const Scanner = struct {
         if (source_map_entries.items.len > 0) {
             final_map = .{ .entries = try source_map_entries.toOwnedSlice(self.alloc) };
         }
+        errdefer if (final_map) |m| self.alloc.free(m.entries);
 
         const final_val = try result.toOwnedSlice(self.alloc);
+        errdefer self.alloc.free(final_val);
         try self.emit(.{ .tag = .scalar, .value = final_val, .style = style, .source_map = final_map });
     }
 

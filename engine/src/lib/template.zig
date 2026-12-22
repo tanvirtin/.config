@@ -6,6 +6,7 @@ pub fn render(
     vars: []const struct { []const u8, []const u8 },
 ) ![]const u8 {
     var result: std.ArrayListUnmanaged(u8) = .empty;
+    errdefer result.deinit(allocator);
     var pos: usize = 0;
 
     while (pos < template.len) {
@@ -26,7 +27,7 @@ pub fn render(
         }
     }
 
-    return result.items;
+    return result.toOwnedSlice(allocator);
 }
 
 fn lookup(
@@ -40,9 +41,8 @@ fn lookup(
 }
 
 test "simple substitution" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const result = try render(arena.allocator(), "hello {{ name }}", &.{.{ "name", "world" }});
+    const result = try render(std.testing.allocator, "hello {{ name }}", &.{.{ "name", "world" }});
+    defer std.testing.allocator.free(result);
     try std.testing.expectEqualStrings("hello world", result);
 }
 

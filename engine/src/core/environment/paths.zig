@@ -166,15 +166,17 @@ pub fn artifactsDir(self: *const Paths, allocator: std.mem.Allocator) ![]const u
 }
 
 pub fn absolutePath(self: *const Paths, allocator: std.mem.Allocator, path: []const u8) ![]const u8 {
-    const resolved = if (std.mem.startsWith(u8, path, "~/"))
-        try std.fs.path.join(allocator, &.{ self.home_dir, path[2..] })
-    else if (std.fs.path.isAbsolute(path))
-        try allocator.dupe(u8, path)
+    const trimmed = if (path.len > 1 and path[path.len - 1] == '/') path[0 .. path.len - 1] else path;
+    const resolved = if (std.mem.startsWith(u8, trimmed, "~/"))
+        try std.fs.path.join(allocator, &.{ self.home_dir, trimmed[2..] })
+    else if (std.fs.path.isAbsolute(trimmed))
+        try allocator.dupe(u8, trimmed)
     else
-        try std.fs.path.join(allocator, &.{ self.tin_dir, path });
+        try std.fs.path.join(allocator, &.{ self.tin_dir, trimmed });
 
     if (resolved.len > 1 and resolved[resolved.len - 1] == '/') {
-        return resolved[0 .. resolved.len - 1];
+        defer allocator.free(resolved);
+        return allocator.dupe(u8, resolved[0 .. resolved.len - 1]);
     }
     return resolved;
 }
@@ -185,7 +187,9 @@ pub fn revisionPath(self: *const Paths, allocator: std.mem.Allocator) ![]const u
 
 pub fn readRevision(self: *const Paths, allocator: std.mem.Allocator) ?[]const u8 {
     const path = self.revisionPath(allocator) catch return null;
+    defer allocator.free(path);
     const raw = fs.readFileAlloc(allocator, path) catch return null;
+    defer allocator.free(raw);
     const trimmed = std.mem.trim(u8, raw, " \t\r\n");
     if (trimmed.len == 0) return null;
     return allocator.dupe(u8, trimmed) catch null;

@@ -62,15 +62,43 @@ pub fn validate(
 ) std.mem.Allocator.Error!void {
     _ = source_map;
 
-    const ast = parseOrDiagnose(allocator, stripWrapper(source), diagnostics, span) catch return;
+    var scratch = std.heap.ArenaAllocator.init(allocator);
+    defer scratch.deinit();
+    const scratch_alloc = scratch.allocator();
+
+    var scratch_diags: std.ArrayListUnmanaged(Diagnostic) = .empty;
+    const ast = parseOrDiagnose(scratch_alloc, stripWrapper(source), &scratch_diags, span) catch {
+        for (scratch_diags.items) |d| {
+            try diagnostics.append(allocator, .{
+                .severity = d.severity,
+                .span = d.span,
+                .code = try allocator.dupe(u8, d.code),
+                .message = try allocator.dupe(u8, d.message),
+                .related = &.{},
+                .suggestions = &.{},
+            });
+        }
+        return;
+    };
 
     var checker = typecheck_mod.TypeChecker{
-        .allocator = allocator,
+        .allocator = scratch_alloc,
         .env = env,
-        .diagnostics = diagnostics,
+        .diagnostics = &scratch_diags,
         .span = span,
     };
     _ = try checker.check(&ast);
+
+    for (scratch_diags.items) |d| {
+        try diagnostics.append(allocator, .{
+            .severity = d.severity,
+            .span = d.span,
+            .code = try allocator.dupe(u8, d.code),
+            .message = try allocator.dupe(u8, d.message),
+            .related = &.{},
+            .suggestions = &.{},
+        });
+    }
 }
 
 pub fn evaluate(allocator: std.mem.Allocator, source: []const u8, env: *const env_mod.EvalEnv) Error!Value {
