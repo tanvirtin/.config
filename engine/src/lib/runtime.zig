@@ -6,7 +6,6 @@ const Environ = std.process.Environ;
 
 var process_io: ?Io = null;
 var process_environ: ?*const Environ.Map = null;
-var test_environ: ?Environ.Map = null;
 
 pub fn init(init_args: std.process.Init) void {
     process_io = init_args.io;
@@ -19,21 +18,16 @@ pub fn io() Io {
     @panic("runtime.init was not called");
 }
 
-fn environment() *const Environ.Map {
-    if (process_environ) |map| return map;
-    if (builtin.is_test) {
-        if (test_environ == null) test_environ = std.testing.environ.createMap(std.heap.page_allocator) catch @panic("out of memory");
-        return &test_environ.?;
-    }
+pub fn cloneEnvMap(allocator: std.mem.Allocator) !Environ.Map {
+    if (process_environ) |map| return map.clone(allocator);
+    if (builtin.is_test) return std.testing.environ.createMap(allocator);
     @panic("runtime.init was not called");
 }
 
-pub fn envMap() *const Environ.Map {
-    return environment();
-}
-
 pub fn env(name: []const u8) ?[]const u8 {
-    return environment().get(name);
+    if (process_environ) |map| return map.get(name);
+    if (builtin.is_test) return std.testing.environ.getPosix(name);
+    @panic("runtime.init was not called");
 }
 
 pub fn getEnvVarOwned(allocator: std.mem.Allocator, name: []const u8) error{ EnvironmentVariableNotFound, OutOfMemory }![]u8 {

@@ -52,7 +52,6 @@ fn printIndex() void {
     var buf: [4096]u8 = undefined;
     var file_writer = std.Io.File.stdout().writerStreaming(runtime.io(), &buf);
     const writer = &file_writer.interface;
-    defer writer.flush() catch {};
     writer.writeAll("{\"version\":1,\"commands\":{") catch return;
     var first = true;
     inline for (router.command_entries) |entry| {
@@ -80,6 +79,7 @@ fn printIndex() void {
         writer.writeAll("}") catch return;
     }
     writer.writeAll("],\"resources\":[\"skill-catalog\"]}\n") catch return;
+    writer.flush() catch return;
 }
 
 fn printTopic(allocator: std.mem.Allocator, args: []const []const u8) void {

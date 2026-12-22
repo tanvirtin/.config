@@ -7,7 +7,7 @@ const Diagnostic = diag.Diagnostic;
 const Schema = @import("ir.zig").Schema;
 
 pub const ContextSet = struct {
-    map: std.StringHashMap(*Schema),
+    map: std.StringHashMapUnmanaged(*Schema),
 
     pub fn get(self: ContextSet, name: []const u8) ?*Schema {
         return self.map.get(name);

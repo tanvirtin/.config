@@ -128,9 +128,21 @@ pub fn build(b: *std.Build) void {
     test_run.addArtifactArg(expression_suite_exe);
     test_run.addFileArg(b.path("tests/expression_suite.yml"));
 
-    const test_step = b.step("test", "Run the local suite: unit, integration, flow, expressions, and yaml runner");
+    const architecture_test = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/architecture/rules.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const architecture_run = b.addRunArtifact(architecture_test);
+    const architecture_step = b.step("architecture", "Run Zig AST architecture rules");
+    architecture_step.dependOn(&architecture_run.step);
+
+    const test_step = b.step("test", "Run the local suite: unit, integration, flow, expressions, architecture, and yaml runner");
     test_step.dependOn(&test_run.step);
     test_step.dependOn(&b.addRunArtifact(yaml_suite_regression).step);
+    test_step.dependOn(&architecture_run.step);
 
     const yaml_unit_test = b.addTest(.{
         .root_module = b.createModule(.{

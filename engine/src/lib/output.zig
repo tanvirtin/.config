@@ -116,20 +116,18 @@ fn emitText(level: Level, comptime fmt: []const u8, args: anytype) void {
     var buf: [1024]u8 = undefined;
     var file_writer = streamFor(level).writerStreaming(runtime.io(), &buf);
     const writer = &file_writer.interface;
-    defer writer.flush() catch {};
     if (colorFor(level)) |c| printPrefix(writer, c);
     writer.print(fmt ++ "\n", args) catch return;
+    writer.flush() catch return;
 }
 
 fn emitJson(level: Level, fields: anytype, comptime fmt: []const u8, args: anytype) void {
-    var message: std.Io.Writer.Allocating = .init(std.heap.page_allocator);
-    defer message.deinit();
-    message.writer.print(fmt, args) catch {};
+    var msg_buf: [4096]u8 = undefined;
+    const message = std.fmt.bufPrint(&msg_buf, fmt, args) catch msg_buf[0..];
 
     var buf: [1024]u8 = undefined;
     var file_writer = std.Io.File.stdout().writerStreaming(runtime.io(), &buf);
     const writer = &file_writer.interface;
-    defer writer.flush() catch {};
 
     writer.writeAll("{\"command\":") catch return;
     writeJsonString(writer, current_command) catch return;
@@ -137,8 +135,9 @@ fn emitJson(level: Level, fields: anytype, comptime fmt: []const u8, args: anyty
     writeJsonString(writer, levelString(level)) catch return;
     writeFields(writer, fields) catch return;
     writer.writeAll(",\"message\":") catch return;
-    writeJsonString(writer, message.written()) catch return;
+    writeJsonString(writer, message) catch return;
     writer.writeAll("}\n") catch return;
+    writer.flush() catch return;
 }
 
 fn line(level: Level, comptime fmt: []const u8, args: anytype) void {

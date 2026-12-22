@@ -89,11 +89,11 @@ fn listRecipes(allocator: std.mem.Allocator, search: anytype) void {
     output.info("available recipes:", .{});
 
     var total: usize = 0;
-    var seen = std.StringHashMap(void).init(allocator);
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
     defer {
         var it = seen.keyIterator();
         while (it.next()) |k| allocator.free(k.*);
-        seen.deinit();
+        seen.deinit(allocator);
     }
 
     for (search.layers[0..search.count]) |layer| {
@@ -126,7 +126,7 @@ fn listRecipes(allocator: std.mem.Allocator, search: anytype) void {
                 continue;
             };
 
-            seen.put(name, {}) catch {
+            seen.put(allocator, name, {}) catch {
                 allocator.free(name);
                 continue;
             };

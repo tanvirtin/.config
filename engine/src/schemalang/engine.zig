@@ -78,10 +78,6 @@ pub const Engine = struct {
         self.allocator.destroy(self.arena);
     }
 
-    pub fn schemaAllocator(self: *const Engine) std.mem.Allocator {
-        return self.arena.allocator();
-    }
-
     pub fn loadSchema(self: *const Engine, source: []const u8) !Schema {
         const sa = self.arena.allocator();
         var doc = try yaml.parse(self.allocator, source);
@@ -111,7 +107,7 @@ pub const Engine = struct {
 
         var schema_doc = try yaml.parse(allocator, schema_content);
         defer schema_doc.deinit();
-        var resolver = try Resolver.build(self.schemaAllocator(), &schema_doc);
+        var resolver = try Resolver.build(allocator, &schema_doc);
         defer resolver.deinit();
 
         const schema = try self.loadSchema(schema_content);

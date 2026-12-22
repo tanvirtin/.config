@@ -57,7 +57,7 @@ pub const EnvVar = struct {
 };
 
 pub fn runShellWithEnv(allocator: std.mem.Allocator, cmd: []const u8, extra: []const EnvVar) !void {
-    var env_map = try runtime.envMap().clone(allocator);
+    var env_map = try runtime.cloneEnvMap(allocator);
     defer env_map.deinit();
     for (extra) |entry| {
         try env_map.put(entry.key, entry.value);

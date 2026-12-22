@@ -1,6 +1,7 @@
 const std = @import("std");
 const runtime = @import("../lib/runtime.zig");
 const fs = @import("../lib/fs.zig");
+const output = @import("../lib/output.zig");
 
 const Symlink = @This();
 
@@ -85,7 +86,7 @@ fn copyInto(self: *const Symlink) !void {
             else => return e,
         };
         placeholder.close(io);
-        errdefer std.Io.Dir.deleteFileAbsolute(io, tmp) catch {};
+        errdefer fs.deleteTempFile(tmp);
         try fs.copyFile(self.source, tmp);
         try std.Io.Dir.renameAbsolute(tmp, self.target, io);
         return;
@@ -99,7 +100,9 @@ pub fn repair(self: *const Symlink, allocator: std.mem.Allocator, current: Statu
     const backed_up = self.backupBeforeRepair(current);
     if (backed_up) self.backup(allocator) catch return error.BackupFailed;
     self.link() catch {
-        if (backed_up) self.restore(allocator) catch {};
+        if (backed_up) self.restore(allocator) catch |err| {
+            output.warn("could not restore backup for {s}: {s}", .{ self.target, @errorName(err) });
+        };
         return error.LinkFailed;
     };
     return backed_up;

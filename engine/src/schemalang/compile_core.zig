@@ -78,7 +78,7 @@ pub fn compileSchemaValue(allocator: std.mem.Allocator, value: yaml.Value, span:
 
     var contexts: ?schema_mod.ContextDecl = null;
     if (value.get("contexts")) |ctx_val| {
-        var map = std.StringHashMap(*schema_mod.Schema).init(allocator);
+        var map: std.StringHashMapUnmanaged(*schema_mod.Schema) = .empty;
         const node = value.tree.nodes.items[ctx_val.idx];
         if (node.tag == .mapping) {
             var child = node.first_child;
@@ -92,7 +92,7 @@ pub fn compileSchemaValue(allocator: std.mem.Allocator, value: yaml.Value, span:
 
                 const s = try allocator.create(schema_mod.Schema);
                 s.* = try compileSchemaValue(allocator, val, diag.spanFromValue(val));
-                try map.put(try allocator.dupe(u8, key_str), s);
+                try map.put(allocator, try allocator.dupe(u8, key_str), s);
 
                 child = value.tree.nodes.items[val_idx].next_sibling;
             }
@@ -107,7 +107,7 @@ pub fn compileSchemaValue(allocator: std.mem.Allocator, value: yaml.Value, span:
                     .refinements = &.{},
                     .contexts = null,
                 };
-                try map.put(try allocator.dupe(u8, name), any_s);
+                try map.put(allocator, try allocator.dupe(u8, name), any_s);
             }
         }
         contexts = .{ .map = map };

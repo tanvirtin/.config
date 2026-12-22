@@ -101,7 +101,7 @@ fn showHelp(allocator: std.mem.Allocator, env: *const Environment) void {
         var buf: std.Io.Writer.Allocating = .init(allocator);
         defer buf.deinit();
         const w = &buf.writer;
-        for (targets) |t| w.print(" {s}", .{t.name}) catch {};
+        for (targets) |t| w.print(" {s}", .{t.name}) catch break;
         output.plain("  Targets:{s}", .{buf.written()});
     }
 }
@@ -349,8 +349,8 @@ fn exportTarget(allocator: std.mem.Allocator, engine: *const Artifact, env: *con
         var buf: std.Io.Writer.Allocating = .init(allocator);
         defer buf.deinit();
         const w = &buf.writer;
-        for (targets) |target| w.print("{s} ", .{target.name}) catch {};
-        for (agent_exports) |target| w.print("{s} ", .{target.name}) catch {};
+        for (targets) |target| w.print("{s} ", .{target.name}) catch break;
+        for (agent_exports) |target| w.print("{s} ", .{target.name}) catch break;
         output.err("unknown target: {s} (available: {s})", .{ only.?, buf.written() });
         return 1;
     }

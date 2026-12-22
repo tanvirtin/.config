@@ -1,4 +1,5 @@
 const std = @import("std");
+const fs = @import("../lib/fs.zig");
 const runtime = @import("../lib/runtime.zig");
 const output = @import("../lib/output.zig");
 const shared = @import("shared.zig");
@@ -128,7 +129,7 @@ fn applyInstaller(allocator: std.mem.Allocator, paths: Paths, extra: []const []c
         output.err("could not prepare the installer path", .{});
         return 1;
     };
-    defer std.Io.Dir.deleteFileAbsolute(runtime.io(), script) catch {};
+    defer fs.deleteTempFile(script);
 
     output.info("downloading installer from {s}", .{url});
     const download = process.capture(allocator, &.{ "curl", "-fsSL", "--max-time", "60", "-o", script, "--", url }) catch {

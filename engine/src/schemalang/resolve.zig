@@ -21,13 +21,13 @@ fn freePath(allocator: std.mem.Allocator, path: []const PathSegment) void {
 pub const Scope = struct {
     kind: ReferenceKind,
     parent: ?*Scope,
-    declarations: std.StringHashMap(Declaration),
+    declarations: std.StringHashMapUnmanaged(Declaration),
 
-    pub fn init(allocator: std.mem.Allocator, kind: ReferenceKind, parent: ?*Scope) Scope {
+    pub fn init(kind: ReferenceKind, parent: ?*Scope) Scope {
         return .{
             .kind = kind,
             .parent = parent,
-            .declarations = std.StringHashMap(Declaration).init(allocator),
+            .declarations = .empty,
         };
     }
 
@@ -37,12 +37,11 @@ pub const Scope = struct {
             allocator.free(entry.key_ptr.*);
             freePath(allocator, entry.value_ptr.path);
         }
-        self.declarations.deinit();
+        self.declarations.deinit(allocator);
     }
 
-    pub fn declare(self: *Scope, name: []const u8, decl: Declaration) !void {
-        const allocator = self.declarations.allocator;
-        const gop = try self.declarations.getOrPut(name);
+    pub fn declare(self: *Scope, allocator: std.mem.Allocator, name: []const u8, decl: Declaration) !void {
+        const gop = try self.declarations.getOrPut(allocator, name);
         if (gop.found_existing) {
             allocator.free(name);
             freePath(allocator, gop.value_ptr.path);
@@ -146,12 +145,12 @@ pub const PendingReference = struct {
 
 pub const Catalog = struct {
     allocator: std.mem.Allocator,
-    kinds: std.StringHashMap(std.StringHashMap(Declaration)),
+    kinds: std.StringHashMapUnmanaged(std.StringHashMapUnmanaged(Declaration)),
 
     pub fn init(allocator: std.mem.Allocator) Catalog {
         return .{
             .allocator = allocator,
-            .kinds = std.StringHashMap(std.StringHashMap(Declaration)).init(allocator),
+            .kinds = .empty,
         };
     }
 
@@ -162,19 +161,19 @@ pub const Catalog = struct {
             while (inner_it.next()) |inner_entry| {
                 self.allocator.free(inner_entry.key_ptr.*);
             }
-            entry.value_ptr.deinit();
+            entry.value_ptr.deinit(self.allocator);
             self.allocator.free(entry.key_ptr.*);
         }
-        self.kinds.deinit();
+        self.kinds.deinit(self.allocator);
     }
 
     pub fn register(self: *Catalog, kind: []const u8, name: []const u8, decl: Declaration) !void {
-        var res = try self.kinds.getOrPut(kind);
+        var res = try self.kinds.getOrPut(self.allocator, kind);
         if (!res.found_existing) {
             res.key_ptr.* = try self.allocator.dupe(u8, kind);
-            res.value_ptr.* = std.StringHashMap(Declaration).init(self.allocator);
+            res.value_ptr.* = .empty;
         }
-        const inner = try res.value_ptr.getOrPut(name);
+        const inner = try res.value_ptr.getOrPut(self.allocator, name);
         if (!inner.found_existing) {
             inner.key_ptr.* = try self.allocator.dupe(u8, name);
         }

@@ -192,7 +192,7 @@ pub fn compileDiscriminated(allocator: std.mem.Allocator, value: yaml.Value) Com
         const variants_val = value.get("variants") orelse return error.InvalidSchema;
         const node = value.tree.nodes.items[variants_val.idx];
 
-        var variants = std.StringHashMap(*Schema).init(allocator);
+        var variants: std.StringHashMapUnmanaged(*Schema) = .empty;
         var child = node.first_child;
         while (child != 0) {
             const key_node = value.tree.nodes.items[child];
@@ -203,7 +203,7 @@ pub fn compileDiscriminated(allocator: std.mem.Allocator, value: yaml.Value) Com
             const key_dup = try allocator.dupe(u8, key_str);
             const val = yaml.Value{ .tree = value.tree, .idx = val_idx, .arena = value.arena };
             const variant_schema = try core.readSchema(allocator, val);
-            try variants.put(key_dup, variant_schema);
+            try variants.put(allocator, key_dup, variant_schema);
 
             child = value.tree.nodes.items[val_idx].next_sibling;
         }
@@ -216,7 +216,7 @@ pub fn compileDiscriminated(allocator: std.mem.Allocator, value: yaml.Value) Com
     if (value.get("fields")) |fields_val| {
         const node = value.tree.nodes.items[fields_val.idx];
 
-        var fields = std.StringHashMap(*Schema).init(allocator);
+        var fields: std.StringHashMapUnmanaged(*Schema) = .empty;
         var child = node.first_child;
         while (child != 0) {
             const key_node = value.tree.nodes.items[child];
@@ -227,7 +227,7 @@ pub fn compileDiscriminated(allocator: std.mem.Allocator, value: yaml.Value) Com
             const key_dup = try allocator.dupe(u8, key_str);
             const val = yaml.Value{ .tree = value.tree, .idx = val_idx, .arena = value.arena };
             const variant_schema = try core.readSchema(allocator, val);
-            try fields.put(key_dup, variant_schema);
+            try fields.put(allocator, key_dup, variant_schema);
 
             child = value.tree.nodes.items[val_idx].next_sibling;
         }

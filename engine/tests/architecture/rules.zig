@@ -1,0 +1,558 @@
+const std = @import("std");
+const Ast = std.zig.Ast;
+const project = @import("project.zig");
+const check = @import("check.zig");
+
+const Project = project.Project;
+const SourceFile = project.SourceFile;
+const Layer = project.Layer;
+const Collector = check.Collector;
+
+comptime {
+    _ = check;
+}
+
+fn isSnakeCase(name: []const u8) bool {
+    if (name.len == 0) return false;
+    for (name) |c| {
+        const ok = (c >= 'a' and c <= 'z') or (c >= '0' and c <= '9') or c == '_';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+fn isCamelCase(name: []const u8) bool {
+    if (name.len == 0) return false;
+    if (name[0] < 'a' or name[0] > 'z') return false;
+    return std.mem.indexOfScalar(u8, name, '_') == null;
+}
+
+fn isTitleCase(name: []const u8) bool {
+    if (name.len == 0) return false;
+    if (name[0] < 'A' or name[0] > 'Z') return false;
+    return std.mem.indexOfScalar(u8, name, '_') == null;
+}
+
+fn isForbiddenImport(from: Layer, to: Layer) bool {
+    return switch (from) {
+        .lib, .platform => to == .schemalang or to == .core or to == .commands,
+        .schemalang => to == .core or to == .commands,
+        .core => to == .commands,
+        .commands, .root, .tests => false,
+    };
+}
+
+fn isManagedContainer(chain: []const u8) bool {
+    return std.mem.eql(u8, chain, "std.ArrayList") or
+        std.mem.eql(u8, chain, "std.StringHashMap") or
+        std.mem.eql(u8, chain, "std.AutoHashMap") or
+        std.mem.eql(u8, chain, "std.StringArrayHashMap") or
+        std.mem.eql(u8, chain, "std.AutoArrayHashMap");
+}
+
+fn isAmbientAllocator(chain: []const u8) bool {
+    return std.mem.eql(u8, chain, "std.heap.page_allocator") or
+        std.mem.eql(u8, chain, "std.heap.c_allocator") or
+        std.mem.eql(u8, chain, "std.heap.GeneralPurposeAllocator") or
+        std.mem.eql(u8, chain, "std.heap.DebugAllocator");
+}
+
+fn isArenaTypeExpr(tree: *const Ast, node: Ast.Node.Index) bool {
+    return project.nodeContainsIdent(tree, node, "ArenaAllocator");
+}
+
+fn isAllocatorTypeExpr(tree: *const Ast, node: Ast.Node.Index) bool {
+    const src = std.mem.trim(u8, tree.getNodeSource(node), " \t\r\n");
+    return std.mem.eql(u8, src, "std.mem.Allocator") or std.mem.eql(u8, src, "Allocator");
+}
+
+test "architecture: formatting matches zig fmt across src/, tests/, and build.zig" {
+    const allocator = std.testing.allocator;
+    var proj = try Project.scan(allocator, std.testing.io);
+    defer proj.deinit();
+
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    for (proj.files) |*file| {
+        if (file.tree.errors.len > 0) {
+            try c.report(file.path, 1, "Zig syntax parse error", file.path);
+            continue;
+        }
+        const rendered = try file.tree.renderAlloc(allocator);
+        defer allocator.free(rendered);
+        if (!std.mem.eql(u8, rendered, file.source)) {
+            try c.report(file.path, 0, "file is not formatted with zig fmt", file.path);
+        }
+    }
+
+    try c.verify(&.{});
+}
+
+test "architecture: layer boundaries keep imports acyclic and directional" {
+    const allocator = std.testing.allocator;
+    var proj = try Project.scan(allocator, std.testing.io);
+    defer proj.deinit();
+
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    for (proj.files) |*file| {
+        if (!file.isProdSrc()) continue;
+        const tree = &file.tree;
+
+        for (0..project.nodeCount(tree)) |raw_idx| {
+            const node: Ast.Node.Index = @fromBackingInt(@intCast(raw_idx));
+            var buf: [2]Ast.Node.Index = undefined;
+            const params = tree.builtinCallParams(&buf, node) orelse continue;
+            const builtin_tok = tree.nodeMainToken(node);
+            if (file.isInTest(builtin_tok)) continue;
+            if (!std.mem.eql(u8, tree.tokenSlice(builtin_tok), "@import")) continue;
+            if (params.len != 1) continue;
+
+            const arg_tok = tree.nodeMainToken(params[0]);
+            const spec = project.stripQuotes(tree.tokenSlice(arg_tok)) orelse continue;
+            if (!std.mem.endsWith(u8, spec, ".zig")) continue;
+
+            const resolved = try project.resolveRelativePath(allocator, file.path, spec);
+            defer allocator.free(resolved);
+
+            const target_layer = project.classifyLayer(resolved);
+            if (isForbiddenImport(file.layer, target_layer)) {
+                try c.reportFmt(
+                    file.path,
+                    file.lineOf(builtin_tok),
+                    "layer '{s}' must not import '{s}' ({s})",
+                    .{ @tagName(file.layer), @tagName(target_layer), resolved },
+                    null,
+                );
+            }
+        }
+    }
+
+    try c.verify(&.{});
+}
+
+test "architecture: structs owning ArenaAllocator never expose an Allocator getter" {
+    const allocator = std.testing.allocator;
+    var proj = try Project.scan(allocator, std.testing.io);
+    defer proj.deinit();
+
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    for (proj.files) |*file| {
+        if (!file.isProdSrc()) continue;
+        const tree = &file.tree;
+
+        for (0..project.nodeCount(tree)) |raw_idx| {
+            const node: Ast.Node.Index = @fromBackingInt(@intCast(raw_idx));
+            var decl_buf: [2]Ast.Node.Index = undefined;
+            const container = tree.fullContainerDecl(&decl_buf, node) orelse continue;
+            if (file.isInTest(tree.firstToken(node))) continue;
+
+            var owns_arena = false;
+            for (container.ast.members) |member| {
+                if (tree.fullContainerField(member)) |field| {
+                    if (field.ast.type_expr.unwrap()) |type_node| {
+                        if (isArenaTypeExpr(tree, type_node)) {
+                            owns_arena = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!owns_arena) continue;
+
+            for (container.ast.members) |member| {
+                if (tree.nodeTag(member) != .fn_decl) continue;
+                var fn_buf: [1]Ast.Node.Index = undefined;
+                const proto = tree.fullFnProto(&fn_buf, member) orelse continue;
+                if (proto.visib_token == null) continue;
+                const ret_node = proto.ast.return_type.unwrap() orelse continue;
+                if (!isAllocatorTypeExpr(tree, ret_node)) continue;
+
+                const fn_name = if (proto.name_token) |t| tree.tokenSlice(t) else "<anon>";
+                try c.reportFmt(
+                    file.path,
+                    file.lineOf(proto.ast.fn_token),
+                    "struct owning ArenaAllocator exposes Allocator getter '{s}'",
+                    .{fn_name},
+                    null,
+                );
+            }
+        }
+    }
+
+    try c.verify(&.{});
+}
+
+test "architecture: functions accept std.mem.Allocator, never ArenaAllocator" {
+    const allocator = std.testing.allocator;
+    var proj = try Project.scan(allocator, std.testing.io);
+    defer proj.deinit();
+
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    for (proj.files) |*file| {
+        if (!file.isProdSrc()) continue;
+        const tree = &file.tree;
+
+        for (0..project.nodeCount(tree)) |raw_idx| {
+            const node: Ast.Node.Index = @fromBackingInt(@intCast(raw_idx));
+            if (tree.nodeTag(node) != .fn_decl) continue;
+            if (file.isInTest(tree.firstToken(node))) continue;
+
+            var fn_buf: [1]Ast.Node.Index = undefined;
+            const proto = tree.fullFnProto(&fn_buf, node) orelse continue;
+            var it = proto.iterate(tree);
+            while (it.next()) |param| {
+                const type_node = param.type_expr orelse continue;
+                if (isArenaTypeExpr(tree, type_node)) {
+                    const fn_name = if (proto.name_token) |t| tree.tokenSlice(t) else "<anon>";
+                    try c.reportFmt(
+                        file.path,
+                        file.lineOf(proto.ast.fn_token),
+                        "function '{s}' takes ArenaAllocator instead of std.mem.Allocator",
+                        .{fn_name},
+                        null,
+                    );
+                }
+            }
+        }
+    }
+
+    try c.verify(&.{});
+}
+
+test "architecture: no ambient or global allocators outside entry points and tests" {
+    const allocator = std.testing.allocator;
+    var proj = try Project.scan(allocator, std.testing.io);
+    defer proj.deinit();
+
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    for (proj.files) |*file| {
+        if (!file.isProdSrc()) continue;
+        if (std.mem.eql(u8, file.path, "src/main.zig")) continue;
+        const tree = &file.tree;
+
+        for (0..project.nodeCount(tree)) |raw_idx| {
+            const node: Ast.Node.Index = @fromBackingInt(@intCast(raw_idx));
+            if (tree.nodeTag(node) != .field_access) continue;
+            const tok = tree.nodeMainToken(node);
+            if (file.isInTest(tok)) continue;
+
+            const chain = try project.fieldAccessChain(allocator, tree, node);
+            defer allocator.free(chain);
+
+            if (isAmbientAllocator(chain)) {
+                try c.reportFmt(
+                    file.path,
+                    file.lineOf(tok),
+                    "ambient allocator '{s}' forbidden outside main.zig and tests",
+                    .{chain},
+                    null,
+                );
+            }
+        }
+    }
+
+    try c.verify(&.{});
+}
+
+test "architecture: use unmanaged containers instead of managed stdlib containers" {
+    const allocator = std.testing.allocator;
+    var proj = try Project.scan(allocator, std.testing.io);
+    defer proj.deinit();
+
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    for (proj.files) |*file| {
+        if (!file.isProdSrc()) continue;
+        const tree = &file.tree;
+
+        for (0..project.nodeCount(tree)) |raw_idx| {
+            const node: Ast.Node.Index = @fromBackingInt(@intCast(raw_idx));
+            var call_buf: [1]Ast.Node.Index = undefined;
+            const call = tree.fullCall(&call_buf, node) orelse continue;
+            const tok = tree.firstToken(node);
+            if (file.isInTest(tok)) continue;
+
+            const chain = try project.fieldAccessChain(allocator, tree, call.ast.fn_expr);
+            defer allocator.free(chain);
+
+            if (isManagedContainer(chain)) {
+                try c.reportFmt(
+                    file.path,
+                    file.lineOf(tok),
+                    "use unmanaged variant instead of managed '{s}'",
+                    .{chain},
+                    null,
+                );
+            }
+        }
+    }
+
+    try c.verify(&.{});
+}
+
+test "architecture: explicit upper bounds on all I/O reads (no .unlimited)" {
+    const allocator = std.testing.allocator;
+    var proj = try Project.scan(allocator, std.testing.io);
+    defer proj.deinit();
+
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    for (proj.files) |*file| {
+        if (!file.isProdSrc()) continue;
+        const tree = &file.tree;
+
+        for (0..project.nodeCount(tree)) |raw_idx| {
+            const node: Ast.Node.Index = @fromBackingInt(@intCast(raw_idx));
+            if (tree.nodeTag(node) != .enum_literal) continue;
+            const tok = tree.nodeMainToken(node);
+            if (file.isInTest(tok)) continue;
+
+            if (std.mem.eql(u8, tree.tokenSlice(tok), "unlimited")) {
+                try c.report(file.path, file.lineOf(tok), "unbounded .unlimited read; use .limited(max_bytes)", null);
+            }
+        }
+    }
+
+    try c.verify(&.{});
+}
+
+test "architecture: no std.debug.print in production src/" {
+    const allocator = std.testing.allocator;
+    var proj = try Project.scan(allocator, std.testing.io);
+    defer proj.deinit();
+
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    for (proj.files) |*file| {
+        if (!file.isProdSrc()) continue;
+        const tree = &file.tree;
+
+        for (0..project.nodeCount(tree)) |raw_idx| {
+            const node: Ast.Node.Index = @fromBackingInt(@intCast(raw_idx));
+            var call_buf: [1]Ast.Node.Index = undefined;
+            const call = tree.fullCall(&call_buf, node) orelse continue;
+            const tok = tree.firstToken(node);
+            if (file.isInTest(tok)) continue;
+
+            const chain = try project.fieldAccessChain(allocator, tree, call.ast.fn_expr);
+            defer allocator.free(chain);
+
+            if (std.mem.eql(u8, chain, "std.debug.print")) {
+                try c.report(file.path, file.lineOf(tok), "use lib/output.zig instead of std.debug.print", null);
+            }
+        }
+    }
+
+    try c.verify(&.{});
+}
+
+test "architecture: never swallow errors with empty catch {}" {
+    const allocator = std.testing.allocator;
+    var proj = try Project.scan(allocator, std.testing.io);
+    defer proj.deinit();
+
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    for (proj.files) |*file| {
+        if (!file.isProdSrc()) continue;
+        const tree = &file.tree;
+
+        for (0..project.nodeCount(tree)) |raw_idx| {
+            const node: Ast.Node.Index = @fromBackingInt(@intCast(raw_idx));
+            if (tree.nodeTag(node) != .@"catch") continue;
+            const tok = tree.nodeMainToken(node);
+            if (file.isInTest(tok)) continue;
+
+            const rhs = tree.nodeData(node).node_and_node[1];
+            var buf: [2]Ast.Node.Index = undefined;
+            if (tree.blockStatements(&buf, rhs)) |stmts| {
+                if (stmts.len == 0) {
+                    try c.report(file.path, file.lineOf(tok), "empty catch {} swallows error silently", null);
+                }
+            }
+        }
+    }
+
+    try c.verify(&.{});
+}
+
+test "architecture: every std.process.spawn pairs with kill or wait in the same function" {
+    const allocator = std.testing.allocator;
+    var proj = try Project.scan(allocator, std.testing.io);
+    defer proj.deinit();
+
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    for (proj.files) |*file| {
+        if (!file.isProdSrc()) continue;
+        const tree = &file.tree;
+
+        for (0..project.nodeCount(tree)) |raw_idx| {
+            const node: Ast.Node.Index = @fromBackingInt(@intCast(raw_idx));
+            if (tree.nodeTag(node) != .fn_decl) continue;
+            if (file.isInTest(tree.firstToken(node))) continue;
+
+            const body = tree.nodeData(node).node_and_node[1];
+            if (!project.nodeContainsIdent(tree, body, "spawn")) continue;
+
+            const body_first = tree.firstToken(body);
+            const body_last = tree.lastToken(body);
+
+            var has_process_spawn = false;
+            for (0..project.nodeCount(tree)) |inner_raw| {
+                const inner: Ast.Node.Index = @fromBackingInt(@intCast(inner_raw));
+                var call_buf: [1]Ast.Node.Index = undefined;
+                const call = tree.fullCall(&call_buf, inner) orelse continue;
+                const call_tok = tree.firstToken(inner);
+                if (call_tok < body_first or call_tok > body_last) continue;
+
+                const chain = try project.fieldAccessChain(allocator, tree, call.ast.fn_expr);
+                defer allocator.free(chain);
+                if (std.mem.eql(u8, chain, "std.process.spawn")) {
+                    has_process_spawn = true;
+                    break;
+                }
+            }
+            if (!has_process_spawn) continue;
+
+            const has_kill = project.nodeContainsIdent(tree, body, "kill");
+            const has_wait = project.nodeContainsIdent(tree, body, "wait");
+            if (!has_kill or !has_wait) {
+                try c.report(
+                    file.path,
+                    file.lineOf(tree.nodeMainToken(node)),
+                    "function calling std.process.spawn must pair both kill (errdefer) and wait",
+                    null,
+                );
+            }
+        }
+    }
+
+    try c.verify(&.{});
+}
+
+test "architecture: unit tests use std.testing.allocator, never page_allocator" {
+    const allocator = std.testing.allocator;
+    var proj = try Project.scan(allocator, std.testing.io);
+    defer proj.deinit();
+
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    for (proj.files) |*file| {
+        const tree = &file.tree;
+
+        for (0..project.nodeCount(tree)) |raw_idx| {
+            const node: Ast.Node.Index = @fromBackingInt(@intCast(raw_idx));
+            if (tree.nodeTag(node) != .field_access) continue;
+            const tok = tree.nodeMainToken(node);
+            if (!file.isInTest(tok)) continue;
+
+            const chain = try project.fieldAccessChain(allocator, tree, node);
+            defer allocator.free(chain);
+
+            if (std.mem.eql(u8, chain, "std.heap.page_allocator")) {
+                try c.report(
+                    file.path,
+                    file.lineOf(tok),
+                    "unit test uses page_allocator instead of std.testing.allocator",
+                    null,
+                );
+            }
+        }
+    }
+
+    try c.verify(&.{});
+}
+
+test "architecture: naming follows Zig style (snake_case files, camelCase functions, TitleCase types)" {
+    const allocator = std.testing.allocator;
+    var proj = try Project.scan(allocator, std.testing.io);
+    defer proj.deinit();
+
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    for (proj.files) |*file| {
+        if (!file.isProdSrc()) continue;
+        const base = std.fs.path.basename(file.path);
+        const stem = base[0 .. base.len - ".zig".len];
+        if (!isSnakeCase(stem)) {
+            try c.reportFmt(file.path, 0, "filename '{s}' must be snake_case.zig", .{base}, null);
+        }
+
+        const tree = &file.tree;
+        for (0..project.nodeCount(tree)) |raw_idx| {
+            const node: Ast.Node.Index = @fromBackingInt(@intCast(raw_idx));
+            if (file.isInTest(tree.firstToken(node))) continue;
+
+            if (tree.nodeTag(node) == .fn_decl) {
+                var fn_buf: [1]Ast.Node.Index = undefined;
+                const proto = tree.fullFnProto(&fn_buf, node) orelse continue;
+                if (proto.extern_export_inline_token) |tok| {
+                    const tag = tree.tokenTag(tok);
+                    if (tag == .keyword_extern or tag == .keyword_export) continue;
+                }
+                const name_tok = proto.name_token orelse continue;
+                const fn_name = tree.tokenSlice(name_tok);
+
+                const ret_is_type = if (proto.ast.return_type.unwrap()) |ret_node|
+                    std.mem.eql(u8, std.mem.trim(u8, tree.getNodeSource(ret_node), " \t\r\n"), "type")
+                else
+                    false;
+
+                if (ret_is_type) {
+                    if (!isTitleCase(fn_name)) {
+                        try c.reportFmt(
+                            file.path,
+                            file.lineOf(name_tok),
+                            "type-returning function '{s}' must be TitleCase",
+                            .{fn_name},
+                            null,
+                        );
+                    }
+                } else if (!isCamelCase(fn_name)) {
+                    try c.reportFmt(
+                        file.path,
+                        file.lineOf(name_tok),
+                        "function '{s}' must be camelCase",
+                        .{fn_name},
+                        null,
+                    );
+                }
+            } else if (tree.fullVarDecl(node)) |var_decl| {
+                const init_node = var_decl.ast.init_node.unwrap() orelse continue;
+                var decl_buf: [2]Ast.Node.Index = undefined;
+                if (tree.fullContainerDecl(&decl_buf, init_node) == null) continue;
+                const name_tok = var_decl.ast.mut_token + 1;
+                if (tree.tokenTag(name_tok) != .identifier) continue;
+                const type_name = tree.tokenSlice(name_tok);
+                if (!isTitleCase(type_name)) {
+                    try c.reportFmt(
+                        file.path,
+                        file.lineOf(name_tok),
+                        "container type '{s}' must be TitleCase",
+                        .{type_name},
+                        null,
+                    );
+                }
+            }
+        }
+    }
+
+    try c.verify(&.{});
+}

@@ -117,7 +117,7 @@ pub const Validator = struct {
             scope.deinit(self.allocator);
             self.allocator.destroy(scope);
         }
-        scope.* = Scope.init(self.allocator, kind, parent);
+        scope.* = Scope.init(kind, parent);
         try self.scopes.append(self.allocator, scope);
         errdefer _ = self.scopes.pop();
         try self.all_scopes.append(self.allocator, scope);
@@ -129,14 +129,23 @@ pub const Validator = struct {
 };
 
 pub const Resolver = struct {
-    definitions: std.StringHashMap(*const Schema),
+    arena: *std.heap.ArenaAllocator,
+    definitions: std.StringHashMapUnmanaged(*const Schema),
 
-    pub fn init(allocator: std.mem.Allocator) Resolver {
-        return .{ .definitions = std.StringHashMap(*const Schema).init(allocator) };
+    pub fn init(allocator: std.mem.Allocator) !Resolver {
+        const arena = try allocator.create(std.heap.ArenaAllocator);
+        arena.* = std.heap.ArenaAllocator.init(allocator);
+        return .{ .arena = arena, .definitions = .empty };
     }
 
     pub fn deinit(self: *Resolver) void {
-        self.definitions.deinit();
+        const child = self.arena.child_allocator;
+        self.arena.deinit();
+        child.destroy(self.arena);
+    }
+
+    pub fn put(self: *Resolver, key: []const u8, schema: *const Schema) !void {
+        try self.definitions.put(self.arena.allocator(), key, schema);
     }
 
     pub fn resolve(self: *const Resolver, path: []const u8) ?*const Schema {
@@ -151,7 +160,9 @@ pub const Resolver = struct {
 
     pub fn build(allocator: std.mem.Allocator, doc: *const yaml.DocNode) !Resolver {
         const compile = @import("compile_core.zig");
-        var resolver = Resolver.init(allocator);
+        var resolver = try Resolver.init(allocator);
+        errdefer resolver.deinit();
+        const a = resolver.arena.allocator();
 
         const defs_val = doc.value.getMapping("definitions") orelse return resolver;
         const defs_node = doc.value.tree.nodes.items[defs_val.idx];
@@ -163,18 +174,18 @@ pub const Resolver = struct {
             const val_idx = key_node.next_sibling;
             if (val_idx == 0) break;
 
-            const key_dup = try allocator.dupe(u8, key_str);
+            const key_dup = try a.dupe(u8, key_str);
             const val = yaml.Value{ .tree = doc.value.tree, .idx = val_idx, .arena = doc.value.arena };
 
-            const schema_val = try compile.compile(allocator, &yaml.DocNode{
+            const schema_val = try compile.compile(a, &yaml.DocNode{
                 .value = val,
                 .arena = doc.value.arena,
                 .source = doc.source,
             });
 
-            const schema_ptr = try allocator.create(Schema);
+            const schema_ptr = try a.create(Schema);
             schema_ptr.* = schema_val;
-            try resolver.definitions.put(key_dup, schema_ptr);
+            try resolver.definitions.put(a, key_dup, schema_ptr);
 
             child = doc.value.tree.nodes.items[val_idx].next_sibling;
         }
@@ -619,13 +630,13 @@ test "resolver resolves ref" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
 
-    var resolver = Resolver.init(arena.allocator());
+    var resolver = try Resolver.init(arena.allocator());
     defer resolver.deinit();
 
     const target = try arena.allocator().create(Schema);
     target.* = Schema{ .span = undefined, .kind = .{ .primitive = .string }, .refinements = &.{}, .contexts = null };
 
-    try resolver.definitions.put("MyType", target);
+    try resolver.put("MyType", target);
 
     const ref_schema = try arena.allocator().create(Schema);
     ref_schema.* = Schema{
@@ -648,13 +659,13 @@ test "resolver validates resolved ref body" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
 
-    var resolver = Resolver.init(arena.allocator());
+    var resolver = try Resolver.init(arena.allocator());
     defer resolver.deinit();
 
     const target = try arena.allocator().create(Schema);
     target.* = Schema{ .span = undefined, .kind = .{ .primitive = .integer }, .refinements = &.{}, .contexts = null };
 
-    try resolver.definitions.put("MyType", target);
+    try resolver.put("MyType", target);
 
     const ref_schema = try arena.allocator().create(Schema);
     ref_schema.* = Schema{
@@ -677,13 +688,13 @@ test "resolver rejects non-matching ref value" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
 
-    var resolver = Resolver.init(arena.allocator());
+    var resolver = try Resolver.init(arena.allocator());
     defer resolver.deinit();
 
     const target = try arena.allocator().create(Schema);
     target.* = Schema{ .span = undefined, .kind = .{ .primitive = .integer }, .refinements = &.{}, .contexts = null };
 
-    try resolver.definitions.put("MyType", target);
+    try resolver.put("MyType", target);
 
     const ref_schema = try arena.allocator().create(Schema);
     ref_schema.* = Schema{
@@ -708,7 +719,7 @@ test "popScope keeps the scope alive for deferred resolution and frees it" {
 
     try v.pushScope("rule_id");
     const scope = v.currentScope().?;
-    try scope.declare(try allocator.dupe(u8, "some_rule"), .{
+    try scope.declare(allocator, try allocator.dupe(u8, "some_rule"), .{
         .span = .{ .file_id = 0, .start = 0, .end = 0 },
         .node = undefined,
     });
@@ -723,7 +734,7 @@ test "resolver returns ref_not_resolved for unknown path" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
 
-    var resolver = Resolver.init(arena.allocator());
+    var resolver = try Resolver.init(arena.allocator());
     defer resolver.deinit();
 
     const ref_schema = try arena.allocator().create(Schema);
@@ -742,4 +753,19 @@ test "resolver returns ref_not_resolved for unknown path" {
     try validateImpl(&v, ref_schema, doc.value);
     try std.testing.expect(v.hasErrors());
     try std.testing.expectEqualStrings("ref_not_resolved", v.diagnostics.items[0].code);
+}
+
+test "resolver build frees all definitions under testing GPA" {
+    const allocator = std.testing.allocator;
+    var doc = try yaml.parse(allocator,
+        \\definitions:
+        \\  Name:
+        \\    type: string
+    );
+    defer doc.deinit();
+
+    var resolver = try Resolver.build(allocator, &doc);
+    defer resolver.deinit();
+
+    try std.testing.expect(resolver.resolve("#/definitions/Name") != null);
 }

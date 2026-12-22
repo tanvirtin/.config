@@ -69,7 +69,7 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) u8 {
         return 2;
     };
 
-    var resolver = validate_mod.Resolver.build(engine.schemaAllocator(), &schema_doc) catch {
+    var resolver = validate_mod.Resolver.build(allocator, &schema_doc) catch {
         output.err("could not build schema resolver", .{});
         return 2;
     };

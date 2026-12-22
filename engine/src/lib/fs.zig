@@ -1,5 +1,6 @@
 const std = @import("std");
 const fs = @import("fs.zig");
+const output = @import("output.zig");
 const runtime = @import("runtime.zig");
 
 pub const FsError = error{
@@ -98,6 +99,13 @@ test "homeDir returns a value or error" {
     if (homeDir()) |home| {
         try std.testing.expect(home.len > 0);
     } else |_| {}
+}
+
+pub fn deleteTempFile(path: []const u8) void {
+    std.Io.Dir.deleteFileAbsolute(runtime.io(), path) catch |err| switch (err) {
+        error.FileNotFound => {},
+        else => output.warn("could not remove temporary file {s}: {s}", .{ path, @errorName(err) }),
+    };
 }
 
 test "pathExists for root directory" {

@@ -11,15 +11,16 @@ pub const Status = struct {
 };
 
 pub const EvalEnv = struct {
-    bindings: std.StringHashMap(Value),
+    allocator: std.mem.Allocator,
+    bindings: std.StringHashMapUnmanaged(Value),
     status: ?Status = null,
 
     pub fn init(allocator: std.mem.Allocator) EvalEnv {
-        return .{ .bindings = std.StringHashMap(Value).init(allocator) };
+        return .{ .allocator = allocator, .bindings = .empty };
     }
 
     pub fn set(self: *EvalEnv, name: []const u8, v: Value) !void {
-        try self.bindings.put(name, v);
+        try self.bindings.put(self.allocator, name, v);
     }
 
     pub fn get(self: *const EvalEnv, name: []const u8) ?Value {

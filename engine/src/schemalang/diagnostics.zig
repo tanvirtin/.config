@@ -68,4 +68,3 @@ pub fn codePriority(code: []const u8) u8 {
 
     return 1;
 }
-

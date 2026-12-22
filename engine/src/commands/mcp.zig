@@ -175,7 +175,7 @@ fn project(
             }
         }
 
-        writeResult(runtime, existing, merged) catch {
+        writeResult(allocator, runtime, existing, merged) catch {
             output.record(.err, .{ .action = "mcp", .target = runtime.name, .status = "write-failed" }, "  {s}: failed to write {s}", .{ runtime.name, runtime.mcp_path });
             failures += 1;
             continue;
@@ -231,10 +231,10 @@ fn readExisting(allocator: std.mem.Allocator, path: []const u8) !?[]const u8 {
     };
 }
 
-fn writeResult(runtime: Environment.RecipeManager.Runtime, existing: ?[]const u8, merged: []const u8) !void {
+fn writeResult(allocator: std.mem.Allocator, runtime: Environment.RecipeManager.Runtime, existing: ?[]const u8, merged: []const u8) !void {
     if (existing) |text| {
-        const backup_path = try std.fmt.allocPrint(std.heap.page_allocator, "{s}.tin.bak", .{runtime.mcp_path});
-        defer std.heap.page_allocator.free(backup_path);
+        const backup_path = try std.fmt.allocPrint(allocator, "{s}.tin.bak", .{runtime.mcp_path});
+        defer allocator.free(backup_path);
         try fs.ensureParentDirExists(backup_path);
         try fs.writeFile(backup_path, text);
     }

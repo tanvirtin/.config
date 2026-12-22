@@ -485,7 +485,7 @@ fn writeAtomic(allocator: std.mem.Allocator, path: []const u8, content: []const 
             error.PathAlreadyExists => continue,
             else => return e,
         };
-        errdefer std.Io.Dir.deleteFileAbsolute(io, tmp) catch {};
+        errdefer fs.deleteTempFile(tmp);
         {
             defer file.close(io);
             try file.writeStreamingAll(io, content);
@@ -502,7 +502,10 @@ fn deleteStaleFile(path: []const u8) !void {
         else => return e,
     };
     const dir = std.fs.path.dirname(path) orelse return;
-    std.Io.Dir.deleteDirAbsolute(runtime.io(), dir) catch {};
+    std.Io.Dir.deleteDirAbsolute(runtime.io(), dir) catch |e| switch (e) {
+        error.DirNotEmpty, error.FileNotFound, error.NotDir => {},
+        else => return e,
+    };
 }
 
 pub fn apply(allocator: std.mem.Allocator, prepared: Prepared) !void {
@@ -517,7 +520,7 @@ pub fn apply(allocator: std.mem.Allocator, prepared: Prepared) !void {
         else => return Error.WriteFailed,
     };
     lock.close(runtime.io());
-    defer std.Io.Dir.deleteFileAbsolute(runtime.io(), lock_path) catch {};
+    defer fs.deleteTempFile(lock_path);
 
     var owned: std.ArrayListUnmanaged(ManifestEntry) = .empty;
     defer owned.deinit(allocator);

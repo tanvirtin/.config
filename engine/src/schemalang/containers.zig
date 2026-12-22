@@ -55,7 +55,7 @@ pub fn declareInScope(v: *Validator, value: yaml.Value, span: Span) !void {
                     .recursive => .recursive,
                 };
             }
-            try s.declare(try v.allocator.dupe(u8, name), .{
+            try s.declare(v.allocator, try v.allocator.dupe(u8, name), .{
                 .span = span,
                 .node = value,
                 .path = path_copy,
@@ -142,15 +142,15 @@ pub fn validateObject(v: *Validator, schema: *const Schema, value: yaml.Value, s
 
     var child = node.first_child;
     var prop_count: usize = 0;
-    var present_fields = std.StringHashMap(void).init(v.allocator);
-    defer present_fields.deinit();
+    var present_fields: std.StringHashMapUnmanaged(void) = .empty;
+    defer present_fields.deinit(v.allocator);
     while (child != 0) {
         prop_count += 1;
 
         const key_node = value.tree.nodes.items[child];
         const key_str = key_node.computed_value orelse value.tree.source[key_node.start..key_node.end];
 
-        present_fields.put(key_str, {}) catch return error.OutOfMemory;
+        present_fields.put(v.allocator, key_str, {}) catch return error.OutOfMemory;
 
         const val_idx = key_node.next_sibling;
         if (val_idx == 0) break;

@@ -429,10 +429,7 @@ fn expectNoMutations(before: Snapshot, after: Snapshot) !void {
     try std.testing.expectEqual(before.count(), after.count());
     var it = before.iterator();
     while (it.next()) |entry| {
-        const other = after.get(entry.key_ptr.*) orelse {
-            std.debug.print("path disappeared during inspection: {s}\n", .{entry.key_ptr.*});
-            return error.SnapshotMismatch;
-        };
+        const other = after.get(entry.key_ptr.*) orelse return error.SnapshotMismatch;
         try std.testing.expectEqualStrings(entry.value_ptr.*, other);
     }
 }

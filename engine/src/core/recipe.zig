@@ -298,11 +298,12 @@ fn buildConditionEnv(allocator: std.mem.Allocator) !expression.EvalEnv {
     const os_name: []const u8 = if (os_tag == .macos) "darwin" else @tagName(os_tag);
     try env.set("os", .{ .string = os_name });
 
-    var map = std.StringHashMap(expression.Value).init(allocator);
-    const env_map = runtime.envMap();
+    var map: std.StringHashMapUnmanaged(expression.Value) = .empty;
+    var env_map = try runtime.cloneEnvMap(allocator);
+    defer env_map.deinit();
     var it = env_map.iterator();
     while (it.next()) |entry| {
-        try map.put(try allocator.dupe(u8, entry.key_ptr.*), .{ .string = try allocator.dupe(u8, entry.value_ptr.*) });
+        try map.put(allocator, try allocator.dupe(u8, entry.key_ptr.*), .{ .string = try allocator.dupe(u8, entry.value_ptr.*) });
     }
     try env.set("env", .{ .object = map });
     return env;

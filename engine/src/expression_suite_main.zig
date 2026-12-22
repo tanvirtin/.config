@@ -134,14 +134,14 @@ fn yamlToValue(allocator: std.mem.Allocator, v: yaml.Value) !Value {
             break :blk .{ .array = try items.toOwnedSlice(allocator) };
         },
         .mapping => blk: {
-            var map = std.StringHashMap(Value).init(allocator);
+            var map: std.StringHashMapUnmanaged(Value) = .empty;
             var child = node.first_child;
             while (child != 0) : (child = v.tree.nodes.items[child].next_sibling) {
                 const key_node = v.tree.nodes.items[child];
                 const key = key_node.computed_value orelse v.tree.source[key_node.start..key_node.end];
                 const val_idx = key_node.next_sibling;
                 if (val_idx == 0) break;
-                try map.put(key, try yamlToValue(allocator, .{ .tree = v.tree, .idx = val_idx, .arena = v.arena }));
+                try map.put(allocator, key, try yamlToValue(allocator, .{ .tree = v.tree, .idx = val_idx, .arena = v.arena }));
             }
             break :blk .{ .object = map };
         },
@@ -168,7 +168,7 @@ fn isNumericLiteral(s: []const u8) bool {
 }
 
 fn buildTypeEnv(allocator: std.mem.Allocator, env: *const EvalEnv) !*const ContextEnv {
-    var map = std.StringHashMap(*ir.Schema).init(allocator);
+    var map: std.StringHashMapUnmanaged(*ir.Schema) = .empty;
     var it = env.bindings.iterator();
     while (it.next()) |entry| {
         const s = try allocator.create(ir.Schema);
@@ -178,7 +178,7 @@ fn buildTypeEnv(allocator: std.mem.Allocator, env: *const EvalEnv) !*const Conte
             .refinements = &.{},
             .contexts = null,
         };
-        try map.put(entry.key_ptr.*, s);
+        try map.put(allocator, entry.key_ptr.*, s);
     }
     const out = try allocator.create(ContextEnv);
     out.* = .{ .parent = null, .contributions = .{ .map = map } };

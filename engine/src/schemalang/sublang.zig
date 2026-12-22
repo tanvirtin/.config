@@ -21,18 +21,19 @@ pub const Sublang = struct {
 };
 
 pub const SublangRegistry = struct {
-    plugins: std.StringHashMap(Sublang),
+    allocator: std.mem.Allocator,
+    plugins: std.StringHashMapUnmanaged(Sublang),
 
     pub fn init(allocator: std.mem.Allocator) SublangRegistry {
-        return .{ .plugins = std.StringHashMap(Sublang).init(allocator) };
+        return .{ .allocator = allocator, .plugins = .empty };
     }
 
     pub fn deinit(self: *SublangRegistry) void {
-        self.plugins.deinit();
+        self.plugins.deinit(self.allocator);
     }
 
     pub fn register(self: *SublangRegistry, plugin: Sublang) !void {
-        try self.plugins.put(plugin.name, plugin);
+        try self.plugins.put(self.allocator, plugin.name, plugin);
     }
 
     pub fn get(self: *const SublangRegistry, name: []const u8) ?Sublang {

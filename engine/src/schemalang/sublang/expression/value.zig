@@ -6,7 +6,7 @@ pub const Value = union(enum) {
     boolean: bool,
     null_t,
     array: []const Value,
-    object: std.StringHashMap(Value),
+    object: std.StringHashMapUnmanaged(Value),
 
     pub fn truthy(self: Value) bool {
         return switch (self) {
@@ -74,7 +74,7 @@ pub const Value = union(enum) {
         return true;
     }
 
-    fn objectsEqual(a: std.StringHashMap(Value), b: std.StringHashMap(Value)) bool {
+    fn objectsEqual(a: std.StringHashMapUnmanaged(Value), b: std.StringHashMapUnmanaged(Value)) bool {
         if (a.count() != b.count()) return false;
         var it = a.iterator();
         while (it.next()) |entry| {

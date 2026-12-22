@@ -63,11 +63,11 @@ pub const SchemaRef = struct {
 
 pub const DiscriminatedByTag = struct {
     field: []const u8,
-    variants: std.StringHashMap(*Schema),
+    variants: std.StringHashMapUnmanaged(*Schema),
 };
 
 pub const DiscriminatedByPresence = struct {
-    fields: std.StringHashMap(*Schema),
+    fields: std.StringHashMapUnmanaged(*Schema),
 };
 
 pub const DiscriminatedUnion = union(enum) {
@@ -110,7 +110,7 @@ pub const Refinement = union(enum) {
 };
 
 pub const ContextDecl = struct {
-    map: std.StringHashMap(*Schema),
+    map: std.StringHashMapUnmanaged(*Schema),
 };
 
 pub const Kind = union(enum) {

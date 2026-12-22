@@ -257,12 +257,12 @@ fn builtinJoin(state: State, args: []const Value) EvalError!Value {
 fn builtinFromJson(state: State, args: []const Value) EvalError!Value {
     try expectArgs(args, 1, 1);
     if (args[0] != .string) return error.TypeError;
-    return json.parse(state.allocator, args[0].string);
+    return Json.parse(state.allocator, args[0].string);
 }
 
 fn builtinToJson(state: State, args: []const Value) EvalError!Value {
     try expectArgs(args, 1, 1);
-    return .{ .string = try json.stringify(state.allocator, args[0]) };
+    return .{ .string = try Json.stringify(state.allocator, args[0]) };
 }
 
 fn builtinCase(args: []const Value) EvalError!Value {
@@ -339,7 +339,7 @@ fn lowerSlice(allocator: std.mem.Allocator, s: []const u8) []u8 {
     return out;
 }
 
-const json = struct {
+const Json = struct {
     fn parse(allocator: std.mem.Allocator, source: []const u8) EvalError!Value {
         var p = Parser{ .allocator = allocator, .s = source };
         const v = try p.value();
@@ -381,7 +381,7 @@ const json = struct {
 
         fn object(self: *Parser) EvalError!Value {
             self.i += 1;
-            var map = std.StringHashMap(Value).init(self.allocator);
+            var map: std.StringHashMapUnmanaged(Value) = .empty;
             self.skipWs();
             if (self.peek('}')) {
                 self.i += 1;
@@ -395,7 +395,7 @@ const json = struct {
                 if (self.i >= self.s.len or self.s[self.i] != ':') return error.InvalidJson;
                 self.i += 1;
                 const v = try self.value();
-                try map.put(key, v);
+                try map.put(self.allocator, key, v);
                 self.skipWs();
                 if (self.peek('}')) {
                     self.i += 1;

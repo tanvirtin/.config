@@ -135,8 +135,8 @@ test "expression: deep property access validation" {
     obj.* = .{ .fields = github_fields, .additional = .{ .forbid = {} }, .min_properties = null, .max_properties = null };
     github_schema.* = Schema{ .span = undefined, .kind = .{ .object = obj }, .refinements = &.{}, .contexts = null };
 
-    var map = std.StringHashMap(*@import("../../ir.zig").Schema).init(arena.allocator());
-    try map.put("github", github_schema);
+    var map: std.StringHashMapUnmanaged(*@import("../../ir.zig").Schema) = .empty;
+    try map.put(arena.allocator(), "github", github_schema);
 
     const env = try arena.allocator().create(ContextEnv);
     env.* = ContextEnv{ .parent = null, .contributions = .{ .map = map } };
