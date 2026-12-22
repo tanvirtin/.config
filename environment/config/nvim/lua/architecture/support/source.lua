@@ -246,7 +246,31 @@ function source.class_calls(root, text)
 end
 
 function source.defines_class(root, text)
-  return source.class_calls(root, text)[1] ~= nil
+  if source.class_calls(root, text)[1] ~= nil then return true end
+
+  for node in root:iter_children() do
+    if node:type() == 'assignment_statement' then
+      local variables, values = assignment_sides(node)
+      local left = variables and variables:named_child(0)
+      local right = values and values:named_child(0)
+
+      if left and right and left:type() == 'dot_index_expression' and right:type() == 'identifier' then
+        local owner = first(left, 'table')
+        local field = first(left, 'field')
+
+        if
+          owner
+          and field
+          and source.text(field, text) == '__index'
+          and source.text(owner, text) == source.text(right, text)
+        then
+          return true
+        end
+      end
+    end
+  end
+
+  return false
 end
 
 function source.extended_classes(root, text)

@@ -19,12 +19,12 @@ function Flashes:constructor(buffer, view)
   return { buffer = buffer, view = view, active = {} }
 end
 
-local function key_of(block)
+function Flashes._resolve_key(block)
   if block.kind == Block.KIND.tool then return block.id end
   if block.kind == Block.KIND.stop then return 'stop:' .. block.start end
 end
 
-local function failed(block)
+function Flashes._is_failed(block)
   return block.status == Block.STATUS.failed or (block.kind == Block.KIND.stop and block.reason ~= 'end_turn')
 end
 
@@ -40,13 +40,13 @@ function Flashes:scan(blocks, now)
   for index = #blocks, math.max(#blocks - Flashes.LOOKBACK + 1, 1), -1 do
     local block = blocks[index]
 
-    local key = key_of(block)
+    local key = Flashes._resolve_key(block)
 
     if key and block.finished and now - block.finished < ms then
       local flash = self.active[key] or {}
 
       flash.row, flash.started = block.start, block.finished
-      flash.tone = failed(block) and tone.ERROR or tone.ACCENT
+      flash.tone = Flashes._is_failed(block) and tone.ERROR or tone.ACCENT
       self.active[key] = flash
     end
   end

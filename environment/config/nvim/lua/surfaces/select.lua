@@ -1,6 +1,9 @@
+local lazy = require('core.lazy')
+
 local Timer = require('core.Timer')
 local str = require('core.utils.str')
 local console = require('core.console')
+local surfaces = lazy('surfaces')
 
 local select = {}
 
@@ -23,7 +26,7 @@ function select.ui_select(items, opts, on_choice)
     entries[index] = { label = format(item), value = index }
   end
 
-  local picker = require('surfaces').pick({
+  local picker = surfaces.pick({
     title = opts.prompt and str.trim(opts.prompt:gsub(':%s*$', '')) or 'Select',
     items = entries,
     hints = { { '<CR>', 'choose' }, { '<C-n>/<C-p>', 'move' }, { '<Esc>', 'close' } },

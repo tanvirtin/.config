@@ -28,7 +28,7 @@ SessionHub.DEFAULTS = {
   spawn = nil,
 }
 
-local function editor_script()
+function SessionHub._find_editor_script()
   local found = fs.runtime_file('lua/nvim_mcp/run.lua')
 
   assert(found and found ~= '', 'agent_ui cannot find nvim_mcp/run.lua on its runtime path')
@@ -84,7 +84,7 @@ function SessionHub:editor_server(key)
   return {
     name = name,
     command = env.progpath(),
-    args = { '--headless', '-u', 'NONE', '-l', editor_script(), env.server_address() },
+    args = { '--headless', '-u', 'NONE', '-l', SessionHub._find_editor_script(), env.server_address() },
     env = { { name = 'AGENT_SESSION', value = key or '' } },
   }
 end

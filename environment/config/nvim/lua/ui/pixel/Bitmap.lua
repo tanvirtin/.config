@@ -102,7 +102,7 @@ function Bitmap:_fill(x0, y0, x1, y1, rgb, alpha, coverage)
   return self
 end
 
-local function blend(data, at, r, g, b, source)
+function Bitmap._blend_pixel(data, at, r, g, b, source)
   local s = min(source, 1)
   local under = data[at + 3] / 255 * (1 - s)
   local out = s + under
@@ -132,7 +132,7 @@ function Bitmap:_fill_core(x0, y0, x1, y1, rgb, alpha, coverage, cx, cy, tall, w
     for x = from, to do
       local source = alpha * coverage(x + 0.5, y + 0.5)
 
-      if source > 0 then blend(data, (y * width + x) * 4, r, g, b, source) end
+      if source > 0 then Bitmap._blend_pixel(data, (y * width + x) * 4, r, g, b, source) end
     end
   end
 
@@ -192,11 +192,11 @@ function Bitmap:_fill_core(x0, y0, x1, y1, rgb, alpha, coverage, cx, cy, tall, w
   return self
 end
 
-local function edge(distance)
+function Bitmap._measure_edge(distance)
   return max(0, min(1, 0.5 - distance))
 end
 
-local function box_distance(px, py, cx, cy, half_w, half_h, radius)
+function Bitmap._measure_box_distance(px, py, cx, cy, half_w, half_h, radius)
   local qx, qy = abs(px - cx) - (half_w - radius), abs(py - cy) - (half_h - radius)
   local outside = sqrt(max(qx, 0) ^ 2 + max(qy, 0) ^ 2)
 
@@ -205,7 +205,7 @@ end
 
 function Bitmap:disc(cx, cy, radius, rgb, alpha)
   return self:_fill(cx - radius - 1, cy - radius - 1, cx + radius + 1, cy + radius + 1, rgb, alpha, function(x, y)
-    return edge(sqrt((x - cx) ^ 2 + (y - cy) ^ 2) - radius)
+    return Bitmap._measure_edge(sqrt((x - cx) ^ 2 + (y - cy) ^ 2) - radius)
   end)
 end
 
@@ -223,7 +223,7 @@ function Bitmap:ring(cx, cy, radius, thickness, rgb, alpha)
   local reach = radius + thickness / 2 + 1
 
   return self:_fill(cx - reach, cy - reach, cx + reach, cy + reach, rgb, alpha, function(x, y)
-    return edge(abs(sqrt((x - cx) ^ 2 + (y - cy) ^ 2) - radius) - thickness / 2)
+    return Bitmap._measure_edge(abs(sqrt((x - cx) ^ 2 + (y - cy) ^ 2) - radius) - thickness / 2)
   end)
 end
 
@@ -242,9 +242,13 @@ function Bitmap:arc(cx, cy, radius, thickness, from, to, rgb, alpha)
   return self:_fill(cx - reach, cy - reach, cx + reach, cy + reach, rgb, alpha, function(x, y)
     local dx, dy = x - cx, y - cy
     local along = (atan2(dx, -dy) / TAU - start) % 1
-    local body = along <= span and edge(abs(sqrt(dx * dx + dy * dy) - radius) - half) or 0
+    local body = along <= span and Bitmap._measure_edge(abs(sqrt(dx * dx + dy * dy) - radius) - half) or 0
 
-    return max(body, edge(sqrt((x - sx) ^ 2 + (y - sy) ^ 2) - half), edge(sqrt((x - ex) ^ 2 + (y - ey) ^ 2) - half))
+    return max(
+      body,
+      Bitmap._measure_edge(sqrt((x - sx) ^ 2 + (y - sy) ^ 2) - half),
+      Bitmap._measure_edge(sqrt((x - ex) ^ 2 + (y - ey) ^ 2) - half)
+    )
   end)
 end
 
@@ -255,7 +259,7 @@ function Bitmap:rect(x, y, width, height, rgb, alpha, radius)
   radius = max(0, min(radius or 0, half_w, half_h))
 
   local function coverage(px, py)
-    return edge(box_distance(px, py, cx, cy, half_w, half_h, radius))
+    return Bitmap._measure_edge(Bitmap._measure_box_distance(px, py, cx, cy, half_w, half_h, radius))
   end
 
   if not Bitmap.FAST then return self:_fill(x - 1, y - 1, x + width + 1, y + height + 1, rgb, alpha, coverage) end
@@ -283,9 +287,9 @@ function Bitmap:border(x, y, width, height, thickness, rgb, alpha, radius)
   radius = max(0, min(radius or 0, half_w, half_h))
 
   local function coverage(px, py)
-    local d = box_distance(px, py, cx, cy, half_w, half_h, radius)
+    local d = Bitmap._measure_box_distance(px, py, cx, cy, half_w, half_h, radius)
 
-    return edge(abs(d + thickness / 2) - thickness / 2)
+    return Bitmap._measure_edge(abs(d + thickness / 2) - thickness / 2)
   end
 
   if not Bitmap.FAST then return self:_fill(x - 1, y - 1, x + width + 1, y + height + 1, rgb, alpha, coverage) end
@@ -321,7 +325,7 @@ function Bitmap:line(x0, y0, x1, y1, thickness, rgb, alpha)
     function(x, y)
       local along = length > 0 and max(0, min(1, ((x - x0) * dx + (y - y0) * dy) / length)) or 0
 
-      return edge(sqrt((x - x0 - along * dx) ^ 2 + (y - y0 - along * dy) ^ 2) - thickness / 2)
+      return Bitmap._measure_edge(sqrt((x - x0 - along * dx) ^ 2 + (y - y0 - along * dy) ^ 2) - thickness / 2)
     end
   )
 end

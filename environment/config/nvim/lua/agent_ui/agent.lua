@@ -160,7 +160,7 @@ agent.Agent = Agent
 
 local loaded
 
-local function read_exported(path)
+function agent._read_exported(path)
   local file = io.open(path, 'r')
 
   if not file then return {}, nil end
@@ -179,7 +179,7 @@ local function read_exported(path)
 end
 
 function agent.load(path)
-  local specs, default = read_exported(path or agent.PATH)
+  local specs, default = agent._read_exported(path or agent.PATH)
 
   if specs.tin then
     specs.native = object.extend(specs.tin, specs.native or {})

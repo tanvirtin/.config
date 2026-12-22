@@ -41,7 +41,7 @@ FleetMember.RESULT_WIDTH = 60
 
 local FAILED = { refusal = true, error = true, max_tokens = true, max_turn_requests = true }
 
-local function scan(history)
+function FleetMember._scan_history(history)
   local found = { tools = {}, order = {} }
 
   for i = #history, 1, -1 do
@@ -83,7 +83,7 @@ local function scan(history)
   return found
 end
 
-local function terminal_preview(history, id, groups)
+function FleetMember._render_terminal_preview(history, id, groups)
   if not groups then return nil end
 
   local updates = {}
@@ -102,7 +102,7 @@ local function terminal_preview(history, id, groups)
   end
 end
 
-local function open_tool(found, history, dir)
+function FleetMember._find_open_tool(found, history, dir)
   for i = #found.order, 1, -1 do
     local id = found.order[i]
     local state = found.tools[id]
@@ -111,12 +111,12 @@ local function open_tool(found, history, dir)
       local name, argument = tool_label.label(state, id, dir)
       local label = argument and (name .. ' ' .. argument) or name
 
-      return label, terminal_preview(history, id, state.terminal_updates)
+      return label, FleetMember._render_terminal_preview(history, id, state.terminal_updates)
     end
   end
 end
 
-local function state_of(session, found)
+function FleetMember._resolve_state(session, found)
   if session.state == 'closed' then return STATE.gone end
   if session.waiting and #session:waiting() > 0 then return STATE.waiting end
   if session:running() then return STATE.working end
@@ -133,32 +133,32 @@ local function state_of(session, found)
   return STATE.idle
 end
 
-local function reply_of(session, found)
+function FleetMember._extract_reply(session, found)
   local event = found.message and session.history[found.message]
   local text = event and event.text and str.trim(event.text) or ''
 
   return text ~= '' and text or nil
 end
 
-local function result_of(reply)
+function FleetMember._format_result(reply)
   if not reply then return nil end
 
   return compact.line((reply:gsub('[*`]+', ''):gsub('%s+', ' ')), FleetMember.RESULT_WIDTH)
 end
 
-local function error_of(session, found)
+function FleetMember._extract_error(session, found)
   local event = found.error and session.history[found.error]
 
   return event and event.message and tostring(event.message) or nil
 end
 
-local function usage_cost(session)
+function FleetMember._read_usage_cost(session)
   local usage = session.usage and session:usage()
 
   return usage and usage.cost or nil
 end
 
-local function model_of(session)
+function FleetMember._read_model(session)
   local choice = session.choice and session:choice('model')
 
   return choice and (choice.name or choice.value) or nil
@@ -167,32 +167,34 @@ end
 function FleetMember.of(session)
   local history = session.history or {}
   local times = session.times or {}
-  local found = scan(history)
-  local state = state_of(session, found)
+  local found = FleetMember._scan_history(history)
+  local state = FleetMember._resolve_state(session, found)
   local settled = FleetMember.SETTLED[state]
   local waiting = state == STATE.waiting and session:waiting()[1] or nil
-  local reply = settled and reply_of(session, found) or nil
+  local reply = settled and FleetMember._extract_reply(session, found) or nil
 
   local tool, preview
 
   if not settled then
-    tool, preview = open_tool(found, history, session.dir)
+    tool, preview = FleetMember._find_open_tool(found, history, session.dir)
 
-    if not tool and state == STATE.working then preview = result_of(reply_of(session, found)) end
+    if not tool and state == STATE.working then
+      preview = FleetMember._format_result(FleetMember._extract_reply(session, found))
+    end
   end
 
   local member = {
     key = session.key,
     state = state,
     agent = session.agent and session.agent.name or nil,
-    model = model_of(session),
+    model = FleetMember._read_model(session),
     tool = tool,
     preview = preview,
-    result = result_of(reply),
+    result = FleetMember._format_result(reply),
     reply = reply,
-    error = state == STATE.failed and error_of(session, found) or nil,
+    error = state == STATE.failed and FleetMember._extract_error(session, found) or nil,
     ask = waiting and (waiting.title or waiting.tool) or nil,
-    cost = usage_cost(session),
+    cost = FleetMember._read_usage_cost(session),
     started = found.prompt and times[found.prompt] or nil,
     finished = settled and found.stop and times[found.stop] or nil,
   }

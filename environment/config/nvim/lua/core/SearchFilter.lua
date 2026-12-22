@@ -12,13 +12,13 @@ function SearchFilter:constructor()
   return { _index = nil }
 end
 
-local function basename_start(label)
+function SearchFilter._find_basename_start(label)
   local slash = label:match('.*()/')
 
   return slash and #(label:sub(1, slash)) or nil
 end
 
-local function to_bytes(label, positions)
+function SearchFilter._convert_to_bytes(label, positions)
   if not label:find('[\128-\255]') then return positions end
 
   local bytes = {}
@@ -30,7 +30,7 @@ local function to_bytes(label, positions)
   return bytes
 end
 
-local function ranges(positions)
+function SearchFilter._merge_ranges(positions)
   local out = {}
   local from, to
 
@@ -48,8 +48,8 @@ local function ranges(positions)
   return out
 end
 
-local function bonus(label, bytes)
-  local start = basename_start(label)
+function SearchFilter._get_bonus(label, bytes)
+  local start = SearchFilter._find_basename_start(label)
 
   if not start or #bytes == 0 or bytes[1] < start then return 0 end
 
@@ -89,13 +89,13 @@ function SearchFilter:match(items, query)
   local ranked = {}
 
   for i, label in ipairs(found[1]) do
-    local bytes = to_bytes(label, found[2][i])
+    local bytes = SearchFilter._convert_to_bytes(label, found[2][i])
 
     ranked[i] = {
       label = label,
-      score = found[3][i] + bonus(label, bytes),
+      score = found[3][i] + SearchFilter._get_bonus(label, bytes),
       order = i,
-      ranges = ranges(bytes),
+      ranges = SearchFilter._merge_ranges(bytes),
     }
   end
 

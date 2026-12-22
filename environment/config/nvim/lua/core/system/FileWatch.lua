@@ -25,7 +25,7 @@ function FileWatch.fingerprint(path)
   return table.concat({ stat.ino, stat.size, stat.mtime.sec, stat.mtime.nsec }, ':')
 end
 
-local function inode(path)
+function FileWatch._read_inode(path)
   local stat = FileWatch.stat(path)
 
   return stat and stat.ino or nil
@@ -48,7 +48,7 @@ function FileWatch:constructor(path, opts)
   }
 end
 
-local function close(handle)
+function FileWatch._close_handle(handle)
   if handle and not handle:is_closing() then
     handle:stop()
     handle:close()
@@ -64,7 +64,7 @@ function FileWatch:_changed()
 end
 
 function FileWatch:_arm()
-  close(self._handle)
+  FileWatch._close_handle(self._handle)
   self._handle = nil
 
   local handle = vim.uv.new_fs_event()
@@ -81,12 +81,12 @@ function FileWatch:_arm()
   end)
 
   if not ok then
-    close(handle)
+    FileWatch._close_handle(handle)
     return false
   end
 
   self._handle = handle
-  self._inode = inode(self.path)
+  self._inode = FileWatch._read_inode(self.path)
   self._armed = FileWatch.fingerprint(self.path)
 
   self._verify:after(self.debounce_ms, function()
@@ -94,7 +94,7 @@ function FileWatch:_arm()
 
     local changed = FileWatch.fingerprint(self.path) ~= self._armed
 
-    if inode(self.path) ~= self._inode then self:_arm() end
+    if FileWatch._read_inode(self.path) ~= self._inode then self:_arm() end
     if changed then self:_changed() end
   end)
 
@@ -115,7 +115,7 @@ end
 function FileWatch:stop()
   self._stopped = true
   self._generation = self._generation + 1
-  close(self._handle)
+  FileWatch._close_handle(self._handle)
   self._handle = nil
   self._debounce:close()
   self._verify:close()

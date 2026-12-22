@@ -1,6 +1,14 @@
+local lazy = require('core.lazy')
+
 local object = require('core.utils.object')
 local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
+local Picker = lazy('surfaces.Picker')
+local List = lazy('surfaces.List')
+local Panel = lazy('surfaces.Panel')
+local InfoLens = lazy('surfaces.InfoLens')
+local Scene = lazy('surfaces.Scene')
+local Canvas = lazy('surfaces.Canvas')
 
 local surfaces = {}
 
@@ -96,23 +104,23 @@ function surfaces.jump(item, how, win)
 end
 
 function surfaces.pick(opts)
-  return surfaces.add(require('surfaces.Picker')(opts)):open()
+  return surfaces.add(Picker(opts)):open()
 end
 
 function surfaces.list(opts)
-  return surfaces.add(require('surfaces.List')(opts)):open()
+  return surfaces.add(List(opts)):open()
 end
 
 function surfaces.panel(opts)
-  return surfaces.add(require('surfaces.Panel')(opts)):open()
+  return surfaces.add(Panel(opts)):open()
 end
 
 function surfaces.info(opts)
-  return surfaces.add(require('surfaces.InfoLens')(opts or {})):begin()
+  return surfaces.add(InfoLens(opts or {})):begin()
 end
 
 function surfaces.scene(opts)
-  local scene = surfaces.add(require('surfaces.Scene')(opts))
+  local scene = surfaces.add(Scene(opts))
   local ok, err = pcall(scene.open, scene)
 
   if not ok then
@@ -124,7 +132,7 @@ function surfaces.scene(opts)
 end
 
 function surfaces.canvas(opts)
-  return surfaces.add(require('surfaces.Canvas')(opts)):open()
+  return surfaces.add(Canvas(opts)):open()
 end
 
 return surfaces

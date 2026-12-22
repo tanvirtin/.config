@@ -34,7 +34,7 @@ function LiveReload:constructor(opts)
   }
 end
 
-local function path_of(buffer)
+function LiveReload._resolve_path(buffer)
   if not buffer:is_loaded() or buffer:get_option('buftype') ~= '' then return nil end
 
   local name = buffer:get_name()
@@ -92,7 +92,7 @@ end
 function LiveReload:_reload(buffer)
   if not self._watched[buffer.bufnr] then return end
 
-  if not path_of(buffer) then
+  if not LiveReload._resolve_path(buffer) then
     buffer:checktime()
     return self:stop(buffer)
   end
@@ -106,7 +106,7 @@ function LiveReload:_reload(buffer)
 end
 
 function LiveReload:start(buffer)
-  local path = path_of(buffer)
+  local path = LiveReload._resolve_path(buffer)
 
   if not path then return self:stop(buffer) end
 

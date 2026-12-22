@@ -16,7 +16,7 @@ TextFx.RAIN = { 'ｱ', 'ｲ', 'ｳ', 'ｴ', 'ｵ', 'ｶ', 'ｷ', '0', '1', '7', 
 TextFx.EFFECTS = { 'reveal', 'sweep', 'glitch', 'rain' }
 TextFx.BAND = 12
 
-local function overlay(buffer, namespace, row, col, glyph, group)
+function TextFx._set_overlay(buffer, namespace, row, col, glyph, group)
   buffer:set_extmark(namespace, row, 0, {
     virt_text = { { glyph, group } },
     virt_text_pos = 'overlay',
@@ -26,7 +26,7 @@ local function overlay(buffer, namespace, row, col, glyph, group)
   })
 end
 
-local function visible(window, buffer)
+function TextFx._read_visible(window, buffer)
   local top, bottom = window:get_visible_range()
   local last = buffer:get_line_count()
   local lines = buffer:get_lines(top, math.min(bottom, last))
@@ -50,7 +50,7 @@ function EFFECT.reveal(ctx)
     local left = math.max(0, math.min(width, shown))
 
     if left < width then
-      overlay(ctx.buffer, ctx.namespace, ctx.top + index - 1, left, (' '):rep(width - left), 'Normal')
+      TextFx._set_overlay(ctx.buffer, ctx.namespace, ctx.top + index - 1, left, (' '):rep(width - left), 'Normal')
     end
 
     shown = shown - width - 1
@@ -107,7 +107,7 @@ function EFFECT.glitch(ctx)
     local width = text.width(ctx.lines[row])
 
     if width > 0 then
-      overlay(
+      TextFx._set_overlay(
         ctx.buffer,
         ctx.namespace,
         ctx.top + row - 1,
@@ -135,7 +135,7 @@ function EFFECT.rain(ctx)
       if row >= 0 and row < rows and (tail < 7 * fade or tail == 0 and fade > 0) then
         local group = tail == 0 and 'UiGlint' or tail < 3 and 'UiAdded' or 'UiMuted'
 
-        overlay(
+        TextFx._set_overlay(
           ctx.buffer,
           ctx.namespace,
           ctx.top + row,
@@ -182,7 +182,7 @@ function TextFx:update(ms)
 
   if (ms < self.from_ms and self.effect ~= 'reveal') or ms > self:duration() then return end
 
-  local top, lines = visible(self.window, self.buffer)
+  local top, lines = TextFx._read_visible(self.window, self.buffer)
   local width = 0
 
   for _, line in ipairs(lines) do

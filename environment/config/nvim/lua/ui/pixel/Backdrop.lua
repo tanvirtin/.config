@@ -15,11 +15,23 @@ local serial = 0
 local listening = false
 local queued = false
 
-local function no_key()
+function Backdrop.refresh_all()
+  local live = {}
+
+  for _, backdrop in pairs(registry) do
+    live[#live + 1] = backdrop
+  end
+
+  for _, backdrop in ipairs(live) do
+    backdrop:refresh()
+  end
+end
+
+function Backdrop._get_empty_key()
   return ''
 end
 
-local function schedule()
+function Backdrop._schedule_refresh()
   if queued then return end
 
   queued = true
@@ -30,15 +42,15 @@ local function schedule()
   end)
 end
 
-local function invalidate_all()
+function Backdrop._clear_all()
   for _, backdrop in pairs(registry) do
     backdrop:invalidate()
   end
 
-  schedule()
+  Backdrop._schedule_refresh()
 end
 
-local function listen()
+function Backdrop._attach_listeners()
   if listening then return end
 
   listening = true
@@ -56,11 +68,11 @@ local function listen()
     'WinLeave',
     'FocusGained',
     'FocusLost',
-  }, schedule)
-  group.on('ColorScheme', invalidate_all)
+  }, Backdrop._schedule_refresh)
+  group.on('ColorScheme', Backdrop._clear_all)
 end
 
-local function overlap(rect, cover)
+function Backdrop._find_overlap(rect, cover)
   local left, top = math.max(rect.col, cover.col), math.max(rect.row, cover.row)
   local right = math.min(rect.col + rect.width, cover.col + cover.width)
   local bottom = math.min(rect.row + rect.height, cover.row + cover.height)
@@ -70,7 +82,7 @@ local function overlap(rect, cover)
   return { col = left - rect.col, row = top - rect.row, width = right - left, height = bottom - top }
 end
 
-local function signature_of(rect, covers, content, key)
+function Backdrop._build_signature(rect, covers, content, key)
   local parts = { rect.row, rect.col, rect.width, rect.height, content, key }
 
   for _, cover in ipairs(covers) do
@@ -80,7 +92,7 @@ local function signature_of(rect, covers, content, key)
   return table.concat(parts, ';')
 end
 
-local function visible_pixels(bitmap)
+function Backdrop._has_visible_pixels(bitmap)
   if not bitmap:dirty() then return false end
 
   local left, top, right, bottom = bitmap:bounds()
@@ -96,13 +108,13 @@ end
 
 function Backdrop:constructor(options)
   serial = serial + 1
-  listen()
+  Backdrop._attach_listeners()
 
   local backdrop = {
     serial = serial,
     window = options.window,
     draw = options.draw,
-    key = options.key or no_key,
+    key = options.key or Backdrop._get_empty_key,
     ids = { graphics.id(), graphics.id() },
     turn = 1,
     shown = nil,
@@ -157,12 +169,12 @@ function Backdrop:paint(rect, covers)
   self.draw(bitmap, { cols = cols, rows = rows, width = width, height = height, cell = Backdrop.CELL })
 
   for _, cover in ipairs(covers) do
-    local box = overlap(rect, cover)
+    local box = Backdrop._find_overlap(rect, cover)
 
     if box then bitmap:erase(box.col * cell_w, box.row * cell_h, box.width * cell_w, box.height * cell_h) end
   end
 
-  if not visible_pixels(bitmap) then return self:release() end
+  if not Backdrop._has_visible_pixels(bitmap) then return self:release() end
 
   local bytes = bitmap:crop(0, 0, width - 1, height - 1)
   local id = self.ids[self.turn]
@@ -188,7 +200,7 @@ function Backdrop:refresh()
 
   local rect = self.window:get_screen_rect()
   local covers = self:covers()
-  local signature = signature_of(rect, covers, self.content, self.key())
+  local signature = Backdrop._build_signature(rect, covers, self.content, self.key())
 
   if signature ~= self.signature then
     self.signature = signature
@@ -230,18 +242,6 @@ function Backdrop.count()
   end
 
   return total
-end
-
-function Backdrop.refresh_all()
-  local live = {}
-
-  for _, backdrop in pairs(registry) do
-    live[#live + 1] = backdrop
-  end
-
-  for _, backdrop in ipairs(live) do
-    backdrop:refresh()
-  end
 end
 
 return Backdrop

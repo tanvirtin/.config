@@ -12,7 +12,7 @@ function Terminal:constructor(id, limit)
   return { id = id, output = '', limit = limit, truncated = false, waiters = {} }
 end
 
-local function boundary(text, drop)
+function Terminal:_find_boundary(text, drop)
   while drop < #text do
     local byte = text:byte(drop + 1)
 
@@ -30,7 +30,7 @@ function Terminal:append(chunk)
   self.output = self.output .. chunk
 
   if self.limit ~= nil and self.limit >= 0 and #self.output > self.limit + Terminal.SLACK_BYTES then
-    local drop = boundary(self.output, #self.output - self.limit)
+    local drop = self:_find_boundary(self.output, #self.output - self.limit)
 
     self.output = self.output:sub(drop + 1)
     self.truncated = true
@@ -39,7 +39,7 @@ end
 
 function Terminal:text()
   if self.limit ~= nil and self.limit >= 0 and #self.output > self.limit then
-    local drop = boundary(self.output, #self.output - self.limit)
+    local drop = self:_find_boundary(self.output, #self.output - self.limit)
 
     return self.output:sub(drop + 1), true
   end
@@ -62,11 +62,11 @@ function Terminal:finish(code)
   return true
 end
 
-local function joined(params)
+local Terminals = Object:extend()
+
+function Terminals._join_command(params)
   return table.concat(list.extend({ params.command }, type(params.args) == 'table' and params.args or {}), ' ')
 end
-
-local Terminals = Object:extend()
 
 function Terminals:constructor()
   return { by_id = {}, next_id = 0 }
@@ -89,7 +89,7 @@ function Terminals:create(params, notify)
   local terminal = Terminal(id, params.outputByteLimit)
   local env = {}
 
-  terminal.command = joined(params)
+  terminal.command = Terminals._join_command(params)
   terminal.cwd = params.cwd
   terminal.notify = notify
 

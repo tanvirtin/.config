@@ -6,6 +6,7 @@ local compact = require('compact')
 local editor = require('core.editor.editor')
 local fs = require('core.system.fs')
 local schema = require('core.schema')
+local layout = require('nvim_mcp.tools.layout')
 local util = require('nvim_mcp.tools.util')
 
 local function buf_name(buf, path)
@@ -68,8 +69,6 @@ local function editor_state(_, ctx)
 
     lines[#lines + 1] = string.format('  %d: %s', tab.number, table.concat(windows, ', '))
   end
-
-  local layout = require('nvim_mcp.tools.layout')
 
   list.extend(lines, layout.describe(layout.owner(ctx)))
 

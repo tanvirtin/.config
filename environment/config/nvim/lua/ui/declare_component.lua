@@ -3,21 +3,23 @@ local lazy = require('core.lazy')
 local ElementComponent = lazy('ui.ElementComponent')
 local CompositeComponent = lazy('ui.CompositeComponent')
 
-local function resolve(value, props)
+local declare = {}
+
+function declare._resolve(value, props)
   if type(value) == 'function' then return value(props) end
 
   return value
 end
 
-local function declare_element_component(config)
+function declare._build_element(config)
   local Class = ElementComponent:extend()
 
   function Class:get_buf_options()
-    return resolve(config.buf_options, self.props)
+    return declare._resolve(config.buf_options, self.props)
   end
 
   function Class:get_win_options()
-    return resolve(config.win_options, self.props)
+    return declare._resolve(config.win_options, self.props)
   end
 
   function Class:get_win_plot()
@@ -31,7 +33,7 @@ local function declare_element_component(config)
   return Class
 end
 
-local function declare_composite_component(config)
+function declare._build_composite(config)
   local Class = CompositeComponent:extend()
 
   function Class:get_child_classes()
@@ -41,10 +43,10 @@ local function declare_composite_component(config)
   return Class
 end
 
-local function declare_component(config)
+function declare.create(config)
   config = config or {}
 
-  local Class = config.children ~= nil and declare_composite_component(config) or declare_element_component(config)
+  local Class = config.children ~= nil and declare._build_composite(config) or declare._build_element(config)
 
   if config.on_mount then
     function Class:on_mount()
@@ -67,4 +69,10 @@ local function declare_component(config)
   return Class
 end
 
-return declare_component
+setmetatable(declare, {
+  __call = function(_, config)
+    return declare.create(config)
+  end,
+})
+
+return declare

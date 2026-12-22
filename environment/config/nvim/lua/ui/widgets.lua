@@ -1,5 +1,8 @@
+local lazy = require('core.lazy')
+
 local str = require('core.utils.str')
 local object = require('core.utils.object')
+local indicators = lazy('ui.pixel.indicators')
 
 local widgets = {}
 
@@ -44,7 +47,7 @@ widgets.BUILD = {
     return (args[1] or ''):rep(math.max(0, math.floor(number(args[2], 1))))
   end,
   spin = function(_, tick)
-    local frames = require('ui.pixel.indicators').GLYPHS.busy
+    local frames = indicators.GLYPHS.busy
 
     return frames[tick % #frames + 1]
   end,

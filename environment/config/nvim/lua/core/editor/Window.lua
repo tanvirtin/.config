@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local Object = lazy('core.Object')
+local Buffer = lazy('core.editor.Buffer')
 local object = lazy('core.utils.object')
 local assertion = lazy('core.testing.assertion')
 
@@ -149,8 +150,6 @@ function Window:reset_options(names)
 end
 
 function Window:get_buffer()
-  local Buffer = require('core.editor.Buffer')
-
   return Buffer(vim.api.nvim_win_get_buf(self.win_id))
 end
 
@@ -398,7 +397,7 @@ function Window:get_config()
   return vim.api.nvim_win_get_config(self.win_id)
 end
 
-local function border_sides(border)
+function Window.border_sides(border)
   if type(border) == 'string' then
     if border == '' or border == 'none' then return 0, 0, 0, 0 end
     if border == 'shadow' then return 0, 1, 1, 0 end
@@ -419,14 +418,12 @@ local function border_sides(border)
   return side(2), side(4), side(6), side(8)
 end
 
-Window.border_sides = border_sides
-
 function Window:get_screen_rect()
   local config = self:get_config()
   local top, right, bottom, left = 0, 0, 0, 0
 
   if config.relative ~= '' then
-    top, right, bottom, left = border_sides(config.border)
+    top, right, bottom, left = Window.border_sides(config.border)
   end
 
   local position = self:get_position()

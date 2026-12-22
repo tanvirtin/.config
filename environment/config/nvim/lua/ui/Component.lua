@@ -3,16 +3,15 @@ local lazy = require('core.lazy')
 local object = require('core.utils.object')
 local Object = lazy('core.Object')
 local json = lazy('core.utils.json')
+local declare_component = lazy('ui.declare_component')
 
 local Component = Object:extend()
 
-local function clean_nil_values(props)
+function Component.clean_nil_values(props)
   for k, v in pairs(props) do
     if v == json.null then props[k] = nil end
   end
 end
-
-Component.clean_nil_values = clean_nil_values
 
 function Component:constructor(props)
   return {
@@ -58,7 +57,7 @@ for k, v in pairs(object_proxy) do
   component_mt[k] = v
 end
 component_mt.__call = function(_, config)
-  return require('ui.declare_component')(config)
+  return declare_component(config)
 end
 setmetatable(component_mt, { __index = object_proxy })
 setmetatable(Component, component_mt)

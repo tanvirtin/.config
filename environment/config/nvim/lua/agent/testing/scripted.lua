@@ -11,7 +11,7 @@ local scripted = {}
 
 local FIELD_TYPES = { int = types.int, str = types.str, float = types.float, bool = types.bool }
 
-local function pick(list, index)
+function scripted._pick(list, index)
   if not list or #list == 0 then return nil end
 
   return list[math.min(index, #list)]
@@ -30,7 +30,7 @@ function scripted.build_model(schema)
   return class
 end
 
-local function raise_deferral(kind, metadata, call, options)
+function scripted._raise_deferral(kind, metadata, call, options)
   if options.deferral_metadata then options.deferral_metadata[call.tool_call_id] = metadata end
 
   if kind == 'approval' then deferral.request_approval() end
@@ -42,7 +42,7 @@ local function raise_deferral(kind, metadata, call, options)
   error('Unknown scripted deferral kind: ' .. tostring(kind), 0)
 end
 
-local function apply_behavior(behavior, call, options)
+function scripted._apply_behavior(behavior, call, options)
   if behavior['retry'] ~= nil then errors.raise('RetryRequested', behavior.retry) end
 
   if behavior['fail'] ~= nil then errors.raise('ToolFailed', behavior.fail) end
@@ -50,10 +50,10 @@ local function apply_behavior(behavior, call, options)
   if behavior['raise'] ~= nil then errors.raise('ToolRaised', behavior.raise) end
 
   if behavior['defer'] ~= nil then
-    raise_deferral(behavior.defer.kind or 'external', behavior.defer.metadata, call, options)
+    scripted._raise_deferral(behavior.defer.kind or 'external', behavior.defer.metadata, call, options)
   end
 
-  if behavior['approval'] ~= nil then raise_deferral('approval', behavior.approval, call, options) end
+  if behavior['approval'] ~= nil then scripted._raise_deferral('approval', behavior.approval, call, options) end
 
   if behavior.content ~= nil or behavior.metadata ~= nil then
     return ToolReturn({ value = behavior['return'], content = behavior.content, metadata = behavior.metadata })
@@ -62,7 +62,7 @@ local function apply_behavior(behavior, call, options)
   return behavior['return']
 end
 
-local function build_args_check(spec, options)
+function scripted._build_args_check(spec, options)
   local check = spec.args_check
 
   if not check then return nil end
@@ -74,9 +74,9 @@ local function build_args_check(spec, options)
 
     if check.retry then errors.raise('RetryRequested', check.retry) end
 
-    if check.approval ~= nil then raise_deferral('approval', check.approval, call, options) end
+    if check.approval ~= nil then scripted._raise_deferral('approval', check.approval, call, options) end
 
-    if check.defer ~= nil then raise_deferral('external', check.defer, call, options) end
+    if check.defer ~= nil then scripted._raise_deferral('external', check.defer, call, options) end
   end
 end
 
@@ -92,17 +92,17 @@ function scripted.build_tool(spec, options)
     sequential = spec.sequential,
     requires_approval = spec.requires_approval,
     timeout = spec.timeout,
-    check = build_args_check(spec, options),
+    check = scripted._build_args_check(spec, options),
     validator = validator,
     run = function(_, call)
       started = started + 1
 
       local index = started
-      local ticks = pick(spec.ticks, index) or 0
+      local ticks = scripted._pick(spec.ticks, index) or 0
 
       options.scheduler:sleep(ticks)
 
-      return apply_behavior(pick(spec.calls, index) or {}, call, options)
+      return scripted._apply_behavior(scripted._pick(spec.calls, index) or {}, call, options)
     end,
   })
 end
@@ -113,7 +113,7 @@ function scripted.build_validator(steps)
   return function(value)
     attempt = attempt + 1
 
-    local step = pick(steps, attempt) or 'accept'
+    local step = scripted._pick(steps, attempt) or 'accept'
 
     if type(step) == 'table' and step.retry then errors.raise('RetryRequested', step.retry) end
 

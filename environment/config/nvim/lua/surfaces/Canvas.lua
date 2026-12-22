@@ -17,7 +17,7 @@ Canvas.PAD = ' '
 
 local MOVING = { '{spin}', '{bar:@' }
 
-local function checked(id, kind, props)
+function Canvas._validate_component(id, kind, props)
   local ok, resolved = pcall(catalog.resolve, kind, props)
 
   if not ok then error('component ' .. id .. ': ' .. resolved, 0) end
@@ -25,7 +25,7 @@ local function checked(id, kind, props)
   return resolved
 end
 
-local function parse_all(specs)
+function Canvas._parse_all(specs)
   local components, ids = {}, {}
 
   for _, spec in ipairs(specs or {}) do
@@ -39,7 +39,7 @@ local function parse_all(specs)
       if key ~= 'id' and key ~= 'type' then props[key] = value end
     end
 
-    checked(spec.id, spec.type, props)
+    Canvas._validate_component(spec.id, spec.type, props)
 
     components[spec.id] = { type = spec.type, props = props }
     ids[#ids + 1] = spec.id
@@ -48,7 +48,7 @@ local function parse_all(specs)
   return components, ids
 end
 
-local function build(component)
+function Canvas._build_component(component)
   local module = catalog.get(component.type)
 
   if module.commands and module.animated and module.animated(catalog.resolve(component.type, component.props)) then
@@ -68,7 +68,7 @@ local function build(component)
   component.handle, component.animated = catalog.render(component.type, component.props), false
 end
 
-local function release(component)
+function Canvas._release_component(component)
   local handle = component.handle
 
   if handle and component.animated then
@@ -80,7 +80,7 @@ local function release(component)
   component.handle = nil
 end
 
-local function rows_of(component)
+function Canvas._collect_rows(component)
   local handle = component.handle
 
   if not handle then return {} end
@@ -95,7 +95,7 @@ local function rows_of(component)
   return rows
 end
 
-local function summarize(id, component)
+function Canvas._format_summary(id, component)
   local keys = object.keys(component.props)
   local parts = { id, component.type }
 
@@ -125,7 +125,7 @@ function Canvas:constructor(opts)
   instance._ttl = Timer()
   instance._tick = 0
   instance._lines = {}
-  instance._components, instance._ids = parse_all(opts.components)
+  instance._components, instance._ids = Canvas._parse_all(opts.components)
 
   return instance
 end
@@ -152,7 +152,7 @@ function Canvas:_embed()
   return function(id)
     local component = self._components[id]
 
-    if component then return rows_of(component) end
+    if component then return Canvas._collect_rows(component) end
   end
 end
 
@@ -224,18 +224,18 @@ end
 
 function Canvas:_build_all()
   for _, id in ipairs(self._ids) do
-    build(self._components[id])
+    Canvas._build_component(self._components[id])
   end
 end
 
 function Canvas:_release_all()
   for _, component in pairs(self._components) do
-    release(component)
+    Canvas._release_component(component)
   end
 end
 
 function Canvas:_replace(specs)
-  local components, ids = parse_all(specs)
+  local components, ids = Canvas._parse_all(specs)
 
   self:_release_all()
   self._components, self._ids = components, ids
@@ -320,15 +320,15 @@ Canvas.COMMANDS = {
       end
 
       local props = object.extend(component.props, args.props)
-      local resolved = checked(args.id, component.type, props)
+      local resolved = Canvas._validate_component(args.id, component.type, props)
 
       component.props = props
 
       if component.animated and catalog.get(component.type).animated(resolved) then
         component.handle:set(props)
       else
-        release(component)
-        build(component)
+        Canvas._release_component(component)
+        Canvas._build_component(component)
       end
 
       self:_resize(self._lines)
@@ -351,7 +351,7 @@ function Canvas:snapshot(budget)
     .. compact.text(table.concat(shown, '\n'), budget or compact.BUDGET)
 
   for _, id in ipairs(self._ids) do
-    out = out .. '\n' .. summarize(id, self._components[id])
+    out = out .. '\n' .. Canvas._format_summary(id, self._components[id])
   end
 
   return out

@@ -9,7 +9,7 @@ local str, optional, dict, any = types.str, types.optional, types.dict, types.an
 
 local content = {}
 
-local function prefer_stored(compute)
+function content._prefer_stored(compute)
   return function(instance, stored)
     if stored ~= nil and stored ~= '' then return stored end
 
@@ -32,7 +32,7 @@ FileUrl.fields = {
   vendor_metadata = optional(dict(any)),
   media_type = {
     optional(str),
-    derive = prefer_stored(function(instance)
+    derive = content._prefer_stored(function(instance)
       if instance.kind == 'video-url' and media.is_youtube(instance.url) then return 'video/mp4' end
 
       return media.guess(instance.url)
@@ -40,7 +40,7 @@ FileUrl.fields = {
   },
   identifier = {
     optional(str),
-    derive = prefer_stored(function(instance)
+    derive = content._prefer_stored(function(instance)
       return media.build_identifier(instance.url)
     end),
   },
@@ -85,7 +85,7 @@ BinaryContent.fields = {
   vendor_metadata = optional(dict(any)),
   identifier = {
     optional(str),
-    derive = prefer_stored(function(instance)
+    derive = content._prefer_stored(function(instance)
       return media.build_identifier(instance.data)
     end),
   },
@@ -124,7 +124,7 @@ UploadedFile.fields = {
   },
   identifier = {
     optional(str),
-    derive = prefer_stored(function(instance)
+    derive = content._prefer_stored(function(instance)
       return media.build_identifier(instance.file_id)
     end),
   },
@@ -154,7 +154,7 @@ TextContent.fields = {
 
 local FRAMING_TAGS = { system = true, tool_result = true, user = true, assistant = true }
 
-local function render_instance(instance)
+function content._render_instance(instance)
   local text
 
   if instance.format == 'xml' then
@@ -194,7 +194,7 @@ function StructuredContent:check()
 
   if tag_name and (FRAMING_TAGS[tag_name] or not tag_name:match('^[a-z][a-z0-9]*[a-z0-9_]*$')) then return false end
 
-  local text = render_instance(self)
+  local text = content._render_instance(self)
 
   if text == '' then return false end
 

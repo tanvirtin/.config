@@ -8,6 +8,8 @@ local list = lazy('core.utils.list')
 local Element = lazy('ui.elements.Element')
 local Component = lazy('ui.Component')
 local SearchFilter = lazy('core.SearchFilter')
+local LayoutBounds = lazy('ui.layout.LayoutBounds')
+local LayoutSpec = lazy('ui.layout.LayoutSpec')
 
 local SearchComponent = Component({
   on_mount = function(self)
@@ -131,7 +133,6 @@ function SearchComponent:mount()
 end
 
 function SearchComponent:layout(spec)
-  local LayoutBounds = require('ui.layout.LayoutBounds')
   local zindex = self.props.zindex or 50
 
   if self.props.popup ~= false then
@@ -163,7 +164,6 @@ function SearchComponent:layout(spec)
 end
 
 function SearchComponent:get_layout_spec()
-  local LayoutSpec = require('ui.layout.LayoutSpec')
   return self:layout(LayoutSpec)
 end
 

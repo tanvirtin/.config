@@ -16,7 +16,9 @@ local stored_cache = require('agent_ui.picker.stored_cache')
 local MODES = format.MODES
 local one_line = format.one_line
 
-local function row_id(row)
+local SessionPicker = Surface:extend()
+
+function SessionPicker._resolve_row_id(row)
   if not row then return nil end
   if row.subagent then return 'a:' .. row.session.key .. ':' .. row.subagent.id end
   if row.session then return 's:' .. row.session.key end
@@ -25,7 +27,7 @@ local function row_id(row)
   return 'x:' .. tostring(row.action) .. ':' .. tostring(row.agent)
 end
 
-local function active_agent(dir)
+function SessionPicker._find_active_agent(dir)
   local view = display.last()
 
   if view and view.session and view.session.state ~= 'closed' and view.session.dir == dir and view.session.agent then
@@ -44,8 +46,6 @@ local function active_agent(dir)
 
   return latest and latest.agent and latest.agent.name or nil
 end
-
-local SessionPicker = Surface:extend()
 
 SessionPicker.REFRESH_MS = 60000
 
@@ -325,7 +325,7 @@ function SessionPicker:_select_default()
       end
     end
 
-    local wanted = active_agent(self._dir)
+    local wanted = SessionPicker._find_active_agent(self._dir)
 
     if wanted then
       for i, row in ipairs(rows) do
@@ -353,7 +353,9 @@ function SessionPicker:refresh()
   if not self:is_open() or not body or not body:is_mounted() then return self end
 
   self._dirty = false
-  local keep = self._keep or (not self._select_pending and row_id(self._filtered[self._selected])) or nil
+  local keep = self._keep
+    or (not self._select_pending and SessionPicker._resolve_row_id(self._filtered[self._selected]))
+    or nil
 
   self._keep = nil
   self._live = self:_live_sessions()
@@ -362,7 +364,7 @@ function SessionPicker:refresh()
 
   if keep and self._query == '' then
     for i, row in ipairs(self._filtered) do
-      if row_id(row) == keep then
+      if SessionPicker._resolve_row_id(row) == keep then
         self._selected = i
         break
       end

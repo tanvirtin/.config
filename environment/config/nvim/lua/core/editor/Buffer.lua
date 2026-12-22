@@ -4,6 +4,7 @@ local fs = lazy('core.system.fs')
 local event = lazy('core.event')
 local object = lazy('core.utils.object')
 local Extmark = lazy('core.editor.Extmark')
+local Window = lazy('core.editor.Window')
 local Object = lazy('core.Object')
 local keymap = lazy('core.editor.keymap')
 local renderer = lazy('core.editor.renderer')
@@ -189,8 +190,6 @@ function Buffer.get_all()
 end
 
 function Buffer:get_windows()
-  local Window = require('core.editor.Window')
-
   return vim.tbl_map(Window, vim.fn.win_findbuf(self.bufnr))
 end
 

@@ -7,18 +7,18 @@ local signs_setting = settings.get('signs')
 local _sign_priority
 local _sign_definitions
 
-local function get_sign_priority()
+local Extmark = Object:extend()
+
+function Extmark._get_sign_priority()
   if not _sign_priority then _sign_priority = signs_setting:get('priority') end
   return _sign_priority
 end
 
-local function get_sign_definition(name)
+function Extmark._get_sign_definition(name)
   if not _sign_definitions then _sign_definitions = signs_setting:get('definitions') end
   if not _sign_definitions then return nil end
   return _sign_definitions[name]
 end
-
-local Extmark = Object:extend()
 
 function Extmark:constructor(bufnr, ns_name_extension)
   local ns_name = 'tin.extmarks'
@@ -163,10 +163,10 @@ end
 function Extmark:sign(opts)
   local row = opts.row
   local name = opts.name
-  local priority = opts.priority or get_sign_priority()
+  local priority = opts.priority or Extmark._get_sign_priority()
 
   local id = self:derive_id(row)
-  local sign_definition = get_sign_definition(name)
+  local sign_definition = Extmark._get_sign_definition(name)
   if not sign_definition then return false, 'unknown sign: ' .. tostring(name) end
   local sign_text = sign_definition.text
 

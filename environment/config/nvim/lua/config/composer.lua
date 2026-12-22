@@ -1,6 +1,9 @@
+local lazy = require('core.lazy')
+
 local event = require('core.event')
 local Buffer = require('core.editor.Buffer')
 local keymap = require('core.editor.keymap')
+local agent_ui = lazy('agent_ui')
 
 local composer = {}
 local keys = { '<leader>a', '<leader>i' }
@@ -13,7 +16,7 @@ local supported = {
 }
 
 function composer.open()
-  require('agent_ui').compose()
+  agent_ui.compose()
 end
 
 function composer.attach(args)

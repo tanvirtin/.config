@@ -1,8 +1,11 @@
+local lazy = require('core.lazy')
+
 local fs = require('core.system.fs')
 local Timer = require('core.Timer')
 local str = require('core.utils.str')
 local Window = require('core.editor.Window')
 local lsp = require('core.editor.lsp')
+local sources = lazy('sources')
 
 local METHODS = {
   definition = 'textDocument/definition',
@@ -77,7 +80,7 @@ return {
         end
       end
 
-      if query ~= '' then items = require('sources').filter(items, query) end
+      if query ~= '' then items = sources.filter(items, query) end
 
       emit(items)
       done()

@@ -8,7 +8,7 @@ local queue = {}
 local head, tail = 1, 0
 local draining = false
 
-local function drain()
+function async.drain()
   if draining then return end
 
   draining = true
@@ -28,13 +28,13 @@ local function drain()
   draining = false
 end
 
-local function enqueue(fn)
+function async._enqueue(fn)
   local needs_drain = not draining and head > tail
 
   tail = tail + 1
   queue[tail] = fn
 
-  if needs_drain then Timer.schedule(drain) end
+  if needs_drain then Timer.schedule(async.drain) end
 end
 
 local Future = Object:extend()
@@ -52,7 +52,7 @@ end
 function Future:on_complete(callback)
   if self.done then
     local err, res = self.err, self.result
-    enqueue(function()
+    async._enqueue(function()
       callback(err, res)
     end)
   else
@@ -73,7 +73,7 @@ function Future:_settle(value, err)
   self._callbacks = {}
 
   for _, callback in ipairs(callbacks) do
-    enqueue(function()
+    async._enqueue(function()
       callback(err, value)
     end)
   end
@@ -90,10 +90,10 @@ function Future:set_exception(err)
 end
 
 function Future:wait(timeout_ms)
-  drain()
+  async.drain()
 
   local finished = Timer.wait(timeout_ms or Future.TIMEOUT_MS, function()
-    drain()
+    async.drain()
     return self.done
   end, 5)
 
@@ -131,7 +131,7 @@ function Task:resume(err, res)
 end
 
 function Task:start()
-  enqueue(function()
+  async._enqueue(function()
     self:resume()
   end)
 
@@ -165,7 +165,7 @@ function async.await(awaitable)
   assert(task, 'async.await must be called inside async.run')
 
   awaitable:on_complete(function(err, res)
-    enqueue(function()
+    async._enqueue(function()
       task:resume(err, res)
     end)
   end)
@@ -177,6 +177,5 @@ end
 
 async.Future = Future
 async.Task = Task
-async.drain = drain
 
 return async

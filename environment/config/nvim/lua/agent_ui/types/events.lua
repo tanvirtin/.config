@@ -58,12 +58,12 @@ events.TOOL_FINISHED = { [events.TOOL_STATUS.completed] = true, [events.TOOL_STA
 local STRING = { type = 'string' }
 local TABLE = { type = 'table' }
 
-local function schema(fields)
+function events._build_schema(fields)
   fields.kind = { type = 'string', required = true }
   return fields
 end
 
-local function tool_schema(extra)
+function events._build_tool_schema(extra)
   local fields = {
     id = STRING,
     parent = STRING,
@@ -86,35 +86,35 @@ local function tool_schema(extra)
     fields[key] = value
   end
 
-  return schema(fields)
+  return events._build_schema(fields)
 end
 
-local text_schema = function(name, extra)
+function events._build_text_schema(name, extra)
   local fields = { text = { type = 'string', required = true }, parent = STRING, message_id = STRING }
 
   for key, value in pairs(extra or {}) do
     fields[key] = value
   end
 
-  return dataclass.define(name, schema(fields))
+  return dataclass.define(name, events._build_schema(fields))
 end
 
 events.TYPES = {
-  [K.message] = text_schema('Message'),
-  [K.thought] = text_schema('Thought'),
-  [K.user] = text_schema('User', { selections = TABLE }),
-  [K.prompt] = text_schema('Prompt', { steered = { type = 'boolean' }, selections = TABLE }),
-  [K.tool_call] = dataclass.define('ToolCall', tool_schema({ output = STRING })),
-  [K.tool_update] = dataclass.define('ToolUpdate', tool_schema({ output = STRING })),
-  [K.plan] = dataclass.define('Plan', schema({ entries = { type = 'table', required = true } })),
-  [K.title] = dataclass.define('Title', schema({ title = { type = 'string', required = true } })),
+  [K.message] = events._build_text_schema('Message'),
+  [K.thought] = events._build_text_schema('Thought'),
+  [K.user] = events._build_text_schema('User', { selections = TABLE }),
+  [K.prompt] = events._build_text_schema('Prompt', { steered = { type = 'boolean' }, selections = TABLE }),
+  [K.tool_call] = dataclass.define('ToolCall', events._build_tool_schema({ output = STRING })),
+  [K.tool_update] = dataclass.define('ToolUpdate', events._build_tool_schema({ output = STRING })),
+  [K.plan] = dataclass.define('Plan', events._build_schema({ entries = { type = 'table', required = true } })),
+  [K.title] = dataclass.define('Title', events._build_schema({ title = { type = 'string', required = true } })),
   [K.usage] = dataclass.define(
     'Usage',
-    schema({ used = { type = 'number' }, size = { type = 'number' }, cost = { type = 'number' } })
+    events._build_schema({ used = { type = 'number' }, size = { type = 'number' }, cost = { type = 'number' } })
   ),
   [K.permission] = dataclass.define(
     'Permission',
-    schema({
+    events._build_schema({
       tool = { type = 'string', required = true },
       allowed = { type = 'boolean', required = true },
       id = STRING,
@@ -123,7 +123,7 @@ events.TYPES = {
   ),
   [K.elicitation] = dataclass.define(
     'Elicitation',
-    schema({
+    events._build_schema({
       message = { type = 'string', required = true },
       action = { type = 'string', required = true },
       mode = STRING,
@@ -133,18 +133,18 @@ events.TYPES = {
       completed = { type = 'boolean' },
     })
   ),
-  [K.stop] = dataclass.define('Stop', schema({ reason = STRING })),
-  [K.error] = dataclass.define('Error', schema({ message = { type = 'string', required = true } })),
+  [K.stop] = dataclass.define('Stop', events._build_schema({ reason = STRING })),
+  [K.error] = dataclass.define('Error', events._build_schema({ message = { type = 'string', required = true } })),
   [K.note] = dataclass.define(
     'Note',
-    schema({ label = { type = 'string', required = true }, text = { type = 'string', required = true } })
+    events._build_schema({ label = { type = 'string', required = true }, text = { type = 'string', required = true } })
   ),
-  [K.config] = dataclass.define('Config', schema({ options = { type = 'table', required = true } })),
-  [K.mode] = dataclass.define('Mode', schema({ id = { type = 'string', required = true } })),
-  [K.commands] = dataclass.define('Commands', schema({ commands = { type = 'table', required = true } })),
+  [K.config] = dataclass.define('Config', events._build_schema({ options = { type = 'table', required = true } })),
+  [K.mode] = dataclass.define('Mode', events._build_schema({ id = { type = 'string', required = true } })),
+  [K.commands] = dataclass.define('Commands', events._build_schema({ commands = { type = 'table', required = true } })),
   [K.subagent] = dataclass.define(
     'Subagent',
-    schema({
+    events._build_schema({
       child = { type = 'string', required = true },
       title = STRING,
       description = STRING,
@@ -152,7 +152,7 @@ events.TYPES = {
       stop = STRING,
     })
   ),
-  [K.delegation] = dataclass.define('Delegation', schema({ message = STRING })),
+  [K.delegation] = dataclass.define('Delegation', events._build_schema({ message = STRING })),
 }
 
 function events.new(fields)

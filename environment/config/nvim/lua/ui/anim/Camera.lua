@@ -7,7 +7,7 @@ Camera.__index = Camera
 
 Camera.MOVES = { 'cursor', 'scroll', 'width', 'height' }
 
-local function ease_of(name)
+function Camera._resolve_ease(name)
   return motion.ease[name or 'in_out'] or error('unknown ease ' .. tostring(name), 0)
 end
 
@@ -26,7 +26,7 @@ function Camera.new(spec, window)
     to = spec.to,
     from_ms = spec.from_ms or 0,
     ms = spec.ms or 600,
-    ease = ease_of(spec.ease),
+    ease = Camera._resolve_ease(spec.ease),
     window = window,
     start = nil,
   }, Camera)
@@ -44,7 +44,7 @@ function Camera:_origin()
   return self.window:get_height()
 end
 
-local function mix(from, to, t)
+function Camera._blend_value(from, to, t)
   return math.floor(motion.lerp(from, to, t) + 0.5)
 end
 
@@ -56,16 +56,19 @@ function Camera:update(ms)
   local t = self.ease(motion.clamp((ms - self.from_ms) / math.max(self.ms, 1)))
 
   if self.move == 'cursor' then
-    self.window:set_cursor({ mix(self.start[1], self.to[1], t), mix(self.start[2], self.to[2] or 0, t) })
+    self.window:set_cursor({
+      Camera._blend_value(self.start[1], self.to[1], t),
+      Camera._blend_value(self.start[2], self.to[2] or 0, t),
+    })
   elseif self.move == 'scroll' then
     local view = self.window:get_view()
 
-    view.topline = math.max(1, mix(self.start, self.to, t))
+    view.topline = math.max(1, Camera._blend_value(self.start, self.to, t))
     self.window:set_view(view)
   elseif self.move == 'width' then
-    self.window:set_width(math.max(1, mix(self.start, self.to, t)))
+    self.window:set_width(math.max(1, Camera._blend_value(self.start, self.to, t)))
   else
-    self.window:set_height(math.max(1, mix(self.start, self.to, t)))
+    self.window:set_height(math.max(1, Camera._blend_value(self.start, self.to, t)))
   end
 end
 

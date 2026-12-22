@@ -19,14 +19,14 @@ function shimmer.group(tint, step)
   return 'UiShimmer' .. tint .. step
 end
 
-local function head(width, now)
+function shimmer._get_head(width, now)
   local span = math.max(1, width + shimmer.BAND)
   local at = math.floor((now or 0) / tokens.STEP_MS) % span
 
   return at - shimmer.BAND
 end
 
-local function step_at(cell, start)
+function shimmer._resolve_step(cell, start)
   local offset = cell - start
 
   if offset < 0 or offset >= shimmer.BAND then return nil end
@@ -36,13 +36,18 @@ end
 
 function shimmer.cells(value, now)
   local cells, at = {}, 0
-  local start = head(text.width(value), now)
+  local start = shimmer._get_head(text.width(value), now)
   local byte = 0
 
   for _, char in ipairs(text.chars(value)) do
     local wide = text.width(char)
 
-    cells[#cells + 1] = { char = char, from = byte, to = byte + #char, step = step_at(at + (wide - 1) / 2, start) }
+    cells[#cells + 1] = {
+      char = char,
+      from = byte,
+      to = byte + #char,
+      step = shimmer._resolve_step(at + (wide - 1) / 2, start),
+    }
     at, byte = at + wide, byte + #char
   end
 

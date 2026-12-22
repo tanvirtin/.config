@@ -19,7 +19,7 @@ ThreadPanel.EMPTY = 'No mail yet. Sessions write to each other with session_mess
 
 ThreadPanel.WIDTH = 0.7
 
-local function wrapped_rows(line, width)
+function ThreadPanel._count_wrapped_rows(line, width)
   if line == '' then return 1 end
 
   local rows, used = 1, 0
@@ -46,19 +46,19 @@ local function wrapped_rows(line, width)
   return rows
 end
 
-local function visual_rows(lines, width)
+function ThreadPanel._count_visual_rows(lines, width)
   local rows = 0
 
   for _, line in ipairs(lines) do
-    rows = rows + wrapped_rows(line, width)
+    rows = rows + ThreadPanel._count_wrapped_rows(line, width)
   end
 
   return rows
 end
 
-local function panel_height(lines)
+function ThreadPanel._get_height(lines)
   local width = math.max(20, math.floor(Window.screen_width() * ThreadPanel.WIDTH))
-  local wanted = visual_rows(lines, width) + 2
+  local wanted = ThreadPanel._count_visual_rows(lines, width) + 2
   local room = math.max(10, Window.screen_height() - 2)
 
   return math.min(wanted, room)
@@ -96,7 +96,7 @@ function ThreadPanel:constructor(opts)
   local instance = Panel.constructor(self, {
     title = 'Mail of ' .. session.key,
     owner = opts.owner,
-    height = panel_height(lines),
+    height = ThreadPanel._get_height(lines),
   })
 
   instance.session = session

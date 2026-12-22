@@ -31,5 +31,18 @@ describe('lazy:', function()
 
       assert.is_not_nil(package.loaded[module_path])
     end)
+
+    it('invokes function-returning modules when called', function()
+      local module_path = 'core.lazy.function_fixture'
+
+      package.loaded[module_path] = function(a, b)
+        return a + b
+      end
+
+      local proxy = lazy(module_path)
+
+      eq(7, proxy(3, 4))
+      package.loaded[module_path] = nil
+    end)
   end)
 end)

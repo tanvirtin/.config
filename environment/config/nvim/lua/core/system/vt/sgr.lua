@@ -14,11 +14,11 @@ local CLEARS = {
 
 local EMPTY = {}
 
-local function hex(r, g, b)
+function sgr._format_hex(r, g, b)
   return string.format('#%02x%02x%02x', r, g, b)
 end
 
-local function color(codes, i, palette)
+function sgr._resolve_color(codes, i, palette)
   local kind = codes[i + 1]
 
   if kind == 5 and codes[i + 2] then
@@ -26,15 +26,15 @@ local function color(codes, i, palette)
 
     if n < 16 or not palette then return n, i + 2 end
 
-    return hex(palette(n)), i + 2
+    return sgr._format_hex(palette(n)), i + 2
   end
 
-  if kind == 2 and codes[i + 4] then return hex(codes[i + 2], codes[i + 3], codes[i + 4]), i + 4 end
+  if kind == 2 and codes[i + 4] then return sgr._format_hex(codes[i + 2], codes[i + 3], codes[i + 4]), i + 4 end
 
   return nil, i
 end
 
-local function apply(style, params, palette)
+function sgr._apply_style(style, params, palette)
   local codes = {}
 
   for code in (params:gsub(':', ';') .. ';'):gmatch('([^;]*);') do
@@ -67,12 +67,12 @@ local function apply(style, params, palette)
     elseif code >= 100 and code <= 107 then
       style.bg = code - 92
     elseif code == 38 then
-      style.fg, i = color(codes, i, palette)
+      style.fg, i = sgr._resolve_color(codes, i, palette)
     elseif code == 48 then
-      style.bg, i = color(codes, i, palette)
+      style.bg, i = sgr._resolve_color(codes, i, palette)
     elseif code == 58 then
       local _
-      _, i = color(codes, i, palette)
+      _, i = sgr._resolve_color(codes, i, palette)
     end
 
     i = i + 1
@@ -81,7 +81,7 @@ local function apply(style, params, palette)
   return style
 end
 
-local function copy(style)
+function sgr._copy_style(style)
   local out = {}
 
   for key, value in pairs(style) do
@@ -96,12 +96,12 @@ Parser.__index = Parser
 
 function Parser:style(style, params)
   if params == '' or params == '0' then return EMPTY end
-  if style ~= EMPTY then return apply(copy(style), params, self.palette) end
+  if style ~= EMPTY then return sgr._apply_style(sgr._copy_style(style), params, self.palette) end
 
   local found = self.cache[params]
 
   if not found then
-    found = apply({}, params, self.palette)
+    found = sgr._apply_style({}, params, self.palette)
     self.cache[params] = found
   end
 

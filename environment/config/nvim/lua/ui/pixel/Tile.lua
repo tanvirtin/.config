@@ -20,17 +20,17 @@ function Tile.group(id)
   return Tile.GROUP .. id
 end
 
-local function define(id)
+function Tile._define_group(id)
   highlight.set(Tile.group(id), { fg = id, blend = 0 })
 end
 
 highlight.on_colorscheme('ui.pixel.Tile', function()
   for _, frame in pairs(frames) do
-    define(frame.id)
+    Tile._define_group(frame.id)
   end
 end)
 
-local function forget(key)
+function Tile._forget_frame(key)
   local frame = frames[key]
 
   frames[key] = nil
@@ -39,7 +39,7 @@ local function forget(key)
   free_ids[#free_ids + 1] = frame.id
 end
 
-local function evict()
+function Tile._remove_frame()
   local spare, spare_key, oldest, oldest_key
 
   for k, frame in pairs(frames) do
@@ -56,21 +56,21 @@ local function evict()
 
   local key = spare_key or oldest_key
 
-  if key then forget(key) end
+  if key then Tile._forget_frame(key) end
 end
 
-local function image(key, bytes, width, height, cols, rows)
+function Tile._store_image(key, bytes, width, height, cols, rows)
   local frame = frames[key]
 
   if not frame then
-    if count >= Tile.FRAMES then evict() end
+    if count >= Tile.FRAMES then Tile._remove_frame() end
 
     local id = table.remove(free_ids) or graphics.id()
     frame = { id = id, hits = 0 }
     frames[key] = frame
     count = count + 1
     graphics.upload(frame.id, bytes, width, height, cols, rows)
-    define(frame.id)
+    Tile._define_group(frame.id)
   end
 
   frame.hits = frame.hits + 1
@@ -80,11 +80,11 @@ local function image(key, bytes, width, height, cols, rows)
   return frame.id
 end
 
-local function hold(id)
+function Tile._keep_frame(id)
   showing[id] = (showing[id] or 0) + 1
 end
 
-local function drop(id)
+function Tile._drop_frame(id)
   local held = showing[id]
 
   if held then showing[id] = held > 1 and held - 1 or nil end
@@ -112,8 +112,8 @@ end
 
 function Tile:show(id)
   if self.shown == id then return self end
-  if self.shown then drop(self.shown) end
-  if id then hold(id) end
+  if self.shown then Tile._drop_frame(self.shown) end
+  if id then Tile._keep_frame(id) end
 
   self.shown = id
 
@@ -130,25 +130,31 @@ function Tile:chunks(row, cols, id)
   return { { line, id and Tile.group(id) or Tile.GROUP } }
 end
 
-local function render(tile, draw)
-  local bitmap = tile.bitmap
+function Tile:_render(draw)
+  local bitmap = self.bitmap
 
   bitmap:clear()
   draw(bitmap)
 
   local bytes = bitmap:crop(0, 0, bitmap.width - 1, bitmap.height - 1)
 
-  if bytes ~= tile.sent then
-    tile.sent = bytes
-    tile.sent_id =
-      image(tile.cols .. 'x' .. tile.rows .. ':' .. bytes, bytes, bitmap.width, bitmap.height, tile.cols, tile.rows)
+  if bytes ~= self.sent then
+    self.sent = bytes
+    self.sent_id = Tile._store_image(
+      self.cols .. 'x' .. self.rows .. ':' .. bytes,
+      bytes,
+      bitmap.width,
+      bitmap.height,
+      self.cols,
+      self.rows
+    )
   end
 
-  return tile.sent_id
+  return self.sent_id
 end
 
 function Tile:paint(draw)
-  return self:show(render(self, draw))
+  return self:show(self:_render(draw))
 end
 
 function Tile:bake(n, draw)
@@ -157,16 +163,16 @@ function Tile:bake(n, draw)
   local ids = {}
   local ok, err = pcall(function()
     for index = 1, n do
-      ids[index] = render(self, function(bitmap)
+      ids[index] = self:_render(function(bitmap)
         draw(bitmap, index)
       end)
-      hold(ids[index])
+      Tile._keep_frame(ids[index])
     end
   end)
 
   if not ok then
     for _, id in ipairs(ids) do
-      drop(id)
+      Tile._drop_frame(id)
     end
     error(err, 0)
   end
@@ -178,7 +184,7 @@ end
 
 function Tile:unbake()
   for _, id in ipairs(self.baked or {}) do
-    drop(id)
+    Tile._drop_frame(id)
   end
 
   self.baked = nil

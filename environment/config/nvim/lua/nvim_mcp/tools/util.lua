@@ -1,3 +1,5 @@
+local lazy = require('core.lazy')
+
 local object = require('core.utils.object')
 local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
@@ -7,6 +9,7 @@ local editor = require('core.editor.editor')
 local fs = require('core.system.fs')
 local lsp = require('core.editor.lsp')
 local compact = require('compact')
+local surfaces = lazy('surfaces')
 local schema = require('core.schema')
 
 local util = {}
@@ -208,7 +211,7 @@ function util.screen(budget_chars)
     parts[#parts + 1] = window_text(window.win_id, budget)
   end
 
-  local open = require('surfaces').all()
+  local open = surfaces.all()
 
   if #open > 0 then
     parts[#parts + 1] = 'surfaces: '

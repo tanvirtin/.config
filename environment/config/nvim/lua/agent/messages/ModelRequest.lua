@@ -4,16 +4,6 @@ local unions = require('agent.messages.unions')
 
 local str, optional = types.str, types.optional
 
-local function is_admissible(block)
-  if block.block_kind == 'speech' then return block.speaker == 'user' end
-
-  if block.block_kind == 'compaction' then
-    return block.provider_name == nil and block.id == nil and block.provider_details == nil
-  end
-
-  return true
-end
-
 ---@class agent.messages.ModelRequest : agent.messages.Message
 ---@field blocks agent.schema.Model[]
 ---@field timestamp? number
@@ -36,9 +26,19 @@ ModelRequest.fields = {
   state = { types.literal('complete', 'interrupted'), default = 'complete' },
 }
 
+function ModelRequest._is_admissible(block)
+  if block.block_kind == 'speech' then return block.speaker == 'user' end
+
+  if block.block_kind == 'compaction' then
+    return block.provider_name == nil and block.id == nil and block.provider_details == nil
+  end
+
+  return true
+end
+
 function ModelRequest:check()
   for _, block in ipairs(self.blocks) do
-    if not is_admissible(block) then return false end
+    if not ModelRequest._is_admissible(block) then return false end
   end
 
   return true

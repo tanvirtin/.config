@@ -28,7 +28,7 @@ Presence.QUEUE_ROWS = 3
 local active = {}
 local watching_close = false
 
-local function signature(chunks)
+function Presence:_build_signature(chunks)
   local parts = {}
 
   for _, chunk in ipairs(chunks) do
@@ -324,10 +324,10 @@ function Presence:draw(now)
   if not self.lens then return false end
 
   local head, rows = self:chunks(now), self:rows()
-  local parts = { signature(head) }
+  local parts = { self:_build_signature(head) }
 
   for _, row in ipairs(rows) do
-    parts[#parts + 1] = signature(row)
+    parts[#parts + 1] = self:_build_signature(row)
   end
 
   local drawn = table.concat(parts, '\1')

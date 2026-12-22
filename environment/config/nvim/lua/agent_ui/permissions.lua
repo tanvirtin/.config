@@ -117,7 +117,7 @@ end
 
 local WIDTH = 160
 
-local function count_lines(text)
+function permissions._count_lines(text)
   local _, newlines = text:gsub('\n', '')
 
   return newlines + 1
@@ -132,14 +132,14 @@ function permissions.describe(request)
     local file_path = input.file_path or input.Path
 
     if type(code) == 'string' then
-      local lines = count_lines(str.trim(code))
+      local lines = permissions._count_lines(str.trim(code))
       detail = str.split(str.trim(code), '\n', { plain = true })[1]
         .. (lines > 1 and ' (+' .. text.plural(lines - 1, 'line') .. ')' or '')
     elseif type(file_path) == 'string' then
       local content = input.content or input.new_string or input.Content or input.Replacement
 
       local path = fs.display(file_path)
-      local size = type(content) == 'string' and text.plural(count_lines(content), 'line') or nil
+      local size = type(content) == 'string' and text.plural(permissions._count_lines(content), 'line') or nil
 
       if request.tool:find(path, 1, true) then
         return compact.line(request.tool .. (size and (' (' .. size .. ')') or ''), WIDTH)

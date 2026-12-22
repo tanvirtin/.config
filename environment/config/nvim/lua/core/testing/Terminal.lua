@@ -7,7 +7,7 @@ Terminal.TIMEOUT_MS = 5000
 
 local CALL, REPLY, NOTIFY = 0, 1, 2
 
-local function rgb(value)
+function Terminal._format_rgb(value)
   if value == nil or value < 0 then return nil end
 
   return string.format('#%06x', value)
@@ -128,7 +128,8 @@ function Terminal:_apply(event)
     local args = event[index]
 
     if name == 'default_colors_set' then
-      self.defaults = { fg = rgb(args[1]), bg = rgb(args[2]), sp = rgb(args[3]) }
+      self.defaults =
+        { fg = Terminal._format_rgb(args[1]), bg = Terminal._format_rgb(args[2]), sp = Terminal._format_rgb(args[3]) }
     elseif name == 'hl_attr_define' then
       self.attrs[args[1]] = args[2]
       self.infos[args[1]] = args[4]
@@ -218,8 +219,8 @@ function Terminal:cell(row, col)
   if not cell then return nil end
 
   local attr = self.attrs[cell.hl] or {}
-  local fg = rgb(attr.foreground) or self.defaults.fg
-  local bg = rgb(attr.background) or self.defaults.bg
+  local fg = Terminal._format_rgb(attr.foreground) or self.defaults.fg
+  local bg = Terminal._format_rgb(attr.background) or self.defaults.bg
 
   if attr.reverse then
     fg, bg = bg, fg

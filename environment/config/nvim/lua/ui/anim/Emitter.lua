@@ -7,14 +7,14 @@ Emitter.__index = Emitter
 Emitter.MAX = 48
 Emitter.ASPECT = 2
 
-local function range(value, fallback)
+function Emitter._normalize_range(value, fallback)
   if type(value) == 'number' then return value, value end
   if type(value) == 'table' and #value >= 2 then return value[1], value[2] end
 
   return fallback, fallback
 end
 
-local function list(value, fallback)
+function Emitter._normalize_list(value, fallback)
   if type(value) == 'string' then return { value } end
   if type(value) == 'table' and #value > 0 then return value end
 
@@ -31,14 +31,14 @@ function Emitter.new(spec)
     stop_ms = spec.stop_ms,
     gravity = spec.gravity or 0,
     drag = spec.drag or 0,
-    glyphs = list(spec.glyphs, { '•' }),
-    hls = list(spec.hl, { 'accent' }),
+    glyphs = Emitter._normalize_list(spec.glyphs, { '•' }),
+    hls = Emitter._normalize_list(spec.hl, { 'accent' }),
     mixed = spec.mixed == true,
     max = spec.max or Emitter.MAX,
-    life = { range(spec.life_ms, 800) },
-    speed = { range(spec.speed, 10) },
-    angle = { range(spec.angle, 0) },
-    spread = { range(spec.spread, 0) },
+    life = { Emitter._normalize_range(spec.life_ms, 800) },
+    speed = { Emitter._normalize_range(spec.speed, 10) },
+    angle = { Emitter._normalize_range(spec.angle, 0) },
+    spread = { Emitter._normalize_range(spec.spread, 0) },
     live = {},
     owed = 0,
     clock = nil,
@@ -50,7 +50,7 @@ function Emitter.new(spec)
   return instance
 end
 
-local function between(low, high)
+function Emitter._pick_between(low, high)
   if low == high then return low end
 
   return low + math.random() * (high - low)
@@ -59,9 +59,9 @@ end
 function Emitter:_spawn()
   if #self.live >= self.max then return end
 
-  local speed = between(self.speed[1], self.speed[2])
-  local angle = math.rad(between(self.angle[1], self.angle[2]))
-  local jitter = between(self.spread[1], self.spread[2])
+  local speed = Emitter._pick_between(self.speed[1], self.speed[2])
+  local angle = math.rad(Emitter._pick_between(self.angle[1], self.angle[2]))
+  local jitter = Emitter._pick_between(self.spread[1], self.spread[2])
 
   self.live[#self.live + 1] = {
     x = self.x + (jitter ~= 0 and (math.random() - 0.5) * jitter or 0),
@@ -69,7 +69,7 @@ function Emitter:_spawn()
     vx = math.cos(angle) * speed * Emitter.ASPECT,
     vy = -math.sin(angle) * speed,
     age = 0,
-    life = between(self.life[1], self.life[2]),
+    life = Emitter._pick_between(self.life[1], self.life[2]),
     tint = math.random(),
   }
 end
@@ -119,7 +119,7 @@ function Emitter:done(now)
   return #self.live == 0 and (self.rate == 0 or (self.stop_ms ~= nil and now > self.stop_ms)) and self.fired
 end
 
-local function pick(items, fraction)
+function Emitter._pick_item(items, fraction)
   return items[math.min(#items, math.floor(fraction * #items) + 1)]
 end
 
@@ -130,8 +130,8 @@ function Emitter:particles()
     return {
       x = math.floor(p.x + 0.5),
       y = math.floor(p.y + 0.5),
-      glyph = pick(self.glyphs, fraction),
-      hl = pick(self.hls, self.mixed and p.tint or fraction),
+      glyph = Emitter._pick_item(self.glyphs, fraction),
+      hl = Emitter._pick_item(self.hls, self.mixed and p.tint or fraction),
     }
   end, self.live)
 end
@@ -146,7 +146,7 @@ function Emitter:motes()
       vx = p.vx,
       vy = p.vy,
       fraction = fraction,
-      hl = pick(self.hls, self.mixed and p.tint or fraction),
+      hl = Emitter._pick_item(self.hls, self.mixed and p.tint or fraction),
     }
   end, self.live)
 end

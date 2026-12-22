@@ -11,8 +11,10 @@ local function lazy(mod_path)
     resolved = true
     local mod = require(mod_path)
 
-    for k, v in pairs(mod) do
-      if type(k) == 'string' and k:sub(1, 2) == '__' then rawset(proxy, k, v) end
+    if type(mod) == 'table' then
+      for k, v in pairs(mod) do
+        if type(k) == 'string' and k:sub(1, 2) == '__' then rawset(proxy, k, v) end
+      end
     end
   end
 
@@ -28,6 +30,7 @@ local function lazy(mod_path)
     __call = function(_, ...)
       if not resolved then resolve() end
       local mod = require(mod_path)
+      if type(mod) == 'function' then return mod(...) end
       local mt = getmetatable(mod)
       if mt then
         local call_fn = rawget(mt, '__call')

@@ -64,11 +64,11 @@ function PermissionsView.model(session)
   }
 end
 
-local function ago(time)
+function PermissionsView._format_ago(time)
   return time and text.ago(math.max(Timer.now() - time, 0)) or 'just now'
 end
 
-local function cut(text)
+function PermissionsView._truncate(text)
   return compact.line(text, PermissionsView.WIDTH)
 end
 
@@ -91,7 +91,10 @@ function PermissionsView.render(model)
 
   heading('Waiting for you', #model.waiting)
   for _, ask in ipairs(model.waiting) do
-    add('  ' .. theme.WAITING_ICON[1] .. cut(ask.title or ask.tool or 'a question'), theme.WAITING_ICON[2])
+    add(
+      '  ' .. theme.WAITING_ICON[1] .. PermissionsView._truncate(ask.title or ask.tool or 'a question'),
+      theme.WAITING_ICON[2]
+    )
   end
 
   local tool_width = 0
@@ -106,7 +109,7 @@ function PermissionsView.render(model)
       string.format(
         '  ' .. glyph.STATUS.done .. ' %-' .. tool_width .. 's ' .. glyph.SEPARATOR .. '%s',
         grant.tool,
-        ago(grant.time)
+        PermissionsView._format_ago(grant.time)
       ),
       nil,
       { kind = PermissionsView.ROW.grant, grant = grant }
@@ -117,14 +120,19 @@ function PermissionsView.render(model)
   heading('Saved by the agent', #model.rules)
   for _, rule in ipairs(model.rules) do
     add(
-      string.format('  %-5s %s ' .. glyph.SEPARATOR .. '%s', rule.behavior, cut(rule.text), fs.display(rule.path)),
+      string.format(
+        '  %-5s %s ' .. glyph.SEPARATOR .. '%s',
+        rule.behavior,
+        PermissionsView._truncate(rule.text),
+        fs.display(rule.path)
+      ),
       rule.behavior == permission.BEHAVIOR.deny and 'UiError' or nil,
       { kind = PermissionsView.ROW.rule, rule = rule }
     )
   end
   if not model.supported then add('  this agent does not say where it saves its rules', 'UiMuted') end
   for _, problem in ipairs(model.problems) do
-    add('  ! ' .. cut(problem), 'UiWarn')
+    add('  ! ' .. PermissionsView._truncate(problem), 'UiWarn')
   end
 
   local shown = math.min(#model.decisions, PermissionsView.DECISIONS_SHOWN)
@@ -138,9 +146,9 @@ function PermissionsView.render(model)
       string.format(
         '  %-9s %s%s ' .. glyph.SEPARATOR .. '%s',
         label,
-        cut(entry.title or entry.tool),
-        entry.label and ('  ' .. cut(entry.label)) or '',
-        ago(entry.time)
+        PermissionsView._truncate(entry.title or entry.tool),
+        entry.label and ('  ' .. PermissionsView._truncate(entry.label)) or '',
+        PermissionsView._format_ago(entry.time)
       ),
       permission.allows(entry.kind) and nil or 'UiMuted'
     )

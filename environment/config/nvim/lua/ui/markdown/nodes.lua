@@ -32,7 +32,7 @@ end
 
 local mark = nodes.mark
 
-local function depth(node, type)
+function nodes._count_depth(node, type)
   local count = 0
   local parent = node:parent()
 
@@ -130,7 +130,7 @@ function NODES.code(out, node, src, opts)
   end
 end
 
-local function is_task(marker)
+function nodes._is_task(marker)
   local next = marker:next_named_sibling()
   local type = next and next:type() or ''
 
@@ -141,16 +141,16 @@ function NODES.bullet(out, node, src)
   local row, col, _, end_col = src:range(node)
   local bullets = nodes.BULLETS
 
-  if is_task(node) then return mark(out, row, col, { end_col = end_col, conceal = '' }) end
+  if nodes._is_task(node) then return mark(out, row, col, { end_col = end_col, conceal = '' }) end
 
   mark(out, row, col, {
     end_col = col + 1,
-    virt_text = { { bullets[(depth(node, 'list') - 1) % #bullets + 1], 'UiMarkdownBullet' } },
+    virt_text = { { bullets[(nodes._count_depth(node, 'list') - 1) % #bullets + 1], 'UiMarkdownBullet' } },
     virt_text_pos = 'overlay',
   })
 end
 
-local function checkbox(icon, hl)
+function nodes._build_checkbox(icon, hl)
   return function(out, node, src)
     local row, col, _, end_col = src:range(node)
 
@@ -159,8 +159,8 @@ local function checkbox(icon, hl)
   end
 end
 
-NODES.checked = checkbox(glyph.STATUS.done, 'UiMarkdownChecked')
-NODES.unchecked = checkbox(glyph.STATUS.pending, 'UiMarkdownUnchecked')
+NODES.checked = nodes._build_checkbox(glyph.STATUS.done, 'UiMarkdownChecked')
+NODES.unchecked = nodes._build_checkbox(glyph.STATUS.pending, 'UiMarkdownUnchecked')
 
 function NODES.quote(out, node, src, renderer)
   local start_row = src:start(node)
@@ -217,7 +217,7 @@ local ALIGN = {
   pipe_table_align_right = table_layout.ALIGN.right,
 }
 
-local function delimiter_align(cell)
+function nodes._resolve_align(cell)
   local left, right
 
   for child in cell:iter_children() do
@@ -231,7 +231,7 @@ local function delimiter_align(cell)
   return ALIGN.pipe_table_align_left
 end
 
-local function cells(row, src)
+function nodes._collect_cells(row, src)
   local out = {}
 
   for child in row:iter_children() do
@@ -248,13 +248,13 @@ function NODES.table(out, node, src)
     local type = child:type()
 
     if type == 'pipe_table_header' then
-      header = cells(child, src)
+      header = nodes._collect_cells(child, src)
     elseif type == 'pipe_table_delimiter_row' then
       for cell in child:iter_children() do
-        if cell:type() == 'pipe_table_delimiter_cell' then aligns[#aligns + 1] = delimiter_align(cell) end
+        if cell:type() == 'pipe_table_delimiter_cell' then aligns[#aligns + 1] = nodes._resolve_align(cell) end
       end
     elseif type == 'pipe_table_row' then
-      rows[#rows + 1] = cells(child, src)
+      rows[#rows + 1] = nodes._collect_cells(child, src)
     end
   end
 

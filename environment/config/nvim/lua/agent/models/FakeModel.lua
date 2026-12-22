@@ -80,7 +80,7 @@ function FakeModel:_build_block(spec)
   error('unknown block spec ' .. object.inspect(spec))
 end
 
-local function split_pieces(text, spec)
+function FakeModel._split_pieces(text, spec)
   local out, cuts = {}, {}
   if type(spec) == 'table' then
     for _, cut in ipairs(spec.split or {}) do
@@ -99,15 +99,15 @@ local function split_pieces(text, spec)
   return out
 end
 
-local function split_fragments(block, spec)
+function FakeModel._split_fragments(block, spec)
   local kind = block.block_kind
-  if kind == 'tool-call' then return split_pieces(block.raw_arguments, spec) end
-  if kind == 'thinking' or kind == 'text' then return split_pieces(block.content, spec) end
+  if kind == 'tool-call' then return FakeModel._split_pieces(block.raw_arguments, spec) end
+  if kind == 'thinking' or kind == 'text' then return FakeModel._split_pieces(block.content, spec) end
   if kind == 'native-tool-call' then return { block.raw_arguments } end
   return { tokens.format_value(block.content) }
 end
 
-local function stream_chunk(stream, block, piece, first, signature)
+function FakeModel._stream_chunk(stream, block, piece, first, signature)
   local kind = block.block_kind
   local provider = signature and 'function' or nil
   if first then
@@ -140,11 +140,11 @@ function FakeModel:_stream(turn, stream)
   response.usage = tokens.estimate({}, response)
   for _, spec in ipairs(turn.blocks or {}) do
     local block = self:_build_block(spec)
-    local parts = split_fragments(block, turn.stream)
+    local parts = FakeModel._split_fragments(block, turn.stream)
     if spec.text ~= '' then
       for i, piece in ipairs(parts) do
         response.usage.output_tokens = response.usage.output_tokens + tokens.count_text(piece)
-        stream_chunk(stream, block, piece, i == 1, i == #parts and spec.signature or nil)
+        FakeModel._stream_chunk(stream, block, piece, i == 1, i == #parts and spec.signature or nil)
         count = count + 1
         if count == turn.raise_after_chunk then interrupt() end
       end

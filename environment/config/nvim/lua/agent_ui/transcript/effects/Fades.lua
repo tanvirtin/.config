@@ -17,7 +17,7 @@ function Fades:constructor(buffer, view)
   return { buffer = buffer, view = view, chunks = {}, high = -1, seen = {} }
 end
 
-local function line_at(buffer, row)
+function Fades._read_line(buffer, row)
   return buffer:get_lines(row, row + 1)[1] or ''
 end
 
@@ -44,7 +44,7 @@ function Fades:grown(row)
 
   if not previous or previous == '' then return nil end
 
-  local line = line_at(self.buffer, row)
+  local line = Fades._read_line(self.buffer, row)
 
   if #line > #previous and line:sub(1, #previous) == previous then return #previous end
 end
@@ -157,7 +157,7 @@ function Fades:step(now)
 
     if progress < 1 then
       local index = motion.steps(hl.FADE_STEPS - 1, motion.ease.out_cubic(progress))
-      local line = line_at(self.buffer, chunk.from)
+      local line = Fades._read_line(self.buffer, chunk.from)
       local col = chunk.col
       local group = (chunk.group or 'UiFade') .. index
 

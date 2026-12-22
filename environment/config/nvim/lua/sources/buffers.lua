@@ -1,6 +1,9 @@
+local lazy = require('core.lazy')
+
 local fs = require('core.system.fs')
 local Timer = require('core.Timer')
 local buffers = require('core.editor.buffers')
+local sources = lazy('sources')
 
 return {
   name = 'buffers',
@@ -28,7 +31,7 @@ return {
       return a.data.lastused > b.data.lastused
     end)
 
-    if query ~= '' then items = require('sources').filter(items, query) end
+    if query ~= '' then items = sources.filter(items, query) end
 
     Timer.schedule(function()
       emit(items)

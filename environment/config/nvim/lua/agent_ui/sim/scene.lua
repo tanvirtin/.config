@@ -9,6 +9,7 @@ local composer = require('agent_ui.composer')
 local display = require('agent_ui.ui.display')
 local transcript = require('agent_ui.transcript.view')
 local VirtualClock = require('core.testing.VirtualClock')
+local register_content = require('agent_ui.transcript.model.content.builtin')
 
 local Scene = {}
 
@@ -23,7 +24,7 @@ local function beat()
 end
 
 function Scene.start()
-  require('agent_ui.transcript.model.content.builtin')()
+  register_content()
 
   time = VirtualClock.install()
 

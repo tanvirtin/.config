@@ -1,4 +1,6 @@
+local lazy = require('core.lazy')
 local config = require('config')
+local lint = lazy('lint')
 
 local augroup = vim.api.nvim_create_augroup
 local autocmd = vim.api.nvim_create_autocmd
@@ -16,7 +18,7 @@ if config.features.lint_on_save then
   autocmd({ 'BufWritePost', 'BufReadPost', 'InsertLeave' }, {
     group = 'Linting',
     callback = function()
-      require('lint').try_lint()
+      lint.try_lint()
     end,
   })
 end

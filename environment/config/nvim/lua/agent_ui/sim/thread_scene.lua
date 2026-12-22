@@ -1,4 +1,5 @@
 local jsonrpc = require('acp.jsonrpc')
+local surfaces = require('surfaces')
 local async = require('agent_ui.async')
 local hub = require('agent_ui.session.hub')
 local mail = require('agent_ui.types.mail')
@@ -112,7 +113,7 @@ function ThreadScene.close()
 
   state.panel = nil
 
-  require('surfaces').close_all()
+  surfaces.close_all()
 
   return true
 end

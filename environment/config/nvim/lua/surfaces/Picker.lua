@@ -1,9 +1,12 @@
+local lazy = require('core.lazy')
+
 local object = require('core.utils.object')
 local Timer = require('core.Timer')
 local Window = require('core.editor.Window')
 local keymap = require('core.editor.keymap')
 local console = require('core.console')
 local Surface = require('surfaces.Surface')
+local surfaces = lazy('surfaces')
 local list = require('core.utils.list')
 local SearchComponent = require('ui.components.SearchComponent')
 local compact = require('compact')
@@ -55,14 +58,14 @@ function Picker.footer(hints)
   return chunks
 end
 
-local function one_line(text)
+function Picker._flatten_line(text)
   return text and (tostring(text):gsub('[\r\n]+', ' ')) or nil
 end
 
-local function entry(item)
+function Picker._format_entry(item)
   return {
-    label = one_line(item.label) or compact.path(item.path),
-    description = one_line(item.description),
+    label = Picker._flatten_line(item.label) or compact.path(item.path),
+    description = Picker._flatten_line(item.description),
     value = item,
   }
 end
@@ -73,9 +76,9 @@ function Picker:_show(items, live)
   if not (self._search and self._search:is_mounted()) then return end
 
   if live then
-    self._search:set_items(object.map(entry, items))
+    self._search:set_items(object.map(Picker._format_entry, items))
   else
-    self._search:update_items(object.map(entry, items))
+    self._search:update_items(object.map(Picker._format_entry, items))
   end
 end
 
@@ -140,7 +143,7 @@ function Picker:_choose(how)
     if self._opts.on_select then
       self._opts.on_select(item, how)
     else
-      require('surfaces').jump(item, how, origin)
+      surfaces.jump(item, how, origin)
     end
   end)
 end
@@ -153,7 +156,7 @@ function Picker:_send_to_list()
   self:close()
 
   Timer.schedule(function()
-    require('surfaces').list({ title = self.title, items = items, owner = self.owner })
+    surfaces.list({ title = self.title, items = items, owner = self.owner })
   end)
 end
 
@@ -167,7 +170,7 @@ function Picker:open()
   self._origin = Window.get_current().win_id
   self._search = SearchComponent({
     prompt = (self.title or '') .. ' > ',
-    items = self._opts.items and object.map(entry, self._opts.items) or {},
+    items = self._opts.items and object.map(Picker._format_entry, self._opts.items) or {},
     width = self._opts.width,
     max_height = self._opts.max_height,
     page_size = Picker.PAGE_SIZE,

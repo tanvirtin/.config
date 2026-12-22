@@ -1,3 +1,5 @@
+local lazy = require('core.lazy')
+
 local fs = require('core.system.fs')
 local Lens = require('ui.Lens')
 local Timer = require('core.Timer')
@@ -7,6 +9,7 @@ local console = require('core.console')
 local compact = require('compact')
 local Element = require('ui.elements.Element')
 local Surface = require('surfaces.Surface')
+local surfaces = lazy('surfaces')
 local Renderer = require('ui.markdown.Renderer')
 
 local InfoLens = Surface:extend()
@@ -62,7 +65,7 @@ function InfoLens.compose(hover, refs)
   return { lines = lines, targets = targets }
 end
 
-local function first_hover(results)
+function InfoLens._extract_hover(results)
   for _, response in pairs(results or {}) do
     local result = response.result
 
@@ -72,7 +75,7 @@ local function first_hover(results)
   return {}
 end
 
-local function references(results)
+function InfoLens._collect_references(results)
   local seen, refs = {}, {}
 
   for client_id, response in pairs(results or {}) do
@@ -99,7 +102,7 @@ local function references(results)
   return refs
 end
 
-local function ask(window, method, extend, handler)
+function InfoLens._request_lsp(window, method, extend, handler)
   local bufnr = window:get_buffer().bufnr
 
   window:call(function()
@@ -132,15 +135,15 @@ function InfoLens:begin()
 
   self:set_state('loading')
 
-  ask(window, 'textDocument/hover', nil, function(results)
-    hover = first_hover(results)
+  InfoLens._request_lsp(window, 'textDocument/hover', nil, function(results)
+    hover = InfoLens._extract_hover(results)
     arrive()
   end)
 
-  ask(window, 'textDocument/references', function(params)
+  InfoLens._request_lsp(window, 'textDocument/references', function(params)
     params.context = { includeDeclaration = false }
   end, function(results)
-    refs = references(results)
+    refs = InfoLens._collect_references(results)
     arrive()
   end)
 
@@ -166,7 +169,7 @@ function InfoLens:_ready(hover, refs)
   local height = math.min(#self._composed.lines, InfoLens.MAX_ROWS)
 
   if not Lens.fits(self._window, height + Lens.CHROME_ROWS) then
-    require('surfaces').panel({ title = self.title, lines = self._composed.lines })
+    surfaces.panel({ title = self.title, lines = self._composed.lines })
 
     return self:close()
   end
@@ -246,7 +249,7 @@ function InfoLens:_open_under_cursor()
   local origin = self._window.win_id
 
   self:close()
-  require('surfaces').jump(target, 'edit', origin)
+  surfaces.jump(target, 'edit', origin)
 end
 
 function InfoLens:is_open()

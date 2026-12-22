@@ -13,7 +13,7 @@ function Admission.awaiting(session)
   return session.awaiting_until ~= nil and Timer.now() < session.awaiting_until
 end
 
-local function descends(session, lead, by_key)
+function Admission._is_descendant(session, lead, by_key)
   local key = session.parent
 
   while key do
@@ -38,7 +38,7 @@ function Admission:running(candidate)
   end)
 
   for _, session in ipairs(sessions) do
-    local lent = candidate and Admission.awaiting(session) and descends(candidate, session, by_key)
+    local lent = candidate and Admission.awaiting(session) and Admission._is_descendant(candidate, session, by_key)
 
     if session:running() and not lent then count = count + 1 end
   end

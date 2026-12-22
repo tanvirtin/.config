@@ -1,4 +1,5 @@
 local list = require('core.utils.list')
+local fences = require('core.fences')
 local Buffer = require('core.editor.Buffer')
 local Timer = require('core.Timer')
 local text_utils = require('core.text')
@@ -59,7 +60,7 @@ function Renderer:constructor(bufnr, opts)
   }
 end
 
-local function inline_text(text, kind)
+function Renderer._extract_inline_text(text, kind)
   if kind == Renderer.INLINE.code then return (text:gsub('^`+%s?', ''):gsub('%s?`+$', '')) end
 
   return text
@@ -102,7 +103,7 @@ function Renderer.alias(label)
   return aliases[label]
 end
 
-local function register_aliases(lines)
+function Renderer._register_aliases(lines)
   for _, line in ipairs(lines) do
     local label = line:match('^%s*```+(%w+_%w+)%s*$')
 
@@ -192,7 +193,7 @@ function Renderer.code(out, text, lang, row, col)
   return out
 end
 
-local function group_of(value)
+function Renderer._resolve_group(value)
   return type(value) == 'function' and value() or value
 end
 
@@ -213,7 +214,7 @@ function Renderer.content(block, spec)
     if line and line ~= '' then
       for _, span in ipairs(Renderer.syntax(line, spec.language)) do
         local name = span[3]:match('^@([%w_]+)')
-        local hl = name and group_of(captures[name])
+        local hl = name and Renderer._resolve_group(captures[name])
 
         if hl then
           MarkSpec.add(out, start + i - 1, span[1], {
@@ -229,11 +230,11 @@ function Renderer.content(block, spec)
   return out
 end
 
-local function capture_option(metadata, id, key)
+function Renderer._read_capture_option(metadata, id, key)
   return metadata[key] or (metadata[id] and metadata[id][key])
 end
 
-local function highlight(out, parser, src, first, last)
+function Renderer._highlight_trees(out, parser, src, first, last)
   local seen = {}
 
   parser:for_each_tree(function(tree, ltree)
@@ -250,12 +251,12 @@ local function highlight(out, parser, src, first, last)
         local opts = {
           end_row = range[4] + src.offset,
           end_col = range[5],
-          priority = tonumber(capture_option(metadata, id, 'priority')) or Renderer.HIGHLIGHT_PRIORITY,
-          conceal = capture_option(metadata, id, 'conceal'),
+          priority = tonumber(Renderer._read_capture_option(metadata, id, 'priority')) or Renderer.HIGHLIGHT_PRIORITY,
+          conceal = Renderer._read_capture_option(metadata, id, 'conceal'),
         }
 
         if name ~= 'conceal' then opts.hl_group = '@' .. name .. '.' .. lang end
-        if capture_option(metadata, id, 'conceal_lines') then opts.conceal_lines = '' end
+        if Renderer._read_capture_option(metadata, id, 'conceal_lines') then opts.conceal_lines = '' end
 
         local key = table.concat({ range[1], range[2], range[4], range[5], name, opts.priority }, ':')
 
@@ -278,7 +279,7 @@ function Renderer:_inline(out, parser, src, first, last)
   for _, tree in pairs(child:trees()) do
     for id, node in INLINE_QUERY:iter_captures(tree:root(), src.text, first, last) do
       local kind = INLINE_QUERY.captures[id]
-      local decoration = self.resolve(kind, inline_text(src:node_text(node), kind))
+      local decoration = self.resolve(kind, Renderer._extract_inline_text(src:node_text(node), kind))
 
       if decoration then
         local row, col, end_row, end_col = src:range(kind == Renderer.INLINE.link and node:parent() or node)
@@ -301,7 +302,7 @@ function Renderer.reaches(row, opts, from)
   return opts.end_row ~= nil and opts.end_row >= from
 end
 
-local function count(line, marker)
+function Renderer._count_marker(line, marker)
   local n, at = 0, 1
 
   while true do
@@ -319,12 +320,12 @@ end
 function Renderer.closers(line)
   local tick = string.char(96)
 
-  if count(line, tick) % 2 == 1 then return tick end
+  if Renderer._count_marker(line, tick) % 2 == 1 then return tick end
   if line:find('%]%(%s*[^)]*$') then return ')' end
-  if count(line, '**') % 2 == 1 then return '**' end
-  if count((line:gsub('%*%*', ''):gsub('\\*', '')), '*') % 2 == 1 then return '*' end
-  if count(line, '__') % 2 == 1 then return '__' end
-  if count(line, '[') > count(line, ']') then return '](about:blank)' end
+  if Renderer._count_marker(line, '**') % 2 == 1 then return '**' end
+  if Renderer._count_marker((line:gsub('%*%*', ''):gsub('\\*', '')), '*') % 2 == 1 then return '*' end
+  if Renderer._count_marker(line, '__') % 2 == 1 then return '__' end
+  if Renderer._count_marker(line, '[') > Renderer._count_marker(line, ']') then return '](about:blank)' end
 
   return ''
 end
@@ -376,10 +377,10 @@ function Renderer:annotate(lines, offset, from, opts)
 
   offset = offset or 0
 
-  register_aliases(lines)
+  Renderer._register_aliases(lines)
   local last_row, last_col
 
-  if opts and opts.live and not require('core.fences').fenced_at(lines, #lines) then
+  if opts and opts.live and not fences.fenced_at(lines, #lines) then
     last_row, last_col = offset + #lines - 1, #(lines[#lines] or '')
     lines = Renderer.complete(lines)
   end
@@ -399,7 +400,7 @@ function Renderer:annotate(lines, offset, from, opts)
     nodes.NODES[QUERY.captures[id]](out, node, src, self)
   end
 
-  highlight(out, parser, src, first, last)
+  Renderer._highlight_trees(out, parser, src, first, last)
   self:_inline(out, parser, src, first, last)
 
   if first == 0 then return Renderer.clamp(out, last_row, last_col) end
@@ -456,11 +457,13 @@ function Renderer:inline_at(row, col)
       if type == 'inline_link' then
         for part in node:iter_children() do
           if part:type() == 'link_destination' then
-            return Renderer.INLINE.link, inline_text(treesitter.node_text(part, line), Renderer.INLINE.link)
+            return Renderer.INLINE.link,
+              Renderer._extract_inline_text(treesitter.node_text(part, line), Renderer.INLINE.link)
           end
         end
       elseif type == 'code_span' then
-        return Renderer.INLINE.code, inline_text(treesitter.node_text(node, line), Renderer.INLINE.code)
+        return Renderer.INLINE.code,
+          Renderer._extract_inline_text(treesitter.node_text(node, line), Renderer.INLINE.code)
       end
 
       node = node:parent()

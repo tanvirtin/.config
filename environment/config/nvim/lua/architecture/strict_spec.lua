@@ -48,11 +48,23 @@ describe('agent task completion:', function()
   end)
 end)
 
-describe('agent_ui strictness:', function()
+local function collect_runtime_modules()
+  local out = {}
+
+  for _, module in ipairs(project.scan('lua')) do
+    if not module.path:match('^lua/architecture/') and not module.path:match('^lua/plugins/') then
+      out[#out + 1] = module
+    end
+  end
+
+  return out
+end
+
+describe('module strictness:', function()
   it('allows a dynamic require only where the allowlist says, and no more', function()
     eq(
       {},
-      check.modules(project.agent_ui(), function(module, report)
+      check.modules(collect_runtime_modules(), function(module, report)
         for _, require in ipairs(dynamic(module)) do
           report(require.line, require.call .. '(...) needs a literal module name', module.name)
         end
@@ -63,7 +75,7 @@ describe('agent_ui strictness:', function()
   it('requires at module scope, deferring with lazy, so every edge is built once', function()
     eq(
       {},
-      check.modules(project.agent_ui(), function(module, report)
+      check.modules(collect_runtime_modules(), function(module, report)
         for _, require in ipairs(deferred(module)) do
           report(require.line, require.call .. ' ' .. require.name .. ' inside a function', module.name)
         end
@@ -74,7 +86,7 @@ describe('agent_ui strictness:', function()
   it('never aliases require or lazy, so every edge stays visible', function()
     eq(
       {},
-      check.modules(project.agent_ui(), function(module, report)
+      check.modules(collect_runtime_modules(), function(module, report)
         for _, alias in ipairs(source.aliases(module.root, module.source)) do
           report(alias.line, 'local ... = ' .. alias.name)
         end
@@ -85,7 +97,7 @@ describe('agent_ui strictness:', function()
   it('requires each module once, so a second binding cannot drift', function()
     local found = {}
 
-    for _, module in ipairs(project.agent_ui()) do
+    for _, module in ipairs(collect_runtime_modules()) do
       local seen = {}
 
       for _, require in ipairs(module.requires) do

@@ -1,3 +1,5 @@
+local lazy = require('core.lazy')
+
 local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local Timer = require('core.Timer')
@@ -7,6 +9,7 @@ local editor = require('core.editor.editor')
 local graphics = require('core.editor.graphics')
 local compact = require('compact')
 local catalog = require('ui.pixel.catalog')
+local presets = lazy('ui.anim.presets')
 local schema = require('core.schema')
 local sources = require('sources')
 local surfaces = require('surfaces')
@@ -158,7 +161,7 @@ local function ui_animate(args, ctx)
   if args.loop ~= nil then scene.loop = args.loop end
 
   if not scene.preset and not scene.actors then
-    util.fail('pass a preset (' .. table.concat(require('ui.anim.presets').names(), ', ') .. ') or a scene with actors')
+    util.fail('pass a preset (' .. table.concat(presets.names(), ', ') .. ') or a scene with actors')
   end
 
   return surfaces.scene({ title = args.title or scene.preset or 'scene', scene = scene, owner = ctx.caller }):describe()

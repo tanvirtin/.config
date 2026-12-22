@@ -18,7 +18,7 @@ Stack.RAIL = glyph.LINE.rail
 
 local serial = 0
 
-local function clip(value, width)
+function Stack._clip_line(value, width)
   if width <= 0 then return '' end
   if text.width(value) <= width then return value end
 
@@ -36,7 +36,7 @@ local function clip(value, width)
   return table.concat(pieces)
 end
 
-local function split_wide(word, width)
+function Stack._split_wide(word, width)
   local pieces, piece, used = {}, '', 0
 
   for _, char in ipairs(text.chars(word)) do
@@ -56,7 +56,7 @@ local function split_wide(word, width)
   return pieces
 end
 
-local function wrap(value, width)
+function Stack._wrap_line(value, width)
   if width <= 0 then return {} end
 
   local words, lines, current = {}, {}, nil
@@ -66,7 +66,7 @@ local function wrap(value, width)
   end
 
   for _, word in ipairs(words) do
-    local pieces = text.width(word) > width and split_wide(word, width) or { word }
+    local pieces = text.width(word) > width and Stack._split_wide(word, width) or { word }
 
     if #pieces > 1 or (current and text.width(current) + 1 + text.width(word) > width) then
       if current then lines[#lines + 1] = current end
@@ -115,14 +115,14 @@ function Stack:_lines(item)
   local body = {}
 
   for _, paragraph in ipairs(str.split(item.message or '', '\n', { plain = true })) do
-    for _, line in ipairs(wrap(paragraph, width)) do
+    for _, line in ipairs(Stack._wrap_line(paragraph, width)) do
       body[#body + 1] = line
     end
   end
 
   if #body > 8 then
     body = { unpack(body, 1, 8) }
-    body[8] = clip(body[8], width - 1) .. '…'
+    body[8] = Stack._clip_line(body[8], width - 1) .. '…'
   end
 
   local head, rest

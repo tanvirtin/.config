@@ -14,7 +14,7 @@ describe('classes:', function()
     eq(
       {},
       check.modules(project.class_modules(project.scan('lua')), function(module, report)
-        for _, helper in ipairs(source.module_local_functions(module.root, module.source)) do
+        for _, helper in ipairs(source.find_unowned_module_functions(module.root, module.source)) do
           report(
             helper.line,
             helper.name .. ' should be a private method or live in a utility module',

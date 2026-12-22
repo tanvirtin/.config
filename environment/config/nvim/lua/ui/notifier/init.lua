@@ -1,8 +1,11 @@
+local lazy = require('core.lazy')
+
 local Timer = require('core.Timer')
 local console = require('core.console')
 local motion = require('ui.design.motion')
 local object = require('core.utils.object')
 local Notification = require('ui.notifier.Notification')
+local Stack = lazy('ui.notifier.Stack')
 
 local notifier = {}
 
@@ -23,7 +26,7 @@ local stack, original, last, next_id = nil, nil, nil, 0
 local by_key = {}
 
 local function current_stack()
-  stack = stack or require('ui.notifier.Stack')(notifier.config)
+  stack = stack or Stack(notifier.config)
 
   return stack
 end

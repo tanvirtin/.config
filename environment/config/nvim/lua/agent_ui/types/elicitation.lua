@@ -10,7 +10,7 @@ elicitation.ACTION = dataclass.enum({ 'accept', 'decline', 'cancel' })
 
 elicitation.CHOICE = dataclass.enum({ 'set', 'toggle', 'done', 'write', 'skip', 'default', 'pick', 'open', 'decline' })
 
-local function list()
+function elicitation._create_list()
   return {}
 end
 
@@ -27,7 +27,7 @@ elicitation.Field = dataclass.define('ElicitationField', {
   description = { type = 'string' },
   required = { type = 'boolean', default = false },
   default = { type = { 'string', 'number', 'boolean', 'table' } },
-  options = { type = 'table', default = list },
+  options = { type = 'table', default = elicitation._create_list },
   min = { type = 'number' },
   max = { type = 'number' },
   other = { type = 'string' },
@@ -36,7 +36,7 @@ elicitation.Field = dataclass.define('ElicitationField', {
 elicitation.Request = dataclass.define('ElicitationRequest', {
   mode = { type = 'string', required = true, enum = elicitation.MODE },
   message = { type = 'string', required = true },
-  fields = { type = 'table', default = list },
+  fields = { type = 'table', default = elicitation._create_list },
   id = { type = 'string' },
   url = { type = 'string' },
   tool = { type = 'string' },
@@ -66,7 +66,7 @@ elicitation.View = dataclass.define('ElicitationView', {
   message = { type = 'string', required = true },
   step = { type = 'number', required = true },
   count = { type = 'number', required = true },
-  choices = { type = 'table', default = list },
+  choices = { type = 'table', default = elicitation._create_list },
   url = { type = 'string' },
   label = { type = 'string' },
   writing = { type = 'string' },
@@ -116,7 +116,7 @@ function elicitation.name(field)
   return field.title or elicitation.label(field)
 end
 
-local function shown(field, value)
+function elicitation._format_value(field, value)
   if field.kind == elicitation.FIELD.boolean then return value and 'yes' or 'no' end
   if type(value) == 'table' then return table.concat(value, ', ') end
 
@@ -137,7 +137,7 @@ function elicitation.summary(request, answer)
     if not companion[field.key] then
       local parts = {}
 
-      if content[field.key] ~= nil then parts[#parts + 1] = shown(field, content[field.key]) end
+      if content[field.key] ~= nil then parts[#parts + 1] = elicitation._format_value(field, content[field.key]) end
       if field.other and content[field.other] ~= nil then parts[#parts + 1] = tostring(content[field.other]) end
 
       if #parts > 0 then

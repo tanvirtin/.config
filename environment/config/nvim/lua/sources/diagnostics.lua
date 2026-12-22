@@ -1,7 +1,10 @@
+local lazy = require('core.lazy')
+
 local fs = require('core.system.fs')
 local Timer = require('core.Timer')
 local Buffer = require('core.editor.Buffer')
 local diagnostics = require('core.editor.diagnostics')
+local sources = lazy('sources')
 
 local SEVERITY = { 'ERROR', 'WARN', 'INFO', 'HINT' }
 
@@ -32,7 +35,7 @@ return {
       return a.line < b.line
     end)
 
-    if query ~= '' then items = require('sources').filter(items, query) end
+    if query ~= '' then items = sources.filter(items, query) end
 
     Timer.schedule(function()
       emit(items)

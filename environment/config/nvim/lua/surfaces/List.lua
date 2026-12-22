@@ -1,5 +1,8 @@
+local lazy = require('core.lazy')
+
 local Window = require('core.editor.Window')
 local Surface = require('surfaces.Surface')
+local surfaces = lazy('surfaces')
 local list = require('core.utils.list')
 local LinesComponent = require('ui.components.LinesComponent')
 local compact = require('compact')
@@ -109,7 +112,7 @@ end
 
 function List:_open(item, how)
   self:emit('select', item, how)
-  require('surfaces').jump(item, how, self._origin)
+  surfaces.jump(item, how, self._origin)
 end
 
 local LOCATION = schema.model({

@@ -49,7 +49,7 @@ function Session.is_state_event(event)
   return STATE_EVENTS[event.kind] == true
 end
 
-local function lines_in(dir)
+function Session._build_lines_reader(dir)
   return function(path)
     return buffers.lines_of(editor_context.absolute(path, dir))
   end
@@ -82,7 +82,7 @@ function Session:constructor(opts)
     _cancelling = nil,
     auto_edits = nil,
     turn_ended = nil,
-    edits = EditLog(opts.file_lines or lines_in(opts.dir)),
+    edits = EditLog(opts.file_lines or Session._build_lines_reader(opts.dir)),
   }
 
   session.log = History()

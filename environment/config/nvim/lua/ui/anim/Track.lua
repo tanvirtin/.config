@@ -5,7 +5,15 @@ local Track = {}
 
 Track.__index = Track
 
-local function key_of(raw)
+function Track.eases()
+  local names = object.keys(motion.ease)
+
+  table.sort(names)
+
+  return names
+end
+
+function Track._parse_key(raw)
   local at, value, ease = raw[1], raw[2], raw[3]
 
   if type(at) ~= 'number' or type(value) ~= 'number' then
@@ -19,18 +27,10 @@ local function key_of(raw)
   return { at = at, value = value, ease = motion.ease[ease or 'linear'] }
 end
 
-function Track.eases()
-  local names = object.keys(motion.ease)
-
-  table.sort(names)
-
-  return names
-end
-
 function Track.new(raw, opts)
   if type(raw) ~= 'table' or #raw == 0 then error('a track needs at least one keyframe', 0) end
 
-  local keys = object.map(key_of, raw)
+  local keys = object.map(Track._parse_key, raw)
 
   table.sort(keys, function(a, b)
     return a.at < b.at

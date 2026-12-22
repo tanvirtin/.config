@@ -1,3 +1,13 @@
+local lazy = require('core.lazy')
+
+local conform = lazy('conform')
+local snacks = lazy('snacks')
+local surfaces = lazy('surfaces')
+local agent_ui = lazy('agent_ui')
+local guides = lazy('ui.guides')
+local Window = lazy('core.editor.Window')
+local display = lazy('agent_ui.ui.display')
+
 local function map(mode, key, action, opts)
   opts = opts or {}
   opts.noremap = true
@@ -15,10 +25,7 @@ map('n', '<CR>', function()
   if not session then return '<CR>' end
 
   vim.schedule(function()
-    if presence.find_at_cursor() == session then
-      local display = require('agent_ui.ui.display')
-      display.open(session, { source = display.get_source() })
-    end
+    if presence.find_at_cursor() == session then display.open(session, { source = display.get_source() }) end
   end)
 
   return ''
@@ -39,7 +46,7 @@ map('v', '<leader>d', '"_d', { desc = 'Delete to the void register' })
 map('n', '<leader>c', '<Cmd>noh<CR>', { desc = 'Clear search highlight' })
 
 map('n', '<leader>f', function()
-  require('conform').format({ async = true, lsp_fallback = true })
+  conform.format({ async = true, lsp_fallback = true })
 end, { desc = 'Format the buffer' })
 
 map('n', '<leader><leader>', '<Cmd>w<CR>', { desc = 'Write the buffer' })
@@ -50,7 +57,7 @@ map('v', '<leader><ESC>', '<Cmd>q<CR>', { desc = 'Quit' })
 map('n', '\\', '<Cmd>winc w<CR>', { desc = 'Next window' })
 
 map('n', '<leader>q', function()
-  require('snacks').bufdelete()
+  snacks.bufdelete()
 end, { desc = 'Close the buffer, keeping the window' })
 
 map('n', '<C-h>', '<Cmd>bp<CR>', { desc = 'Previous buffer' })
@@ -61,7 +68,7 @@ map('n', '<C-s>', '<Cmd>cn<CR>', { desc = 'Next quickfix entry' })
 
 local function pick(title, source, source_opts)
   return function()
-    require('surfaces').pick({
+    surfaces.pick({
       title = title,
       source = source,
       source_opts = source_opts and source_opts(),
@@ -70,7 +77,7 @@ local function pick(title, source, source_opts)
           key = '<leader>a',
           desc = 'Compose about this result',
           run = function(item, picker)
-            if item then require('agent_ui').compose({ picker = picker }) end
+            if item then agent_ui.compose({ picker = picker }) end
           end,
         },
       },
@@ -91,12 +98,12 @@ map('n', '<leader>/', pick('Grep', 'grep'), { desc = 'Search the project' })
 map('n', '<leader>b', pick('Buffers', 'buffers'), { desc = 'Switch buffer' })
 
 map('n', '<leader><space>', function()
-  local pickers = require('snacks').picker.get({ source = 'explorer' })
+  local pickers = snacks.picker.get({ source = 'explorer' })
 
   if #pickers > 0 then
     pickers[1]:close()
   else
-    require('snacks').explorer()
+    snacks.explorer()
   end
 end, { desc = 'Toggle the explorer' })
 
@@ -125,14 +132,14 @@ end, { desc = 'Diagnostics to quickfix' })
 map('n', '<leader>lD', pick('Diagnostics', 'diagnostics'), { desc = 'Diagnostics picker' })
 
 map('n', '<leader>lh', function()
-  require('surfaces').info()
+  surfaces.info()
 end, { desc = 'Info lens: hover and uses' })
 
 map('n', ']g', function()
-  require('ui.guides').jump(require('core.editor.Window').get_current(), 1)
+  guides.jump(Window.get_current(), 1)
 end, { desc = 'Next guide' })
 map('n', '[g', function()
-  require('ui.guides').jump(require('core.editor.Window').get_current(), -1)
+  guides.jump(Window.get_current(), -1)
 end, { desc = 'Previous guide' })
 
 map('n', '<leader>gs', '<Cmd>VGit buffer_hunk_stage<CR>', { desc = 'Stage hunk' })
@@ -175,7 +182,7 @@ map('n', '<leader>sc', '<Cmd>lua require("core.editor.selection").clear()<CR>', 
 map('n', '<leader>.', '<Cmd>lua require("agent_ui").switch()<CR>', { desc = 'Sessions' })
 
 map('n', '<leader>w', function()
-  require('agent_ui').waiting()
+  agent_ui.waiting()
 end, { desc = 'Go to the waiting request' })
 
 require('config.composer').setup()

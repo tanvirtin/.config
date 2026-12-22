@@ -6,7 +6,7 @@ local str, int, optional, list = types.str, types.int, types.optional, types.lis
 
 local citations = {}
 
-local function has_text(value)
+function citations._has_text(value)
   return value ~= nil and value ~= ''
 end
 
@@ -47,7 +47,7 @@ DocumentCitationSource.fields = {
 }
 
 function DocumentCitationSource:check()
-  return has_text(self.document_id) or has_text(self.title) or #self.excerpts > 0
+  return citations._has_text(self.document_id) or citations._has_text(self.title) or #self.excerpts > 0
 end
 
 ---@class agent.messages.CitationAnchor : agent.schema.Model

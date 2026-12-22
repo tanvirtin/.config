@@ -40,7 +40,7 @@ ComposerView.WINDOWED = 30
 
 ComposerView.MARGIN = 20
 
-local function eases()
+function ComposerView._should_ease()
   return settings.composer:get('ease_ms') > 0 and settings.composer:get('height') > 1 and not theme.reduced()
 end
 
@@ -313,7 +313,7 @@ function ComposerView:_decorate()
 end
 
 function ComposerView:_ease_open()
-  if self.place or not eases() then return self end
+  if self.place or not ComposerView._should_ease() then return self end
 
   local ms = settings.composer:get('ease_ms')
   local target = settings.composer:get('height')
@@ -809,7 +809,7 @@ function ComposerView:mount(insert, source, selection)
   local win_plot = {
     split = 'below',
     win = anchor and anchor.win_id or -1,
-    height = eases() and 1 or settings.composer:get('height'),
+    height = ComposerView._should_ease() and 1 or settings.composer:get('height'),
     focus = true,
   }
 
