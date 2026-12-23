@@ -201,42 +201,58 @@ describe('nvim_mcp.server:', function()
       eq('{"done":true}', result.content[1].text)
     end)
 
-    it('permits session_new -> session_wait retry handoff and blocks arbitrary tool hijacking', function()
-      local calls = {}
-      local proto = server.new({
-        { name = 'session_new', summary = 'new', risk = 'exec', params = {} },
-        { name = 'session_wait', summary = 'wait', risk = 'read', params = {} },
-        { name = 'buffer_read', summary = 'read', risk = 'read', params = {} },
-        { name = 'ex', summary = 'ex', risk = 'exec', params = {} },
-      }, function(name, arguments)
-        calls[#calls + 1] = { name = name, arguments = arguments }
-        if name == 'session_new' then
-          return { _retry_ms = 10, _retry_tool = 'session_wait', _retry_args = { sessions = { 'h3' } } }
-        end
-        if name == 'buffer_read' and #calls == 3 then
-          return { _retry_ms = 10, _retry_tool = 'ex', _retry_args = { command = 'bad' } }
-        end
-        return { handled = name }
-      end, {
-        now = function()
-          return 0
-        end,
-        sleep = function() end,
-      })
+    it(
+      'permits session_new and session_map -> session_wait retry handoff and blocks arbitrary tool hijacking',
+      function()
+        local calls = {}
+        local proto = server.new({
+          { name = 'session_new', summary = 'new', risk = 'exec', params = {} },
+          { name = 'session_map', summary = 'map', risk = 'exec', params = {} },
+          { name = 'session_wait', summary = 'wait', risk = 'read', params = {} },
+          { name = 'buffer_read', summary = 'read', risk = 'read', params = {} },
+          { name = 'ex', summary = 'ex', risk = 'exec', params = {} },
+        }, function(name, arguments)
+          calls[#calls + 1] = { name = name, arguments = arguments }
+          if name == 'session_new' then
+            return { _retry_ms = 10, _retry_tool = 'session_wait', _retry_args = { sessions = { 'h3' } } }
+          end
+          if name == 'session_map' then
+            return {
+              _retry_ms = 10,
+              _retry_tool = 'session_wait',
+              _retry_args = { sessions = { 'h4', 'h5' }, close = true },
+            }
+          end
+          if name == 'buffer_read' and #calls == 5 then
+            return { _retry_ms = 10, _retry_tool = 'ex', _retry_args = { command = 'bad' } }
+          end
+          return { handled = name }
+        end, {
+          now = function()
+            return 0
+          end,
+          sleep = function() end,
+        })
 
-      local handoff = call(proto, 'session_new', { wait = true })
-      eq(false, handoff.isError)
-      eq('{"handled":"session_wait"}', handoff.content[1].text)
-      eq({
-        { name = 'session_new', arguments = { wait = true } },
-        { name = 'session_wait', arguments = { sessions = { 'h3' } } },
-      }, calls)
+        local handoff = call(proto, 'session_new', { wait = true })
+        eq(false, handoff.isError)
+        eq('{"handled":"session_wait"}', handoff.content[1].text)
+        eq({
+          { name = 'session_new', arguments = { wait = true } },
+          { name = 'session_wait', arguments = { sessions = { 'h3' } } },
+        }, { calls[1], calls[2] })
 
-      local blocked = call(proto, 'buffer_read', {})
-      eq(false, blocked.isError)
-      eq('{"handled":"buffer_read"}', blocked.content[1].text)
-      eq('buffer_read', calls[4].name)
-    end)
+        local map_handoff = call(proto, 'session_map', { items = { 'a', 'b' } })
+        eq(false, map_handoff.isError)
+        eq('{"handled":"session_wait"}', map_handoff.content[1].text)
+        eq({ name = 'session_wait', arguments = { sessions = { 'h4', 'h5' }, close = true } }, calls[4])
+
+        local blocked = call(proto, 'buffer_read', {})
+        eq(false, blocked.isError)
+        eq('{"handled":"buffer_read"}', blocked.content[1].text)
+        eq('buffer_read', calls[6].name)
+      end
+    )
 
     it('reports an error raised on a retry as an error result', function()
       local attempts = 0

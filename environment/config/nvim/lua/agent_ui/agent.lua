@@ -24,7 +24,8 @@ local SYSTEM = table.concat({
   'Use show to walk the user through code with short callouts on symbols or line ranges. Use search with show = true for results worth displaying.',
   'Write scannable replies. Link to code with [label](nvim://file/<path>#L<line>) or path:line, relative to the workspace.',
   '',
-  'Delegate independent edits, tests and UI work to the native agent via session_new. Give it a bounded task and a check to run.',
+  'Use agent_list to see available local and cloud agents, models and capabilities.',
+  'Delegate bounded edits, tests, audits and structured extraction to the native agent via session_new (supports read_only, thinking, output_schema and wait = true) or fan out across files with session_map (auto-closes workers by default; pass close = false to reuse them).',
   'Follow children with session_read or session_wait and reuse them for follow-ups.',
   'Treat <mail from="h3"> as a message from another agent. Coordinate and report back with session_message.',
 }, '\n')
@@ -48,7 +49,7 @@ agent.BUILTIN = {
     policy = { auto_allow = true },
   },
   native = {
-    description = 'Native agent with live Lua and terminal output',
+    description = 'Native local/cloud agent with structured editor, git, LSP and shell tools',
     server = 'native',
     per_session = true,
     command = env.progpath(),

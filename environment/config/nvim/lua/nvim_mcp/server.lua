@@ -94,6 +94,7 @@ server.RETRY_TOOL = '_retry_tool'
 server.RETRY_ARGS = '_retry_args'
 local RETRY_HANDOFF = {
   session_new = { session_wait = true },
+  session_map = { session_wait = true },
 }
 
 local function retry_of(value)

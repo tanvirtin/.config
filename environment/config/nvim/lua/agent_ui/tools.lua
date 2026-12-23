@@ -147,16 +147,18 @@ function session_tools.get_agents(args)
   return entries
 end
 
-local function session_new(args, ctx)
-  if args.wait and (not args.prompt or str.trim(args.prompt) == '') then fail('wait requires a prompt') end
+function session_tools.validate_depth(ctx)
   local caller = caller_of(ctx)
 
   if caller and caller.depth + 1 > hub.config.max_depth then
     fail(string.format('sessions may only nest %d deep; do this work yourself', hub.config.max_depth))
   end
+end
 
+function session_tools.start_worker(args, ctx, text, item)
   local task = hub.start({
     dir = scope(ctx),
+    label = item,
     agent = args.agent,
     model = args.model,
     parent = ctx.caller,
@@ -169,30 +171,56 @@ local function session_new(args, ctx)
 
   local show = args.show and show_opener and show_opener() or nil
 
-  if args.prompt then prompting[task.key] = true end
+  if text then prompting[task.key] = true end
 
   async.detach(function()
     local session, err = async.await(task)
+    if session and not err and text then pcall(prompt, session, text) end
     prompting[task.key] = nil
-
-    if err or not session then return end
-
-    if show then show(session) end
-
-    if args.prompt then pcall(prompt, session, args.prompt) end
+    if session and not err and show then show(session) end
   end)
 
-  if args.wait then
-    return {
-      _retry_ms = 50,
-      _retry_tool = 'session_wait',
-      _retry_args = {
-        sessions = { task.key },
-        timeout_ms = args.timeout_ms,
-      },
-    }
+  return task.key
+end
+
+function session_tools.wait_for(keys, timeout, close)
+  return {
+    _retry_ms = 50,
+    _retry_tool = 'session_wait',
+    _retry_args = { sessions = keys, timeout_ms = timeout, close = close },
+  }
+end
+
+local function session_new(args, ctx)
+  if args.wait and (not args.prompt or str.trim(args.prompt) == '') then fail('wait requires a prompt') end
+  session_tools.validate_depth(ctx)
+  local key = session_tools.start_worker(args, ctx, args.prompt)
+  if args.wait then return session_tools.wait_for({ key }, args.timeout_ms) end
+  return { session = key, state = 'starting' }
+end
+
+function session_tools.start_map(args, ctx)
+  if #args.items < 1 or #args.items > 64 then fail('pass 1 to 64 items') end
+  if str.trim(args.prompt) == '' then fail('pass a non-empty prompt') end
+  session_tools.validate_depth(ctx)
+  local name = args.agent or hub.config.subagent
+  local worker = agent.get(name)
+  if not worker then fail('unknown agent: ' .. tostring(name)) end
+  if worker.server ~= 'native' then fail('session_map requires a native agent') end
+  local options =
+    object.extend(args, { agent = worker.name, read_only = args.read_only ~= false, thinking = args.thinking == true })
+  local keys, sessions = {}, {}
+  for i, item in ipairs(args.items) do
+    local text, count = args.prompt:gsub('{item}', function()
+      return item
+    end)
+    if count == 0 then text = text .. '\n\nTarget: ' .. item end
+    local key = session_tools.start_worker(options, ctx, text, item)
+    keys[i] = key
+    sessions[i] = { session = key, item = item }
   end
-  return { session = task.key, state = 'starting' }
+  if args.wait == false then return { sessions = sessions } end
+  return session_tools.wait_for(keys, args.timeout_ms, args.close ~= false)
 end
 
 local function session_prompt(args, ctx)
@@ -289,10 +317,11 @@ local function mark_read(session, caller)
   read_up_to[session] = seen
 end
 
-local function settled(key, ctx, waiting)
+local function settled(key, ctx, waiting, batch)
   local starting = hub.starting(key)
 
   if starting == true or prompting[key] then return nil end
+  if batch and type(starting) == 'string' then return { session = key, state = 'failed', error = starting } end
 
   local session = target(key, ctx)
   local member = FleetMember.of(session)
@@ -307,6 +336,7 @@ local function settled(key, ctx, waiting)
   local reply, data = replies(session, ctx.caller)
   return {
     session_object = session,
+    item = session.label,
     session = key,
     state = member.state,
     model = member.model,
@@ -318,6 +348,28 @@ local function settled(key, ctx, waiting)
   }
 end
 
+function session_tools.close_settled(sessions)
+  table.sort(sessions, function(a, b)
+    return a.depth > b.depth
+  end)
+  local children = {}
+  for _, session in ipairs(hub.sessions()) do
+    if session.parent then children[session.parent] = (children[session.parent] or 0) + 1 end
+  end
+  for _, session in ipairs(sessions) do
+    if
+      (children[session.key] or 0) == 0
+      and hub.session(session.key)
+      and session:idle()
+      and #session:waiting() == 0
+      and session.prompts:size() == 0
+    then
+      hub.close(session.key)
+      if session.parent then children[session.parent] = children[session.parent] - 1 end
+    end
+  end
+end
+
 local function session_wait(args, ctx)
   local WAIT = session_tools.WAIT
   local timeout = math.min(args.timeout_ms or WAIT.default_ms, WAIT.max_ms)
@@ -327,7 +379,7 @@ local function session_wait(args, ctx)
   if #args.sessions == 0 then fail('pass at least one session key') end
 
   for _, key in ipairs(args.sessions) do
-    local done = settled(key, ctx, waiting)
+    local done = settled(key, ctx, waiting, #args.sessions > 1)
 
     if done then
       ready[#ready + 1] = done
@@ -350,10 +402,15 @@ local function session_wait(args, ctx)
 
   if caller then caller.awaiting_until = nil end
 
+  local closing = {}
   for _, done in ipairs(ready) do
-    mark_read(done.session_object, ctx.caller)
-    done.session_object = nil
+    if done.session_object then
+      mark_read(done.session_object, ctx.caller)
+      if args.close then closing[#closing + 1] = done.session_object end
+      done.session_object = nil
+    end
   end
+  if #closing > 0 then session_tools.close_settled(closing) end
 
   return {
     sessions = ready,
@@ -378,6 +435,36 @@ end
 
 local KEY = { name = 'session', type = schema.str({ description = 'Session key, such as h3.' }) }
 
+local WORKER_PARAMS = {
+  { name = 'read_only', type = schema.bool(), optional = true },
+  { name = 'tools', type = schema.list(schema.str()), optional = true },
+  { name = 'thinking', type = schema.bool(), optional = true },
+  { name = 'output_schema', type = schema.dict(schema.any()), optional = true },
+  { name = 'wait', type = schema.bool(), optional = true },
+  { name = 'timeout_ms', type = schema.int(), optional = true },
+  {
+    name = 'agent',
+    type = schema.str({
+      description = 'Agent name. Child sessions default to the native agent. Set an agent explicitly when the task needs another worker.',
+    }),
+    optional = true,
+  },
+  {
+    name = 'model',
+    type = schema.str({
+      description = 'Model to run it on, as the agent names it (such as haiku). Pick the cheapest model that can do the work.',
+    }),
+    optional = true,
+  },
+  {
+    name = 'allow_exec',
+    type = schema.bool({
+      description = 'Let the child run lua, ex and ui_keys in the editor without asking the user. Grant it only when its task needs code run in the editor. A child cannot grant more than it was given.',
+    }),
+    optional = true,
+  },
+}
+
 session_tools.TOOLS = {
   {
     name = 'agent_list',
@@ -397,38 +484,28 @@ session_tools.TOOLS = {
     name = 'session_new',
     risk = 'exec',
     summary = 'Start a child and return its key, or pass a prompt with wait=true to return session_wait results. Native workers support read_only, a narrower tools list, thinking and output_schema for validated data.',
-    params = {
+    params = list.concat({
       { name = 'prompt', type = schema.str(), optional = true },
-      { name = 'read_only', type = schema.bool(), optional = true },
-      { name = 'tools', type = schema.list(schema.str()), optional = true },
-      { name = 'thinking', type = schema.bool(), optional = true },
-      { name = 'output_schema', type = schema.dict(schema.any()), optional = true },
-      { name = 'wait', type = schema.bool(), optional = true },
-      { name = 'timeout_ms', type = schema.int(), optional = true },
       { name = 'show', type = schema.bool(), optional = true },
-      {
-        name = 'agent',
-        type = schema.str({
-          description = 'Agent name. Child sessions default to the native agent. Set an agent explicitly when the task needs another worker.',
-        }),
-        optional = true,
-      },
-      {
-        name = 'model',
-        type = schema.str({
-          description = 'Model to run it on, as the agent names it (such as haiku). Pick the cheapest model that can do the work.',
-        }),
-        optional = true,
-      },
-      {
-        name = 'allow_exec',
-        type = schema.bool({
-          description = 'Let the child run lua, ex and ui_keys in the editor without asking the user. Grant it only when its task needs code run in the editor. A child cannot grant more than it was given.',
-        }),
-        optional = true,
-      },
-    },
+    }, WORKER_PARAMS),
     fn = session_new,
+  },
+  {
+    name = 'session_map',
+    risk = 'exec',
+    summary = 'Run one native worker per item (1 to 64). Each {item} in the prompt is replaced literally, or the target is appended. Defaults to read-only, thinking off, waiting and closing settled workers. Use wait=false for keys, or close=false to keep workers.',
+    params = list.concat({
+      { name = 'items', type = schema.list(schema.str()) },
+      { name = 'prompt', type = schema.str() },
+      {
+        name = 'close',
+        type = schema.bool({
+          description = 'Close settled workers after collecting results when waiting. Defaults to true.',
+        }),
+        optional = true,
+      },
+    }, WORKER_PARAMS),
+    fn = session_tools.start_map,
   },
   {
     name = 'session_prompt',
@@ -474,10 +551,17 @@ session_tools.TOOLS = {
   },
   {
     name = 'session_wait',
-    risk = 'read',
-    summary = 'Wait until sessions finish their turn, instead of reading them in a loop. A session waiting on the user keeps the wait going, since only the user can answer it. Returns each settled session\'s state, result, ask, model and cost; keys still running come back under running. Waits up to timeout_ms (default 120000, at most 600000).',
+    risk = 'write',
+    summary = 'Wait for sessions and collect their state, item, result, structured data, error, model and cost. Pending keys appear under running, including those waiting for user input. Set close=true to close settled workers. timeout_ms defaults to 120000 and is capped at 600000.',
     params = {
       { name = 'sessions', type = schema.list(schema.str({ description = 'Session keys, such as h3.' })) },
+      {
+        name = 'close',
+        type = schema.bool({
+          description = 'Close settled sessions after reading results. Active sessions and parents with remaining children stay open.',
+        }),
+        optional = true,
+      },
       { name = 'until_any', type = schema.bool(), optional = true },
       { name = 'timeout_ms', type = schema.int(), optional = true },
     },

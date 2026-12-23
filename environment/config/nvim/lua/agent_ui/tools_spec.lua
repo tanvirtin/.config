@@ -158,6 +158,171 @@ describe('agent_ui.tools:', function()
     eq(nil, done.data)
   end)
 
+  it('validates the entire map before starting children', function()
+    local me = hub.start({ dir = '/w' }):wait()
+    local too_many = {}
+    for i = 1, 65 do
+      too_many[i] = tostring(i)
+    end
+    for _, options in ipairs({
+      { items = {} },
+      { items = too_many },
+      { items = { 'valid', false } },
+      { prompt = '   ' },
+      { agent = 'claude' },
+      { agent = 'unknown' },
+    }) do
+      local ok = pcall(run, 'session_map', object.extend({ items = { 'a' }, prompt = 'go' }, options), me.key)
+      eq(false, ok)
+    end
+    hub.config.max_depth = 0
+    eq(false, pcall(run, 'session_map', { items = { 'a' }, prompt = 'go' }, me.key))
+    async.drain()
+    eq(1, #hub.sessions('/w'))
+    eq(1, #fakes)
+  end)
+
+  it('serializes local mapped prompts, preserves literal targets and closes completed workers', function()
+    local me = hub.start({ dir = '/w' }):wait()
+    local native = agent.get('native')
+    local original = native.meta
+    native.meta = { provider = 'mlx', base_url = 'http://localhost:7823/v1' }
+    hub.config.local_max_running = 1
+    local pending = {}
+    hub.config.spawn = function()
+      local fake = fake_agent.new({
+        ['session/prompt'] = function(message, transport)
+          pending[#pending + 1] = { message = message, transport = transport }
+          return {}
+        end,
+      })
+      fakes[#fakes + 1] = fake
+      return fake
+    end
+    local retry = run('session_map', {
+      items = { '100%/%1', 'b' },
+      prompt = 'check {item} twice {item}',
+      timeout_ms = 2500,
+      output_schema = { type = 'object' },
+    }, me.key)
+    settle(function()
+      return #pending > 0 and #fakes == 3 and hub.session(retry._retry_args.sessions[2])
+    end)
+    native.meta = original
+    eq('session_wait', retry._retry_tool)
+    eq(50, retry._retry_ms)
+    local args = retry._retry_args
+    eq(true, args.close)
+    eq(2500, args.timeout_ms)
+    eq(1, #pending)
+    eq('check 100%/%1 twice 100%/%1', pending[1].message.params.prompt[1].text)
+    local meta = fakes[2]:sent_method('session/new').params._meta
+    eq(true, meta.read_only)
+    eq(false, meta.thinking)
+    eq({ type = 'object' }, meta.output_schema)
+    eq(1, hub.session(args.sessions[2]).prompts:size())
+    for i = 1, 2 do
+      settle(function()
+        return #pending == i
+      end)
+      local request = pending[i]
+      request.transport:push(
+        fake_agent.update(
+          request.message.params.sessionId,
+          { sessionUpdate = 'structured_output', data = { index = i } }
+        ),
+        jsonrpc.result(request.message.id, { stopReason = 'end_turn' })
+      )
+    end
+    settle(function()
+      return hub.session(args.sessions[2]):idle()
+    end)
+    local ready = run('session_wait', args, me.key, 50).sessions
+    eq(2, #ready)
+    eq('100%/%1', ready[1].item)
+    eq('b', ready[2].item)
+    for i = 1, 2 do
+      eq({ index = i }, ready[i].data)
+      eq(nil, hub.session(args.sessions[i]))
+    end
+    eq(1, #hub.sessions('/w'))
+  end)
+
+  it('returns keys without waiting and keeps workers on explicit close=false', function()
+    local me = hub.start({ dir = '/w' }):wait()
+    local mapped = run(
+      'session_map',
+      { items = { 'a' }, prompt = 'inspect', wait = false, read_only = false, thinking = true, tools = { 'search' } },
+      me.key
+    )
+    local entry = mapped.sessions[1]
+    eq('a', entry.item)
+    settle(function()
+      return hub.session(entry.session)
+        and #hub.session(entry.session).history > 0
+        and hub.session(entry.session):idle()
+    end)
+    local child = hub.session(entry.session)
+    eq(false, child.read_only)
+    eq({ 'search' }, child.allowed_tools)
+    eq(true, child.meta.thinking)
+    local waited = run('session_wait', { sessions = { entry.session } }, me.key, 0)
+    eq('did inspect\n\nTarget: a', waited.sessions[1].result)
+    local retry = run('session_map', { items = { 'b' }, prompt = 'inspect', close = false }, me.key)
+    local key = retry._retry_args.sessions[1]
+    eq(false, retry._retry_args.close)
+    settle(function()
+      return hub.session(key) and #hub.session(key).history > 0 and hub.session(key):idle()
+    end)
+    eq('b', run('session_wait', retry._retry_args, me.key, 50).sessions[1].item)
+    assert.is_truthy(hub.session(key))
+  end)
+
+  it('returns a failed startup alongside successful results and still throws for a single failure', function()
+    local me = hub.start({ dir = '/w' }):wait()
+    local first = true
+    hub.config.spawn = function()
+      if first then
+        first = false
+        return fake_agent.new({
+          ['session/new'] = function(message)
+            return { jsonrpc.error(message.id, -32000, 'worker unavailable') }
+          end,
+        })
+      end
+      return fake_agent.new({})
+    end
+    local retry = run('session_map', { items = { 'bad', 'ok' }, prompt = 'inspect' }, me.key)
+    local args = retry._retry_args
+    local key = args.sessions[2]
+    settle(function()
+      return hub.session(key) and #hub.session(key).history > 0 and hub.session(key):idle()
+    end)
+    local ready = run('session_wait', args, me.key, 50).sessions
+    eq('failed', ready[1].state)
+    assert.matches('worker unavailable', ready[1].error)
+    eq('ok', ready[2].item)
+    eq('ok', ready[2].result)
+    eq(nil, hub.session(key))
+    eq(false, pcall(run, 'session_wait', { sessions = { args.sessions[1] } }, me.key, 0))
+  end)
+
+  it('protects active descendants when closing settled sessions', function()
+    local me = hub.start({ dir = '/w' }):wait()
+    local parent = hub.start({ parent = me.key }):wait()
+    local child = hub.start({ parent = parent.key }):wait()
+    child:transition('running')
+    local result =
+      run('session_wait', { sessions = { parent.key, child.key }, close = true, timeout_ms = 0 }, me.key, 0)
+    eq({ child.key }, result.running)
+    assert.is_truthy(hub.session(parent.key))
+    assert.is_truthy(hub.session(child.key))
+    child:transition('idle')
+    run('session_wait', { sessions = { parent.key, child.key }, close = true }, me.key, 0)
+    eq(nil, hub.session(child.key))
+    eq(nil, hub.session(parent.key))
+  end)
+
   it('lists the sessions of the caller\'s directory and marks the caller', function()
     local me = hub.start({ dir = '/w' }):wait()
     local other = hub.start({ dir = '/w' }):wait()
@@ -348,6 +513,8 @@ describe('agent_ui.tools:', function()
 
   it('puts starting and prompting sessions in the exec tier', function()
     eq('exec', permissions.tier('mcp__nvim__session_new'))
+    eq('exec', permissions.tier('mcp__nvim__session_map'))
+    eq('write', permissions.tier('mcp__nvim__session_wait'))
     eq('exec', permissions.tier('mcp__nvim__session_prompt'))
     eq('read', permissions.tier('mcp__nvim__session_read'))
     eq('read', permissions.tier('mcp__nvim__session_summary'))
@@ -534,9 +701,10 @@ describe('agent_ui.tools:', function()
 
     eq({ _retry_ms = 500 }, run('session_wait', { sessions = { asker.key } }, me.key, 0))
 
-    local waited = run('session_wait', { sessions = { asker.key }, timeout_ms = 1000 }, me.key, 1000)
+    local waited = run('session_wait', { sessions = { asker.key }, close = true, timeout_ms = 1000 }, me.key, 1000)
 
     eq(true, waited.timed_out)
+    assert.is_truthy(hub.session(asker.key))
     eq({ { session = asker.key, ask = 'Edit' } }, waited.waiting_on_user)
     eq({}, waited.sessions)
   end)

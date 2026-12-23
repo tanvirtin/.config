@@ -58,6 +58,7 @@ end
 function Session:constructor(opts)
   local session = {
     key = opts.key,
+    label = opts.label,
     id = opts.id,
     agent = opts.agent,
     dir = opts.dir,

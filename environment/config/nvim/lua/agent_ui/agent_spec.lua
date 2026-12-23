@@ -141,4 +141,37 @@ describe('agent_ui.agent:', function()
     eq(agent.TRANSCRIPTS['claude-agent-acp'], '~/.claude/projects/*/{id}.jsonl')
     vim.fn.delete(dir, 'rf')
   end)
+
+  it('loads a local Qwen native profile with endpoint, concurrency and protocol metadata', function()
+    local path = write_json({
+      agents = {
+        qwen = {
+          description = 'Local Qwen 4 via llama.cpp',
+          server = 'native',
+          per_session = true,
+          editor_mcp = false,
+          model = 'llama-cpp/qwen4',
+          policy = { auto_allow = true },
+          meta = {
+            base_url = 'http://127.0.0.1:8080/v1',
+            context_window = 65536,
+            max_concurrent = 1,
+            extra_body = { cache_prompt = true },
+          },
+        },
+      },
+    })
+    agent.load(path)
+    os.remove(path)
+
+    local qwen = agent.get('qwen')
+    eq('native', qwen.server)
+    eq('llama-cpp/qwen4', qwen.model)
+    eq(false, qwen.editor_mcp)
+    eq(65536, qwen.meta.context_window)
+    eq(1, qwen.meta.max_concurrent)
+    eq({ cache_prompt = true }, qwen.meta.extra_body)
+    assert.is_truthy(agent.get('claude').system:find('session_map', 1, true))
+    assert.is_truthy(agent.get('claude').system:find('agent_list', 1, true))
+  end)
 end)

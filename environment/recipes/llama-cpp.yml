@@ -1,0 +1,17 @@
+name: llama-cpp
+description: Install llama.cpp (llama-server) for local OpenAI-compatible Qwen 4 inference
+
+steps:
+  - name: Install llama.cpp (macOS)
+    install: llama.cpp
+    if: os == 'darwin'
+
+  - name: Verify llama-server
+    run: |
+      set -e
+      command -v llama-server >/dev/null 2>&1 || {
+        echo "llama-server not found on PATH; install llama.cpp for your platform" >&2
+        exit 1
+      }
+      llama-server --version
+      echo "Start Qwen 4 locally: llama-server -hf <repo:quant> --port 8080 --ctx-size 65536 --reasoning-format deepseek --jinja"

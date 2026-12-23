@@ -239,6 +239,7 @@ function SessionHub:_open(key, opts)
     a,
     self:_session_opts(a, {
       key = key,
+      label = opts.label,
       parent = parent and parent.key,
       depth = depth,
       allow_exec = not restricted and self:_resolve_allow_exec(parent, opts.allow_exec),
