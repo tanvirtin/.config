@@ -337,6 +337,15 @@ describe('models.ChatModel:', function()
     assert.is_string(response.blocks[3].tool_call_id)
     assert.is_true(response.blocks[3].tool_call_id ~= '')
     eq('tool_call', response.finish_reason)
+
+    local unnamed_reuse = answer({
+      '{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"first","arguments":"{\\"a\\":1}"}}]}}]}',
+      '{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"second","arguments":"{\\"b\\":2}"}}]}}]}',
+      '{"choices":[{"finish_reason":"tool_calls"}]}',
+    }):request(HISTORY, {})
+    eq(2, #unnamed_reuse.blocks)
+    eq({ 'first', '{"a":1}' }, { unnamed_reuse.blocks[1].tool_name, unnamed_reuse.blocks[1].raw_arguments })
+    eq({ 'second', '{"b":2}' }, { unnamed_reuse.blocks[2].tool_name, unnamed_reuse.blocks[2].raw_arguments })
   end)
 
   it('merges model-level extra_body with per-request extra_body and forwards connect_timeout', function()

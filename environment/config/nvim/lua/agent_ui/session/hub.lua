@@ -39,8 +39,8 @@ function hub.start(opts)
   return default:start(opts)
 end
 
-function hub.starting(key)
-  return default:starting(key)
+function hub.starting(key, consume)
+  return default:starting(key, consume)
 end
 
 function hub.load(opts)

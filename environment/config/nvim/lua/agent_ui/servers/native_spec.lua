@@ -174,6 +174,38 @@ describe('agent_ui.servers.native:', function()
     eq({ enable_thinking = false }, seen_settings.chat_template_kwargs)
   end)
 
+  it('keeps qualified model switches on the selected provider without inheriting base settings', function()
+    local spec = {
+      model = 'llama-cpp/base',
+      meta = { base_url = 'http://localhost:9988/v1', extra_body = { cache_prompt = true }, models = { 'base' } },
+    }
+    local selected
+    local dir = vim.fn.getcwd()
+    local result, err = async
+      .run(function()
+        local conn = assert(native.connect(spec, dir, {
+          model = function(name)
+            selected = native.build_model_options(spec, name)
+            return {}
+          end,
+        }))
+        local opened = assert(conn:new_session({ cwd = dir }))
+        local options, problem = conn:use_model(opened.id, 'ollama/other')
+        conn:close()
+        return options, problem
+      end)
+      :wait()
+    eq(nil, err)
+    eq('ollama/other', result[1].current)
+    eq('ollama', selected.provider)
+    eq('other', selected.model)
+    eq(nil, selected.base_url)
+    eq(nil, selected.extra_body)
+    local base = native.build_model_options(spec, 'llama-cpp/base')
+    eq(spec.meta.base_url, base.base_url)
+    eq(spec.meta.extra_body, base.extra_body)
+  end)
+
   it('supports zero-config llama-cpp/auto through Workspace new_session without set_model rejection', function()
     local Workspace = require('agent_ui.session.Workspace')
     local agent = require('agent_ui.agent')
@@ -211,5 +243,42 @@ describe('agent_ui.servers.native:', function()
     eq(nil, err)
     eq('Qwen3-1.7B-Q8_0.gguf', session:choice('model').value)
     ws:close()
+  end)
+
+  it('disambiguates discovered local model IDs that start with another provider name', function()
+    local spec = { model = 'llama-cpp', meta = { base_url = 'http://127.0.0.1:8080/v1' } }
+    local seen_opts
+    local dir = vim.fn.getcwd()
+    local outcome, err = async
+      .run(function()
+        local conn = assert(native.connect(spec, dir, {
+          model = function(name)
+            seen_opts = native.build_model_options(spec, name)
+            local fake = FakeModel({
+              name = 'openai/gpt-oss-20b',
+              turns = { { blocks = { { text = 'ok' } } } },
+              script = { requests = 0 },
+              leader = true,
+              env = env.freeze(),
+            })
+            fake.get_provider_name = function()
+              return 'llama-cpp'
+            end
+            return fake, nil, { 'openai/gpt-oss-20b' }
+          end,
+        }))
+        local session_info = assert(conn:new_session({ cwd = dir }))
+        local next_opts, problem = conn:use_model(session_info.id, session_info.options[1].current)
+        conn:close()
+        return { opened = session_info, switched = next_opts }, problem
+      end)
+      :wait()
+
+    eq(nil, err)
+    eq('llama-cpp/openai/gpt-oss-20b', outcome.opened.options[1].current)
+    eq('llama-cpp/openai/gpt-oss-20b', outcome.switched[1].current)
+    eq('llama-cpp', seen_opts.provider)
+    eq('openai/gpt-oss-20b', seen_opts.model)
+    eq('http://127.0.0.1:8080/v1', seen_opts.base_url)
   end)
 end)

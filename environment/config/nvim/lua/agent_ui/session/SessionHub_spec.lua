@@ -67,6 +67,96 @@ describe('agent_ui.session.SessionHub:', function()
     eq(2, SessionHub.DEFAULTS.max_depth)
   end)
 
+  it('disposes a child whose parent closed while session/new was in flight', function()
+    local hub = SessionHub(store())
+    local held, child
+    hub:configure({
+      agent = 'native',
+      spawn = function()
+        if not child then
+          child = fake_agent.new({
+            ['session/new'] = function(message)
+              held = message
+              return {}
+            end,
+          })
+          return fake_agent.new({})
+        end
+        return child
+      end,
+    })
+    local parent = hub:start({ dir = '/w', read_only = true }):wait()
+    local task = hub:start({ parent = parent.key })
+    assert.is_true(vim.wait(500, function()
+      return held ~= nil
+    end))
+    hub:close(parent.key)
+    child:push(jsonrpc.result(held.id, { sessionId = 'late' }))
+    local session, err = task:wait()
+    eq(nil, session)
+    assert.matches('closed', err)
+    eq(true, child.closed)
+    eq({}, hub:sessions())
+    local stale, reason = hub:start({ parent = parent.key }):wait()
+    eq(nil, stale)
+    assert.matches('closed', reason)
+    hub:shutdown()
+  end)
+
+  it('clears throwing connections and bounds unclaimed startup errors', function()
+    local hub = SessionHub(store())
+    hub:configure({
+      agent = 'native',
+      spawn = function()
+        error('failed spawn')
+      end,
+    })
+    local task = hub:start({ dir = '/w' })
+    local session, err = task:wait()
+    eq(nil, session)
+    assert.matches('failed spawn', err)
+    assert.matches('failed spawn', hub:starting(task.key))
+    eq({}, hub:workspace('/w')._connections)
+    for i = 1, 257 do
+      hub:start({ agent = 'missing', label = tostring(i) }):wait()
+    end
+    eq(nil, hub:starting(task.key))
+    local failure, item = hub:starting('h258', true)
+    assert.matches('unknown agent', failure)
+    eq('257', item)
+    eq(nil, hub:starting('h258'))
+    hub:shutdown()
+  end)
+
+  it('counts a live model switch against the destination endpoint', function()
+    local hub = SessionHub(store())
+    hub:configure({
+      agent = 'native',
+      spawn = function()
+        return fake_agent.new({})
+      end,
+    })
+    local first = hub:start({ dir = '/w' }):wait()
+    local second = hub:start({ dir = '/w' }):wait()
+    local profile = agent.Agent('local-worker', {
+      server = 'native',
+      model = 'llama-cpp/base',
+      meta = { base_url = 'http://localhost:7788/v1' },
+      env = { OLLAMA_BASE_URL = 'http://localhost:9911/v1' },
+    })
+    first.agent, second.agent = profile, profile
+    first:configure({ { id = 'model', current = 'ollama/foo', choices = { { value = 'ollama/foo' } } } })
+    second:configure({ { id = 'model', current = 'base', choices = { { value = 'base' } } } })
+    first:transition('running')
+    eq(true, hub:admit(second))
+    eq('http://localhost:7788/v1', second.endpoint_pool)
+    second:configure({ { id = 'model', current = 'ollama/bar', choices = { { value = 'ollama/bar' } } } })
+    eq(false, hub:admit(second))
+    eq('http://localhost:9911/v1', second.endpoint_pool)
+    first:transition('idle')
+    hub:shutdown()
+  end)
+
   it('shares capacity by native endpoint with an independent global limit', function()
     local hub = SessionHub(store())
     local native = agent.get('native')

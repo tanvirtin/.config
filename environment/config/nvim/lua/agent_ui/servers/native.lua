@@ -6,11 +6,26 @@ local agent_tools = require('nvim_mcp.agent_tools')
 
 local native = { NAME = 'native' }
 
+function native.build_model_options(agent, requested)
+  local meta = agent.meta or {}
+  local provider, model = providers.split(agent.model)
+  local base = meta.provider or provider
+  local selected, name = providers.split(requested)
+  local target = selected or base
+  return {
+    provider = target,
+    model = name or (not selected and model or nil),
+    env = agent.environment and agent:environment() or agent.env,
+    base_url = target == base and meta.base_url or nil,
+    extra_body = target == base and meta.extra_body or nil,
+    connect_timeout = meta.connect_timeout,
+  }
+end
+
 function native.spawn(agent, dir, options)
   options = options or {}
 
   local meta = agent.meta or {}
-  local env = agent.environment and agent:environment() or agent.env
   local provider, model = providers.split(agent.model)
   local transport = {}
   local worker = Acp({
@@ -30,20 +45,15 @@ function native.spawn(agent, dir, options)
     model_id = model,
     models = meta.models,
     normalize_model_id = function(requested, current)
+      local base = meta.provider or provider
       local selected, bare = providers.split(requested)
+      if selected and selected ~= base then return requested, true end
       if selected and (not bare or bare == 'auto') then return current or 'auto' end
+      if selected and bare and providers.split(bare) then return requested end
       return bare or requested
     end,
     model = options.model or function(model_id)
-      local selected, name = providers.split(model_id)
-      return providers.build_model({
-        provider = selected or meta.provider or provider,
-        model = name or model,
-        env = env,
-        base_url = meta.base_url,
-        extra_body = meta.extra_body,
-        connect_timeout = meta.connect_timeout,
-      })
+      return providers.build_model(native.build_model_options(agent, model_id))
     end,
     send = function(message)
       Timer.schedule(function()

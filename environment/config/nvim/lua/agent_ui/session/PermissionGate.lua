@@ -30,6 +30,7 @@ function PermissionGate:_answer(pending)
   local allowed = permission.allows(decision)
 
   self.pending[pending] = nil
+  if pending.grant and allowed then self.state:grant(pending.grant) end
   session:notify({ kind = events.NOTICE.waiting })
   self.state:record({
     tool = pending.tool,
@@ -79,6 +80,9 @@ function PermissionGate:request(request)
     choices = request.choices,
     session = session,
     grants = self.state,
+    defer_grant = function(key)
+      if self.pending[pending] then pending.grant = key end
+    end,
   })
 
   if not ok then
@@ -126,6 +130,7 @@ end
 function PermissionGate:cancel_all()
   for pending in pairs(self.pending) do
     self.pending[pending] = nil
+    pending.dismissed = true
     if pending.dismiss then pcall(pending.dismiss) end
     self.state:record({ tool = pending.tool, kind = DECISION.cancelled, title = pending.title })
     self.session:emit(events.permission(pending.tool, false, { id = pending.id, cancelled = true }))

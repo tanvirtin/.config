@@ -20,7 +20,10 @@ function Transport:constructor(options)
 end
 
 function Transport:_quote_config_value(value)
-  return '"' .. tostring(value):gsub('\\', '\\\\'):gsub('"', '\\"') .. '"'
+  local text = tostring(value)
+  if text:find('[\r\n%z]') then error('curl config value cannot contain control characters', 0) end
+
+  return '"' .. text:gsub('\\', '\\\\'):gsub('"', '\\"') .. '"'
 end
 
 function Transport:_read_header_lines(path)
@@ -151,6 +154,7 @@ function Transport:_run_curl(config_path, consume, stderr, cleanup)
     local on_close, consumer_error, scheduled, exited, finished, job
     local function drain()
       scheduled = false
+      if finished then return end
       if exited then code = exited.code end
 
       if on_close then

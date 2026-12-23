@@ -6,6 +6,7 @@ local env = lazy('core.system.env')
 local agent = lazy('agent_ui.agent')
 local async = lazy('agent_ui.async')
 local object = lazy('core.utils.object')
+local servers = lazy('agent_ui.servers')
 local providers = lazy('agent.providers')
 local mail = require('agent_ui.types.mail')
 local agent_tools = lazy('nvim_mcp.agent_tools')
@@ -18,6 +19,7 @@ local session_store = require('agent_ui.session.store')
 local PermissionState = lazy('agent_ui.session.PermissionState')
 
 local SessionHub = Object:extend()
+local MAX_FAILURES = 256
 
 SessionHub.DEFAULTS = {
   agent = nil,
@@ -41,14 +43,13 @@ end
 
 function SessionHub.resolve_endpoint(a, model)
   if a.server ~= 'native' then return end
-  local meta = a.meta or {}
-  local selected = model and providers.split(model)
-  return providers.resolve_endpoint({
-    provider = selected or meta.provider,
-    model = a.model,
-    env = a:environment(),
-    base_url = meta.base_url,
-  })
+  local native = servers.get(a.server)
+  return providers.resolve_endpoint(native.build_model_options(a, model))
+end
+
+function SessionHub._resolve_pool(a, model)
+  local endpoint = SessionHub.resolve_endpoint(a, model)
+  return endpoint and endpoint.local_server and endpoint.base_url:gsub('/+$', '') or nil
 end
 
 function SessionHub:constructor(store)
@@ -57,6 +58,7 @@ function SessionHub:constructor(store)
     store = store or session_store,
     workspaces = {},
     _starting = {},
+    _failed = {},
     _loads = {},
     _fleets = {},
     _next_key = 0,
@@ -65,6 +67,10 @@ function SessionHub:constructor(store)
   instance.admission = Admission({
     store = instance.store,
     pool_of = function(session)
+      if session.agent and session.agent.server == 'native' then
+        local choice = session:choice('model')
+        if choice then session.endpoint_pool = SessionHub._resolve_pool(session.agent, choice.value) end
+      end
       return session.endpoint_pool
     end,
     pool_limit = function(_, session)
@@ -119,11 +125,11 @@ function SessionHub:workspace(dir)
         return self.config.spawn and self.config.spawn(a, d) or nil
       end,
       servers = function(a, key)
-        local servers = a:mcp_servers()
+        local configured = a:mcp_servers()
 
-        if a.editor_mcp then table.insert(servers, 1, self:editor_server(key)) end
+        if a.editor_mcp then table.insert(configured, 1, self:editor_server(key)) end
 
-        return servers
+        return configured
       end,
     })
   end
@@ -169,9 +175,8 @@ function SessionHub:_resolve_allow_exec(parent, requested)
 end
 
 function SessionHub:_session_opts(a, extra)
-  local endpoint = SessionHub.resolve_endpoint(a, extra.model)
   return object.extend({
-    endpoint_pool = endpoint and endpoint.local_server and endpoint.base_url:gsub('/+$', '') or nil,
+    endpoint_pool = SessionHub._resolve_pool(a, extra.model),
     approve = self:_approve_for(a, extra),
     elicit = self.config.elicit,
     admit = self._admit,
@@ -206,6 +211,7 @@ end
 
 function SessionHub:_open(key, opts)
   local parent = opts.parent and self.store.get(opts.parent)
+  if opts.parent and not parent then return nil, 'Parent session is closed' end
   local restricted = opts.read_only == true or (parent and parent.read_only == true)
   local allowed = agent_tools.select_tools(parent and parent.allowed_tools, opts.tools)
   local native_options = restricted or allowed or opts.output_schema or opts.thinking ~= nil
@@ -234,7 +240,8 @@ function SessionHub:_open(key, opts)
     end
   end
 
-  local session, start_err = self:workspace(dir):new_session(
+  local workspace = self:workspace(dir)
+  local session, start_err = workspace:new_session(
     a,
     self:_session_opts(a, {
       key = key,
@@ -257,6 +264,11 @@ function SessionHub:_open(key, opts)
   )
 
   if start_err then return nil, start_err end
+  if not self._starting[key] or (parent and self.store.get(parent.key) ~= parent) then
+    session:close()
+    workspace:forget(key)
+    return nil, 'Session closed during startup'
+  end
 
   return self.store.add(session)
 end
@@ -269,9 +281,17 @@ function SessionHub:start(opts)
   self._starting[key] = true
 
   local task = async.run(function()
-    local session, err = self:_open(key, opts)
-
-    self._starting[key] = err and tostring(err) or nil
+    local ok, session, err = pcall(self._open, self, key, opts)
+    if not ok then
+      err, session = tostring(session), nil
+      local workspace = self.workspaces[opts.dir or self:dir()]
+      if workspace then workspace:forget(key) end
+    end
+    if self._starting[key] and err then
+      if #self._failed >= MAX_FAILURES then table.remove(self._failed, 1) end
+      self._failed[#self._failed + 1] = { key = key, error = tostring(err), item = opts.label }
+    end
+    self._starting[key] = nil
 
     return session, err
   end)
@@ -281,8 +301,16 @@ function SessionHub:start(opts)
   return task
 end
 
-function SessionHub:starting(key)
-  return self._starting[key]
+function SessionHub:starting(key, consume)
+  if self._starting[key] then return true end
+  if self.store.get(key) then return nil end
+  for i, failure in ipairs(self._failed) do
+    if failure.key == key then
+      if consume then table.remove(self._failed, i) end
+      return failure.error, failure.item
+    end
+  end
+  return nil
 end
 
 function SessionHub:_load(workspace, a, opts)
@@ -449,8 +477,11 @@ end
 
 function SessionHub:close(key)
   local session = self.store.get(key)
-
-  if not session then return end
+  if not session then
+    self._starting[key] = nil
+    self:starting(key, true)
+    return
+  end
 
   for _, descendant in ipairs(self:_find_descendants(key)) do
     self:_close_session(descendant)
@@ -465,6 +496,7 @@ function SessionHub:shutdown()
   end
 
   self.store.clear()
+  self._failed = {}
   self.workspaces, self._starting, self._fleets, self._loads = {}, {}, {}, {}
 
   return self

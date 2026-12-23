@@ -83,22 +83,28 @@ agent.BUILTIN = {
 local Agent = Object:extend()
 
 function Agent:constructor(name, spec)
+  local server = spec.server == 'tin' and 'native' or spec.server
+  local per_session, editor_mcp = spec.per_session, spec.editor_mcp
+  if server == 'native' then
+    if per_session == nil then per_session = true end
+    if editor_mcp == nil then editor_mcp = false end
+  end
   return {
     name = name,
     description = spec.description or '',
     command = spec.command,
     args = spec.args or {},
     env = spec.env or {},
-    server = spec.server == 'tin' and 'native' or spec.server,
+    server = server,
     model = spec.model,
     login = spec.login,
     fork_at_message = spec.fork_at_message,
     background_agents = spec.background_agents == true,
-    per_session = spec.per_session,
+    per_session = per_session,
     system = spec.system,
     meta = spec.meta or {},
     mcp = spec.mcp or {},
-    editor_mcp = spec.editor_mcp ~= false,
+    editor_mcp = editor_mcp ~= false,
     policy = spec.policy or {},
     transcripts = spec.transcripts,
     permission_rules = spec.permission_rules,
@@ -164,6 +170,15 @@ end
 agent.Agent = Agent
 
 local loaded
+
+function agent.format_endpoint(url)
+  local scheme, authority = url:match('^(%a+)://([^/?#]+)')
+  scheme = scheme and scheme:lower()
+  if scheme ~= 'http' and scheme ~= 'https' then return '[redacted]' end
+  local host = authority:gsub('^.*@', '')
+  if not host:match('^[%w%.%-_]+:?%d*$') and not host:match('^%[[%x:.]+%]:?%d*$') then return '[redacted]' end
+  return scheme .. '://' .. host
+end
 
 function agent._read_exported(path)
   local file = io.open(path, 'r')

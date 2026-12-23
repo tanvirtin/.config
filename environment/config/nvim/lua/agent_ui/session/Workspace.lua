@@ -80,7 +80,9 @@ function Workspace:connection(agent, key)
   local connection
 
   if not err then
-    connection, err = server.connect(agent, self.dir, { spawn = self._opts.spawn, caller = key })
+    local ok
+    ok, connection, err = pcall(server.connect, agent, self.dir, { spawn = self._opts.spawn, caller = key })
+    if not ok then err = tostring(connection) end
   end
   if err then
     if self._connections[slot] == future then

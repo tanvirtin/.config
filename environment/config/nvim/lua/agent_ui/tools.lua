@@ -36,7 +36,10 @@ local function fail(message)
 end
 
 local function caller_of(ctx)
-  return ctx.caller and hub.session(ctx.caller)
+  if not ctx.caller then return end
+  local caller = hub.session(ctx.caller)
+  if not caller then fail('Caller session is closed') end
+  return caller
 end
 
 local function scope(ctx)
@@ -134,7 +137,7 @@ function session_tools.get_agents(args)
       models = meta.models,
       context_window = meta.context_window,
       is_local = endpoint ~= nil and endpoint.local_server == true,
-      endpoint = endpoint and (endpoint.base_url:match('^https?://[^/?#]+') or ''):gsub('//.*@', '//'),
+      endpoint = endpoint and agent.format_endpoint(endpoint.base_url),
       capabilities = { read_only = native, tools = native, thinking = native, output_schema = native },
     }
     if args.probe and entry.is_local then
@@ -318,10 +321,12 @@ local function mark_read(session, caller)
 end
 
 local function settled(key, ctx, waiting, batch)
-  local starting = hub.starting(key)
+  local starting, item = hub.starting(key)
 
   if starting == true or prompting[key] then return nil end
-  if batch and type(starting) == 'string' then return { session = key, state = 'failed', error = starting } end
+  if (batch or item ~= nil) and type(starting) == 'string' then
+    return { session = key, item = item, state = 'failed', error = starting }
+  end
 
   local session = target(key, ctx)
   local member = FleetMember.of(session)
@@ -408,6 +413,8 @@ local function session_wait(args, ctx)
       mark_read(done.session_object, ctx.caller)
       if args.close then closing[#closing + 1] = done.session_object end
       done.session_object = nil
+    elseif args.close then
+      hub.starting(done.session, true)
     end
   end
   if #closing > 0 then session_tools.close_settled(closing) end

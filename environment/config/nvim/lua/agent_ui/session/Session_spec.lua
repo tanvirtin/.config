@@ -461,6 +461,33 @@ describe('agent_ui.session.Session:', function()
     end)
   end)
 
+  it('does not grant a sibling shell access from a late answer to a cancelled request', function()
+    local permissions = require('agent_ui.permissions')
+    local answer = async.Future.new()
+    local approve = permissions.new({
+      allow_exec = false,
+      ask = function()
+        return answer
+      end,
+    })
+    local session = session_with({}, approve)
+    local gate = session.permissions
+    local req = { tool = 'shell', choices = { { kind = 'allow_once' }, { kind = 'reject_once' } } }
+    local reply = gate:request(req)
+    gate:cancel_all()
+    answer:set_result('allow_always')
+    async.drain()
+    eq('cancelled', reply.result.kind)
+    eq({}, gate:grants())
+    local sibling = permissions.new({ allow_exec = false })
+    eq('reject_once', sibling({ tool = 'shell', grants = gate.state }).kind)
+    local accepted = gate:request(req)
+    async.drain()
+    eq('allow_once', accepted.result.kind)
+    eq('allow_once', sibling({ tool = 'shell', grants = gate.state }).kind)
+    session:shutdown()
+  end)
+
   describe('resuming a pooled turn after permission', function()
     local admission, first, second, transport, answer, task
 

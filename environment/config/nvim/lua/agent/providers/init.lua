@@ -329,7 +329,9 @@ function providers.fetch_models(options)
   if options.connect_timeout ~= nil then request.connect_timeout = options.connect_timeout end
   if options.max_time ~= nil then request.max_time = options.max_time end
 
-  local result = (options.transport or Transport()):stream(request)
+  local transport = options.transport or Transport()
+  local stream_ok, result = pcall(transport.stream, transport, request)
+  if not stream_ok then return nil, 'model discovery failed: ' .. tostring(result) end
   if (result.code and result.code ~= 0) or not result.status then return nil, 'model discovery connection failed' end
   if result.status >= 400 then return nil, 'model discovery failed (HTTP ' .. result.status .. ')' end
 

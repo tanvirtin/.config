@@ -197,7 +197,12 @@ function permissions.new(opts)
       if destructive then return allow_once end
       if permissions.offers(request, DECISION.allow_always) then return decision end
 
-      grants:grant(permissions.grant_key(request.tool))
+      local key = permissions.grant_key(request.tool)
+      if request.defer_grant then
+        request.defer_grant(key)
+      else
+        grants:grant(key)
+      end
 
       return allow_once
     end

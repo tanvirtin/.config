@@ -291,5 +291,16 @@ describe('providers:', function()
     eq(true, yielded)
     eq(nil, async_err)
     eq('llama-cpp/qwen4-async', async_model.model_route)
+
+    local thrown = providers.check_endpoint({
+      provider = 'llama-cpp',
+      transport = {
+        stream = function()
+          error('curl config value cannot contain control characters', 0)
+        end,
+      },
+    })
+    eq(false, thrown.reachable)
+    assert.is_truthy(thrown.error:find('control characters', 1, true))
   end)
 end)

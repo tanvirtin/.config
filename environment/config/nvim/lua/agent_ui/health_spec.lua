@@ -33,6 +33,13 @@ describe('agent_ui.health:', function()
     agent.load(agent.PATH)
   end)
 
+  it('keeps only the HTTP origin and fails closed on unusual URLs', function()
+    eq('https://localhost:8080', agent.format_endpoint('HTTPS://me:secret@localhost:8080/v1?token=private'))
+    eq('http://[::1]:8080', agent.format_endpoint('http://[::1]:8080/v1'))
+    eq('[redacted]', agent.format_endpoint('custom://secret@host?token=private'))
+    eq('[redacted]', agent.format_endpoint('http:///broken?token=private'))
+  end)
+
   it('reports reachable local native models and omits URL credentials', function()
     local path = vim.fn.tempname()
     local file = assert(io.open(path, 'w'))

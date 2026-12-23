@@ -182,13 +182,17 @@ end
 
 function ResponseAssembler:_append_tool_call(delta)
   local entry = self.call_slots[delta.index]
-  local reused_slot = entry
-    and entry.block
-    and type(delta.tool_call_id) == 'string'
-    and delta.tool_call_id ~= ''
-    and delta.tool_call_id ~= entry.tool_call_id
+  local has_id = type(delta.tool_call_id) == 'string' and delta.tool_call_id ~= ''
+  local same_id = has_id and entry and delta.tool_call_id == entry.tool_call_id
+  local has_new_id = has_id and entry and entry.tool_call_id ~= nil and delta.tool_call_id ~= entry.tool_call_id
+  local has_new_name = not same_id
+    and type(delta.tool_name) == 'string'
+    and delta.tool_name ~= ''
+    and entry
+    and entry.tool_name ~= nil
+    and (entry.block ~= nil or entry.raw_arguments ~= '' or delta.tool_name ~= entry.tool_name)
 
-  if not entry or reused_slot then
+  if not entry or has_new_id or has_new_name then
     entry = { raw_arguments = '' }
     self.call_slots[delta.index] = entry
     self.calls[#self.calls + 1] = entry

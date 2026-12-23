@@ -47,7 +47,8 @@ function Acp:constructor(options)
     models = options.models or {},
     model_id = options.model_id,
     normalize_model_id = options.normalize_model_id,
-    context_window = options.context_window,
+    context_window = type(options.context_window) == 'number' and options.context_window > 0 and options.context_window
+      or nil,
     sessions = {},
     permissions = {},
     pending_tasks = {},
@@ -291,8 +292,11 @@ function Acp:_set_model(id, params)
     if not session or session.turn then return self.send(jsonrpc.error(id, -32602, 'Expected an idle session')) end
     local name = params.modelId
     if type(name) ~= 'string' or name == '' then return self.send(jsonrpc.error(id, -32602, 'Invalid model')) end
-    if self.normalize_model_id then name = self.normalize_model_id(name, session.model_id) end
-    local models = session.models or self.models
+    local cross_provider = false
+    if self.normalize_model_id then
+      name, cross_provider = self.normalize_model_id(name, session.model_id)
+    end
+    local models = cross_provider and {} or (session.models or self.models)
     if name == 'auto' then name = session.model_id or models[1] end
     if
       type(name) ~= 'string'
@@ -301,12 +305,28 @@ function Acp:_set_model(id, params)
     then
       return self.send(jsonrpc.error(id, -32602, 'Invalid model'))
     end
-    local model, err = self.model(name)
+    local model, err, discovered = self.model(name)
     if self.closed then return end
     if self.sessions[params.sessionId] ~= session or session.turn then
       return self.send(jsonrpc.error(id, -32602, 'Expected an idle session'))
     end
     if not model then return self.send(jsonrpc.error(id, -32000, err)) end
+    if cross_provider then
+      local provider_prefix = type(model.get_provider_name) == 'function' and model:get_provider_name() or nil
+      if list.is_list(discovered) and #discovered > 0 then
+        local prefix = provider_prefix and (provider_prefix .. '/') or nil
+        session.models = object.map(function(item)
+          if prefix and item:sub(1, #prefix) ~= prefix then return prefix .. item end
+          return item
+        end, discovered)
+        if type(model.get_model_route) == 'function' then
+          local route = model:get_model_route()
+          if type(route) == 'string' and route ~= '' then name = route end
+        end
+      else
+        session.models = nil
+      end
+    end
     session.model, session.model_id = model, name
     self.send(jsonrpc.result(id, { configOptions = self:_build_config(session) }))
   end)
@@ -347,6 +367,18 @@ function Acp:_parse_session_meta(meta)
   }
 end
 
+function Acp:_normalize_discovered_id(item, prefix)
+  if not prefix or item:sub(1, #prefix) == prefix then return item end
+
+  local collides = false
+  if self.normalize_model_id then
+    _, collides = self.normalize_model_id(item)
+  end
+  if collides then return prefix .. item end
+
+  return item
+end
+
 function Acp:_open(id, params)
   local cwd = params.cwd
   local mcp = params.mcpServers or {}
@@ -369,19 +401,24 @@ function Acp:_open(id, params)
   if self.closed then return end
   if not model then return self.send(jsonrpc.error(id, -32000, err)) end
   local resolved_id = name
-  if
-    (not resolved_id or resolved_id == 'auto')
-    and list.is_list(discovered)
-    and #discovered > 0
-    and type(model.get_model_name) == 'function'
-  then
-    resolved_id = model:get_model_name()
+  local session_models
+  if list.is_list(discovered) and #discovered > 0 then
+    local provider_prefix = type(model.get_provider_name) == 'function' and model:get_provider_name() or nil
+    local prefix = provider_prefix and (provider_prefix .. '/') or nil
+    if #self.models == 0 then
+      session_models = object.map(function(item)
+        return self:_normalize_discovered_id(item, prefix)
+      end, discovered)
+    end
+    if (not resolved_id or resolved_id == 'auto') and type(model.get_model_name) == 'function' then
+      resolved_id = self:_normalize_discovered_id(model:get_model_name(), prefix)
+    end
   end
 
   return {
     model = model,
     model_id = resolved_id,
-    models = (#self.models == 0 and list.is_list(discovered) and #discovered > 0) and discovered or nil,
+    models = session_models,
     system_prompt = system,
     read_only = parsed_meta.read_only,
     thinking = parsed_meta.thinking,
@@ -691,18 +728,25 @@ function Acp:_build_model(session, system_prompt)
       return model:begin()
     end,
     request = function(_, history, ...)
-      if self.context_window then history = self:_build_compacted_history(history, prompt) end
-      local head = history[1]
+      local view = self.context_window and self:_build_compacted_history(history, prompt) or history
+      local head = view[1]
       if prompt and head and head.kind == 'request' then
         local block = head.blocks[1]
         if not block or block.block_kind ~= 'system-prompt' or block.content ~= prompt then
+          if view == history then
+            local copied = {}
+            for i = 1, #history do
+              copied[i] = history[i]
+            end
+            view = copied
+          end
           local request = object.deep_copy(head)
           if block and block.block_kind == 'system-prompt' then table.remove(request.blocks, 1) end
           table.insert(request.blocks, 1, SystemPromptBlock({ content = prompt }))
-          history[1] = request
+          view[1] = request
         end
       end
-      return model:request(history, ...)
+      return model:request(view, ...)
     end,
   }, { __index = model })
 end
@@ -932,13 +976,31 @@ function Acp:_load(id, params)
       session = self:_open(id, params)
       if not session or self.closed then return end
 
-      local meta, history, saved_pause = store.load_session(session_id, params.cwd)
-      if not meta then return self.send(jsonrpc.error(id, -32602, history)) end
+      local existing = self.sessions[session_id]
+      if existing then
+        session = existing
+        if params.systemPrompt ~= nil then
+          local system, err = self:_resolve_prompt(params.systemPrompt)
+          if err then return self.send(jsonrpc.error(id, -32602, err)) end
+          session.system_prompt = system
+        end
+        if session.stored and not session.turn then
+          local history, problem, saved_pause = store.read_history(session_id)
+          if not history then return self.send(jsonrpc.error(id, -32602, problem)) end
 
-      session.history, session.stored, session.title = history, true, meta.title
-      session.persisted_history_length = #history
-      self.sessions[session_id] = session
-      paused = saved_pause
+          session.history = history
+          session.persisted_history_length = #history
+          paused = saved_pause
+        end
+      else
+        local meta, history, saved_pause = store.load_session(session_id, params.cwd)
+        if not meta then return self.send(jsonrpc.error(id, -32602, history)) end
+
+        session.history, session.stored, session.title = history, true, meta.title
+        session.persisted_history_length = #history
+        self.sessions[session_id] = session
+        paused = saved_pause
+      end
     elseif session.stored and not session.turn then
       local history, problem, saved_pause = store.read_history(session_id)
       if not history then return self.send(jsonrpc.error(id, -32602, problem)) end

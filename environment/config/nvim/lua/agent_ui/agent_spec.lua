@@ -17,6 +17,17 @@ describe('agent_ui.agent:', function()
     agent.load(agent.PATH)
   end)
 
+  it('isolates native callers and omits external MCP by default for named profiles', function()
+    local path =
+      write_json({ agents = { local2 = { server = 'native', model = 'llama-cpp/test' }, legacy = { server = 'tin' } } })
+    local loaded = agent.load(path)
+    os.remove(path)
+    for _, spec in ipairs({ loaded.local2, loaded.legacy }) do
+      eq(true, spec.per_session)
+      eq(false, spec.editor_mcp)
+    end
+  end)
+
   it('has a built-in claude agent', function()
     local loaded = agent.load('/nonexistent/agents.json')
 

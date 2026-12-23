@@ -9,10 +9,6 @@ local SessionHub = lazy('agent_ui.session.SessionHub')
 
 local health = {}
 
-function health._format_endpoint(url)
-  return (url:match('^https?://[^/?#]+') or url):gsub('//.*@', '//')
-end
-
 function health._check_endpoint(endpoint, spec)
   local task = async.task(function()
     return providers.check_endpoint({
@@ -36,7 +32,7 @@ function health._check_native(name, spec, sink, probe)
   local endpoint, err = SessionHub.resolve_endpoint(spec)
   if not endpoint then return sink.warn(string.format('%s: %s', name, tostring(err or 'endpoint not configured'))) end
 
-  local url = health._format_endpoint(endpoint.base_url)
+  local url = agent.format_endpoint(endpoint.base_url)
   if not endpoint.local_server then
     return sink.mark_ok(string.format('%s: configured for %s (%s)', name, endpoint.display_name, url))
   end

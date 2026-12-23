@@ -823,4 +823,127 @@ describe('agent.acp.Server sessions:', function()
     end)
     assert.is_nil(reply_for(sent, 11))
   end)
+
+  it('does not mutate caller history in _build_model and prevents concurrent session/load overwrites', function()
+    local ModelRequest = require('agent.messages.ModelRequest')
+    local PromptBlock = require('agent.messages.PromptBlock')
+    local SystemPromptBlock = require('agent.messages.SystemPromptBlock')
+
+    local fake = FakeModel({
+      name = 'fake',
+      turns = { { blocks = { { text = 'ok' } } } },
+      script = { requests = 0 },
+      leader = true,
+      env = env.freeze(),
+    })
+    local acp = Acp({
+      send = function() end,
+      model = function()
+        return fake
+      end,
+      context_window = 0,
+    })
+    assert.is_nil(acp.context_window)
+
+    local wrapped = acp:_build_model({ model = fake, system_prompt = 'UPDATED PROMPT' })
+    wrapped:begin()
+    local original_request = ModelRequest({
+      blocks = { SystemPromptBlock({ content = 'ORIGINAL PROMPT' }), PromptBlock({ content = 'hi' }) },
+    })
+    local history = { original_request }
+    wrapped:request(history)
+    eq(original_request, history[1])
+    eq('ORIGINAL PROMPT', history[1].blocks[1].content)
+
+    local seed_server, _, seed_call = start_server()
+    local sid = seed_call('session/new', { cwd = cwd }).result.sessionId
+    seed_call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'seed' } } })
+    seed_server:close()
+
+    local resumes = {}
+    local server, sent = start_server(function()
+      suspend.wait(function(done)
+        resumes[#resumes + 1] = done
+      end)
+      return build_fake_model()
+    end)
+    server:receive({ jsonrpc = '2.0', id = 20, method = 'session/load', params = { sessionId = sid, cwd = cwd } })
+    server:receive({ jsonrpc = '2.0', id = 21, method = 'session/load', params = { sessionId = sid, cwd = cwd } })
+    eq(2, #resumes)
+
+    resumes[1]()
+    assert.is_true(vim.wait(1000, function()
+      for _, msg in ipairs(sent) do
+        if msg.id == 20 then return true end
+      end
+    end, 5))
+    local first_session = server.sessions[sid]
+    assert.is_table(first_session)
+
+    resumes[2]()
+    assert.is_true(vim.wait(1000, function()
+      for _, msg in ipairs(sent) do
+        if msg.id == 21 then return true end
+      end
+    end, 5))
+    assert.is_true(server.sessions[sid] == first_session)
+    server:close()
+  end)
+
+  it('keeps cross-provider model switches qualified in configOptions', function()
+    local seen_name
+    local sent = {}
+    local acp = Acp({
+      send = function(message)
+        sent[#sent + 1] = message
+      end,
+      normalize_model_id = function(requested)
+        if requested:match('^ollama/') then return requested, true end
+        return requested, false
+      end,
+      model = function(name)
+        seen_name = name
+        local fake = FakeModel({
+          name = name or 'qwen4-local',
+          turns = { { blocks = { { text = 'ok' } } } },
+          script = { requests = 0 },
+          leader = true,
+          env = env.freeze(),
+        })
+        if name == 'ollama/auto' then
+          fake.model_route = 'ollama/llama3'
+          fake.get_provider_name = function()
+            return 'ollama'
+          end
+          return fake, nil, { 'llama3', 'org/mistral' }
+        end
+        return fake, nil, name == nil and { 'qwen4-local' } or nil
+      end,
+    })
+    acp:receive({ jsonrpc = '2.0', id = 0, method = 'initialize', params = { protocolVersion = 1 } })
+    acp:receive({ jsonrpc = '2.0', id = 1, method = 'session/new', params = { cwd = cwd } })
+    local sid = sent[#sent].result.sessionId
+
+    acp:receive({
+      jsonrpc = '2.0',
+      id = 2,
+      method = 'session/set_model',
+      params = { sessionId = sid, modelId = 'ollama/foo' },
+    })
+    eq('ollama/foo', seen_name)
+    eq('ollama/foo', sent[#sent].result.configOptions[1].currentValue)
+
+    acp:receive({
+      jsonrpc = '2.0',
+      id = 3,
+      method = 'session/set_model',
+      params = { sessionId = sid, modelId = 'ollama/auto' },
+    })
+    eq('ollama/llama3', sent[#sent].result.configOptions[1].currentValue)
+    eq({
+      { value = 'ollama/llama3', name = 'ollama/llama3' },
+      { value = 'ollama/org/mistral', name = 'ollama/org/mistral' },
+    }, sent[#sent].result.configOptions[1].options)
+    acp:close()
+  end)
 end)

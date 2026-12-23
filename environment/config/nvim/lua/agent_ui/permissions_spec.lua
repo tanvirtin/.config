@@ -394,6 +394,24 @@ describe('agent_ui.permissions:', function()
       eq('reject_once', permissions.new()(request('mcp__nvim__lua')).kind)
     end)
 
+    it('leaves a session-owned grant pending until the gate commits it', function()
+      local key
+      local approve = permissions.new({
+        ask = function()
+          return 'allow_always'
+        end,
+      })
+      local req = request('shell')
+      req.defer_grant = function(name)
+        key = name
+      end
+      eq('allow_once', approve(req).kind)
+      eq('shell', key)
+      key = nil
+      eq('allow_once', approve(req).kind)
+      eq('shell', key)
+    end)
+
     it('resolves an asynchronous answer', function()
       local answer = async.Future.new()
       local approve = permissions.new({

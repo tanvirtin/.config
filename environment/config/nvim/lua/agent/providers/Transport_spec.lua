@@ -241,4 +241,44 @@ describe('providers.Transport:', function()
     eq(0, vim.fn.filereadable(header_path))
     eq(0, vim.fn.filereadable(config_path))
   end)
+
+  it('rejects control characters in curl config values and settles once when consumer throws before exit', function()
+    assert.has_error(function()
+      transport:build_config({
+        url = 'http://127.0.0.1:8080/v1/models',
+        headers = { Authorization = 'Bearer secret\noutput = "/tmp/pwned"' },
+      }, '/tmp/body', '/tmp/headers')
+    end, 'curl config value cannot contain control characters')
+
+    assert.has_error(function()
+      transport:build_config({ url = 'http://127.0.0.1:8080/v1/models\r\n' }, '/tmp/body', '/tmp/headers')
+    end, 'curl config value cannot contain control characters')
+
+    local stdout_cb, exit_cb
+    local late_transport = Transport({
+      process = {
+        system = function(_, opts, on_exit)
+          stdout_cb = opts.stdout
+          exit_cb = on_exit
+          return { kill = function() end }
+        end,
+      },
+    })
+    local task = async.task(function()
+      return late_transport:stream({ url = 'http://127.0.0.1:8080/v1/models' }, function()
+        error('consumer boom', 0)
+      end)
+    end)
+    assert.is_true(vim.wait(500, function()
+      return stdout_cb ~= nil
+    end, 5))
+    stdout_cb(nil, 'data: {}\n')
+    local ok, err = task:pwait(1000)
+    eq(false, ok)
+    eq('consumer boom', err)
+    exit_cb({ code = 143 })
+    vim.wait(20, function()
+      return false
+    end)
+  end)
 end)
