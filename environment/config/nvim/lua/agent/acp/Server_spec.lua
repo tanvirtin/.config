@@ -747,4 +747,31 @@ describe('agent.acp.Server sessions:', function()
     )
     eq({ read_only = true, tools = { 'buffer_read', 'search' } }, received_opts)
   end)
+
+  it('exposes discovered local models in configOptions and allows switching between them', function()
+    local chosen
+    local _, _, call = start_server(function(name)
+      chosen = name or 'qwen4-a'
+      return FakeModel({
+        name = chosen,
+        turns = { { blocks = { { text = 'ok' } } } },
+        script = { requests = 0 },
+        leader = true,
+        env = env.freeze(),
+      }),
+        nil,
+        { 'qwen4-a', 'qwen4-b' }
+    end)
+
+    local opened = call('session/new', { cwd = cwd }).result
+    eq('qwen4-a', opened.configOptions[1].currentValue)
+    eq(
+      { { value = 'qwen4-a', name = 'qwen4-a' }, { value = 'qwen4-b', name = 'qwen4-b' } },
+      opened.configOptions[1].options
+    )
+
+    local switched = call('session/set_model', { sessionId = opened.sessionId, modelId = 'qwen4-b' }).result
+    eq('qwen4-b', switched.configOptions[1].currentValue)
+    eq('qwen4-b', chosen)
+  end)
 end)

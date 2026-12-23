@@ -210,4 +210,35 @@ describe('providers.Transport:', function()
     eq(false, ok)
     eq(1, consumer_killed)
   end)
+
+  it('preserves dump-header file until status and headers are read on normal completion, then deletes it', function()
+    local header_path, config_path
+    local header_transport = Transport({
+      process = {
+        system = function(cmd, opts, on_exit)
+          config_path = cmd[3]
+          local fd = assert(io.open(config_path, 'rb'))
+          local cfg = fd:read('*a')
+          fd:close()
+          header_path = assert(cfg:match('dump%-header = "([^"]+)"'))
+          local hfd = assert(io.open(header_path, 'wb'))
+          hfd:write('HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n')
+          hfd:close()
+          return process.system({ 'sh', '-c', [[printf '{"ok":true}']] }, opts, on_exit)
+        end,
+      },
+    })
+
+    local task = async.task(function()
+      return header_transport:stream({ url = 'http://127.0.0.1:8080/v1/models' })
+    end)
+    local ok, response = task:pwait(1000)
+
+    assert.is_true(ok, tostring(response))
+    eq(200, response.status)
+    eq('application/json', response.headers['content-type'])
+    eq('{"ok":true}', response.body)
+    eq(0, vim.fn.filereadable(header_path))
+    eq(0, vim.fn.filereadable(config_path))
+  end)
 end)

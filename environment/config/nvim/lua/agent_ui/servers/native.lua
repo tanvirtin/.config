@@ -29,6 +29,11 @@ function native.spawn(agent, dir, options)
     context_window = meta.context_window,
     model_id = model,
     models = meta.models,
+    normalize_model_id = function(requested, current)
+      local selected, bare = providers.split(requested)
+      if selected and (not bare or bare == 'auto') then return current or 'auto' end
+      return bare or requested
+    end,
     model = options.model or function(model_id)
       local selected, name = providers.split(model_id)
       return providers.build_model({

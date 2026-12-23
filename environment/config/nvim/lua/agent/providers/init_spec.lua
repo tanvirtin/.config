@@ -219,4 +219,40 @@ describe('providers:', function()
     eq('http://127.0.0.1:8888/v1', endpoint.base_url)
     eq(true, endpoint.local_server)
   end)
+
+  it('auto-selects the loaded local model from /v1/models when only the local provider or auto is given', function()
+    local model, err, discovered = providers.build_model({
+      model = 'llama-cpp',
+      transport = {
+        stream = function()
+          return { status = 200, code = 0, body = '{"data":[{"id":"qwen4-b"},{"id":"qwen4-a"}]}' }
+        end,
+      },
+    })
+
+    eq(nil, err)
+    eq('llama-cpp/qwen4-a', model.model_route)
+    eq({ 'qwen4-a', 'qwen4-b' }, discovered)
+
+    local auto_model = providers.build_model({
+      model = 'llama-cpp/auto',
+      transport = {
+        stream = function()
+          return { status = 200, code = 0, body = '{"data":[{"id":"qwen4-live"}]}' }
+        end,
+      },
+    })
+    eq('llama-cpp/qwen4-live', auto_model.model_route)
+
+    local missing, missing_err = providers.build_model({
+      provider = 'llama-cpp',
+      transport = {
+        stream = function()
+          return { code = 7, status = nil, body = '' }
+        end,
+      },
+    })
+    eq(nil, missing)
+    assert.is_truthy(missing_err:find('no loaded models', 1, true))
+  end)
 end)

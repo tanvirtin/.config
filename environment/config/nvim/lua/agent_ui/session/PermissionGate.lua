@@ -24,31 +24,48 @@ function PermissionGate:_label_of(choices, decision)
   end
 end
 
+function PermissionGate:_answer(pending)
+  local session = self.session
+  local decision = pending.decision
+  local allowed = permission.allows(decision)
+
+  self.pending[pending] = nil
+  session:notify({ kind = events.NOTICE.waiting })
+  self.state:record({
+    tool = pending.tool,
+    kind = decision.kind,
+    title = pending.title,
+    label = self:_label_of(pending.choices, decision),
+  })
+  session:notify({ kind = events.NOTICE.permissions })
+  session:record_permission(pending.tool, allowed)
+  session:emit(events.permission(pending.tool, allowed, { id = pending.id }))
+  pending.answer:set_result(decision)
+end
+
+function PermissionGate:resume()
+  local session = self.session
+  for pending in pairs(self.pending) do
+    if pending.decision then
+      if session.endpoint_pool and session.admit and not session.admit(session) then return end
+      self:_answer(pending)
+    end
+  end
+end
+
 function PermissionGate:request(request)
   local session = self.session
   local tool = request.tool
   local answer = async.Future.new()
-  local pending = { tool = tool, answer = answer, id = request.id, title = request.title }
+  local pending = { tool = tool, answer = answer, id = request.id, title = request.title, choices = request.choices }
 
   local function decide(value)
     if answer.done or pending.dismissed then return end
 
-    self.pending[pending] = nil
-    session:notify({ kind = events.NOTICE.waiting })
-
-    local decision = permission.decision(value)
-    local allowed = permission.allows(decision)
-
-    self.state:record({
-      tool = tool,
-      kind = decision.kind,
-      title = pending.title,
-      label = self:_label_of(request.choices, decision),
-    })
-    session:notify({ kind = events.NOTICE.permissions })
-    session:record_permission(tool, allowed)
-    session:emit(events.permission(tool, allowed, { id = pending.id }))
-    answer:set_result(decision)
+    pending.decision = permission.decision(value)
+    pending.dismiss = nil
+    self:resume()
+    if not answer.done then session:notify({ kind = events.NOTICE.waiting }) end
   end
 
   self.pending[pending] = true
@@ -83,7 +100,9 @@ function PermissionGate:waiting()
   local out = {}
 
   for pending in pairs(self.pending) do
-    out[#out + 1] = { kind = events.ASK.permission, tool = pending.tool, id = pending.id, title = pending.title }
+    if not pending.decision then
+      out[#out + 1] = { kind = events.ASK.permission, tool = pending.tool, id = pending.id, title = pending.title }
+    end
   end
 
   return out

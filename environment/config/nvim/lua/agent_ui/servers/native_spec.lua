@@ -173,4 +173,43 @@ describe('agent_ui.servers.native:', function()
     eq(false, seen_settings.enable_thinking)
     eq({ enable_thinking = false }, seen_settings.chat_template_kwargs)
   end)
+
+  it('supports zero-config llama-cpp/auto through Workspace new_session without set_model rejection', function()
+    local Workspace = require('agent_ui.session.Workspace')
+    local agent = require('agent_ui.agent')
+    local a = agent.Agent('qwen', {
+      server = 'native',
+      per_session = true,
+      editor_mcp = false,
+      model = 'llama-cpp/auto',
+    })
+    local dir = vim.fn.getcwd()
+    local ws = Workspace(dir, {
+      spawn = function(spec, cwd)
+        return native.spawn(spec, cwd, {
+          model = function(name)
+            return FakeModel({
+              name = (not name or name == 'auto') and 'Qwen3-1.7B-Q8_0.gguf' or name,
+              turns = { { blocks = { { text = 'ready' } } } },
+              script = { requests = 0 },
+              leader = true,
+              env = env.freeze(),
+            }),
+              nil,
+              { 'Qwen3-1.7B-Q8_0.gguf' }
+          end,
+        })
+      end,
+    })
+
+    local session, err = async
+      .run(function()
+        return ws:new_session(a, { key = 'h9' })
+      end)
+      :wait()
+
+    eq(nil, err)
+    eq('Qwen3-1.7B-Q8_0.gguf', session:choice('model').value)
+    ws:close()
+  end)
 end)

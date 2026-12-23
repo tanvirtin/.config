@@ -301,6 +301,7 @@ function Session:prompt(text, context, opts)
     self:steering():settle()
 
     if self:running() then self:transition(Session.STATE.idle) end
+    if next(self.pending) then self.permissions:dismiss_all() end
 
     if cancelling then
       self._cancel_timed_out = err ~= nil

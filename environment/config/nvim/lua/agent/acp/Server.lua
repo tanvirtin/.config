@@ -46,6 +46,7 @@ function Acp:constructor(options)
     model = options.model,
     models = options.models or {},
     model_id = options.model_id,
+    normalize_model_id = options.normalize_model_id,
     context_window = options.context_window,
     sessions = {},
     permissions = {},
@@ -246,10 +247,11 @@ end
 
 function Acp:_build_config(session)
   local options = {}
-  if session.model_id and not object.contains(self.models, session.model_id) then
+  local models = session.models or self.models
+  if session.model_id and not object.contains(models, session.model_id) then
     options[1] = { value = session.model_id, name = session.model_id }
   end
-  for _, name in ipairs(self.models) do
+  for _, name in ipairs(models) do
     options[#options + 1] = { value = name, name = name }
   end
   if #options == 0 then return end
@@ -269,10 +271,14 @@ function Acp:_set_model(id, params)
   local session = self.sessions[params.sessionId]
   if not session or session.turn then return self.send(jsonrpc.error(id, -32602, 'Expected an idle session')) end
   local name = params.modelId
+  if type(name) ~= 'string' or name == '' then return self.send(jsonrpc.error(id, -32602, 'Invalid model')) end
+  if self.normalize_model_id then name = self.normalize_model_id(name, session.model_id) end
+  local models = session.models or self.models
+  if name == 'auto' then name = session.model_id or models[1] end
   if
     type(name) ~= 'string'
     or name == ''
-    or (#self.models > 0 and name ~= self.model_id and not object.contains(self.models, name))
+    or (#models > 0 and name ~= self.model_id and name ~= session.model_id and not object.contains(models, name))
   then
     return self.send(jsonrpc.error(id, -32602, 'Invalid model'))
   end
@@ -334,13 +340,23 @@ function Acp:_open(id, params)
   local parsed_meta, meta_problem = self:_parse_session_meta(params._meta)
   if meta_problem then return self.send(jsonrpc.error(id, -32602, meta_problem)) end
   local name = self.model_id or self.models[1]
-  local model, err = self.model(name)
+  local model, err, discovered = self.model(name)
 
   if not model then return self.send(jsonrpc.error(id, -32000, err)) end
+  local resolved_id = name
+  if
+    (not resolved_id or resolved_id == 'auto')
+    and list.is_list(discovered)
+    and #discovered > 0
+    and type(model.get_model_name) == 'function'
+  then
+    resolved_id = model:get_model_name()
+  end
 
   return {
     model = model,
-    model_id = name,
+    model_id = resolved_id,
+    models = (#self.models == 0 and list.is_list(discovered) and #discovered > 0) and discovered or nil,
     system_prompt = system,
     read_only = parsed_meta.read_only,
     thinking = parsed_meta.thinking,

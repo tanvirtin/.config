@@ -148,7 +148,7 @@ function Transport:_run_curl(config_path, consume, stderr, cleanup)
   local code
   local failure = suspend.wait(function(done)
     local pending = {}
-    local on_close, consumer_error, scheduled, exited, job
+    local on_close, consumer_error, scheduled, exited, finished, job
     local function drain()
       scheduled = false
       if exited then code = exited.code end
@@ -168,10 +168,14 @@ function Transport:_run_curl(config_path, consume, stderr, cleanup)
         if not consumed then
           consumer_error = true
           if not exited then job:kill(15) end
+          finished = true
           return done(failure)
         end
       end
-      if exited then done() end
+      if exited then
+        finished = true
+        done()
+      end
     end
 
     local function queue_drain()
@@ -196,6 +200,7 @@ function Transport:_run_curl(config_path, consume, stderr, cleanup)
 
     return {
       close = function(_, closed)
+        if finished then return closed() end
         if exited then
           consumer_error = true
           if cleanup then cleanup() end

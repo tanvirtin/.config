@@ -2,6 +2,7 @@ local list = require('core.utils.list')
 local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local env = require('core.system.env')
+local async = require('core.async')
 local Timer = require('core.Timer')
 local json = require('core.utils.json')
 local process = require('core.system.process')
@@ -201,6 +202,8 @@ end
 function providers.split(name)
   if type(name) ~= 'string' then return nil, name end
 
+  if providers.get(name) then return name, nil end
+
   local id, model = name:match('^([%w_%-]+)/(.+)$')
 
   if id and providers.get(id) then return id, model end
@@ -391,19 +394,77 @@ end
 
 providers.DEFAULT_MODEL = 'opencode-go/deepseek-v4.1-flash'
 
+function providers._find_local_models(options)
+  local task = async.task(function()
+    return providers.fetch_models({
+      provider = options.provider,
+      api_key = options.api_key,
+      base_url = options.base_url,
+      protocol = options.protocol,
+      headers = options.headers,
+      env = options.env,
+      transport = options.transport,
+      connect_timeout = options.connect_timeout or 2,
+      max_time = options.max_time or 5,
+    })
+  end)
+  local ok, models, err = task:pwait(5500)
+  if not ok then
+    if not task:completed() then task:close() end
+    return nil, 'model discovery timed out'
+  end
+
+  return models, err
+end
+
 function providers.build_model(options)
   options = options or {}
 
   local provider = options.provider or env.global('agent_provider')
   local model = options.model or env.global('agent_model')
+  if not provider and type(model) == 'string' then
+    provider, model = providers.split(model)
+  end
   local default_provider, default_model = providers.split(providers.DEFAULT_MODEL)
   local configured_provider = provider or providers._read_env('DEFAULT_PROVIDER', options.env)
+  local discovered
+
+  if model == 'auto' then model = nil end
 
   if not model and not providers._read_env('DEFAULT_MODEL', options.env) then
     if not configured_provider then
       model = providers.DEFAULT_MODEL
     elseif configured_provider == default_provider then
       model = default_model
+    else
+      local endpoint = providers._resolve_endpoint(configured_provider, {
+        api_key = options.api_key or env.global('agent_api_key'),
+        base_url = options.base_url or env.global('agent_url'),
+        protocol = options.protocol,
+        env = options.env,
+      })
+      if endpoint and endpoint.local_server then
+        local models, fetch_err = providers._find_local_models({
+          provider = endpoint.id,
+          api_key = endpoint.api_key,
+          base_url = endpoint.base_url,
+          protocol = endpoint.protocol,
+          headers = options.headers,
+          env = options.env,
+          transport = options.transport,
+          connect_timeout = options.connect_timeout,
+        })
+        if not models or #models == 0 then
+          return nil,
+            string.format(
+              '%s has no loaded models (%s): start the server or pass provider/model',
+              endpoint.display_name,
+              tostring(fetch_err or 'empty /models response')
+            )
+        end
+        discovered = models
+        model = models[1]
+      end
     end
   end
 
@@ -440,8 +501,8 @@ function providers.build_model(options)
   })
   local retry = options.retry
   if retry == nil then retry = env.global('agent_retry') end
-  if retry then return RetryModel(target, retry == true and {} or retry) end
-  return target
+  if retry then return RetryModel(target, retry == true and {} or retry), nil, discovered end
+  return target, nil, discovered
 end
 
 return providers

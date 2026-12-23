@@ -27,6 +27,10 @@ function Admission._is_descendant(session, lead, by_key)
   return false
 end
 
+function Admission._has_pending_permission(session)
+  return session.pending and next(session.pending) ~= nil
+end
+
 function Admission:_count_running(candidate)
   local sessions, by_key = {}, {}
   local count, active = 0, 0
@@ -43,7 +47,13 @@ function Admission:_count_running(candidate)
 
     if session:running() and not lent then
       count = count + 1
-      if pool and self.pool_of(session) == pool and (not session.waiting or #session:waiting() == 0) then
+      if
+        pool
+        and session ~= candidate
+        and self.pool_of(session) == pool
+        and not Admission._has_pending_permission(session)
+        and (not session.waiting or #session:waiting() == 0)
+      then
         active = active + 1
       end
     end
@@ -57,9 +67,10 @@ function Admission:running(candidate)
 end
 
 function Admission:allows(session)
-  if session:running() then return true end
+  local running = session:running()
+  if running and not Admission._has_pending_permission(session) then return true end
   local count, active, pool = self:_count_running(session)
-  return count < self.limit() and (not pool or active < self.pool_limit(pool, session))
+  return (running or count < self.limit()) and (not pool or active < self.pool_limit(pool, session))
 end
 
 function Admission:waiting()
@@ -77,6 +88,10 @@ function Admission:waiting()
 end
 
 function Admission:release()
+  self.store.each(function(session)
+    if session:running() and Admission._has_pending_permission(session) then session.permissions:resume() end
+  end)
+
   for _, session in ipairs(self:waiting()) do
     if self:allows(session) then session.prompts:drain() end
   end

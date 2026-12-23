@@ -1,5 +1,6 @@
 local object = require('core.utils.object')
 local Connection = require('agent_ui.servers.acp.Connection')
+local Admission = require('agent_ui.session.Admission')
 local Session = require('agent_ui.session.Session')
 local acp_config = require('agent_ui.servers.acp.config')
 local async = require('agent_ui.async')
@@ -457,6 +458,103 @@ describe('agent_ui.session.Session:', function()
         end, session.history)
       )
       eq(true, session:idle())
+    end)
+  end)
+
+  describe('resuming a pooled turn after permission', function()
+    local admission, first, second, transport, answer, task
+
+    before_each(function()
+      answer = async.Future.new()
+      first, transport = session_with(asking('Bash'), function()
+        return answer
+      end)
+      second = session_with()
+      second.key = 'h2'
+      first.endpoint_pool, second.endpoint_pool = 'local', 'local'
+      local sessions = { first, second }
+      admission = Admission({
+        store = {
+          each = function(visit)
+            for _, session in ipairs(sessions) do
+              visit(session)
+            end
+          end,
+          EVENT = { event = 'event', close = 'close' },
+          on = function(name, listener)
+            if name == 'close' then
+              return function() end
+            end
+            return second:subscribe(function(event)
+              listener(second, event)
+            end)
+          end,
+        },
+        limit = function()
+          return 2
+        end,
+        pool_of = function(session)
+          return session.endpoint_pool
+        end,
+        pool_limit = function()
+          return 1
+        end,
+      }):register_events()
+      local function can_start(session)
+        return admission:allows(session)
+      end
+      first.admit = can_start
+      task = first:prompt('check')
+      assert.is_true(vim.wait(500, function()
+        return #first:waiting() == 1
+      end))
+      assert.is_true(admission:allows(second))
+      second:transition('running')
+      answer:set_result('allow_once')
+      async.drain()
+      eq({}, first:waiting())
+      assert.is_nil((transport:reply_to('perm-1')))
+      eq(false, task.done)
+    end)
+
+    after_each(function()
+      admission:cleanup()
+      first:shutdown()
+      second:shutdown()
+    end)
+
+    it('delivers the decision when the other worker stops even at the global turn limit', function()
+      local function get_limit()
+        return 1
+      end
+      admission.limit = get_limit
+      second:transition('idle')
+      second:emit({ kind = 'stop', reason = 'end_turn' })
+      eq('end_turn', task:wait(500).stop_reason)
+      eq('allow', transport:selected())
+      eq(nil, next(first.pending))
+    end)
+
+    it('cancels without replaying a deferred approval after the slot opens', function()
+      first:cancel()
+      async.drain()
+      second:transition('idle')
+      admission:release()
+      async.drain()
+      eq(nil, next(first.pending))
+      eq('cancelled', transport:reply_to('perm-1').result.outcome.outcome)
+      eq(1, #first.permissions:decisions())
+      eq('cancelled', first.permissions:decisions()[1].kind)
+    end)
+
+    it('drops a deferred decision on shutdown', function()
+      first:shutdown()
+      second:transition('idle')
+      admission:release()
+      async.drain()
+      eq(nil, next(first.pending))
+      eq(nil, transport:selected())
+      eq('closed', first.state)
     end)
   end)
 
