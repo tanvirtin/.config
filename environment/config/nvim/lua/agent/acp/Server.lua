@@ -50,6 +50,8 @@ function Acp:constructor(options)
     context_window = options.context_window,
     sessions = {},
     permissions = {},
+    pending_tasks = {},
+    closed = false,
     tools = options.tools,
     system_prompt = options.system_prompt,
     default_prompt = options.default_prompt,
@@ -267,25 +269,47 @@ function Acp:_build_config(session)
   }
 end
 
-function Acp:_set_model(id, params)
-  local session = self.sessions[params.sessionId]
-  if not session or session.turn then return self.send(jsonrpc.error(id, -32602, 'Expected an idle session')) end
-  local name = params.modelId
-  if type(name) ~= 'string' or name == '' then return self.send(jsonrpc.error(id, -32602, 'Invalid model')) end
-  if self.normalize_model_id then name = self.normalize_model_id(name, session.model_id) end
-  local models = session.models or self.models
-  if name == 'auto' then name = session.model_id or models[1] end
-  if
-    type(name) ~= 'string'
-    or name == ''
-    or (#models > 0 and name ~= self.model_id and name ~= session.model_id and not object.contains(models, name))
-  then
-    return self.send(jsonrpc.error(id, -32602, 'Invalid model'))
+function Acp:_run_request(id, fn)
+  local task = async.task(fn)
+  if task:completed() then
+    local ok, err = task:pwait(0)
+    if not ok and not self.closed then self.send(jsonrpc.error(id, -32603, tostring(err))) end
+    return
   end
-  local model, err = self.model(name)
-  if not model then return self.send(jsonrpc.error(id, -32000, err)) end
-  session.model, session.model_id = model, name
-  self.send(jsonrpc.result(id, { configOptions = self:_build_config(session) }))
+
+  self.pending_tasks[task] = true
+  async.run(function()
+    local ok, err = async.pawait(task)
+    self.pending_tasks[task] = nil
+    if not ok and not self.closed then self.send(jsonrpc.error(id, -32603, tostring(err))) end
+  end)
+end
+
+function Acp:_set_model(id, params)
+  self:_run_request(id, function()
+    local session = self.sessions[params.sessionId]
+    if not session or session.turn then return self.send(jsonrpc.error(id, -32602, 'Expected an idle session')) end
+    local name = params.modelId
+    if type(name) ~= 'string' or name == '' then return self.send(jsonrpc.error(id, -32602, 'Invalid model')) end
+    if self.normalize_model_id then name = self.normalize_model_id(name, session.model_id) end
+    local models = session.models or self.models
+    if name == 'auto' then name = session.model_id or models[1] end
+    if
+      type(name) ~= 'string'
+      or name == ''
+      or (#models > 0 and name ~= self.model_id and name ~= session.model_id and not object.contains(models, name))
+    then
+      return self.send(jsonrpc.error(id, -32602, 'Invalid model'))
+    end
+    local model, err = self.model(name)
+    if self.closed then return end
+    if self.sessions[params.sessionId] ~= session or session.turn then
+      return self.send(jsonrpc.error(id, -32602, 'Expected an idle session'))
+    end
+    if not model then return self.send(jsonrpc.error(id, -32000, err)) end
+    session.model, session.model_id = model, name
+    self.send(jsonrpc.result(id, { configOptions = self:_build_config(session) }))
+  end)
 end
 
 function Acp:_set_config_option(id, params)
@@ -342,6 +366,7 @@ function Acp:_open(id, params)
   local name = self.model_id or self.models[1]
   local model, err, discovered = self.model(name)
 
+  if self.closed then return end
   if not model then return self.send(jsonrpc.error(id, -32000, err)) end
   local resolved_id = name
   if
@@ -370,14 +395,16 @@ function Acp:_open(id, params)
 end
 
 function Acp:_create_session(id, params)
-  local session = self:_open(id, params)
+  self:_run_request(id, function()
+    local session = self:_open(id, params)
 
-  if not session then return end
+    if not session or self.closed then return end
 
-  local session_id = self:_generate_session_id()
+    local session_id = self:_generate_session_id()
 
-  self.sessions[session_id] = session
-  self.send(jsonrpc.result(id, { sessionId = session_id, configOptions = self:_build_config(session) }))
+    self.sessions[session_id] = session
+    self.send(jsonrpc.result(id, { sessionId = session_id, configOptions = self:_build_config(session) }))
+  end)
 end
 
 function Acp:_persist(session_id, session, paused)
@@ -888,49 +915,51 @@ function Acp:_run_prompt(id, params, session)
 end
 
 function Acp:_load(id, params)
-  local session_id = params.sessionId
+  self:_run_request(id, function()
+    local session_id = params.sessionId
 
-  if type(session_id) ~= 'string' then return self.send(jsonrpc.error(id, -32602, 'sessionId is required')) end
+    if type(session_id) ~= 'string' then return self.send(jsonrpc.error(id, -32602, 'sessionId is required')) end
 
-  local session = self.sessions[session_id]
-  local paused
-  if session and params.systemPrompt ~= nil then
-    local system, err = self:_resolve_prompt(params.systemPrompt)
-    if err then return self.send(jsonrpc.error(id, -32602, err)) end
-    session.system_prompt = system
-  end
+    local session = self.sessions[session_id]
+    local paused
+    if session and params.systemPrompt ~= nil then
+      local system, err = self:_resolve_prompt(params.systemPrompt)
+      if err then return self.send(jsonrpc.error(id, -32602, err)) end
+      session.system_prompt = system
+    end
 
-  if not session then
-    session = self:_open(id, params)
-    if not session then return end
+    if not session then
+      session = self:_open(id, params)
+      if not session or self.closed then return end
 
-    local meta, history, saved_pause = store.load_session(session_id, params.cwd)
-    if not meta then return self.send(jsonrpc.error(id, -32602, history)) end
+      local meta, history, saved_pause = store.load_session(session_id, params.cwd)
+      if not meta then return self.send(jsonrpc.error(id, -32602, history)) end
 
-    session.history, session.stored, session.title = history, true, meta.title
-    session.persisted_history_length = #history
-    self.sessions[session_id] = session
-    paused = saved_pause
-  elseif session.stored and not session.turn then
-    local history, problem, saved_pause = store.read_history(session_id)
-    if not history then return self.send(jsonrpc.error(id, -32602, problem)) end
+      session.history, session.stored, session.title = history, true, meta.title
+      session.persisted_history_length = #history
+      self.sessions[session_id] = session
+      paused = saved_pause
+    elseif session.stored and not session.turn then
+      local history, problem, saved_pause = store.read_history(session_id)
+      if not history then return self.send(jsonrpc.error(id, -32602, problem)) end
 
-    session.history = history
-    session.persisted_history_length = #history
-    paused = saved_pause
-  end
+      session.history = history
+      session.persisted_history_length = #history
+      paused = saved_pause
+    end
 
-  local turn = self:_create_turn(session_id)
-  for _, update in ipairs(turn.encoder:encode_history(session.history)) do
-    self:_update(session_id, update)
-  end
+    local turn = self:_create_turn(session_id)
+    for _, update in ipairs(turn.encoder:encode_history(session.history)) do
+      self:_update(session_id, update)
+    end
 
-  local meta = params._meta
-  local client_continues = paused and type(meta) == 'table' and meta[paused_turn.CLIENT_CONTINUES] == true
-  local result = client_continues and { _meta = { [paused_turn.HAS_PAUSED_TURN] = true } } or {}
-  result.configOptions = self:_build_config(session)
-  self.send(jsonrpc.result(id, result))
-  if paused and not client_continues then self:_start_turn(nil, session_id, session, turn, nil, paused) end
+    local meta = params._meta
+    local client_continues = paused and type(meta) == 'table' and meta[paused_turn.CLIENT_CONTINUES] == true
+    local result = client_continues and { _meta = { [paused_turn.HAS_PAUSED_TURN] = true } } or {}
+    result.configOptions = self:_build_config(session)
+    self.send(jsonrpc.result(id, result))
+    if paused and not client_continues then self:_start_turn(nil, session_id, session, turn, nil, paused) end
+  end)
 end
 
 function Acp:_cancel(session, discard)
@@ -1046,6 +1075,14 @@ function Acp:receive(message)
 end
 
 function Acp:close()
+  self.closed = true
+
+  for task in pairs(self.pending_tasks) do
+    self.pending_tasks[task] = nil
+    task:close()
+    task:pwait(1000)
+  end
+
   for session_id, session in pairs(self.sessions) do
     local turn = session.turn
 

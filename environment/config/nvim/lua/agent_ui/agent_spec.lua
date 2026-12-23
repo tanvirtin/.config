@@ -31,6 +31,8 @@ describe('agent_ui.agent:', function()
     eq({ '--acp', '--stdio' }, loaded.copilot.args)
     eq(nil, loaded.copilot.model)
     eq(false, loaded.native.editor_mcp)
+    eq('llama-cpp', loaded.native.model)
+    eq(65536, loaded.native.meta.context_window)
     assert.is_truthy(loaded.native.args[#loaded.native.args]:match('/scripts/agent_acp%.lua$'))
     eq(true, loaded.copilot.policy.auto_allow)
   end)
@@ -39,12 +41,16 @@ describe('agent_ui.agent:', function()
     agent.load(write_json({
       agents = {
         claude = { command = 'my-claude', system = 'from tin' },
+        native = { meta = { base_url = 'http://127.0.0.1:8081/v1' } },
         gemini = { command = 'gemini', args = { '--experimental-acp' } },
       },
     }))
 
     eq('my-claude', agent.get('claude').command)
     eq('from tin', agent.get('claude').system)
+    eq('llama-cpp', agent.get('native').model)
+    eq('http://127.0.0.1:8081/v1', agent.get('native').meta.base_url)
+    eq(65536, agent.get('native').meta.context_window)
     eq({ '--experimental-acp' }, agent.get('gemini').args)
     eq('claude-sonnet-5-5', agent.get('claude').model)
     eq('run `claude auth login` in a terminal', agent.get('claude').login)

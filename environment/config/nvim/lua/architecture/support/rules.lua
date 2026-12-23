@@ -149,6 +149,7 @@ rules.LAYERS = {
   { 'agent_ui.scene', 7 },
   { 'agent_ui.sim', 8 },
   { 'agent_ui.cli', 8 },
+  { 'agent_ui.health', 8 },
   { 'agent_ui', 8 },
 }
 

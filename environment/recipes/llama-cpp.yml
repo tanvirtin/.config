@@ -6,6 +6,19 @@ steps:
     install: llama.cpp
     if: os == 'darwin'
 
+  - name: Link llama-local onto PATH
+    run: |
+      set -e
+      SRC="$HOME/.tin/environment/bin/llama-local"
+      if [ ! -f "$SRC" ]; then
+        echo "  llama-local script not found at $SRC" >&2
+        exit 1
+      fi
+      chmod +x "$SRC"
+      mkdir -p "$HOME/.local/bin"
+      ln -sf "$SRC" "$HOME/.local/bin/llama-local"
+      echo "  linked $HOME/.local/bin/llama-local -> $SRC"
+
   - name: Verify llama-server
     run: |
       set -e
@@ -14,4 +27,4 @@ steps:
         exit 1
       }
       llama-server --version
-      echo "Start Qwen 4 locally: llama-server -hf <repo:quant> --port 8080 --ctx-size 65536 --reasoning-format deepseek --jinja"
+      echo "Start Qwen 4 locally: llama-local <repo:quant>"

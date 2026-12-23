@@ -125,15 +125,7 @@ providers.CATALOG = {
     base_url_env = 'LLAMA_CPP_BASE_URL',
     keyless = true,
     local_server = true,
-    protocol_options = { include_usage = false },
-  },
-  mlx = {
-    display_name = 'MLX',
-    protocol = CHAT_COMPLETIONS,
-    base_url = 'http://127.0.0.1:8080/v1',
-    base_url_env = 'MLX_BASE_URL',
-    keyless = true,
-    local_server = true,
+    extra_body = { cache_prompt = true },
     protocol_options = { include_usage = false },
   },
   vllm = {
@@ -237,7 +229,11 @@ end
 function providers.is_local_url(url)
   if type(url) ~= 'string' then return false end
 
-  local host = url:match('^https?://(%[[^%]]+%])') or url:match('^https?://([^/:]+)')
+  local authority = url:match('^https?://([^/?#]+)')
+  if not authority then return false end
+
+  authority = authority:gsub('^.*@', '')
+  local host = authority:match('^(%[[^%]]+%])') or authority:match('^([^:]+)')
   if not host then return false end
 
   host = host:lower()
@@ -395,18 +391,21 @@ end
 providers.DEFAULT_MODEL = 'opencode-go/deepseek-v4.1-flash'
 
 function providers._find_local_models(options)
+  local fetch_options = {
+    provider = options.provider,
+    api_key = options.api_key,
+    base_url = options.base_url,
+    protocol = options.protocol,
+    headers = options.headers,
+    env = options.env,
+    transport = options.transport,
+    connect_timeout = options.connect_timeout or 2,
+    max_time = options.max_time or 5,
+  }
+  if async.is_in_task() then return providers.fetch_models(fetch_options) end
+
   local task = async.task(function()
-    return providers.fetch_models({
-      provider = options.provider,
-      api_key = options.api_key,
-      base_url = options.base_url,
-      protocol = options.protocol,
-      headers = options.headers,
-      env = options.env,
-      transport = options.transport,
-      connect_timeout = options.connect_timeout or 2,
-      max_time = options.max_time or 5,
-    })
+    return providers.fetch_models(fetch_options)
   end)
   local ok, models, err = task:pwait(5500)
   if not ok then
@@ -484,6 +483,10 @@ function providers.build_model(options)
   local merged_protocol_options =
     object.extend({}, codec_options or resolved.protocol_options or {}, options.protocol_options or {})
   local protocol = PROTOCOLS[resolved.protocol]
+  local extra_body
+  if resolved.extra_body or options.extra_body then
+    extra_body = object.extend({}, resolved.extra_body or {}, options.extra_body or {})
+  end
   local target = protocol.model({
     model_route = resolved.id .. '/' .. resolved.model,
     provider_name = resolved.id,
@@ -492,7 +495,7 @@ function providers.build_model(options)
     api_key = resolved.api_key,
     headers = resolved.headers,
     extra_headers = resolved.extra_headers,
-    extra_body = options.extra_body,
+    extra_body = extra_body,
     connect_timeout = options.connect_timeout,
     is_local = resolved.local_server == true,
     protocol = protocol.codec(merged_protocol_options),

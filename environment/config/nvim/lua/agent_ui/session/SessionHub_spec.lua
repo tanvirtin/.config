@@ -71,7 +71,7 @@ describe('agent_ui.session.SessionHub:', function()
     local hub = SessionHub(store())
     local native = agent.get('native')
     local original = native.meta
-    native.meta = { provider = 'mlx', base_url = 'http://localhost:7777/v1/' }
+    native.meta = { provider = 'llama-cpp', base_url = 'http://localhost:7777/v1/' }
     hub:configure({
       agent = 'native',
       spawn = function()

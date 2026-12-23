@@ -59,7 +59,7 @@ describe('agent_ui.tools:', function()
     local native = agent.get('native')
     local original, check = native.meta, providers.check_endpoint
     local calls = 0
-    native.meta = { provider = 'mlx', base_url = 'http://127.0.0.1:8866/v1?token=private', context_window = 4096 }
+    native.meta = { provider = 'llama-cpp', base_url = 'http://127.0.0.1:8866/v1?token=private', context_window = 4096 }
     providers.check_endpoint = function(opts)
       calls = calls + 1
       suspend.wait(function(done)
@@ -80,7 +80,7 @@ describe('agent_ui.tools:', function()
     end
     eq(true, local_agent.reachable)
     eq(4096, local_agent.context_window)
-    eq({ 'mlx/test' }, local_agent.models)
+    eq({ 'llama-cpp/test' }, local_agent.models)
   end)
 
   it('lists delegation capabilities without probing and requires a prompt to wait', function()
@@ -91,6 +91,7 @@ describe('agent_ui.tools:', function()
     end
     eq(true, by_name.claude.default)
     eq(true, by_name.native.default_subagent)
+    eq(true, by_name.native.is_local)
     eq(true, by_name.native.capabilities.read_only)
     eq(nil, by_name.native.reachable)
     local ok, err = pcall(run, 'session_new', { wait = true })
@@ -186,7 +187,7 @@ describe('agent_ui.tools:', function()
     local me = hub.start({ dir = '/w' }):wait()
     local native = agent.get('native')
     local original = native.meta
-    native.meta = { provider = 'mlx', base_url = 'http://localhost:7823/v1' }
+    native.meta = { provider = 'llama-cpp', base_url = 'http://localhost:7823/v1' }
     hub.config.local_max_running = 1
     local pending = {}
     hub.config.spawn = function()

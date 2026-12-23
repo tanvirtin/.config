@@ -159,21 +159,33 @@ describe('providers:', function()
     eq('unknown provider: nope', err)
   end)
 
-  it('supports MLX and per-provider local base URL environment overrides', function()
+  it('supports per-provider local base URL overrides, llama-cpp cache_prompt defaults, and omits mlx', function()
     local llama = providers.build_model({
       model = 'llama-cpp/qwen4',
       retry = true,
       env = { LLAMA_CPP_BASE_URL = 'http://127.0.0.1:9090/v1' },
     })
-    local mlx = providers.build_model({
-      model = 'mlx/qwen4',
-      env = { MLX_BASE_URL = 'http://127.0.0.1:9191/v1' },
+    local ollama = providers.build_model({
+      model = 'ollama/qwen4',
+      env = { OLLAMA_BASE_URL = 'http://127.0.0.1:9191/v1' },
+    })
+    local custom_llama = providers.build_model({
+      model = 'llama-cpp/qwen4',
+      extra_body = { cache_prompt = false, top_k = 20 },
+    })
+    local cloud = providers.build_model({
+      model = 'openai/gpt-4o',
+      api_key = 'sk-test',
     })
 
+    eq(nil, providers.get('mlx'))
     eq(true, llama:is_local())
     eq('http://127.0.0.1:9090/v1', llama:get_endpoint_key())
-    eq(true, mlx:is_local())
-    eq('http://127.0.0.1:9191/v1', mlx:get_endpoint_key())
+    eq({ cache_prompt = true }, llama.model.extra_body)
+    eq({ cache_prompt = false, top_k = 20 }, custom_llama.extra_body)
+    eq(nil, cloud.extra_body)
+    eq(true, ollama:is_local())
+    eq('http://127.0.0.1:9191/v1', ollama:get_endpoint_key())
     eq(true, providers.is_local_url('http://[::1]:8080/v1'))
     eq(false, providers.build_model({ model = 'llama-cpp/qwen4', base_url = 'https://gpu.example.com/v1' }):is_local())
   end)
@@ -254,5 +266,30 @@ describe('providers:', function()
     })
     eq(nil, missing)
     assert.is_truthy(missing_err:find('no loaded models', 1, true))
+
+    local core_async = require('core.async')
+    local suspend = require('agent.suspend')
+    local yielded = false
+    local task = core_async.task(function()
+      return providers.build_model({
+        model = 'llama-cpp',
+        transport = {
+          stream = function()
+            suspend.wait(function(done)
+              vim.schedule(function()
+                yielded = true
+                done()
+              end)
+            end)
+            return { status = 200, code = 0, body = '{"data":[{"id":"qwen4-async"}]}' }
+          end,
+        },
+      })
+    end)
+    local ok, async_model, async_err = task:pwait(1000)
+    eq(true, ok)
+    eq(true, yielded)
+    eq(nil, async_err)
+    eq('llama-cpp/qwen4-async', async_model.model_route)
   end)
 end)

@@ -614,4 +614,35 @@ describe('async:', function()
       eq(10, result)
     end)
   end)
+
+  describe('is_in_task', function()
+    it('tracks active async tasks without matching plain coroutines', function()
+      local outside = async.is_in_task()
+      local inside_plain, inside_run, inside_task, inside_all
+
+      coroutine.resume(coroutine.create(function()
+        inside_plain = async.is_in_task()
+      end))
+
+      async.run(function()
+        inside_run = async.is_in_task()
+      end)
+
+      local task = async.task(function()
+        inside_task = async.is_in_task()
+        inside_all = async.all({
+          function()
+            return async.is_in_task()
+          end,
+        })
+      end)
+      task:pwait(1000)
+
+      eq(false, outside)
+      eq(false, inside_plain)
+      eq(true, inside_run)
+      eq(true, inside_task)
+      eq({ true }, inside_all)
+    end)
+  end)
 end)

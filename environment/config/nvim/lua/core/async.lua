@@ -1,4 +1,5 @@
 local async = {}
+local active_tasks = setmetatable({}, { __mode = 'k' })
 
 local function is_callable(fn)
   if type(fn) == 'function' then return true end
@@ -7,10 +8,27 @@ local function is_callable(fn)
   return mt ~= nil and type(mt.__call) == 'function'
 end
 
+function async.is_in_task()
+  local current = coroutine.running()
+
+  return current ~= nil and active_tasks[current] == true
+end
+
+function async.task(fn)
+  assert(is_callable(fn), 'type error :: expected func')
+
+  return vim.async.run(function()
+    local current = coroutine.running()
+    if current then active_tasks[current] = true end
+
+    return fn()
+  end)
+end
+
 local function run(fn, callback)
   assert(is_callable(fn), 'type error :: expected func')
 
-  local task = vim.async.run(fn)
+  local task = async.task(fn)
 
   if task:completed() then
     local res = { task:pwait(0) }
@@ -46,12 +64,6 @@ end
 
 async.run = run
 
-async.task = function(fn)
-  assert(is_callable(fn), 'type error :: expected func')
-
-  return vim.async.run(fn)
-end
-
 async.pawait = vim.async.pawait
 
 async.void = function(func)
@@ -74,7 +86,7 @@ async.all = function(funcs, opts)
 
   local tasks = {}
   for i, fn in ipairs(funcs) do
-    tasks[i] = vim.async.run(function()
+    tasks[i] = async.task(function()
       return semaphore:with(function()
         local ok, result = pcall(fn)
         if ok then return result end

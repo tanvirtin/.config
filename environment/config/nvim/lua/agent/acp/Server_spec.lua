@@ -774,4 +774,53 @@ describe('agent.acp.Server sessions:', function()
     eq('qwen4-b', switched.configOptions[1].currentValue)
     eq('qwen4-b', chosen)
   end)
+
+  it('runs session/new model discovery asynchronously and cancels cleanly on server close', function()
+    local function reply_for(sent, id)
+      for _, message in ipairs(sent) do
+        if message.id == id then return message end
+      end
+    end
+    local resume_first, resume_second
+    local calls = 0
+    local server, sent = start_server(function(name)
+      calls = calls + 1
+      local slot = calls
+      suspend.wait(function(done)
+        if slot == 1 then
+          resume_first = done
+        else
+          resume_second = done
+        end
+      end)
+      return FakeModel({
+        name = name or 'qwen4-async',
+        turns = { { blocks = { { text = 'ok' } } } },
+        script = { requests = 0 },
+        leader = true,
+        env = env.freeze(),
+      }),
+        nil,
+        { 'qwen4-async' }
+    end)
+
+    server:receive({ jsonrpc = '2.0', id = 10, method = 'session/new', params = { cwd = cwd } })
+    assert.is_function(resume_first)
+    assert.is_nil(reply_for(sent, 10))
+
+    resume_first()
+    assert.is_true(vim.wait(1000, function()
+      return reply_for(sent, 10) ~= nil
+    end, 5))
+    eq('qwen4-async', reply_for(sent, 10).result.configOptions[1].currentValue)
+
+    server:receive({ jsonrpc = '2.0', id = 11, method = 'session/new', params = { cwd = cwd } })
+    assert.is_function(resume_second)
+    server:close()
+    resume_second()
+    vim.wait(20, function()
+      return false
+    end)
+    assert.is_nil(reply_for(sent, 11))
+  end)
 end)

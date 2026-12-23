@@ -52,9 +52,13 @@ agent.BUILTIN = {
     description = 'Native local/cloud agent with structured editor, git, LSP and shell tools',
     server = 'native',
     per_session = true,
+    model = 'llama-cpp',
     command = env.progpath(),
     args = { '-u', 'NONE', '-i', 'NONE', '--headless', '-l', fs.joinpath(root, 'scripts/agent_acp.lua') },
     editor_mcp = false,
+    meta = {
+      context_window = 65536,
+    },
     policy = { auto_allow = true },
   },
   opencode = {
@@ -191,7 +195,10 @@ function agent.load(path)
   loaded = {}
 
   for name, spec in pairs(object.extend(agent.BUILTIN, specs)) do
-    loaded[name] = Agent(name, object.extend(agent.BUILTIN[name] or {}, spec))
+    local builtin = agent.BUILTIN[name] or {}
+    local merged = object.extend(builtin, spec)
+    if builtin.meta or spec.meta then merged.meta = object.extend(builtin.meta or {}, spec.meta or {}) end
+    loaded[name] = Agent(name, merged)
   end
 
   agent.default_name = type(default) == 'string' and default or nil

@@ -43,13 +43,12 @@ function SessionHub.resolve_endpoint(a, model)
   if a.server ~= 'native' then return end
   local meta = a.meta or {}
   local selected = model and providers.split(model)
-  local endpoint = providers.resolve_endpoint({
+  return providers.resolve_endpoint({
     provider = selected or meta.provider,
     model = a.model,
     env = a:environment(),
     base_url = meta.base_url,
   })
-  return endpoint
 end
 
 function SessionHub:constructor(store)
