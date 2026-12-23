@@ -344,6 +344,10 @@ local FROM_UPDATE = {
     return events.new({ kind = K.commands, commands = commands })
   end,
 
+  structured_output = function(update)
+    if update.data == nil then return end
+    return events.new({ kind = K.structured_output, data = update.data })
+  end,
   usage_update = function(update)
     local cost = type(update.cost) == 'table' and num(update.cost.amount) or nil
 

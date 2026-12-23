@@ -409,7 +409,7 @@ function Run:_validate_structured_text(response, text)
   local processor = self.agent.output.text
   local instance, details = processor:validate(text)
 
-  if not instance then
+  if details ~= nil then
     if response.finish_reason == 'length' then
       for _, detail in ipairs(details) do
         if detail.type == 'json_invalid' then errors.raise('OutputTruncated', CUT_OFF_OUTPUT) end
@@ -474,9 +474,9 @@ function Run:_find_early_output_candidate(text, files)
   end
 
   if schema:is_structured_text() and text ~= '' then
-    local instance = schema.text:validate(text)
+    local instance, details = schema.text:validate(text)
 
-    if instance then return self:_validate_early_output(schema.text:execute(instance)) end
+    if details == nil then return self:_validate_early_output(schema.text:execute(instance)) end
   end
 end
 

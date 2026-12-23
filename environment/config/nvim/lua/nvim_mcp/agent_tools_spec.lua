@@ -66,4 +66,28 @@ describe('nvim_mcp.agent_tools lua:', function()
     eq(nil, request)
     eq('Lua code is required', problem)
   end)
+
+  it('strips mutation, lua and shell tools when read_only is enabled and never widens', function()
+    local names = {}
+    for _, tool in
+      ipairs(agent_tools.build_native({
+        read_only = true,
+        names = { 'buffer_read', 'buffer_edit', 'lua', 'shell', 'search' },
+      }))
+    do
+      names[#names + 1] = tool.name
+    end
+    table.sort(names)
+    eq({ 'buffer_read', 'search' }, names)
+
+    local all_ro = {}
+    for _, tool in ipairs(agent_tools.build_native({ read_only = true })) do
+      all_ro[tool.name] = true
+    end
+    eq(nil, all_ro.lua)
+    eq(nil, all_ro.shell)
+    eq(nil, all_ro.buffer_edit)
+    eq(nil, all_ro.buffer_save)
+    eq(true, all_ro.buffer_read)
+  end)
 end)

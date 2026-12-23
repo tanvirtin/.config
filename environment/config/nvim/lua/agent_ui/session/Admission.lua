@@ -6,7 +6,7 @@ local Object = lazy('core.Object')
 local Admission = Object:extend()
 
 function Admission:constructor(opts)
-  return { store = opts.store, limit = opts.limit, _dispose = nil }
+  return { store = opts.store, limit = opts.limit, pool_of = opts.pool_of, pool_limit = opts.pool_limit, _dispose = nil }
 end
 
 function Admission.awaiting(session)
@@ -27,9 +27,10 @@ function Admission._is_descendant(session, lead, by_key)
   return false
 end
 
-function Admission:running(candidate)
+function Admission:_count_running(candidate)
   local sessions, by_key = {}, {}
-  local count = 0
+  local count, active = 0, 0
+  local pool = candidate and self.pool_of and self.pool_of(candidate)
 
   self.store.each(function(session)
     sessions[#sessions + 1] = session
@@ -40,14 +41,25 @@ function Admission:running(candidate)
   for _, session in ipairs(sessions) do
     local lent = candidate and Admission.awaiting(session) and Admission._is_descendant(candidate, session, by_key)
 
-    if session:running() and not lent then count = count + 1 end
+    if session:running() and not lent then
+      count = count + 1
+      if pool and self.pool_of(session) == pool and (not session.waiting or #session:waiting() == 0) then
+        active = active + 1
+      end
+    end
   end
 
-  return count
+  return count, active, pool
+end
+
+function Admission:running(candidate)
+  return (self:_count_running(candidate))
 end
 
 function Admission:allows(session)
-  return session:running() or self:running(session) < self.limit()
+  if session:running() then return true end
+  local count, active, pool = self:_count_running(session)
+  return count < self.limit() and (not pool or active < self.pool_limit(pool, session))
 end
 
 function Admission:waiting()
@@ -66,7 +78,7 @@ end
 
 function Admission:release()
   for _, session in ipairs(self:waiting()) do
-    if self:running(session) < self.limit() then session.prompts:drain() end
+    if self:allows(session) then session.prompts:drain() end
   end
 end
 
@@ -81,7 +93,7 @@ function Admission:register_events()
   local names = self.store.EVENT
 
   local stop = on(names.event, function(_, event)
-    if event.kind == 'stop' then later() end
+    if event.kind == 'stop' or event.kind == 'waiting' or event.kind == 'permission' then later() end
   end)
   local close = on(names.close, later)
 

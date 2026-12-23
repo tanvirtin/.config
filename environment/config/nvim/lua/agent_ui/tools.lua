@@ -7,14 +7,18 @@ local str = lazy('core.utils.str')
 local tools = lazy('nvim_mcp.tools')
 local async = lazy('agent_ui.async')
 local list = lazy('core.utils.list')
+local agent = lazy('agent_ui.agent')
+local core_async = lazy('core.async')
 local mail = lazy('agent_ui.types.mail')
 local hub = lazy('agent_ui.session.hub')
 local object = lazy('core.utils.object')
+local providers = lazy('agent.providers')
 local Diff = lazy('agent_ui.session.diff')
 local store = lazy('agent_ui.session.store')
 local tool_util = lazy('nvim_mcp.tools.util')
 local Summary = lazy('agent_ui.session.summary')
 local settings = lazy('agent_ui.settings.transcript')
+local SessionHub = lazy('agent_ui.session.SessionHub')
 local FleetMember = lazy('agent_ui.transcript.model.FleetMember')
 local text_renderer = lazy('agent_ui.transcript.model.text_renderer')
 
@@ -99,7 +103,52 @@ local function session_list(_, ctx)
   end, hub.sessions(scope(ctx)))
 end
 
+function session_tools.check_endpoint(endpoint, a)
+  local task = core_async.task(function()
+    return providers.check_endpoint({ provider = endpoint.id, base_url = endpoint.base_url, env = a:environment() })
+  end)
+  local ok, result = task:pwait(5500)
+  if not ok then
+    if not task:completed() then task:close() end
+    return { reachable = false }
+  end
+  return result
+end
+
+function session_tools.get_agents(args)
+  local default = agent.get(hub.config.agent)
+  local child = agent.get(hub.config.subagent)
+  local entries = {}
+  for _, name in ipairs(agent.names()) do
+    local a = agent.get(name)
+    local meta = a.meta
+    local endpoint = SessionHub.resolve_endpoint(a)
+    local native = a.server == 'native'
+    local entry = {
+      name = name,
+      description = a.description,
+      server = a.server or 'acp',
+      default = a == default,
+      default_subagent = a == child,
+      model = a.model,
+      models = meta.models,
+      context_window = meta.context_window,
+      is_local = endpoint ~= nil and endpoint.local_server == true,
+      endpoint = endpoint and (endpoint.base_url:match('^https?://[^/?#]+') or ''):gsub('//.*@', '//'),
+      capabilities = { read_only = native, tools = native, thinking = native, output_schema = native },
+    }
+    if args.probe and entry.is_local then
+      local result = session_tools.check_endpoint(endpoint, a)
+      entry.reachable = result.reachable
+      entry.models = result.models or entry.models
+    end
+    entries[#entries + 1] = entry
+  end
+  return entries
+end
+
 local function session_new(args, ctx)
+  if args.wait and (not args.prompt or str.trim(args.prompt) == '') then fail('wait requires a prompt') end
   local caller = caller_of(ctx)
 
   if caller and caller.depth + 1 > hub.config.max_depth then
@@ -112,6 +161,10 @@ local function session_new(args, ctx)
     model = args.model,
     parent = ctx.caller,
     allow_exec = args.allow_exec,
+    read_only = args.read_only,
+    tools = args.tools,
+    thinking = args.thinking,
+    output_schema = args.output_schema,
   })
 
   local show = args.show and show_opener and show_opener() or nil
@@ -129,6 +182,16 @@ local function session_new(args, ctx)
     if args.prompt then pcall(prompt, session, args.prompt) end
   end)
 
+  if args.wait then
+    return {
+      _retry_ms = 50,
+      _retry_tool = 'session_wait',
+      _retry_args = {
+        sessions = { task.key },
+        timeout_ms = args.timeout_ms,
+      },
+    }
+  end
   return { session = task.key, state = 'starting' }
 end
 
@@ -195,7 +258,7 @@ local read_up_to = setmetatable({}, { __mode = 'k' })
 local function replies(session, caller)
   local seen = read_up_to[session] or {}
   local from = seen[caller or ''] or 0
-  local out, last = {}, nil
+  local out, last, data = {}, nil, nil
 
   if from > #session.history then from = 0 end
 
@@ -204,7 +267,10 @@ local function replies(session, caller)
 
     if not event.parent then
       if event.kind == 'message' and event.text and str.trim(event.text) ~= '' then last = str.trim(event.text) end
-      if event.kind == 'prompt' then last = nil end
+      if event.kind == 'prompt' then
+        last, data = nil, nil
+      end
+      if event.kind == 'structured_output' then data = event.data end
 
       if event.kind == 'stop' and last then
         out[#out + 1] = last
@@ -213,7 +279,7 @@ local function replies(session, caller)
     end
   end
 
-  return #out > 1 and table.concat(out, session_tools.TURN_BREAK) or out[1]
+  return #out > 1 and table.concat(out, session_tools.TURN_BREAK) or out[1], data
 end
 
 local function mark_read(session, caller)
@@ -238,6 +304,7 @@ local function settled(key, ctx, waiting)
 
   if member.state == FleetMember.STATE.working or member.state == FleetMember.STATE.queued then return nil end
 
+  local reply, data = replies(session, ctx.caller)
   return {
     session_object = session,
     session = key,
@@ -245,7 +312,8 @@ local function settled(key, ctx, waiting)
     model = member.model,
     cost = member.cost,
     ask = member.ask,
-    result = replies(session, ctx.caller) or member.reply,
+    result = reply or member.reply,
+    data = data,
     error = member.error,
   }
 end
@@ -312,6 +380,13 @@ local KEY = { name = 'session', type = schema.str({ description = 'Session key, 
 
 session_tools.TOOLS = {
   {
+    name = 'agent_list',
+    risk = 'read',
+    summary = 'List configured agents, local endpoints, models and delegation capabilities. Set probe to check local availability and discover models.',
+    params = { { name = 'probe', type = schema.bool(), optional = true } },
+    fn = session_tools.get_agents,
+  },
+  {
     name = 'session_list',
     risk = 'read',
     summary = 'Agent sessions running in this directory: key, agent, title, state, parent and nesting depth. "you" marks your own session.',
@@ -321,9 +396,15 @@ session_tools.TOOLS = {
   {
     name = 'session_new',
     risk = 'exec',
-    summary = 'Start a child in this directory and return its key immediately. Optionally send a first prompt or use show = true to open its live transcript beside the current window. Follow it with session_read.',
+    summary = 'Start a child and return its key, or pass a prompt with wait=true to return session_wait results. Native workers support read_only, a narrower tools list, thinking and output_schema for validated data.',
     params = {
       { name = 'prompt', type = schema.str(), optional = true },
+      { name = 'read_only', type = schema.bool(), optional = true },
+      { name = 'tools', type = schema.list(schema.str()), optional = true },
+      { name = 'thinking', type = schema.bool(), optional = true },
+      { name = 'output_schema', type = schema.dict(schema.any()), optional = true },
+      { name = 'wait', type = schema.bool(), optional = true },
+      { name = 'timeout_ms', type = schema.int(), optional = true },
       { name = 'show', type = schema.bool(), optional = true },
       {
         name = 'agent',

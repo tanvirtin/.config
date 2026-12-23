@@ -53,6 +53,47 @@ local function admission(sessions, limit)
 end
 
 describe('agent_ui.session.Admission:', function()
+  it('admits unrelated endpoints and lends only the blocked inference slot on a permission ask', function()
+    local busy = fake_session('local', 'running')
+    local next_local = fake_session('local', 'idle', 1, 1)
+    local other = fake_session('other', 'idle', 1, 2)
+    local store = fake_store({ busy, next_local, other })
+    local listeners = {}
+    local function subscribe(name, fn)
+      listeners[name] = fn
+      return function()
+        listeners[name] = nil
+      end
+    end
+    store.on = subscribe
+    local admission_pool = Admission({
+      store = store,
+      limit = function()
+        return 3
+      end,
+      pool_of = function(session)
+        return session.name
+      end,
+      pool_limit = function()
+        return 1
+      end,
+    }):register_events()
+    admission_pool:release()
+    eq(false, next_local.drained)
+    eq(true, other.drained)
+    local function get_waiting()
+      return { { kind = 'permission' } }
+    end
+    busy.waiting = get_waiting
+    listeners.event(busy, { kind = 'waiting' })
+    assert.is_true(vim.wait(500, function()
+      return next_local.drained
+    end))
+    eq(3, admission_pool:running())
+    admission_pool:cleanup()
+    eq({}, listeners)
+  end)
+
   it('counts the sessions with a turn running', function()
     local a = admission({ fake_session('a', 'running'), fake_session('b', 'idle'), fake_session('c', 'running') }, 4)
 

@@ -123,4 +123,54 @@ describe('agent_ui.servers.native:', function()
     eq('unsaved editor text', completed)
     eq('failed', rejected)
   end)
+
+  it('intersects agent and session tools and strips write/exec tools when read_only is requested', function()
+    local seen_tools, seen_settings
+    local model = FakeModel({
+      name = 'test-native-ro',
+      leader = true,
+      script = { requests = 0 },
+      env = env.freeze(),
+      turns = { { blocks = { { text = 'checked' } } } },
+    })
+
+    function model:request(history, settings, options)
+      seen_settings = settings
+      seen_tools = vim.tbl_map(function(tool)
+        return tool.name
+      end, options.tools)
+      table.sort(seen_tools)
+      return FakeModel.request(self, history, settings, options)
+    end
+
+    local dir = vim.fn.getcwd()
+    local reason, err = async
+      .run(function()
+        local connection = assert(native.connect(
+          {
+            meta = { tools = { 'buffer_read', 'search', 'buffer_edit', 'lua' }, thinking = false },
+          },
+          dir,
+          {
+            model = function()
+              return model
+            end,
+          }
+        ))
+        local opened = assert(connection:new_session({
+          cwd = dir,
+          meta = { read_only = true, tools = { 'buffer_read', 'lua', 'shell' } },
+        }))
+        local stop, failure = connection:prompt(opened.id, { { type = 'text', text = 'Inspect.' } })
+        connection:close()
+        return stop, failure
+      end)
+      :wait()
+
+    eq(nil, err)
+    eq('end_turn', reason)
+    eq({ 'buffer_read' }, seen_tools)
+    eq(false, seen_settings.enable_thinking)
+    eq({ enable_thinking = false }, seen_settings.chat_template_kwargs)
+  end)
 end)

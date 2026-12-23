@@ -90,6 +90,11 @@ function server.tool_definition(entry)
 end
 
 server.RETRY = '_retry_ms'
+server.RETRY_TOOL = '_retry_tool'
+server.RETRY_ARGS = '_retry_args'
+local RETRY_HANDOFF = {
+  session_new = { session_wait = true },
+}
 
 local function retry_of(value)
   local ms = type(value) == 'table' and value[server.RETRY]
@@ -125,6 +130,14 @@ function server.new(entries, call_editor, opts)
       local retry = retry_of(value)
 
       if not retry then return text_result(value, false) end
+
+      local allowed_handoff = RETRY_HANDOFF[name]
+      local next_tool = value[server.RETRY_TOOL]
+      local next_args = value[server.RETRY_ARGS]
+      if allowed_handoff and type(next_tool) == 'string' and allowed_handoff[next_tool] then
+        name = next_tool
+        if type(next_args) == 'table' then arguments = next_args end
+      end
 
       sleep(retry)
     end

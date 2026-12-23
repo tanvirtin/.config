@@ -12,6 +12,18 @@ local Timer = require('core.Timer')
 local agent_tools = {}
 local OUTPUT_LIMIT = 16384
 
+agent_tools.READ_ONLY_TOOLS = {
+  'buffer_read',
+  'search',
+  'outline',
+  'diagnostics',
+  'lsp_hover',
+  'git_status',
+  'git_diff',
+  'git_log',
+  'editor_state',
+}
+
 agent_tools.NATIVE_TOOLS = {
   'buffer_read',
   'buffer_edit',
@@ -152,15 +164,24 @@ function agent_tools.run_shell(command, cwd)
   end)
 end
 
+function agent_tools.select_tools(base, requested)
+  if not base then return requested end
+  if not requested then return base end
+
+  local out = {}
+  for _, name in ipairs(requested) do
+    if object.contains(base, name) then out[#out + 1] = name end
+  end
+
+  return out
+end
+
 function agent_tools.build_native(options)
   options = options or {}
-  local names = options.names or agent_tools.NATIVE_TOOLS
-  local selected = {}
-  for _, name in ipairs(names) do
-    if object.contains(agent_tools.NATIVE_TOOLS, name) then selected[#selected + 1] = name end
-  end
+  local allowed = options.read_only == true and agent_tools.READ_ONLY_TOOLS or agent_tools.NATIVE_TOOLS
+  local selected = agent_tools.select_tools(allowed, options.names)
   local out = agent_tools.build({ names = selected, caller = options.caller })
-  if object.contains(names, 'shell') then
+  if options.read_only ~= true and object.contains(selected, 'shell') then
     local tool = Tool({
       name = 'shell',
       declaration = Declaration.build({

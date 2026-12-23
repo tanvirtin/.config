@@ -1,3 +1,4 @@
+local agent = require('agent_ui.agent')
 local SessionHub = require('agent_ui.session.SessionHub')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 local jsonrpc = require('acp.jsonrpc')
@@ -64,6 +65,32 @@ describe('agent_ui.session.SessionHub:', function()
 
     eq(2, SessionHub(store()).config.max_depth)
     eq(2, SessionHub.DEFAULTS.max_depth)
+  end)
+
+  it('shares capacity by native endpoint with an independent global limit', function()
+    local hub = SessionHub(store())
+    local native = agent.get('native')
+    local original = native.meta
+    native.meta = { provider = 'mlx', base_url = 'http://localhost:7777/v1/' }
+    hub:configure({
+      agent = 'native',
+      spawn = function()
+        return fake_agent.new({})
+      end,
+    })
+    local lead = hub:start({ dir = '/w' }):wait()
+    local child = hub:start({ dir = '/w', parent = lead.key }):wait()
+    native.meta = original
+    eq('http://localhost:7777/v1', lead.endpoint_pool)
+    eq(lead.endpoint_pool, child.endpoint_pool)
+    lead:transition('running')
+    eq(false, hub:admit(child))
+    hub:configure({ local_max_running = 2 })
+    eq(true, hub:admit(child))
+    hub:configure({ max_running = 1 })
+    eq(false, hub:admit(child))
+    lead:transition('idle')
+    hub:shutdown()
   end)
 
   it('reads the running limit from its own settings', function()

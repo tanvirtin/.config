@@ -15,6 +15,7 @@ events.KIND = dataclass.enum({
   'plan',
   'title',
   'usage',
+  'structured_output',
   'permission',
   'elicitation',
   'stop',
@@ -108,6 +109,10 @@ events.TYPES = {
   [K.tool_update] = dataclass.define('ToolUpdate', events._build_tool_schema({ output = STRING })),
   [K.plan] = dataclass.define('Plan', events._build_schema({ entries = { type = 'table', required = true } })),
   [K.title] = dataclass.define('Title', events._build_schema({ title = { type = 'string', required = true } })),
+  [K.structured_output] = dataclass.define(
+    'StructuredOutput',
+    events._build_schema({ data = { type = 'any', required = true } })
+  ),
   [K.usage] = dataclass.define(
     'Usage',
     events._build_schema({ used = { type = 'number' }, size = { type = 'number' }, cost = { type = 'number' } })

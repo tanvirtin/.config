@@ -1,4 +1,7 @@
+local agent = require('agent_ui.agent')
+local providers = require('agent.providers')
 local object = require('core.utils.object')
+local suspend = require('agent.suspend')
 local async = require('agent_ui.async')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 local hub = require('agent_ui.session.hub')
@@ -50,6 +53,109 @@ describe('agent_ui.tools:', function()
     async.drain()
     hub.shutdown()
     hub.config = object.deep_copy(defaults)
+  end)
+
+  it('only probes local native endpoints on demand and keeps credentials out of the result', function()
+    local native = agent.get('native')
+    local original, check = native.meta, providers.check_endpoint
+    local calls = 0
+    native.meta = { provider = 'mlx', base_url = 'http://127.0.0.1:8866/v1?token=private', context_window = 4096 }
+    providers.check_endpoint = function(opts)
+      calls = calls + 1
+      suspend.wait(function(done)
+        vim.schedule(done)
+      end)
+      return { reachable = true, models = { opts.provider .. '/test' } }
+    end
+    local listed = run('agent_list', {})
+    local before = calls
+    local probed = run('agent_list', { probe = true })
+    native.meta, providers.check_endpoint = original, check
+    eq(0, before)
+    assert.is_true(calls >= 1)
+    assert.is_nil(vim.json.encode(listed):find('private', 1, true))
+    local local_agent
+    for _, entry in ipairs(probed) do
+      if entry.name == 'native' then local_agent = entry end
+    end
+    eq(true, local_agent.reachable)
+    eq(4096, local_agent.context_window)
+    eq({ 'mlx/test' }, local_agent.models)
+  end)
+
+  it('lists delegation capabilities without probing and requires a prompt to wait', function()
+    local entries = run('agent_list', {})
+    local by_name = {}
+    for _, entry in ipairs(entries) do
+      by_name[entry.name] = entry
+    end
+    eq(true, by_name.claude.default)
+    eq(true, by_name.native.default_subagent)
+    eq(true, by_name.native.capabilities.read_only)
+    eq(nil, by_name.native.reachable)
+    local ok, err = pcall(run, 'session_new', { wait = true })
+    eq(false, ok)
+    assert.matches('prompt', err)
+    eq(0, #fakes)
+  end)
+
+  it('hands off one restricted worker to wait and returns unread structured results per caller', function()
+    local me = hub.start({ dir = '/w' }):wait()
+    local retry = run('session_new', {
+      prompt = 'extract',
+      wait = true,
+      timeout_ms = 300,
+      read_only = true,
+      allow_exec = true,
+      thinking = false,
+      tools = { 'buffer_read', 'search' },
+      output_schema = { type = 'object' },
+    }, me.key)
+    eq('session_wait', retry._retry_tool)
+    eq(50, retry._retry_ms)
+    eq(300, retry._retry_args.timeout_ms)
+    local key = retry._retry_args.sessions[1]
+    settle(function()
+      return hub.session(key) and #hub.session(key).history > 0 and hub.session(key):idle()
+    end)
+    local child = hub.session(key)
+    eq(true, child.read_only)
+    eq(false, child.allow_exec)
+    local opened = fakes[2]:find(function(message)
+      return message.method == 'session/new'
+    end)
+    local meta = opened.params._meta
+    eq(false, meta.thinking)
+    eq(true, meta.read_only)
+    eq({ type = 'object' }, meta.output_schema)
+    eq(nil, child.agent.meta.output_schema)
+    child:emit({ kind = 'structured_output', data = { answer = 1 } })
+    child:emit({ kind = 'structured_output', data = false })
+    eq(false, run(retry._retry_tool, retry._retry_args, me.key, 50).sessions[1].data)
+    eq(nil, run('session_wait', retry._retry_args, me.key, 100).sessions[1].data)
+    local grandchild =
+      hub.start({ parent = key, tools = { 'search', 'lua' }, allow_exec = true, read_only = false }):wait()
+    eq({ 'search' }, grandchild.allowed_tools)
+    eq(true, grandchild.read_only)
+    eq(false, grandchild.allow_exec)
+    eq(false, run('session_wait', retry._retry_args, grandchild.key, 0).sessions[1].data)
+    local read = run('session_read', { session = key }, me.key)
+    assert.is_truthy(read)
+    eq(3, #fakes)
+  end)
+
+  it('does not attach earlier structured data to a later unstructured turn', function()
+    local me = hub.start({ dir = '/w' }):wait()
+    local member = hub.start({ parent = me.key }):wait()
+    member:emit({ kind = 'prompt', text = 'extract' })
+    member:emit({ kind = 'structured_output', data = { old = true } })
+    member:emit({ kind = 'stop', reason = 'end_turn' })
+    member:emit({ kind = 'prompt', text = 'summarize' })
+    member:emit({ kind = 'message', text = 'finished' })
+    member:emit({ kind = 'stop', reason = 'end_turn' })
+    local done = run('session_wait', { sessions = { member.key } }, me.key, 0).sessions[1]
+    eq('finished', done.result)
+    eq(nil, done.data)
   end)
 
   it('lists the sessions of the caller\'s directory and marks the caller', function()

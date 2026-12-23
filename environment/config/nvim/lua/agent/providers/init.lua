@@ -276,6 +276,20 @@ function providers._resolve_endpoint(provider, options)
   return resolved
 end
 
+function providers.resolve_endpoint(options)
+  options = options or {}
+  local provider = options.provider or env.global('agent_provider')
+  local model = options.model or env.global('agent_model')
+  if not provider and type(model) == 'string' then provider = providers.split(model) end
+
+  return providers._resolve_endpoint(provider, {
+    api_key = options.api_key or env.global('agent_api_key'),
+    base_url = options.base_url or env.global('agent_url'),
+    protocol = options.protocol,
+    env = options.env,
+  })
+end
+
 function providers.resolve(options)
   options = options or {}
   local provider, model = options.provider, options.model

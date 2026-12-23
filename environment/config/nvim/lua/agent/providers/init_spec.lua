@@ -208,4 +208,15 @@ describe('providers:', function()
     eq(true, down.is_local)
     eq('model discovery connection failed', down.error)
   end)
+
+  it('resolves endpoint metadata with env and global overrides without requiring a model', function()
+    local endpoint = providers.resolve_endpoint({
+      model = 'llama-cpp/qwen4',
+      env = { LLAMA_CPP_BASE_URL = 'http://127.0.0.1:8888/v1' },
+    })
+
+    eq('llama-cpp', endpoint.id)
+    eq('http://127.0.0.1:8888/v1', endpoint.base_url)
+    eq(true, endpoint.local_server)
+  end)
 end)

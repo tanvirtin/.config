@@ -6,7 +6,9 @@ local env = lazy('core.system.env')
 local agent = lazy('agent_ui.agent')
 local async = lazy('agent_ui.async')
 local object = lazy('core.utils.object')
+local providers = lazy('agent.providers')
 local mail = require('agent_ui.types.mail')
+local agent_tools = lazy('nvim_mcp.agent_tools')
 local Session = lazy('agent_ui.session.Session')
 local permissions = lazy('agent_ui.permissions')
 local session_types = lazy('agent_ui.types.session')
@@ -22,6 +24,7 @@ SessionHub.DEFAULTS = {
   subagent = 'native',
   auto_allow = nil,
   max_running = 4,
+  local_max_running = 1,
   max_depth = 2,
   ask = nil,
   elicit = nil,
@@ -34,6 +37,19 @@ function SessionHub._find_editor_script()
   assert(found and found ~= '', 'agent_ui cannot find nvim_mcp/run.lua on its runtime path')
 
   return found
+end
+
+function SessionHub.resolve_endpoint(a, model)
+  if a.server ~= 'native' then return end
+  local meta = a.meta or {}
+  local selected = model and providers.split(model)
+  local endpoint = providers.resolve_endpoint({
+    provider = selected or meta.provider,
+    model = a.model,
+    env = a:environment(),
+    base_url = meta.base_url,
+  })
+  return endpoint
 end
 
 function SessionHub:constructor(store)
@@ -49,6 +65,12 @@ function SessionHub:constructor(store)
 
   instance.admission = Admission({
     store = instance.store,
+    pool_of = function(session)
+      return session.endpoint_pool
+    end,
+    pool_limit = function(_, session)
+      return session.agent.meta.max_concurrent or instance.config.local_max_running
+    end,
     limit = function()
       return instance.config.max_running
     end,
@@ -124,16 +146,20 @@ end
 
 function SessionHub:_approve_for(a, extra)
   local auto_allow = self.config.auto_allow
+  local restricted = extra and extra.read_only
   local member = extra ~= nil and extra.parent ~= nil
 
   if auto_allow == nil then auto_allow = a.policy.auto_allow == true end
 
   return permissions.new({
     ask = self.config.ask,
-    auto_allow = auto_allow,
-    auto_tools = a.server == 'native' and { buffer_edit = true, buffer_save = true, lua = true, shell = true } or nil,
-    allow_read_only_shell = member,
-    allow_exec = not member or extra.allow_exec == true,
+    auto_allow = not restricted and auto_allow,
+    auto_tools = not restricted
+        and a.server == 'native'
+        and { buffer_edit = true, buffer_save = true, lua = true, shell = true }
+      or nil,
+    allow_read_only_shell = not restricted and member,
+    allow_exec = not restricted and (not member or extra.allow_exec == true),
   })
 end
 
@@ -144,7 +170,9 @@ function SessionHub:_resolve_allow_exec(parent, requested)
 end
 
 function SessionHub:_session_opts(a, extra)
+  local endpoint = SessionHub.resolve_endpoint(a, extra.model)
   return object.extend({
+    endpoint_pool = endpoint and endpoint.local_server and endpoint.base_url:gsub('/+$', '') or nil,
     approve = self:_approve_for(a, extra),
     elicit = self.config.elicit,
     admit = self._admit,
@@ -179,11 +207,19 @@ end
 
 function SessionHub:_open(key, opts)
   local parent = opts.parent and self.store.get(opts.parent)
-  local name = opts.agent or (parent and not opts.model and self.config.subagent)
+  local restricted = opts.read_only == true or (parent and parent.read_only == true)
+  local allowed = agent_tools.select_tools(parent and parent.allowed_tools, opts.tools)
+  local native_options = restricted or allowed or opts.output_schema or opts.thinking ~= nil
+  local name = opts.agent or (parent and (not opts.model or native_options) and self.config.subagent)
   local a, err = self:_resolve_agent(name)
 
   if err then return nil, err end
 
+  if native_options and a.server ~= 'native' then return nil, 'Delegation options require a native agent' end
+  if a.server == 'native' then
+    restricted = restricted or a.meta.read_only == true
+    allowed = agent_tools.select_tools(a.meta.tools, allowed)
+  end
   local depth = parent and parent.depth + 1 or 0
 
   if depth > self.config.max_depth then
@@ -205,7 +241,15 @@ function SessionHub:_open(key, opts)
       key = key,
       parent = parent and parent.key,
       depth = depth,
-      allow_exec = self:_resolve_allow_exec(parent, opts.allow_exec),
+      allow_exec = not restricted and self:_resolve_allow_exec(parent, opts.allow_exec),
+      read_only = restricted == true,
+      allowed_tools = allowed,
+      meta = {
+        read_only = restricted or nil,
+        tools = allowed,
+        thinking = opts.thinking,
+        output_schema = opts.output_schema,
+      },
       grants = self:_fleet_grants(parent),
       model = opts.model,
       notify_parent = notify_parent,
@@ -303,7 +347,13 @@ function SessionHub:fork(session, message_id)
     local forked, err = self:workspace(session.dir):fork(
       session,
       message_id,
-      self:_session_opts(session.agent, { key = self:_new_key(), title = (session.title or 'untitled') .. ' (fork)' })
+      self:_session_opts(session.agent, {
+        key = self:_new_key(),
+        read_only = session.read_only,
+        allowed_tools = session.allowed_tools,
+        meta = session.meta,
+        title = (session.title or 'untitled') .. ' (fork)',
+      })
     )
 
     if err then return nil, err end

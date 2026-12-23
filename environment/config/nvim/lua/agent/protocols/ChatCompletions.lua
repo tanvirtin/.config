@@ -24,6 +24,7 @@ ChatCompletions.SETTINGS = {
   'chat_template_kwargs',
   'options',
   'keep_alive',
+  'response_format',
   'parallel_tool_calls',
   'stop',
   'seed',

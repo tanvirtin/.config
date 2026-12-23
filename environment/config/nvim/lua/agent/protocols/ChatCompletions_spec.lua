@@ -206,7 +206,13 @@ describe('protocols.ChatCompletions:', function()
   it('forwards local tuning settings and merges extra_body without overwriting core request fields', function()
     local body = protocol:build_body(HISTORY, {
       model = 'qwen4',
-      settings = { enable_thinking = false, top_k = 20, min_p = 0.05, cache_prompt = true },
+      settings = {
+        enable_thinking = false,
+        top_k = 20,
+        min_p = 0.05,
+        cache_prompt = true,
+        response_format = { type = 'json_object' },
+      },
       extra_body = {
         model = 'hijack',
         options = { num_ctx = 65536 },
@@ -219,6 +225,7 @@ describe('protocols.ChatCompletions:', function()
     eq(20, body.top_k)
     eq(0.05, body.min_p)
     eq(true, body.cache_prompt)
+    eq({ type = 'json_object' }, body.response_format)
     eq({ num_ctx = 65536 }, body.options)
     eq({ enable_thinking = false }, body.chat_template_kwargs)
   end)

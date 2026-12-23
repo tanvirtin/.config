@@ -650,4 +650,101 @@ describe('agent.acp.Server sessions:', function()
     eq({}, send('session/close', { sessionId = session_id }).result)
     eq(nil, server.sessions[session_id])
   end)
+
+  it('validates structured output with one repair retry and emits structured_output update', function()
+    local seen_settings, seen_prompt
+    local model = FakeModel({
+      name = 'fake',
+      turns = {
+        { blocks = { { text = '{"count":"not-an-int"}' } } },
+        { blocks = { { text = '{"count":3}' } } },
+      },
+      script = { requests = 0 },
+      leader = true,
+      env = env.freeze(),
+    })
+    local original_request = model.request
+    model.request = function(self, history, settings, options)
+      seen_settings = settings
+      seen_prompt = history[1].blocks[1].content
+      return original_request(self, history, settings, options)
+    end
+
+    local _, sent, call = start_server(function()
+      return model
+    end)
+    local session_id = call('session/new', {
+      cwd = cwd,
+      _meta = {
+        thinking = false,
+        output_schema = {
+          type = 'object',
+          required = { 'count' },
+          additionalProperties = false,
+          properties = { count = { type = 'integer' } },
+        },
+      },
+    }).result.sessionId
+
+    local reply = call('session/prompt', { sessionId = session_id, prompt = { { type = 'text', text = 'count' } } })
+
+    eq('end_turn', reply.result.stopReason)
+    eq(false, seen_settings.enable_thinking)
+    assert.is_truthy(seen_prompt:find('JSON Schema', 1, true))
+    eq({ { sessionUpdate = 'structured_output', data = { count = 3 } } }, filter_updates(sent, 'structured_output'))
+  end)
+
+  it('fails cleanly without emitting structured_output when schema repair retries are exhausted', function()
+    local model = FakeModel({
+      name = 'fake',
+      turns = {
+        { blocks = { { text = 'not json' } } },
+        { blocks = { { text = '{"count":"still wrong"}' } } },
+      },
+      script = { requests = 0 },
+      leader = true,
+      env = env.freeze(),
+    })
+    local _, sent, call = start_server(function()
+      return model
+    end)
+    local session_id = call('session/new', {
+      cwd = cwd,
+      _meta = {
+        output_schema = {
+          type = 'object',
+          required = { 'count' },
+          properties = { count = { type = 'integer' } },
+        },
+      },
+    }).result.sessionId
+
+    local reply = call('session/prompt', { sessionId = session_id, prompt = { { type = 'text', text = 'count' } } })
+
+    assert.is_table(reply.error)
+    eq('ModelMisbehaved', reply.error.message)
+    eq({}, filter_updates(sent, 'structured_output'))
+  end)
+
+  it('rejects malformed session _meta options and forwards read_only tool filters', function()
+    local received_opts
+    local _, _, call = start_server(nil, function(_, _, tool_opts)
+      received_opts = tool_opts
+      return {}
+    end)
+
+    assert.is_table(call('session/new', { cwd = cwd, _meta = { read_only = 'yes' } }).error)
+    assert.is_table(call('session/new', { cwd = cwd, _meta = { tools = 'buffer_read' } }).error)
+
+    local session_id = call('session/new', {
+      cwd = cwd,
+      _meta = { read_only = true, tools = { 'buffer_read', 'search' } },
+    }).result.sessionId
+
+    eq(
+      'end_turn',
+      call('session/prompt', { sessionId = session_id, prompt = { { type = 'text', text = 'hi' } } }).result.stopReason
+    )
+    eq({ read_only = true, tools = { 'buffer_read', 'search' } }, received_opts)
+  end)
 end)

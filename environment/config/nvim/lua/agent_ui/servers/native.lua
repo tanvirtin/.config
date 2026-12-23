@@ -14,15 +14,18 @@ function native.spawn(agent, dir, options)
   local provider, model = providers.split(agent.model)
   local transport = {}
   local worker = Acp({
-    tools = function(_, cwd)
+    tools = function(_, cwd, tool_opts)
+      tool_opts = tool_opts or {}
       return agent_tools.build_native({
         caller = options.caller,
         cwd = cwd or dir,
-        names = meta.tools,
+        names = agent_tools.select_tools(meta.tools, tool_opts.tools),
+        read_only = meta.read_only == true or tool_opts.read_only == true,
       })
     end,
     system_prompt = agent_tools.SYSTEM,
     default_prompt = agent.system,
+    thinking = meta.thinking,
     context_window = meta.context_window,
     model_id = model,
     models = meta.models,

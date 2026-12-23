@@ -4,6 +4,16 @@ local eq = assert.are.same
 
 describe('agent_ui.servers.acp.updates:', function()
   describe('from_update', function()
+    it('preserves structured values without treating them as prose', function()
+      for _, value in ipairs({ false, 0, 'ok', { items = { 1, 2 } } }) do
+        eq(
+          { kind = 'structured_output', data = value },
+          events.from_update({ sessionUpdate = 'structured_output', data = value })
+        )
+      end
+      eq(nil, events.from_update({ sessionUpdate = 'structured_output' }))
+    end)
+
     it('turns text chunks into message, thought and user events', function()
       local content = { type = 'text', text = 'hi' }
 

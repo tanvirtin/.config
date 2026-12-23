@@ -140,18 +140,18 @@ function Workspace:_tool_servers(agent, key)
   return self._opts.servers and self._opts.servers(agent, key) or agent:mcp_servers()
 end
 
-function Workspace:_session_opts(agent, key)
+function Workspace:_session_opts(agent, key, meta)
   return {
     cwd = self.dir,
     mcp_servers = self:_tool_servers(agent, key),
     system_prompt = agent and agent.system,
-    meta = agent and agent.meta,
+    meta = object.extend({}, agent and agent.meta or {}, meta or {}),
   }
 end
 
 function Workspace:_restore(session, connection)
   local opened, err
-  local opts = self:_session_opts(session.agent, session.key)
+  local opts = self:_session_opts(session.agent, session.key, session.meta)
 
   if connection:can_resume() then
     session:begin_load()
@@ -266,7 +266,7 @@ function Workspace:new_session(agent, opts)
 
   if err then return nil, err end
 
-  local opened, open_err = connection:new_session(self:_session_opts(agent, opts.key))
+  local opened, open_err = connection:new_session(self:_session_opts(agent, opts.key, opts.meta))
 
   if open_err then
     self:forget(opts.key)
@@ -321,7 +321,7 @@ function Workspace:load_session(agent, id, opts)
     opts.on_session(session)
   end
 
-  local loaded, load_err = connection:load_session(id, self:_session_opts(agent, opts.key))
+  local loaded, load_err = connection:load_session(id, self:_session_opts(agent, opts.key, opts.meta))
 
   if load_err then
     connection:detach(id)
@@ -338,7 +338,7 @@ end
 
 function Workspace:fork(session, message_id, opts)
   local agent = session.agent
-  local params = object.extend(self:_session_opts(agent, opts.key), { message_id = message_id })
+  local params = object.extend(self:_session_opts(agent, opts.key, opts.meta), { message_id = message_id })
   local forked, err = session.connection:fork_session(session.id, params)
 
   if err then return nil, err end
@@ -351,7 +351,8 @@ function Workspace:reload(session)
 
   session:begin_replay()
 
-  local opened, err = session.connection:load_session(session.id, self:_session_opts(session.agent, session.key))
+  local opened, err =
+    session.connection:load_session(session.id, self:_session_opts(session.agent, session.key, session.meta))
   local changed = session:end_replay(err == nil)
 
   if err then

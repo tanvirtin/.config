@@ -52,6 +52,7 @@ function Acp:constructor(options)
     tools = options.tools,
     system_prompt = options.system_prompt,
     default_prompt = options.default_prompt,
+    default_thinking = options.thinking,
     next_permission = 0,
     next_listing = 0,
     listings = {},
@@ -200,7 +201,12 @@ function Acp:_initialize(id, params)
   self.initialized = true
   self.send(jsonrpc.result(id, {
     protocolVersion = 1,
-    _meta = { steering = { supported = true } },
+    _meta = {
+      steering = { supported = true },
+      structuredOutput = true,
+      thinking = true,
+      readOnly = true,
+    },
     agentCapabilities = {
       _meta = { [paused_turn.CAPABILITY] = true },
       loadSession = true,
@@ -281,6 +287,36 @@ function Acp:_set_config_option(id, params)
   return self:_set_model(id, { sessionId = params.sessionId, modelId = params.value })
 end
 
+function Acp:_parse_session_meta(meta)
+  if meta == nil then return { thinking = self.default_thinking } end
+  if type(meta) ~= 'table' then return nil, 'Invalid _meta' end
+
+  local read_only = meta.read_only
+  if read_only ~= nil and type(read_only) ~= 'boolean' then return nil, 'Invalid _meta.read_only' end
+
+  local thinking = meta.thinking
+  if thinking == nil then thinking = self.default_thinking end
+  if thinking ~= nil and type(thinking) ~= 'boolean' then return nil, 'Invalid _meta.thinking' end
+
+  local allowed_tools = meta.tools
+  if allowed_tools ~= nil then
+    if not list.is_list(allowed_tools) then return nil, 'Invalid _meta.tools' end
+    for _, name in ipairs(allowed_tools) do
+      if type(name) ~= 'string' or name == '' then return nil, 'Invalid _meta.tools' end
+    end
+  end
+
+  local output_schema = meta.output_schema
+  if output_schema ~= nil and type(output_schema) ~= 'table' then return nil, 'Invalid _meta.output_schema' end
+
+  return {
+    read_only = read_only == true,
+    thinking = thinking,
+    allowed_tools = allowed_tools and object.deep_copy(allowed_tools) or nil,
+    output_schema = output_schema and object.deep_copy(output_schema) or nil,
+  }
+end
+
 function Acp:_open(id, params)
   local cwd = params.cwd
   local mcp = params.mcpServers or {}
@@ -295,6 +331,8 @@ function Acp:_open(id, params)
 
   local system, problem = self:_resolve_prompt(params.systemPrompt)
   if problem then return self.send(jsonrpc.error(id, -32602, problem)) end
+  local parsed_meta, meta_problem = self:_parse_session_meta(params._meta)
+  if meta_problem then return self.send(jsonrpc.error(id, -32602, meta_problem)) end
   local name = self.model_id or self.models[1]
   local model, err = self.model(name)
 
@@ -304,6 +342,10 @@ function Acp:_open(id, params)
     model = model,
     model_id = name,
     system_prompt = system,
+    read_only = parsed_meta.read_only,
+    thinking = parsed_meta.thinking,
+    allowed_tools = parsed_meta.allowed_tools,
+    output_schema = parsed_meta.output_schema,
     cwd = cwd,
     history = {},
     stored = false,
@@ -432,8 +474,10 @@ end
 
 function Acp:_build_tools(session_id)
   local tools, by_name = {}, {}
+  local session = self.sessions[session_id]
+  local tool_opts = { read_only = session.read_only, tools = session.allowed_tools }
 
-  for _, tool in ipairs(self.tools and self.tools(session_id, self.sessions[session_id].cwd) or {}) do
+  for _, tool in ipairs(self.tools and self.tools(session_id, session.cwd, tool_opts) or {}) do
     local guarded = self:_guard(object.deep_copy(tool))
     tools[#tools + 1] = guarded
     by_name[guarded.name] = guarded
@@ -595,22 +639,23 @@ function Acp:_build_compacted_history(history, system)
   return compact
 end
 
-function Acp:_build_model(session)
+function Acp:_build_model(session, system_prompt)
   local model = session.model
-  if not self.context_window and not session.system_prompt then return model end
+  local prompt = system_prompt or session.system_prompt
+  if not self.context_window and not prompt then return model end
   return setmetatable({
     begin = function()
       return model:begin()
     end,
     request = function(_, history, ...)
-      if self.context_window then history = self:_build_compacted_history(history, session.system_prompt) end
+      if self.context_window then history = self:_build_compacted_history(history, prompt) end
       local head = history[1]
-      if session.system_prompt and head and head.kind == 'request' then
+      if prompt and head and head.kind == 'request' then
         local block = head.blocks[1]
-        if not block or block.block_kind ~= 'system-prompt' or block.content ~= session.system_prompt then
+        if not block or block.block_kind ~= 'system-prompt' or block.content ~= prompt then
           local request = object.deep_copy(head)
           if block and block.block_kind == 'system-prompt' then table.remove(request.blocks, 1) end
-          table.insert(request.blocks, 1, SystemPromptBlock({ content = session.system_prompt }))
+          table.insert(request.blocks, 1, SystemPromptBlock({ content = prompt }))
           history[1] = request
         end
       end
@@ -619,13 +664,45 @@ function Acp:_build_model(session)
   }, { __index = model })
 end
 
+function Acp:_build_turn_system_prompt(session)
+  local base = session.system_prompt
+  if not session.output_schema then return base end
+
+  local contract = 'Respond with a single JSON value matching this JSON Schema:\n' .. json.encode(session.output_schema)
+  if type(base) == 'string' and base ~= '' then return base .. '\n\n' .. contract end
+
+  return contract
+end
+
+function Acp:_build_turn_settings(session)
+  local settings = {}
+
+  if session.thinking ~= nil then
+    settings.enable_thinking = session.thinking
+    settings.chat_template_kwargs = { enable_thinking = session.thinking }
+  end
+
+  if next(settings) == nil then return nil end
+
+  return settings
+end
+
+function Acp:_build_turn_output(session)
+  if session.output_schema then return outputs.build_json_schema(session.output_schema, { allows_pause = true }) end
+
+  return outputs.build_text({ allows_pause = true })
+end
+
 function Acp:_drive_turn(session_id, session, turn, text, paused)
   local tools, tools_by_name = turn.tools, turn.by_name
+  local system_prompt = self:_build_turn_system_prompt(session)
   local agent = Agent({
-    model = self:_build_model(session),
-    system_prompt = session.system_prompt,
+    model = self:_build_model(session, system_prompt),
+    system_prompt = system_prompt,
     tools = tools,
-    output = outputs.build_text({ allows_pause = true }),
+    settings = self:_build_turn_settings(session),
+    output = self:_build_turn_output(session),
+    max_retries = session.output_schema and { output = 1 } or nil,
   })
   local options = self:_build_run_options(session_id, session, turn)
   local result
@@ -732,6 +809,10 @@ function Acp:_finish_turn(id, session_id, session, turn, err, result)
     local message = provider and (kind .. ': ' .. result.error.message) or kind
 
     return self:_reply_to_turn(id, session_id, nil, message)
+  end
+
+  if result.output and result.output.kind == 'object' then
+    self:_update(session_id, { sessionUpdate = 'structured_output', data = result.output.value })
   end
 
   self:_reply_to_turn(id, session_id, 'end_turn')
