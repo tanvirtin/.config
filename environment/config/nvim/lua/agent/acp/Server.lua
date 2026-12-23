@@ -15,6 +15,12 @@ local list = require('core.utils.list')
 local paused_turn = require('acp.paused_turn')
 local SessionUpdateEncoder = require('agent.acp.SessionUpdateEncoder')
 
+local tokens = require('agent.tokens')
+local ModelRequest = require('agent.messages.ModelRequest')
+local CompactionBlock = require('agent.messages.CompactionBlock')
+local PromptBlock = require('agent.messages.PromptBlock')
+local SystemPromptBlock = require('agent.messages.SystemPromptBlock')
+
 local Acp = Object:extend()
 local SESSION_LIST_CACHE_SIZE = 8
 
@@ -38,10 +44,14 @@ function Acp:constructor(options)
   return {
     send = options.send,
     model = options.model,
+    models = options.models or {},
+    model_id = options.model_id,
+    context_window = options.context_window,
     sessions = {},
     permissions = {},
     tools = options.tools,
     system_prompt = options.system_prompt,
+    default_prompt = options.default_prompt,
     next_permission = 0,
     next_listing = 0,
     listings = {},
@@ -133,8 +143,19 @@ function Acp:_capture_message(session_id, turn, message, history)
   if turn.cancelled then return end
 
   if message.kind == 'request' then
+    if #turn.steering > 0 then
+      message.blocks[#message.blocks + 1] = PromptBlock({ content = table.concat(turn.steering, '\n') })
+      turn.steering = {}
+    end
     self:_send_request_updates(session_id, turn, message)
   elseif turn.stream then
+    if message.usage and self.context_window then
+      self:_update(session_id, {
+        sessionUpdate = 'usage_update',
+        used = message.usage.input_tokens + message.usage.output_tokens,
+        size = self.context_window,
+      })
+    end
     if message.state == 'interrupted' then turn.stream:finish() end
     turn.stream = nil
   end
@@ -142,7 +163,6 @@ end
 
 function Acp:_request_permission(session_id, tool_call_id, tool)
   tool.toolCallId = tool_call_id
-  tool.kind = 'execute'
   tool.status = 'pending'
 
   return suspend.wait(function(done)
@@ -180,10 +200,12 @@ function Acp:_initialize(id, params)
   self.initialized = true
   self.send(jsonrpc.result(id, {
     protocolVersion = 1,
+    _meta = { steering = { supported = true } },
     agentCapabilities = {
       _meta = { [paused_turn.CAPABILITY] = true },
       loadSession = true,
       sessionCapabilities = {
+        systemPrompt = json.empty_object(),
         close = json.empty_object(),
         list = json.empty_object(),
         delete = json.empty_object(),
@@ -202,6 +224,63 @@ function Acp:_generate_session_id()
   return session_id
 end
 
+function Acp:_resolve_prompt(prompt)
+  if prompt == nil and self.default_prompt then
+    prompt = { mode = 'append', content = { { type = 'text', text = self.default_prompt } } }
+  end
+  if prompt == nil then return self.system_prompt end
+  if type(prompt) ~= 'table' or (prompt.mode ~= 'append' and prompt.mode ~= 'replace') then
+    return nil, 'Invalid systemPrompt'
+  end
+  local text = self:_extract_prompt_text(prompt.content)
+  if not text then return nil, 'Expected text systemPrompt blocks' end
+  if prompt.mode == 'append' and self.system_prompt then return self.system_prompt .. '\n\n' .. text end
+  return text
+end
+
+function Acp:_build_config(session)
+  local options = {}
+  if session.model_id and not object.contains(self.models, session.model_id) then
+    options[1] = { value = session.model_id, name = session.model_id }
+  end
+  for _, name in ipairs(self.models) do
+    options[#options + 1] = { value = name, name = name }
+  end
+  if #options == 0 then return end
+  return {
+    {
+      id = 'model',
+      category = 'model',
+      type = 'select',
+      name = 'Model',
+      currentValue = session.model_id,
+      options = options,
+    },
+  }
+end
+
+function Acp:_set_model(id, params)
+  local session = self.sessions[params.sessionId]
+  if not session or session.turn then return self.send(jsonrpc.error(id, -32602, 'Expected an idle session')) end
+  local name = params.modelId
+  if
+    type(name) ~= 'string'
+    or name == ''
+    or (#self.models > 0 and name ~= self.model_id and not object.contains(self.models, name))
+  then
+    return self.send(jsonrpc.error(id, -32602, 'Invalid model'))
+  end
+  local model, err = self.model(name)
+  if not model then return self.send(jsonrpc.error(id, -32000, err)) end
+  session.model, session.model_id = model, name
+  self.send(jsonrpc.result(id, { configOptions = self:_build_config(session) }))
+end
+
+function Acp:_set_config_option(id, params)
+  if params.configId ~= 'model' then return self.send(jsonrpc.error(id, -32602, 'Unsupported configuration option')) end
+  return self:_set_model(id, { sessionId = params.sessionId, modelId = params.value })
+end
+
 function Acp:_open(id, params)
   local cwd = params.cwd
   local mcp = params.mcpServers or {}
@@ -214,11 +293,22 @@ function Acp:_open(id, params)
     return self.send(jsonrpc.error(id, -32602, 'MCP servers are unsupported'))
   end
 
-  local model, err = self.model()
+  local system, problem = self:_resolve_prompt(params.systemPrompt)
+  if problem then return self.send(jsonrpc.error(id, -32602, problem)) end
+  local name = self.model_id or self.models[1]
+  local model, err = self.model(name)
 
   if not model then return self.send(jsonrpc.error(id, -32000, err)) end
 
-  return { model = model, cwd = cwd, history = {}, stored = false, persisted_history_length = 0 }
+  return {
+    model = model,
+    model_id = name,
+    system_prompt = system,
+    cwd = cwd,
+    history = {},
+    stored = false,
+    persisted_history_length = 0,
+  }
 end
 
 function Acp:_create_session(id, params)
@@ -229,7 +319,7 @@ function Acp:_create_session(id, params)
   local session_id = self:_generate_session_id()
 
   self.sessions[session_id] = session
-  self.send(jsonrpc.result(id, { sessionId = session_id }))
+  self.send(jsonrpc.result(id, { sessionId = session_id, configOptions = self:_build_config(session) }))
 end
 
 function Acp:_persist(session_id, session, paused)
@@ -324,7 +414,9 @@ function Acp:_guard(tool)
 
   assert(tool.requirement_kind ~= 'external_result', 'Native ACP tools cannot require an external result')
   tool.sequential = true
-  tool.requirement_kind = 'approval'
+  if tool.requires_approval ~= false or tool.risk == 'write' or tool.risk == 'exec' then
+    tool.requirement_kind = 'approval'
+  end
   tool.run = function(arguments, call, context)
     local ok, result = pcall(run, arguments, call, context)
     if not ok then
@@ -341,7 +433,7 @@ end
 function Acp:_build_tools(session_id)
   local tools, by_name = {}, {}
 
-  for _, tool in ipairs(self.tools and self.tools(session_id) or {}) do
+  for _, tool in ipairs(self.tools and self.tools(session_id, self.sessions[session_id].cwd) or {}) do
     local guarded = self:_guard(object.deep_copy(tool))
     tools[#tools + 1] = guarded
     by_name[guarded.name] = guarded
@@ -363,7 +455,7 @@ function Acp:_build_permission_details(tool, pending, call)
   end
   request.name = tool.name
 
-  return request
+  return SessionUpdateEncoder.describe_tool(tool, request)
 end
 
 function Acp:_collect_tool_resolutions(session_id, paused, tools)
@@ -402,12 +494,16 @@ function Acp:_collect_tool_resolutions(session_id, paused, tools)
 end
 
 function Acp:_create_turn(session_id)
+  local tools, by_name = self:_build_tools(session_id)
   local turn = {
+    tools = tools,
+    by_name = by_name,
+    steering = {},
     cancelled = false,
     initial_request = true,
     blocks = {},
     next_block = 0,
-    encoder = SessionUpdateEncoder(),
+    encoder = SessionUpdateEncoder(by_name),
   }
   turn.text = TextBatch(function(chunk)
     self:_send_update(session_id, turn.encoder:build_text_chunk(turn.chunk_kind, chunk))
@@ -456,11 +552,78 @@ function Acp:_resume_pause(session_id, turn, paused, agent, tools, options)
   return agent:resume(paused, resolutions, resume_options)
 end
 
+function Acp:_build_compacted_history(history, system)
+  local limit = self.context_window * 0.8
+  local empty = { blocks = {} }
+  local overhead = tokens.estimate({}, empty).input_tokens
+  local used = overhead + tokens.count_text(system)
+  local first, round
+  for i = #history, 1, -1 do
+    local message = history[i]
+    local usage = tokens.estimate({ message }, empty)
+    used = used + usage.input_tokens + usage.output_tokens - overhead
+    if used > limit and (first or round) then break end
+    if message.kind == 'response' and history[i + 1] and history[i + 1].kind == 'request' then
+      round = i
+    elseif message.kind == 'request' then
+      local block = message.blocks[1]
+      if block and block.block_kind == 'prompt' then first = i end
+    end
+  end
+  first = first or round
+  if used <= limit or not first or first == 1 then return history end
+  local blocks = {}
+  if system then blocks[1] = SystemPromptBlock({ content = system }) end
+  blocks[#blocks + 1] =
+    CompactionBlock({ content = string.format('Earlier history omitted (%d messages).', first - 1) })
+  if first == round then
+    for i = first - 1, 1, -1 do
+      local found = false
+      for _, block in ipairs(history[i].blocks) do
+        if block.block_kind == 'prompt' then
+          blocks[#blocks + 1] = block
+          found = true
+        end
+      end
+      if found then break end
+    end
+  end
+  local compact = { ModelRequest({ blocks = blocks }) }
+  for i = first, #history do
+    compact[#compact + 1] = history[i]
+  end
+  return compact
+end
+
+function Acp:_build_model(session)
+  local model = session.model
+  if not self.context_window and not session.system_prompt then return model end
+  return setmetatable({
+    begin = function()
+      return model:begin()
+    end,
+    request = function(_, history, ...)
+      if self.context_window then history = self:_build_compacted_history(history, session.system_prompt) end
+      local head = history[1]
+      if session.system_prompt and head and head.kind == 'request' then
+        local block = head.blocks[1]
+        if not block or block.block_kind ~= 'system-prompt' or block.content ~= session.system_prompt then
+          local request = object.deep_copy(head)
+          if block and block.block_kind == 'system-prompt' then table.remove(request.blocks, 1) end
+          table.insert(request.blocks, 1, SystemPromptBlock({ content = session.system_prompt }))
+          history[1] = request
+        end
+      end
+      return model:request(history, ...)
+    end,
+  }, { __index = model })
+end
+
 function Acp:_drive_turn(session_id, session, turn, text, paused)
-  local tools, tools_by_name = self:_build_tools(session_id)
+  local tools, tools_by_name = turn.tools, turn.by_name
   local agent = Agent({
-    model = session.model,
-    system_prompt = self.system_prompt,
+    model = self:_build_model(session),
+    system_prompt = session.system_prompt,
     tools = tools,
     output = outputs.build_text({ allows_pause = true }),
   })
@@ -474,9 +637,18 @@ function Acp:_drive_turn(session_id, session, turn, text, paused)
     result = agent:run(text, options)
   end
 
-  while result and result.status == 'paused' do
-    self:_persist_pause(session_id, session, turn, result)
-    result = self:_resume_pause(session_id, turn, result, agent, tools_by_name, options)
+  while result and not result.error and not turn.cancelled do
+    if result.status == 'paused' then
+      self:_persist_pause(session_id, session, turn, result)
+      result = self:_resume_pause(session_id, turn, result, agent, tools_by_name, options)
+    elseif #turn.steering > 0 then
+      local prompt = table.concat(turn.steering, '\n')
+      turn.steering = {}
+      options.history = turn.history
+      result = agent:run(prompt, options)
+    else
+      break
+    end
   end
 
   return result
@@ -556,8 +728,8 @@ function Acp:_finish_turn(id, session_id, session, turn, err, result)
 
   if result.error then
     local kind = result.error.kind
-    local detail = kind == 'ProviderRequestFailed' and result.error.message:match('^status_code: (%d%d%d)')
-    local message = kind .. (detail and (' (HTTP ' .. detail .. ')') or '')
+    local provider = kind == 'ProviderRequestFailed' or kind == 'ProviderConnectionFailed'
+    local message = provider and (kind .. ': ' .. result.error.message) or kind
 
     return self:_reply_to_turn(id, session_id, nil, message)
   end
@@ -625,6 +797,11 @@ function Acp:_load(id, params)
 
   local session = self.sessions[session_id]
   local paused
+  if session and params.systemPrompt ~= nil then
+    local system, err = self:_resolve_prompt(params.systemPrompt)
+    if err then return self.send(jsonrpc.error(id, -32602, err)) end
+    session.system_prompt = system
+  end
 
   if not session then
     session = self:_open(id, params)
@@ -654,6 +831,7 @@ function Acp:_load(id, params)
   local meta = params._meta
   local client_continues = paused and type(meta) == 'table' and meta[paused_turn.CLIENT_CONTINUES] == true
   local result = client_continues and { _meta = { [paused_turn.HAS_PAUSED_TURN] = true } } or {}
+  result.configOptions = self:_build_config(session)
   self.send(jsonrpc.result(id, result))
   if paused and not client_continues then self:_start_turn(nil, session_id, session, turn, nil, paused) end
 end
@@ -717,7 +895,20 @@ function Acp:_handle_prompt(id, params)
   return self:_run_prompt(id, params, session)
 end
 
+function Acp:_steer(id, params)
+  local session = self.sessions[params.sessionId]
+  local turn = session and session.turn
+  if not turn or turn.cancelled then return self.send(jsonrpc.result(id, { outcome = 'promptRequired' })) end
+  local text = self:_extract_prompt_text(params.prompt)
+  if not text then return self.send(jsonrpc.error(id, -32602, 'Expected text prompt blocks')) end
+  turn.steering[#turn.steering + 1] = text
+  self.send(jsonrpc.result(id, { outcome = 'accepted' }))
+end
+
 local REQUEST_HANDLERS = {
+  ['_session/steering'] = Acp._steer,
+  ['session/set_model'] = Acp._set_model,
+  ['session/set_config_option'] = Acp._set_config_option,
   ['session/new'] = Acp._create_session,
   ['session/list'] = Acp._enumerate_sessions,
   ['session/load'] = Acp._load,

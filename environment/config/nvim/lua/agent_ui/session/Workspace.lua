@@ -80,7 +80,7 @@ function Workspace:connection(agent, key)
   local connection
 
   if not err then
-    connection, err = server.connect(agent, self.dir, { spawn = self._opts.spawn })
+    connection, err = server.connect(agent, self.dir, { spawn = self._opts.spawn, caller = key })
   end
   if err then
     if self._connections[slot] == future then

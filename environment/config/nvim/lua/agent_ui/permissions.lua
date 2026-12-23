@@ -17,7 +17,7 @@ local permissions = {}
 
 permissions.MCP_NAME = 'nvim'
 
-permissions.EXEC_GRANT = { lua = true, ex = true, ui_keys = true }
+permissions.EXEC_GRANT = { lua = true, ex = true, ui_keys = true, shell = true }
 
 local PREFIX = 'mcp__' .. permissions.MCP_NAME .. '__'
 local SCOPED = '^mcp__' .. permissions.MCP_NAME .. '_h%d+__(.+)$'

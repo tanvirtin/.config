@@ -44,6 +44,14 @@ function RetryModel:get_provider_name()
   return self.model:get_provider_name()
 end
 
+function RetryModel:is_local()
+  return self.model:is_local()
+end
+
+function RetryModel:get_endpoint_key()
+  return self.model:get_endpoint_key()
+end
+
 function RetryModel:begin()
   self.model:begin()
 end

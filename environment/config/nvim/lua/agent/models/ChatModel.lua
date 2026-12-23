@@ -1,3 +1,4 @@
+local object = require('core.utils.object')
 local errors = require('agent.errors')
 local Model = require('agent.models.Model')
 local render = require('agent.messages.render')
@@ -29,6 +30,9 @@ function ChatModel:constructor(options)
     transport = options.transport or Transport(),
     protocol = options.protocol or ChatCompletions(),
     extra_headers = options.extra_headers,
+    extra_body = options.extra_body,
+    connect_timeout = options.connect_timeout,
+    local_server = options.is_local == true,
   }
 end
 
@@ -40,6 +44,14 @@ end
 
 function ChatModel:get_provider_name()
   return self.provider_name
+end
+
+function ChatModel:is_local()
+  return self.local_server == true
+end
+
+function ChatModel:get_endpoint_key()
+  return type(self.base_url) == 'string' and self.base_url:gsub('/+$', '') or nil
 end
 
 function ChatModel:build_url()
@@ -90,19 +102,28 @@ end
 function ChatModel:request(history, settings, options)
   settings = settings or {}
 
+  local extra_body
+  if type(self.extra_body) == 'table' or type(settings.extra_body) == 'table' then
+    extra_body = object.extend({}, self.extra_body or {}, settings.extra_body or {})
+  end
+
   local body = self.protocol:build_body(history, {
     model = self.model_name,
     tools = options and options.tools,
     settings = settings,
+    extra_body = extra_body,
   })
 
   local assembler = ResponseAssembler(self, options and options.stream, settings)
   local last_message = history[#history]
-  local result = self.transport:stream({
+  local request = {
     url = self:build_url(),
     headers = self:request_headers(last_message and last_message.conversation_id),
     body = render.format_json(body),
-  }, function(payload)
+  }
+  if self.connect_timeout ~= nil then request.connect_timeout = self.connect_timeout end
+
+  local result = self.transport:stream(request, function(payload)
     assembler:accept_payload(payload)
   end)
 

@@ -13,9 +13,17 @@ local ChatCompletions = Object:extend()
 ChatCompletions.SETTINGS = {
   'temperature',
   'top_p',
+  'top_k',
+  'min_p',
+  'repeat_penalty',
   'max_tokens',
   'max_completion_tokens',
   'reasoning_effort',
+  'enable_thinking',
+  'cache_prompt',
+  'chat_template_kwargs',
+  'options',
+  'keep_alive',
   'parallel_tool_calls',
   'stop',
   'seed',
@@ -213,6 +221,13 @@ function ChatCompletions:build_body(history, options)
     if options.settings and options.settings[key] ~= nil then body[key] = options.settings[key] end
   end
 
+  local extra_body = options.extra_body or (options.settings and options.settings.extra_body)
+  if type(extra_body) == 'table' then
+    for key, value in pairs(extra_body) do
+      if body[key] == nil then body[key] = value end
+    end
+  end
+
   return body
 end
 
@@ -252,6 +267,13 @@ function ChatCompletions:finish(reason, calls)
   return 'stop'
 end
 
+function ChatCompletions:_normalize_tool_arguments(arguments)
+  if type(arguments) == 'string' then return arguments end
+  if type(arguments) == 'table' then return render.format_json(arguments) end
+
+  return nil
+end
+
 function ChatCompletions:parse_delta(event)
   local choice = type(event.choices) == 'table' and event.choices[1] or nil
   local delta = type(choice) == 'table' and choice.delta or {}
@@ -264,7 +286,7 @@ function ChatCompletions:parse_delta(event)
       index = call_delta.index or 0,
       tool_call_id = call_delta.id,
       tool_name = function_part.name,
-      arguments_delta = function_part.arguments,
+      arguments_delta = self:_normalize_tool_arguments(function_part.arguments),
     }
   end
 

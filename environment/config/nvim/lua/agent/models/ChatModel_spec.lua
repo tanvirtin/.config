@@ -288,4 +288,78 @@ describe('models.ChatModel:', function()
     eq(false, ok)
     eq('ProviderConnectionFailed', err.kind)
   end)
+
+  it('splits inline <think> tags across stream chunks and excludes them from text on_delta', function()
+    local deltas = {}
+    local model = answer({
+      '{"choices":[{"delta":{"content":"<th"}}]}',
+      '{"choices":[{"delta":{"content":"ink>step 1</th"}}]}',
+      '{"choices":[{"delta":{"content":"ink>answer <"}}]}',
+      '{"choices":[{"delta":{"content":" 2<"}}]}',
+      '{"choices":[{"finish_reason":"stop"}]}',
+    })
+
+    local response = model:request(HISTORY, {
+      on_delta = function(chunk)
+        deltas[#deltas + 1] = chunk
+      end,
+    })
+
+    eq('thinking', response.blocks[1].block_kind)
+    eq('step 1', response.blocks[1].content)
+    eq('text', response.blocks[2].block_kind)
+    eq('answer < 2<', response.blocks[2].content)
+    eq('answer < 2<', table.concat(deltas))
+  end)
+
+  it('synthesizes missing tool_call_id and handles reused tool_call index 0 across distinct calls', function()
+    local model = answer({
+      '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"first","arguments":"{\\"a\\":1}"}}]}}]}',
+      '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c2","function":{"name":"second","arguments":"{\\"b\\":2}"}}]}}]}',
+      '{"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"name":"third","arguments":"{}"}}]}}]}',
+      '{"choices":[{"finish_reason":"tool_calls"}]}',
+    })
+
+    local response = model:request(HISTORY, {})
+
+    eq(3, #response.blocks)
+    eq({ 'first', 'c1', '{"a":1}' }, {
+      response.blocks[1].tool_name,
+      response.blocks[1].tool_call_id,
+      response.blocks[1].raw_arguments,
+    })
+    eq({ 'second', 'c2', '{"b":2}' }, {
+      response.blocks[2].tool_name,
+      response.blocks[2].tool_call_id,
+      response.blocks[2].raw_arguments,
+    })
+    eq('third', response.blocks[3].tool_name)
+    assert.is_string(response.blocks[3].tool_call_id)
+    assert.is_true(response.blocks[3].tool_call_id ~= '')
+    eq('tool_call', response.finish_reason)
+  end)
+
+  it('merges model-level extra_body with per-request extra_body and forwards connect_timeout', function()
+    local seen
+    local model = providers.build_model({
+      model = 'llama-cpp/qwen4',
+      extra_body = { cache_prompt = true, options = { num_ctx = 32768 } },
+      connect_timeout = 3,
+      transport = {
+        stream = function(_, request, on_line)
+          seen = request
+          on_line('{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}')
+          return { status = 200, code = 0, body = '' }
+        end,
+      },
+    })
+
+    model:request(HISTORY, { extra_body = { enable_thinking = false } })
+
+    local body = vim.json.decode(seen.body)
+    eq(3, seen.connect_timeout)
+    eq(true, body.cache_prompt)
+    eq({ num_ctx = 32768 }, body.options)
+    eq(false, body.enable_thinking)
+  end)
 end)

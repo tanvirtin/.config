@@ -20,6 +20,14 @@ function Model:get_provider_name()
   return nil
 end
 
+function Model:is_local()
+  return false
+end
+
+function Model:get_endpoint_key()
+  return nil
+end
+
 function Model:begin() end
 
 function Model:request()

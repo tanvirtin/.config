@@ -112,28 +112,45 @@ providers.CATALOG = {
     display_name = 'LM Studio',
     protocol = CHAT_COMPLETIONS,
     base_url = 'http://127.0.0.1:1234/v1',
+    base_url_env = 'LM_STUDIO_BASE_URL',
     keyless = true,
+    local_server = true,
     protocol_options = { include_usage = false },
   },
   ['llama-cpp'] = {
     display_name = 'llama.cpp',
     protocol = CHAT_COMPLETIONS,
     base_url = 'http://127.0.0.1:8080/v1',
+    base_url_env = 'LLAMA_CPP_BASE_URL',
     keyless = true,
+    local_server = true,
+    protocol_options = { include_usage = false },
+  },
+  mlx = {
+    display_name = 'MLX',
+    protocol = CHAT_COMPLETIONS,
+    base_url = 'http://127.0.0.1:8080/v1',
+    base_url_env = 'MLX_BASE_URL',
+    keyless = true,
+    local_server = true,
     protocol_options = { include_usage = false },
   },
   vllm = {
     display_name = 'vLLM',
     protocol = CHAT_COMPLETIONS,
     base_url = 'http://127.0.0.1:8000/v1',
+    base_url_env = 'VLLM_BASE_URL',
     keyless = true,
+    local_server = true,
   },
   ollama = {
     display_name = 'Ollama',
     protocol = CHAT_COMPLETIONS,
     base_url = 'http://127.0.0.1:11434/v1',
+    base_url_env = 'OLLAMA_BASE_URL',
     env = {},
     keyless = true,
+    local_server = true,
   },
 }
 
@@ -161,13 +178,23 @@ function providers.get_catalog()
   return out
 end
 
-function providers.resolve_key(spec)
+function providers._read_env(name, overrides)
+  if type(overrides) == 'table' then
+    local value = overrides[name]
+    if value ~= nil and value ~= '' then return value end
+  end
+
+  local value = env.var(name)
+  if value ~= nil and value ~= '' then return value end
+end
+
+function providers.resolve_key(spec, overrides)
   if spec.api_key ~= nil and spec.api_key ~= '' then return spec.api_key end
 
   for _, name in ipairs(spec.env or {}) do
-    local value = env.var(name)
+    local value = providers._read_env(name, overrides)
 
-    if value ~= nil and value ~= '' then return value end
+    if value ~= nil then return value end
   end
 end
 
@@ -204,16 +231,28 @@ function providers._read_opencode_key()
   end
 end
 
+function providers.is_local_url(url)
+  if type(url) ~= 'string' then return false end
+
+  local host = url:match('^https?://(%[[^%]]+%])') or url:match('^https?://([^/:]+)')
+  if not host then return false end
+
+  host = host:lower()
+  return host == '127.0.0.1' or host == 'localhost' or host == '[::1]' or host == '0.0.0.0'
+end
+
 function providers._resolve_endpoint(provider, options)
-  provider = provider or env.var('DEFAULT_PROVIDER') or providers.DEFAULT
+  local overrides = options.env
+  provider = provider or providers._read_env('DEFAULT_PROVIDER', overrides) or providers.DEFAULT
 
   local spec = providers.get(provider)
 
   if not spec then return nil, string.format('unknown provider: %s', tostring(provider)) end
 
   local resolved = object.deep_copy(spec)
-  local api_key = options.api_key or providers.resolve_key(spec)
-  local base_url = options.base_url or spec.base_url
+  local api_key = options.api_key or providers.resolve_key(spec, overrides)
+  local env_base_url = spec.base_url_env and providers._read_env(spec.base_url_env, overrides)
+  local base_url = options.base_url or env_base_url or spec.base_url
 
   if not api_key and provider == 'opencode-go' and base_url == spec.base_url then
     api_key = providers._read_opencode_key()
@@ -222,6 +261,7 @@ function providers._resolve_endpoint(provider, options)
   resolved.id = provider
   resolved.api_key = api_key
   resolved.base_url = base_url
+  resolved.local_server = providers.is_local_url(base_url)
   resolved.protocol = options.protocol or spec.protocol or CHAT_COMPLETIONS
   if resolved.protocol == 'openai' then resolved.protocol = CHAT_COMPLETIONS end
   if not PROTOCOLS[resolved.protocol] then return nil, 'unknown protocol: ' .. tostring(resolved.protocol) end
@@ -246,7 +286,7 @@ function providers.resolve(options)
   local resolved, err = providers._resolve_endpoint(provider, options)
   if not resolved then return nil, err end
 
-  resolved.model = model or env.var('DEFAULT_MODEL')
+  resolved.model = model or providers._read_env('DEFAULT_MODEL', options.env)
   if not resolved.model or resolved.model == '' then
     return nil, string.format('%s needs a model: pass provider/model or set DEFAULT_MODEL', resolved.display_name)
   end
@@ -260,6 +300,7 @@ function providers.fetch_models(options)
     api_key = options.api_key or env.global('agent_api_key'),
     base_url = options.base_url or env.global('agent_url'),
     protocol = options.protocol,
+    env = options.env,
   })
   if not endpoint then return nil, err end
 
@@ -268,10 +309,14 @@ function providers.fetch_models(options)
   for name, value in pairs(options.headers or {}) do
     headers[name] = value
   end
-  local result = (options.transport or Transport()):stream({
+  local request = {
     url = endpoint.base_url:gsub('/+$', '') .. PROTOCOLS[endpoint.protocol].models_path,
     headers = headers,
-  })
+  }
+  if options.connect_timeout ~= nil then request.connect_timeout = options.connect_timeout end
+  if options.max_time ~= nil then request.max_time = options.max_time end
+
+  local result = (options.transport or Transport()):stream(request)
   if (result.code and result.code ~= 0) or not result.status then return nil, 'model discovery connection failed' end
   if result.status >= 400 then return nil, 'model discovery failed (HTTP ' .. result.status .. ')' end
 
@@ -289,6 +334,47 @@ function providers.fetch_models(options)
   return names
 end
 
+function providers.check_endpoint(options)
+  options = options or {}
+  local endpoint, err = providers._resolve_endpoint(options.provider, {
+    api_key = options.api_key or env.global('agent_api_key'),
+    base_url = options.base_url or env.global('agent_url'),
+    protocol = options.protocol,
+    env = options.env,
+  })
+  if not endpoint then return { reachable = false, error = err } end
+
+  local models, fetch_err = providers.fetch_models({
+    provider = endpoint.id,
+    api_key = endpoint.api_key,
+    base_url = endpoint.base_url,
+    protocol = endpoint.protocol,
+    headers = options.headers,
+    transport = options.transport,
+    env = options.env,
+    connect_timeout = options.connect_timeout or 2,
+    max_time = options.max_time or 5,
+  })
+
+  if not models then
+    return {
+      reachable = false,
+      provider = endpoint.id,
+      base_url = endpoint.base_url,
+      is_local = endpoint.local_server == true,
+      error = fetch_err,
+    }
+  end
+
+  return {
+    reachable = true,
+    provider = endpoint.id,
+    base_url = endpoint.base_url,
+    is_local = endpoint.local_server == true,
+    models = models,
+  }
+end
+
 providers.DEFAULT_MODEL = 'opencode-go/deepseek-v4.1-flash'
 
 function providers.build_model(options)
@@ -297,9 +383,9 @@ function providers.build_model(options)
   local provider = options.provider or env.global('agent_provider')
   local model = options.model or env.global('agent_model')
   local default_provider, default_model = providers.split(providers.DEFAULT_MODEL)
-  local configured_provider = provider or env.var('DEFAULT_PROVIDER')
+  local configured_provider = provider or providers._read_env('DEFAULT_PROVIDER', options.env)
 
-  if not model and not env.var('DEFAULT_MODEL') then
+  if not model and not providers._read_env('DEFAULT_MODEL', options.env) then
     if not configured_provider then
       model = providers.DEFAULT_MODEL
     elseif configured_provider == default_provider then
@@ -314,11 +400,14 @@ function providers.build_model(options)
     base_url = options.base_url or env.global('agent_url'),
     headers = options.headers,
     protocol = options.protocol,
+    env = options.env,
   })
 
   if not resolved then return nil, err end
 
   local codec_options = resolved.model_protocol_options and resolved.model_protocol_options[resolved.model]
+  local merged_protocol_options =
+    object.extend({}, codec_options or resolved.protocol_options or {}, options.protocol_options or {})
   local protocol = PROTOCOLS[resolved.protocol]
   local target = protocol.model({
     model_route = resolved.id .. '/' .. resolved.model,
@@ -328,7 +417,10 @@ function providers.build_model(options)
     api_key = resolved.api_key,
     headers = resolved.headers,
     extra_headers = resolved.extra_headers,
-    protocol = protocol.codec(codec_options or resolved.protocol_options),
+    extra_body = options.extra_body,
+    connect_timeout = options.connect_timeout,
+    is_local = resolved.local_server == true,
+    protocol = protocol.codec(merged_protocol_options),
     transport = options.transport,
     env = default_env,
   })

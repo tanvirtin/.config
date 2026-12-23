@@ -7,8 +7,8 @@ local Object = require('core.Object')
 local SessionUpdateEncoder = Object:extend()
 local TEXT_CHUNK_KINDS = { text = 'agent_message_chunk', thinking = 'agent_thought_chunk' }
 
-function SessionUpdateEncoder:constructor()
-  return { tool_call_visibilities = {} }
+function SessionUpdateEncoder:constructor(tools)
+  return { tools = tools or {}, tool_call_visibilities = {} }
 end
 
 function SessionUpdateEncoder:get_text_chunk_kind(block_kind)
@@ -57,19 +57,26 @@ function SessionUpdateEncoder:_encode_response_text(block)
   return self:build_text_chunk(self:get_text_chunk_kind(block.block_kind), block.content)
 end
 
+function SessionUpdateEncoder.describe_tool(tool, request)
+  local risk = tool.risk
+  request.kind = tool.kind or (risk == 'read' and 'read' or risk == 'write' and 'edit' or 'execute')
+  local input = request.rawInput
+  if type(input) == 'table' and type(input.path) == 'string' then request.locations = { { path = input.path } } end
+  return request
+end
+
 function SessionUpdateEncoder:_encode_tool_call(block)
   if block.tool_call_id then self.tool_call_visibilities[block.tool_call_id] = block.ui_visibility end
 
   if block.ui_visibility == 'private' then return nil end
 
-  return {
+  return self.describe_tool(self.tools[block.tool_name] or {}, {
     sessionUpdate = 'tool_call',
     toolCallId = block.tool_call_id,
     title = block.tool_name,
-    kind = 'execute',
     status = 'in_progress',
     rawInput = block.ui_visibility ~= 'redacted' and self:_decode_tool_arguments(block.raw_arguments) or nil,
-  }
+  })
 end
 
 function SessionUpdateEncoder:_encode_tool_return(block)

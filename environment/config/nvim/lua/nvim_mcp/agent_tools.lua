@@ -4,13 +4,55 @@ local tools = require('nvim_mcp.tools')
 local object = require('core.utils.object')
 local Declaration = require('agent.tools.Declaration')
 
+local schema = require('core.schema')
+local process = require('core.system.process')
+local suspend = require('agent.suspend')
+local Timer = require('core.Timer')
+
 local agent_tools = {}
+local OUTPUT_LIMIT = 16384
+
+agent_tools.NATIVE_TOOLS = {
+  'buffer_read',
+  'buffer_edit',
+  'buffer_save',
+  'search',
+  'outline',
+  'diagnostics',
+  'lsp_hover',
+  'git_status',
+  'git_diff',
+  'git_log',
+  'editor_state',
+  'lua',
+  'shell',
+}
 
 agent_tools.SYSTEM = table.concat({
   'You are running inside the user\'s Neovim.',
-  'Use the lua tool and vim.api to read and edit live buffers, including unsaved changes.',
+  'Prefer structured buffer, search, LSP and git tools. Read live buffers before editing and save before running checks.',
+  'Use shell for commands in the session directory and Lua only for unsupported editor operations.',
   'Keep answers short and concrete.',
 }, ' ')
+
+function agent_tools.format_output(value)
+  local text = type(value) == 'string' and value or json.encode(value)
+  if #text <= OUTPUT_LIMIT then return value end
+  local suffix = '\n[Output truncated. Use line ranges or narrow your search.]'
+  local last = OUTPUT_LIMIT - #suffix
+  while last > 0 and text:byte(last + 1) >= 128 and text:byte(last + 1) < 192 do
+    last = last - 1
+  end
+  return text:sub(1, last) .. suffix
+end
+
+function agent_tools.build_lua_request(args)
+  if type(args.code) ~= 'string' or args.code == '' then return nil, 'Lua code is required' end
+  return {
+    title = 'Run Lua in Neovim',
+    content = { { type = 'content', content = { type = 'text', text = args.code } } },
+  }
+end
 
 function agent_tools.build(options)
   options = options or {}
@@ -21,7 +63,7 @@ function agent_tools.build(options)
     local wanted = options.names == nil or object.contains(options.names, entry.name)
 
     if wanted then
-      out[#out + 1] = Tool({
+      local tool = Tool({
         name = entry.name,
         timeout = options.timeout,
         run = function(args)
@@ -29,7 +71,7 @@ function agent_tools.build(options)
 
           if value == nil or value == json.null then return 'ok' end
 
-          return value
+          return agent_tools.format_output(value)
         end,
         declaration = Declaration.build({
           name = entry.name,
@@ -37,6 +79,20 @@ function agent_tools.build(options)
           params = entry.params,
         }),
       })
+      tool.risk = entry.risk
+      tool.kind = entry.name == 'search' and 'search'
+        or entry.risk == 'read' and 'read'
+        or entry.risk == 'write' and 'edit'
+        or 'execute'
+      tool.requires_approval = entry.risk ~= 'read'
+      tool.build_permission_request = function()
+        return { title = entry.name }
+      end
+      if entry.name == 'lua' then
+        tool.declined = 'Lua script declined'
+        tool.build_permission_request = agent_tools.build_lua_request
+      end
+      out[#out + 1] = tool
     end
   end
 
@@ -44,19 +100,83 @@ function agent_tools.build(options)
 end
 
 function agent_tools.lua()
-  local tool = assert(agent_tools.build({ names = { 'lua' } })[1])
+  return assert(agent_tools.build({ names = { 'lua' } })[1])
+end
 
-  tool.declined = 'Lua script declined'
-  tool.build_permission_request = function(args)
-    if type(args.code) ~= 'string' or args.code == '' then return nil, 'Lua code is required' end
+function agent_tools.build_shell_request(args)
+  if type(args.command) ~= 'string' or not args.command:find('%S') then return nil, 'Expected a shell command' end
+  return { title = args.command }
+end
 
-    return {
-      title = 'Run Lua in Neovim',
-      content = { { type = 'content', content = { type = 'text', text = args.code } } },
-    }
+function agent_tools.build_collector(chunks)
+  local size = 0
+  return function(err, data)
+    if err or not data then return end
+    if size <= OUTPUT_LIMIT then
+      chunks[#chunks + 1] = data:sub(1, OUTPUT_LIMIT + 1 - size)
+      size = size + #data
+    end
   end
+end
 
-  return tool
+function agent_tools.run_shell(command, cwd)
+  assert(type(command) == 'string' and command:find('%S') and not command:find('%z'), 'Expected a shell command')
+  return suspend.wait(function(done)
+    local chunks = {}
+    local collect = agent_tools.build_collector(chunks)
+    local exited, on_close, delivered
+    local job = process.system({ '/bin/sh', '-c', command }, {
+      cwd = cwd,
+      timeout = 30000,
+      stdout = collect,
+      stderr = collect,
+    }, function(result)
+      exited = true
+      Timer.schedule(function()
+        delivered = true
+        if on_close then return on_close() end
+        done(
+          agent_tools.format_output(
+            string.format('Exit %d (signal %d)\n', result.code, result.signal) .. table.concat(chunks)
+          )
+        )
+      end)
+    end)
+    return {
+      close = function(_, closed)
+        if delivered then return closed() end
+        on_close = closed
+        if not exited then job:kill(9) end
+      end,
+    }
+  end)
+end
+
+function agent_tools.build_native(options)
+  options = options or {}
+  local names = options.names or agent_tools.NATIVE_TOOLS
+  local selected = {}
+  for _, name in ipairs(names) do
+    if object.contains(agent_tools.NATIVE_TOOLS, name) then selected[#selected + 1] = name end
+  end
+  local out = agent_tools.build({ names = selected, caller = options.caller })
+  if object.contains(names, 'shell') then
+    local tool = Tool({
+      name = 'shell',
+      declaration = Declaration.build({
+        name = 'shell',
+        description = 'Run a shell command in the session directory (30 seconds, 16 KiB output).',
+        params = { { name = 'command', type = schema.str() } },
+      }),
+      run = function(args)
+        return agent_tools.run_shell(args.command, options.cwd)
+      end,
+    })
+    tool.kind, tool.risk, tool.requires_approval = 'execute', 'exec', true
+    tool.build_permission_request = agent_tools.build_shell_request
+    out[#out + 1] = tool
+  end
+  return out
 end
 
 function agent_tools.names()

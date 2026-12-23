@@ -3,9 +3,31 @@ local native = require('agent_ui.servers.native')
 local async = require('agent_ui.async')
 local env = require('agent.testing.env')
 
+local tools_registry = require('nvim_mcp.tools')
+local git = require('nvim_mcp.tools.git')
+local store = require('agent.store')
+local fs = require('core.system.fs')
+
 local eq = assert.are.same
 
 describe('agent_ui.servers.native:', function()
+  local original = store.get_root
+  local root
+  before_each(function()
+    root = fs.tmpname()
+    os.remove(root)
+    fs.make_dir(root)
+    store.get_root = function()
+      return root
+    end
+    tools_registry.register('git', git)
+  end)
+  after_each(function()
+    tools_registry.unregister('git')
+    store.get_root = original
+    fs.remove_dir(root)
+  end)
+
   it('runs approved Lua against a live unsaved buffer and reports the result through ACP', function()
     local buf = vim.api.nvim_create_buf(false, true)
 
@@ -13,7 +35,7 @@ describe('agent_ui.servers.native:', function()
 
     local code = string.format('return vim.api.nvim_buf_get_lines(%d, 0, 1, false)[1]', buf)
     local denied = string.format('vim.api.nvim_buf_set_lines(%d, 0, 1, false, { \'changed\' })', buf)
-    local tools, events = {}, {}
+    local tools, events, requests = {}, {}, {}
     local model = FakeModel({
       name = 'test-native',
       leader = true,
@@ -22,6 +44,8 @@ describe('agent_ui.servers.native:', function()
       turns = {
         {
           blocks = {
+            { tool_call = { name = 'buffer_read', id = 'buffer', args = { bufnr = buf } } },
+            { tool_call = { name = 'shell', id = 'shell', args = { command = 'pwd' } } },
             { tool_call = { name = 'lua', id = 'read', args = { code = code } } },
             { tool_call = { name = 'lua', id = 'write', args = { code = denied } } },
           },
@@ -42,12 +66,8 @@ describe('agent_ui.servers.native:', function()
     local reason, err = async
       .run(function()
         local connection = assert(native.connect({}, dir, {
-          spawn = function(agent, cwd)
-            return native.spawn(agent, cwd, {
-              model = function()
-                return model
-              end,
-            })
+          model = function()
+            return model
           end,
         }))
         local opened = assert(connection:new_session({ cwd = dir }))
@@ -57,8 +77,9 @@ describe('agent_ui.servers.native:', function()
             events[#events + 1] = event
           end,
           permission = function(request)
+            requests[#requests + 1] = request.tool
             local input = request.input
-            local allowed = input and input.code == code
+            local allowed = request.tool == 'shell' or input and input.code == code
 
             return allowed and 'allow_once' or 'reject_once'
           end,
@@ -78,19 +99,27 @@ describe('agent_ui.servers.native:', function()
 
     eq(nil, err)
     eq('end_turn', reason)
-    eq({ 'lua' }, tools)
+    eq(13, #tools)
+    assert.is_true(vim.tbl_contains(tools, 'shell'))
     eq({ 'unsaved editor text' }, lines)
 
-    local completed, rejected
+    eq({ 'shell', 'lua', 'lua' }, requests)
+    local completed, rejected, shell, buffer
 
     for _, event in ipairs(events) do
-      if event.kind == 'tool_update' and event.id == 'read' and event.status == 'completed' then
+      if event.kind == 'tool_update' and event.id == 'shell' and event.status == 'completed' then
+        shell = event.output
+      elseif event.kind == 'tool_update' and event.id == 'buffer' and event.status == 'completed' then
+        buffer = event.output
+      elseif event.kind == 'tool_update' and event.id == 'read' and event.status == 'completed' then
         completed = event.output
       elseif event.kind == 'tool_update' and event.id == 'write' then
         rejected = event.status
       end
     end
 
+    assert.is_truthy(shell:find(dir, 1, true))
+    assert.is_truthy(buffer:find('unsaved editor text', 1, true))
     eq('unsaved editor text', completed)
     eq('failed', rejected)
   end)

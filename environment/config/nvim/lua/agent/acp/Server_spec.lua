@@ -91,7 +91,97 @@ describe('agent.acp.Server sessions:', function()
     local names = vim.tbl_keys(capabilities.sessionCapabilities)
 
     table.sort(names)
-    eq({ 'close', 'delete', 'list' }, names)
+    eq({ 'close', 'delete', 'list', 'systemPrompt' }, names)
+    assert.is_true(sent[1].result._meta.steering.supported)
+  end)
+
+  it('selects a model per session and falls back to a prompt when idle', function()
+    local selected
+    local server, sent, call = start_server(function(name)
+      selected = name
+      return build_fake_model()
+    end)
+    server.models = { 'first', 'second' }
+    server.system_prompt = 'base'
+    server.context_window = 4096
+    local opened = call(
+      'session/new',
+      { cwd = cwd, systemPrompt = { mode = 'append', content = { { type = 'text', text = 'extra' } } } }
+    ).result
+    eq('first', opened.configOptions[1].currentValue)
+    local id = opened.sessionId
+    eq('base\n\nextra', server.sessions[id].system_prompt)
+    local changed = call('session/set_config_option', { sessionId = id, configId = 'model', value = 'second' })
+    eq('second', changed.result.configOptions[1].currentValue)
+    eq('second', selected)
+    eq('promptRequired', call('_session/steering', { sessionId = id }).result.outcome)
+    eq(
+      'end_turn',
+      call('session/prompt', { sessionId = id, prompt = { { type = 'text', text = 'hello' } } }).result.stopReason
+    )
+    eq(4096, filter_updates(sent, 'usage_update')[1].size)
+    eq('first', call('session/set_model', { sessionId = id, modelId = 'first' }).result.configOptions[1].currentValue)
+  end)
+
+  it('delivers steering after a final response and keeps the original history on disk', function()
+    local model = build_fake_model()
+    local release, latest
+    function model:request(history, _, options)
+      if not release then
+        suspend.wait(function(done)
+          release = done
+        end)
+      else
+        latest = history
+      end
+      options.stream:start(require('agent.messages.TextBlock')({ content = 'answer' }))
+      return options.stream.response
+    end
+    local server, sent, call = start_server(function()
+      return model
+    end)
+    server.context_window = 128
+    server.system_prompt = 'base'
+    local id = call('session/new', { cwd = cwd }).result.sessionId
+    server:receive({
+      id = 'run',
+      method = 'session/prompt',
+      params = { sessionId = id, prompt = { { type = 'text', text = string.rep('old ', 150) } } },
+    })
+    assert.is_function(release)
+    eq(
+      'accepted',
+      call('_session/steering', { sessionId = id, prompt = { { type = 'text', text = 'new' } } }).result.outcome
+    )
+    release()
+    eq('end_turn', sent[#sent].result.stopReason)
+    eq('base', latest[1].blocks[1].content)
+    eq('compaction', latest[1].blocks[2].block_kind)
+    eq('new', latest[2].blocks[1].content)
+    local history = store.read_history(id)
+    eq(4, #history)
+    eq(string.rep('old ', 150), history[1].blocks[2].content)
+  end)
+
+  it('keeps the prompt and latest call with its return during long tool loops', function()
+    local server = start_server()
+    server.context_window = 256
+    local history = { { kind = 'request', blocks = { { block_kind = 'prompt', content = 'task' } } } }
+    for i = 1, 20 do
+      history[#history + 1] = {
+        kind = 'response',
+        blocks = { { block_kind = 'tool-call', tool_name = 'read', tool_call_id = tostring(i), raw_arguments = '{}' } },
+      }
+      history[#history + 1] = {
+        kind = 'request',
+        blocks = { { block_kind = 'tool-return', tool_call_id = tostring(i), content = string.rep('word ', 90) } },
+      }
+    end
+    local compact = server:_build_compacted_history(history, 'system')
+    eq(3, #compact)
+    eq('task', compact[1].blocks[3].content)
+    eq('20', compact[2].blocks[1].tool_call_id)
+    eq('20', compact[3].blocks[1].tool_call_id)
   end)
 
   it('batches a burst while the model is still running and flushes the tail before the prompt reply', function()

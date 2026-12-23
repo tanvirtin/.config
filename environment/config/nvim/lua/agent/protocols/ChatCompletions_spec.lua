@@ -202,4 +202,42 @@ describe('protocols.ChatCompletions:', function()
       },
     }, converted)
   end)
+
+  it('forwards local tuning settings and merges extra_body without overwriting core request fields', function()
+    local body = protocol:build_body(HISTORY, {
+      model = 'qwen4',
+      settings = { enable_thinking = false, top_k = 20, min_p = 0.05, cache_prompt = true },
+      extra_body = {
+        model = 'hijack',
+        options = { num_ctx = 65536 },
+        chat_template_kwargs = { enable_thinking = false },
+      },
+    })
+
+    eq('qwen4', body.model)
+    eq(false, body.enable_thinking)
+    eq(20, body.top_k)
+    eq(0.05, body.min_p)
+    eq(true, body.cache_prompt)
+    eq({ num_ctx = 65536 }, body.options)
+    eq({ enable_thinking = false }, body.chat_template_kwargs)
+  end)
+
+  it('normalizes table-encoded tool call arguments from local OpenAI-compatible servers', function()
+    local delta = protocol:parse_delta({
+      choices = {
+        {
+          delta = {
+            tool_calls = {
+              { index = 0, ['function'] = { name = 'buffer_read', arguments = { path = 'init.lua', start_line = 1 } } },
+            },
+          },
+          finish_reason = 'tool_calls',
+        },
+      },
+    })
+
+    eq(1, #delta.tool_call_deltas)
+    eq({ path = 'init.lua', start_line = 1 }, vim.json.decode(delta.tool_call_deltas[1].arguments_delta))
+  end)
 end)

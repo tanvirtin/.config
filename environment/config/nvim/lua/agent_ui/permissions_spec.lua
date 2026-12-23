@@ -244,6 +244,27 @@ describe('agent_ui.permissions:', function()
       eq({ 'mcp__nvim__lua', 'mcp__nvim_h3__ex', 'mcp__nvim__ui_keys', 'lua' }, asked)
     end)
 
+    it('gates native shell behind allow_exec while permitting read-only shell and native editor writes', function()
+      local asked = {}
+      local approve = permissions.new({
+        auto_allow = true,
+        allow_exec = false,
+        allow_read_only_shell = true,
+        auto_tools = { buffer_edit = true, buffer_save = true, lua = true, shell = true },
+        ask = function(req)
+          asked[#asked + 1] = req.tool
+          return 'reject_once'
+        end,
+      })
+
+      eq('allow_once', approve({ tool = 'buffer_edit' }).kind)
+      eq('allow_once', approve({ tool = 'buffer_save' }).kind)
+      eq('allow_once', approve({ tool = 'shell', input = { command = 'git status' } }).kind)
+      eq('reject_once', approve({ tool = 'shell', input = { command = 'rm -rf /tmp/x' } }).kind)
+      eq('reject_once', approve({ tool = 'lua', input = { code = 'return 1' } }).kind)
+      eq({ 'shell', 'lua' }, asked)
+    end)
+
     it('refuses look-alike names even with auto_allow', function()
       local approve = permissions.new({ auto_allow = true })
 

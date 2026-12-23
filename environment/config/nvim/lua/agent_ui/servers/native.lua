@@ -6,17 +6,36 @@ local agent_tools = require('nvim_mcp.agent_tools')
 
 local native = { NAME = 'native' }
 
-function native.spawn(_, _, options)
+function native.spawn(agent, dir, options)
   options = options or {}
 
+  local meta = agent.meta or {}
+  local env = agent.environment and agent:environment() or agent.env
+  local provider, model = providers.split(agent.model)
   local transport = {}
   local worker = Acp({
-    tools = function()
-      return { agent_tools.lua() }
+    tools = function(_, cwd)
+      return agent_tools.build_native({
+        caller = options.caller,
+        cwd = cwd or dir,
+        names = meta.tools,
+      })
     end,
     system_prompt = agent_tools.SYSTEM,
-    model = options.model or function()
-      return providers.build_model({})
+    default_prompt = agent.system,
+    context_window = meta.context_window,
+    model_id = model,
+    models = meta.models,
+    model = options.model or function(model_id)
+      local selected, name = providers.split(model_id)
+      return providers.build_model({
+        provider = selected or meta.provider or provider,
+        model = name or model,
+        env = env,
+        base_url = meta.base_url,
+        extra_body = meta.extra_body,
+        connect_timeout = meta.connect_timeout,
+      })
     end,
     send = function(message)
       Timer.schedule(function()
@@ -54,7 +73,7 @@ end
 function native.connect(agent, dir, options)
   return AcpServer.connect(agent, dir, {
     spawn = function(spec, cwd)
-      return (options and options.spawn and options.spawn(spec, cwd)) or native.spawn(spec, cwd)
+      return (options and options.spawn and options.spawn(spec, cwd)) or native.spawn(spec, cwd, options)
     end,
   })
 end

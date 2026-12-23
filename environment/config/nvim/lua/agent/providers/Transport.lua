@@ -11,6 +11,7 @@ local suspend = require('agent.suspend')
 local Transport = Object:extend()
 
 Transport.FLAGS = { 'silent', 'show-error', 'no-buffer' }
+Transport.DEFAULT_CONNECT_TIMEOUT = 10
 
 function Transport:constructor(options)
   options = options or {}
@@ -58,6 +59,16 @@ function Transport:build_config(request, body_path, headers_path)
   }
 
   if request.body ~= nil then lines[#lines + 1] = 'data-binary = ' .. self:_quote_config_value('@' .. body_path) end
+
+  local connect_timeout = request.connect_timeout
+  if connect_timeout == nil then connect_timeout = Transport.DEFAULT_CONNECT_TIMEOUT end
+  if type(connect_timeout) == 'number' and connect_timeout > 0 then
+    lines[#lines + 1] = 'connect-timeout = ' .. tostring(connect_timeout)
+  end
+
+  if type(request.max_time) == 'number' and request.max_time > 0 then
+    lines[#lines + 1] = 'max-time = ' .. tostring(request.max_time)
+  end
 
   for _, flag in ipairs(Transport.FLAGS) do
     lines[#lines + 1] = flag

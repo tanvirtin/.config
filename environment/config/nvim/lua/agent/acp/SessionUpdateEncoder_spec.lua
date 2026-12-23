@@ -8,6 +8,16 @@ local function load_history(doc)
 end
 
 describe('agent.acp.SessionUpdateEncoder:', function()
+  it('includes locations only for visible tool inputs', function()
+    local encoder = SessionUpdateEncoder({ edit = { kind = 'edit' } })
+    local call = { block_kind = 'tool-call', tool_name = 'edit', raw_arguments = { path = 'file.lua' } }
+    local update = encoder:encode_block(call)
+    eq('edit', update.kind)
+    eq('file.lua', update.locations[1].path)
+    call.ui_visibility = 'redacted'
+    eq(nil, encoder:encode_block(call).locations)
+  end)
+
   it('turns a conversation into the updates a client replays', function()
     local updates = SessionUpdateEncoder():encode_history(load_history({
       { kind = 'request', blocks = { { block_kind = 'prompt', content = 'list files' } } },

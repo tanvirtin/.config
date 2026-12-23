@@ -26,7 +26,25 @@ describe('providers.Transport:', function()
     local config = transport:build_config({ url = 'http://localhost:1234/v1/models' }, '/tmp/body', '/tmp/headers')
 
     assert.truthy(config:find('url = "http://localhost:1234/v1/models"', 1, true))
+    assert.truthy(config:find('connect-timeout = 10', 1, true))
     eq(nil, config:find('data-binary', 1, true))
+  end)
+
+  it('writes custom connect_timeout and max_time and allows disabling connect_timeout', function()
+    local bounded = transport:build_config(
+      { url = 'http://127.0.0.1:8080/v1/models', connect_timeout = 2, max_time = 5 },
+      '/tmp/body',
+      '/tmp/headers'
+    )
+    assert.truthy(bounded:find('connect-timeout = 2', 1, true))
+    assert.truthy(bounded:find('max-time = 5', 1, true))
+
+    local unbounded = transport:build_config(
+      { url = 'http://127.0.0.1:8080/v1/models', connect_timeout = false },
+      '/tmp/body',
+      '/tmp/headers'
+    )
+    eq(nil, unbounded:find('connect-timeout', 1, true))
   end)
 
   it('takes retry headers from the final HTTP response', function()

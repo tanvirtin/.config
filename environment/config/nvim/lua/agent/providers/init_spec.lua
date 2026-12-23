@@ -158,4 +158,54 @@ describe('providers:', function()
     eq(nil, model)
     eq('unknown provider: nope', err)
   end)
+
+  it('supports MLX and per-provider local base URL environment overrides', function()
+    local llama = providers.build_model({
+      model = 'llama-cpp/qwen4',
+      retry = true,
+      env = { LLAMA_CPP_BASE_URL = 'http://127.0.0.1:9090/v1' },
+    })
+    local mlx = providers.build_model({
+      model = 'mlx/qwen4',
+      env = { MLX_BASE_URL = 'http://127.0.0.1:9191/v1' },
+    })
+
+    eq(true, llama:is_local())
+    eq('http://127.0.0.1:9090/v1', llama:get_endpoint_key())
+    eq(true, mlx:is_local())
+    eq('http://127.0.0.1:9191/v1', mlx:get_endpoint_key())
+    eq(true, providers.is_local_url('http://[::1]:8080/v1'))
+    eq(false, providers.build_model({ model = 'llama-cpp/qwen4', base_url = 'https://gpu.example.com/v1' }):is_local())
+  end)
+
+  it('probes a local endpoint with short timeouts and reports reachability cleanly', function()
+    local seen
+    local reachable = providers.check_endpoint({
+      provider = 'llama-cpp',
+      transport = {
+        stream = function(_, request)
+          seen = request
+          return { status = 200, code = 0, body = '{"data":[{"id":"qwen4-32b"}]}' }
+        end,
+      },
+    })
+
+    eq(true, reachable.reachable)
+    eq(true, reachable.is_local)
+    eq({ 'qwen4-32b' }, reachable.models)
+    eq(2, seen.connect_timeout)
+    eq(5, seen.max_time)
+
+    local down = providers.check_endpoint({
+      provider = 'llama-cpp',
+      transport = {
+        stream = function()
+          return { code = 7, status = nil, body = '' }
+        end,
+      },
+    })
+    eq(false, down.reachable)
+    eq(true, down.is_local)
+    eq('model discovery connection failed', down.error)
+  end)
 end)
