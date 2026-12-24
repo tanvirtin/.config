@@ -4,7 +4,7 @@ This repository is the `tin` environment control plane and Neovim native agent w
 
 ## Layout
 
-- `bootstrap.sh` — one-command workstation bootstrap (`git clone ... ~/.tin && ~/.tin/bootstrap.sh`).
+- `bootstrap.sh` — one-command workstation bootstrap (`git clone ... ~/.tin && ~/.tin/bootstrap.sh`; pass `--with-native` to install optional local `llama-cpp` + Qwen4 + LaunchAgent).
 - `install.sh` — installs the `tin` CLI and runtime files only (no workstation side effects).
 - `engine/` — Zig 0.17 `tin` CLI (`link`, `fonts`, `recipe`, `install`, `artifact`, `validate`, `heal`).
 - `environment/config/nvim/` — Neovim config, `lua/agent/` native LLM runtime + ACP server, `lua/agent_ui/` multi-agent UI & orchestration, `lua/nvim_mcp/` editor MCP tools, `lua/architecture/` static architectural checks.

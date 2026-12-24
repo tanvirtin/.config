@@ -60,12 +60,12 @@ validate_loopback_host() {
 }
 
 sha256_string() {
-  if command -v shasum >/dev/null 2>&1; then
-    printf '%s' "$1" | shasum -a 256 | awk '{print $1}'
-  elif command -v sha256sum >/dev/null 2>&1; then
+  if command -v sha256sum >/dev/null 2>&1; then
     printf '%s' "$1" | sha256sum | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    printf '%s' "$1" | shasum -a 256 | awk '{print $1}'
   else
-    die "need shasum or sha256sum to compute checksums"
+    die "need sha256sum or shasum to compute checksums"
   fi
 }
 
@@ -100,12 +100,12 @@ validate_extra_args() {
 }
 
 sha256_file() {
-  if command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$1" | awk '{print $1}'
-  elif command -v sha256sum >/dev/null 2>&1; then
+  if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
   else
-    die "need shasum or sha256sum to compute checksums"
+    die "need sha256sum or shasum to compute checksums"
   fi
 }
 
@@ -116,6 +116,20 @@ write_checksum() {
   refuse_symlink "$sidecar"
   printf '%s  %s\n' "$hash" "$(basename "$target")" >"$sidecar"
   printf 'checksum: %s (%s)\n' "$sidecar" "$hash"
+}
+
+resolve_llama_server() {
+  if command -v llama-server >/dev/null 2>&1; then
+    command -v llama-server
+    return 0
+  fi
+  for candidate in /opt/homebrew/bin/llama-server /usr/local/bin/llama-server; do
+    if [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
 }
 
 resolve_local_file() {
@@ -532,7 +546,8 @@ if [ -z "$MODEL" ]; then
   exit 2
 fi
 
-command -v llama-server >/dev/null 2>&1 || die "llama-server not found on PATH; install with: tin recipe llama-cpp"
+LLAMA_SERVER="$(resolve_llama_server || true)"
+[ -n "$LLAMA_SERVER" ] || die "llama-server not found on PATH; install with: tin recipe llama-cpp"
 
 HOST="${LLAMA_HOST:-127.0.0.1}"
 validate_loopback_host "$HOST"
@@ -557,7 +572,7 @@ verify_shard_set "$LOCAL_PATH" >/dev/null || die "checksum verification failed f
 ALIAS="$(basename "$LOCAL_PATH" .gguf | sed 's/-[0-9]\{5\}-of-[0-9]\{5\}$//')"
 set -- -m "$LOCAL_PATH" --alias "$ALIAS" --offline "$@"
 
-exec llama-server \
+exec "$LLAMA_SERVER" \
   --host "$HOST" \
   --port "$PORT" \
   --ctx-size "$CTX" \

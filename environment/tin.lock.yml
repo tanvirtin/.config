@@ -5,13 +5,13 @@ inputs:
     sha256: "297b2a2afab6c07920a9141820b741441ba425df4ee4d7c9f61a37a2312e5543"
   - path: "bin/llama-local"
     origin: repo
-    sha256: "af50759b5170dde4ce13a8221651baa9777317b41c5215e1446c78e7115cbba6"
+    sha256: "a3137e17478691f3d48ca5985dd603a0621c09c69192ae6373ff981fe9bcd1b1"
   - path: "config/.zshrc"
     origin: repo
-    sha256: "e350e1c36c44acde669ba5f421fb08291da36ea96e493d854abf7973c7acc12c"
+    sha256: "7ee7dbb1984692ba98b299aec73fc80608097b161d41af8906e93e2199b2fb54"
   - path: "config/nvim/lazy-lock.json"
     origin: repo
-    sha256: "f850c0e94003e8dbc70358d07016e6476b62a7935b3142953d3d26e630fdc3d6"
+    sha256: "f5dc2e89cbc3b034e9d922dc54e3a8c90bab2fe6954dbd2cd52e635d10a8a9ed"
   - path: "config/nvim/lua/config/init.lua"
     origin: repo
     sha256: "012900ee3c2aae0e7bd5ddb35a2876fb9db4b903f30e618459916e7e561b6037"
@@ -23,7 +23,7 @@ inputs:
     sha256: "3852675eae7a04b0a0c329f556f83f27787df32774def7fcc3644bf5657e5f22"
   - path: "config/nvim/lua/plugins/lsp/mason.lua"
     origin: repo
-    sha256: "4c2a9bef75ba3c0f0cd0ef4c1c84f3d674dca6ea1ec6e504d5ac525988c0d59a"
+    sha256: "5b839389b44d4ad0813095a447a471c6920517f8f8f0581a7144afb99c10402b"
   - path: "config/nvim/lua/plugins/treesitter.lua"
     origin: repo
     sha256: "9dbf71aecf396065049724b34b06e12640b98c02f34fd9cb6b9a7721dfb37dfb"
@@ -47,13 +47,16 @@ inputs:
     sha256: "933715070e168b723aab4529013f3e77f10bb526bd820d390221ade8b79f8c32"
   - path: "recipes/libgit2.yml"
     origin: repo
-    sha256: "49fc38f77f587ab4aee7269b03d7981239cc99ca1eee174d98fe41ed23f9b623"
+    sha256: "1875f0f923b3287de1127b3a91cd987f01d55f33374e36c08d427ca9830c8573"
   - path: "recipes/llama-cpp.yml"
     origin: repo
     sha256: "2719f9ff1df81199baf8dbaa56ec47bb13a87baf2a088f0db241dcf8760a0840"
+  - path: "recipes/macos-input.yml"
+    origin: repo
+    sha256: "22d4f2422e2986f161530ac5ea36401edb3a65074e1203a9d007404133420d1b"
   - path: "recipes/neovim.yml"
     origin: repo
-    sha256: "528bee075d1ab4cd06357643fae6afb72522a222c1603ce33fa35c0750b9e82f"
+    sha256: "661ae1d948a8a9feeec63afce3a0838728012a19ec0e89154044528895375168"
   - path: "recipes/qwen4.yml"
     origin: repo
     sha256: "df395c9953eb2fc09ab259d8cfad91bbb541fd09071a3304e7a50f1af34aa5fc"

@@ -23,6 +23,10 @@ steps:
       set -eu
       VERSION=1.9.8
       PREFIX="$HOME/.local/opt/libgit2-$VERSION"
+      if [ -f "$PREFIX/lib/libgit2.dylib" ] || [ -f "$PREFIX/lib/libgit2.so" ]; then
+        echo "  libgit2 $VERSION already installed at $PREFIX/lib"
+        exit 0
+      fi
       WORK="$(mktemp -d)"
       trap 'rm -rf "$WORK"' EXIT
       git clone --depth 1 --branch "v$VERSION" https://github.com/libgit2/libgit2.git "$WORK/src"

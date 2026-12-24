@@ -14,9 +14,21 @@ steps:
     run: |
       set -e
       DEST="$HOME/.local/nvim-nightly"
+      REV=aa7da04a05ebf1b5d7bcb29091372730979b49c5
+      BIN="$DEST/bin/nvim"
+      SHORT_REV="$(printf '%s' "$REV" | cut -c1-7)"
+      if [ -x "$BIN" ] && {
+        [ "$(cat "$DEST/.tin-revision" 2>/dev/null || true)" = "$REV" ] ||
+          "$BIN" --version 2>/dev/null | head -n 1 | grep -Fq -- "$SHORT_REV"
+      }; then
+        if [ "$("$BIN" --headless --clean -c 'lua io.write(vim.async and "yes" or "no")' -c 'qa!' 2>/dev/null)" = "yes" ]; then
+          printf '%s\n' "$REV" >"$DEST/.tin-revision"
+          echo "  neovim $SHORT_REV already installed at $DEST"
+          exit 0
+        fi
+      fi
       SRC="$(mktemp -d)"
       trap 'rm -rf "$SRC"' EXIT
-      REV=aa7da04a05ebf1b5d7bcb29091372730979b49c5
       if [ "$(uname -s)" = Darwin ]; then
         export PATH="$(brew --prefix gettext)/bin:$PATH"
       fi
@@ -26,6 +38,7 @@ steps:
       test "$(git -C "$SRC" rev-parse HEAD)" = "$REV"
       make -C "$SRC" CMAKE_BUILD_TYPE=RelWithDebInfo CMAKE_INSTALL_PREFIX="$DEST"
       make -C "$SRC" install
+      printf '%s\n' "$REV" >"$DEST/.tin-revision"
 
   - recipe: libgit2
 

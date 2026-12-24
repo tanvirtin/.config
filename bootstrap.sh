@@ -10,6 +10,22 @@ die() {
   exit 1
 }
 
+usage() {
+  cat <<'EOF'
+Usage: bootstrap.sh [options]
+
+Options:
+  --with-native          Install local native agent stack (llama-cpp + Qwen4 + LaunchAgent)
+  -h, --help             Show this help
+
+Environment:
+  TIN_WITH_NATIVE=1      Same as --with-native
+  TIN_QWEN4_SYNC=1       Wait for Qwen4 download instead of running in background
+  TIN_FORCE_QWEN4=1      Allow Qwen4 download on Macs with <40 GB RAM
+  TIN_NO_LAUNCHAGENT=1   Skip installing/starting the macOS llama-local LaunchAgent
+EOF
+}
+
 ensure_homebrew() {
   [ "$(uname -s)" = "Darwin" ] || return 0
   if [ -x /opt/homebrew/bin/brew ]; then
@@ -124,7 +140,6 @@ recipes:
 
   agents:
     - antigravity-cli
-    - llama-cpp
 
 install:
   - link
@@ -156,24 +171,146 @@ seed_skills() {
   info "Seeded tracked skills into $dst_root"
 }
 
-start_qwen4_background() {
+has_qwen4_shards() {
+  models_dir="$1"
+  s1="$models_dir/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
+  s2="$models_dir/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
+  [ -f "$s1" ] && [ -f "$s1.sha256" ] && [ -f "$s2" ] && [ -f "$s2.sha256" ]
+}
+
+ensure_llama_launchagent() {
   [ "$(uname -s)" = "Darwin" ] || return 0
-  mem_bytes="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
-  if [ "$mem_bytes" -lt 42949672960 ] 2>/dev/null && [ -z "${TIN_FORCE_QWEN4:-}" ]; then
+  [ -z "${TIN_NO_LAUNCHAGENT:-}" ] || return 0
+
+  account_home="$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
+  if [ -z "$account_home" ] || [ "$HOME" != "$account_home" ]; then
     return 0
   fi
 
+  uid="$(id -u)"
+  if ! launchctl print "gui/$uid" >/dev/null 2>&1; then
+    return 0
+  fi
+
+  launcher="$HOME/.local/bin/llama-local"
+  [ -x "$launcher" ] || return 0
+
   models_dir="${LLAMA_MODELS_DIR:-$HOME/models}"
+  has_qwen4_shards "$models_dir" || return 0
+
+  case "$HOME$models_dir" in
+  *[[:cntrl:]]* | *'&'* | *'<'* | *'>'* | *'"'* | *"'"*)
+    die "Unsafe characters in HOME or LLAMA_MODELS_DIR"
+    ;;
+  esac
+
+  label="com.tin.llama-local"
+  agents_dir="$HOME/Library/LaunchAgents"
+  log_dir="$HOME/Library/Logs"
+  plist="$agents_dir/$label.plist"
+  tmp="$plist.tmp.$$"
+  mkdir -p "$agents_dir" "$log_dir"
+  [ ! -L "$plist" ] || die "Refusing symlink plist: $plist"
+  [ ! -L "$tmp" ] || die "Refusing symlink temp plist: $tmp"
+
+  trap 'rm -f "$tmp"' EXIT HUP INT TERM
+  cat >"$tmp" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$label</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$launcher</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>$HOME/.local/bin:$HOME/.tin/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>LLAMA_MODELS_DIR</key>
+    <string>$models_dir</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>$log_dir/tin-llama-local.log</string>
+  <key>StandardErrorPath</key>
+  <string>$log_dir/tin-llama-local.log</string>
+</dict>
+</plist>
+EOF
+
+  changed=1
+  if [ -f "$plist" ] && cmp -s "$tmp" "$plist"; then
+    changed=0
+    rm -f "$tmp"
+  else
+    mv -f "$tmp" "$plist"
+  fi
+  trap - EXIT HUP INT TERM
+
+  if launchctl print "gui/$uid/$label" >/dev/null 2>&1; then
+    if [ "$changed" -eq 1 ]; then
+      launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+      waited=0
+      while [ "$waited" -lt 10 ] && launchctl print "gui/$uid/$label" >/dev/null 2>&1; do
+        sleep 1
+        waited=$((waited + 1))
+      done
+      launchctl bootstrap "gui/$uid" "$plist"
+      info "Reloaded LaunchAgent $label (logs: $log_dir/tin-llama-local.log)"
+    else
+      info "LaunchAgent $label already loaded (logs: $log_dir/tin-llama-local.log)"
+    fi
+  else
+    launchctl bootstrap "gui/$uid" "$plist"
+    info "Started LaunchAgent $label (logs: $log_dir/tin-llama-local.log)"
+  fi
+}
+
+setup_native_agent() {
+  with_native="${1:-0}"
+  [ "$(uname -s)" = "Darwin" ] || return 0
+
+  models_dir="${LLAMA_MODELS_DIR:-$HOME/models}"
+  has_qwen4=0
+  if has_qwen4_shards "$models_dir"; then
+    has_qwen4=1
+  fi
+
+  if [ "$with_native" -ne 1 ]; then
+    if [ "$has_qwen4" -eq 1 ]; then
+      info "Qwen4-35B-A3B-UD-Q4_K_M already present in $models_dir"
+      ensure_llama_launchagent
+    else
+      info "Skipping optional local native agent (pass --with-native to install llama-cpp + Qwen4)"
+    fi
+    return 0
+  fi
+
+  info "Installing optional local native agent stack (llama-cpp + Qwen4)..."
+  "$TIN_DIR/bin/tin" recipe llama-cpp --locked
+
+  mem_bytes="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
+  if [ "$mem_bytes" -lt 42949672960 ] 2>/dev/null && [ -z "${TIN_FORCE_QWEN4:-}" ]; then
+    info "Skipping Qwen4-35B-A3B-UD-Q4_K_M (~35.18 GB): requires >=40 GB RAM (set TIN_FORCE_QWEN4=1 to override)"
+    return 0
+  fi
+
   mkdir -p "$models_dir"
-  s1="$models_dir/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
-  s2="$models_dir/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
-  if [ -f "$s1" ] && [ -f "$s1.sha256" ] && [ -f "$s2" ] && [ -f "$s2.sha256" ]; then
+  if [ "$has_qwen4" -eq 1 ]; then
     info "Qwen4-35B-A3B-UD-Q4_K_M already present in $models_dir"
+    ensure_llama_launchagent
     return 0
   fi
 
   if [ -n "${TIN_QWEN4_SYNC:-}" ]; then
     "$TIN_DIR/bin/tin" recipe qwen4 --locked
+    ensure_llama_launchagent
     return 0
   fi
 
@@ -188,9 +325,9 @@ start_qwen4_background() {
   fi
 
   if command -v caffeinate >/dev/null 2>&1; then
-    nohup caffeinate -i "$TIN_DIR/bin/tin" recipe qwen4 --locked >"$log" 2>&1 </dev/null &
+    nohup caffeinate -i sh -c '"$1/bin/tin" recipe qwen4 --locked && "$1/bootstrap.sh" --ensure-llama-service' _ "$TIN_DIR" >"$log" 2>&1 </dev/null &
   else
-    nohup "$TIN_DIR/bin/tin" recipe qwen4 --locked >"$log" 2>&1 </dev/null &
+    nohup sh -c '"$1/bin/tin" recipe qwen4 --locked && "$1/bootstrap.sh" --ensure-llama-service' _ "$TIN_DIR" >"$log" 2>&1 </dev/null &
   fi
   pid=$!
   printf '%s\n' "$pid" >"$pid_file"
@@ -198,6 +335,31 @@ start_qwen4_background() {
 }
 
 main() {
+  with_native=0
+  if [ -n "${TIN_WITH_NATIVE:-}" ] || [ -n "${TIN_INSTALL_QWEN4:-}" ]; then
+    with_native=1
+  fi
+
+  while [ $# -gt 0 ]; do
+    case "$1" in
+    --with-native | --with-qwen4)
+      with_native=1
+      ;;
+    --ensure-llama-service)
+      ensure_llama_launchagent
+      return 0
+      ;;
+    -h | --help)
+      usage
+      return 0
+      ;;
+    *)
+      die "unknown option: $1 (see --help)"
+      ;;
+    esac
+    shift
+  done
+
   [ "$(id -u)" != 0 ] || die "Run as the target user, never as root"
   ensure_homebrew
   ensure_zig
@@ -214,20 +376,17 @@ main() {
   "$TIN_DIR/bin/tin" artifact export
 
   mkdir -p "${LLAMA_MODELS_DIR:-$HOME/models}"
-  start_qwen4_background
+  setup_native_agent "$with_native"
 
   cat <<'EOF'
 
 [bootstrap] Workstation setup complete.
 
 Next steps:
-  1. Start a fresh shell (`exec zsh`) and sign into Antigravity:
+  1. Start a fresh login shell (`exec zsh -l`) and sign into Antigravity:
        agy login
-  2. Monitor or resume Qwen4 download (running in background on >=40 GB Macs):
-       tail -f ~/models/.qwen4-download.log
-       # or run manually: tin recipe qwen4 --locked
-     Once downloaded, start offline:
-       llama-local
+  2. Optional — install/enable the local native agent (llama-cpp + Qwen4):
+       ~/.tin/bootstrap.sh --with-native
   3. Open Neovim and run `:checkhealth agent_ui` to verify Antigravity + native llama-cpp.
 EOF
 }

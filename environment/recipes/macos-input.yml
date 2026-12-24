@@ -1,0 +1,10 @@
+name: macos-input
+description: Tune macOS key repeat for a snappier feel
+
+steps:
+  - name: Set key repeat delay and rate
+    run: |
+      set -e
+      defaults write NSGlobalDomain InitialKeyRepeat -int 15
+      defaults write NSGlobalDomain KeyRepeat -int 2
+    if: os == 'darwin'

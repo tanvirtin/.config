@@ -6,7 +6,16 @@ PROFILE_PATH="$HOME/.zshrc"
 export WORKSPACE_PATH
 export PROFILE_PATH
 export NVIM_LOG_FILE=/dev/null
-export PATH="$HOME/.tin/bin:$PATH"
+
+function configure_homebrew {
+  local brew
+  for brew in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+    if [[ -x "$brew" ]]; then
+      eval "$("$brew" shellenv)"
+      return
+    fi
+  done
+}
 
 function configure_starship {
   local binary
@@ -32,11 +41,11 @@ function configure_settings {
 }
 
 function main {
+  configure_homebrew
+  export PATH="$HOME/.local/bin:$HOME/.tin/bin:$PATH"
   configure_starship
   configure_settings
   configure_zsh_autosuggestions
 }
 
 main
-
-export PATH="$HOME/.local/bin:$PATH"

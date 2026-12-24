@@ -74,4 +74,7 @@ test -f "$LLAMA_MODELS_DIR/resumed.gguf"
 test "$(cat "$LLAMA_MODELS_DIR/curl-attempts")" = "2"
 "$launcher" verify resumed
 
+"$root/bootstrap.sh" --help | grep -Fq -- --with-native
+reject "$root/bootstrap.sh" --unknown-flag
+
 printf 'Workstation launcher checks passed\n'
