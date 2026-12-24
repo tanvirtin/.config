@@ -195,4 +195,97 @@ describe('agent.store:', function()
     assert.is_true(#store.make_title(string.rep('word ', 40)) <= store.TITLE_LONG + 3)
     eq('hello', store.find_title(build_history('hello', 'hi')))
   end)
+
+  it('preserves embedded UTF-8 BOM bytes across pause and history round-trips', function()
+    local bom_output = 'prefix\t\239\187\1912026-12-24T21:18:10Z ##[group]Run'
+    local first_history = assert(messages.load_json(vim.json.encode({
+      { kind = 'request', blocks = { { block_kind = 'prompt', content = 'check logs' } } },
+      {
+        kind = 'response',
+        blocks = {
+          { block_kind = 'tool-call', tool_name = 'shell', tool_call_id = 'c1', args = '{"command":"gh"}' },
+        },
+      },
+      {
+        kind = 'request',
+        blocks = {
+          { block_kind = 'tool-return', tool_name = 'shell', tool_call_id = 'c1', content = bom_output },
+        },
+      },
+      {
+        kind = 'response',
+        blocks = {
+          { block_kind = 'tool-call', tool_name = 'shell', tool_call_id = 'c2', args = '{"command":"grep"}' },
+        },
+      },
+    })))
+    local first_pause = {
+      status = 'paused',
+      history = first_history,
+      pending_tool_calls = {
+        { tool_call_id = 'c2', arguments = { command = 'grep' }, requirement = { kind = 'approval' } },
+      },
+      resume_state = {
+        version = 1,
+        pause_id = 'p1',
+        conversation_id = 'a',
+        limits = {},
+        tool_retries_used = {},
+        tools_failed_this_round = {},
+        tools_succeeded_this_round = {},
+        output_retries_used = 0,
+      },
+      usage = { requests = 1, tool_calls = 1, input_tokens = 10, output_tokens = 5 },
+    }
+
+    assert.is_true(store.create_session('a', { cwd = '/w' }))
+    assert.is_true(store.save_pause('a', first_pause, 0))
+    assert.is_truthy(store.take_pause('a', 'p1'))
+
+    local second_history = assert(messages.load_json(vim.json.encode({
+      {
+        kind = 'request',
+        blocks = {
+          { block_kind = 'tool-return', tool_name = 'shell', tool_call_id = 'c2', content = 'ok' },
+        },
+      },
+      {
+        kind = 'response',
+        blocks = {
+          { block_kind = 'tool-call', tool_name = 'shell', tool_call_id = 'c3', args = '{"command":"lock"}' },
+        },
+      },
+    })))
+    local full_history = {}
+    for _, message in ipairs(first_history) do
+      full_history[#full_history + 1] = message
+    end
+    for _, message in ipairs(second_history) do
+      full_history[#full_history + 1] = message
+    end
+    local second_pause = {
+      status = 'paused',
+      history = full_history,
+      pending_tool_calls = {
+        { tool_call_id = 'c3', arguments = { command = 'lock' }, requirement = { kind = 'approval' } },
+      },
+      resume_state = {
+        version = 1,
+        pause_id = 'p2',
+        conversation_id = 'a',
+        limits = {},
+        tool_retries_used = {},
+        tools_failed_this_round = {},
+        tools_succeeded_this_round = {},
+        output_retries_used = 0,
+      },
+      usage = { requests = 2, tool_calls = 2, input_tokens = 20, output_tokens = 10 },
+    }
+
+    assert.is_true(store.save_pause('a', second_pause, #first_history))
+
+    local loaded = assert(store.read_history('a'))
+    eq(6, #loaded)
+    eq(bom_output, loaded[3].blocks[1].content)
+  end)
 end)

@@ -33,9 +33,14 @@ function store._get_history_path(id)
 end
 
 function store._read_text(path)
-  local lines = fs.read_file(path)
+  local fd = io.open(path, 'rb')
+  if not fd then return nil end
 
-  return lines and table.concat(lines, '\n') or nil
+  local text = fd:read('*a')
+  fd:close()
+  if not text then return nil end
+
+  return (text:gsub('\n$', ''))
 end
 
 function store._put(path, text)
