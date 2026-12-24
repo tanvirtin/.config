@@ -324,7 +324,43 @@ cmd_fetch() {
 
   printf '%s\n' "$url_hash" >"$part_url"
   printf 'downloading %s -> %s\n' "$(printf '%s' "$url" | sed 's/[?#].*$//')" "$dest"
-  curl -q -fL --proto '=https' --proto-redir '=https' --retry 3 --retry-delay 2 -C - -o "$part" "$url"
+
+  max_attempts="${LLAMA_FETCH_RETRIES:-12}"
+  retry_delay="${LLAMA_FETCH_DELAY:-5}"
+  attempt=1
+  downloaded=0
+  while [ "$attempt" -le "$max_attempts" ]; do
+    if command -v caffeinate >/dev/null 2>&1; then
+      if caffeinate -i curl -q -fL --proto '=https' --proto-redir '=https' \
+        --connect-timeout 30 --speed-limit 10240 --speed-time 60 \
+        --retry 5 --retry-delay 5 --retry-connrefused -C - -o "$part" "$url"; then
+        downloaded=1
+        break
+      fi
+    else
+      if curl -q -fL --proto '=https' --proto-redir '=https' \
+        --connect-timeout 30 --speed-limit 10240 --speed-time 60 \
+        --retry 5 --retry-delay 5 --retry-connrefused -C - -o "$part" "$url"; then
+        downloaded=1
+        break
+      fi
+    fi
+
+    if [ -f "$part" ] && [ "$(sha256_file "$part")" = "$expected_sha" ]; then
+      downloaded=1
+      break
+    fi
+
+    if [ "$attempt" -lt "$max_attempts" ]; then
+      wait_s=$((retry_delay * attempt))
+      [ "$wait_s" -gt 60 ] && wait_s=60
+      printf 'download interrupted (attempt %d/%d); resuming in %ds...\n' "$attempt" "$max_attempts" "$wait_s" >&2
+      sleep "$wait_s"
+    fi
+    attempt=$((attempt + 1))
+  done
+
+  [ "$downloaded" -eq 1 ] || die "download failed after $max_attempts attempts; partial file kept at $part (re-run to resume)"
 
   actual="$(sha256_file "$part")"
   if [ "$actual" != "$expected_sha" ]; then

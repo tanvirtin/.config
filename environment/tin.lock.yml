@@ -5,7 +5,7 @@ inputs:
     sha256: "297b2a2afab6c07920a9141820b741441ba425df4ee4d7c9f61a37a2312e5543"
   - path: "bin/llama-local"
     origin: repo
-    sha256: "a930e851adc616a35fea4c4b874a27e705b38379fecf614fbba7584d4d799993"
+    sha256: "af50759b5170dde4ce13a8221651baa9777317b41c5215e1446c78e7115cbba6"
   - path: "config/.zshrc"
     origin: repo
     sha256: "e350e1c36c44acde669ba5f421fb08291da36ea96e493d854abf7973c7acc12c"

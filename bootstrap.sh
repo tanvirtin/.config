@@ -125,7 +125,6 @@ recipes:
   agents:
     - antigravity-cli
     - llama-cpp
-    - qwen4
 
 install:
   - link
@@ -157,6 +156,47 @@ seed_skills() {
   info "Seeded tracked skills into $dst_root"
 }
 
+start_qwen4_background() {
+  [ "$(uname -s)" = "Darwin" ] || return 0
+  mem_bytes="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
+  if [ "$mem_bytes" -lt 42949672960 ] 2>/dev/null && [ -z "${TIN_FORCE_QWEN4:-}" ]; then
+    return 0
+  fi
+
+  models_dir="${LLAMA_MODELS_DIR:-$HOME/models}"
+  mkdir -p "$models_dir"
+  s1="$models_dir/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
+  s2="$models_dir/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
+  if [ -f "$s1" ] && [ -f "$s1.sha256" ] && [ -f "$s2" ] && [ -f "$s2.sha256" ]; then
+    info "Qwen4-35B-A3B-UD-Q4_K_M already present in $models_dir"
+    return 0
+  fi
+
+  if [ -n "${TIN_QWEN4_SYNC:-}" ]; then
+    "$TIN_DIR/bin/tin" recipe qwen4 --locked
+    return 0
+  fi
+
+  log="$models_dir/.qwen4-download.log"
+  pid_file="$models_dir/.qwen4-download.pid"
+  if [ -f "$pid_file" ]; then
+    old_pid="$(cat "$pid_file" 2>/dev/null || true)"
+    if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+      info "Qwen4 download already running (pid $old_pid) -> tail -f $log"
+      return 0
+    fi
+  fi
+
+  if command -v caffeinate >/dev/null 2>&1; then
+    nohup caffeinate -i "$TIN_DIR/bin/tin" recipe qwen4 --locked >"$log" 2>&1 </dev/null &
+  else
+    nohup "$TIN_DIR/bin/tin" recipe qwen4 --locked >"$log" 2>&1 </dev/null &
+  fi
+  pid=$!
+  printf '%s\n' "$pid" >"$pid_file"
+  info "Started background Qwen4 download (pid $pid) -> tail -f $log"
+}
+
 main() {
   [ "$(id -u)" != 0 ] || die "Run as the target user, never as root"
   ensure_homebrew
@@ -174,6 +214,7 @@ main() {
   "$TIN_DIR/bin/tin" artifact export
 
   mkdir -p "${LLAMA_MODELS_DIR:-$HOME/models}"
+  start_qwen4_background
 
   cat <<'EOF'
 
@@ -182,7 +223,10 @@ main() {
 Next steps:
   1. Start a fresh shell (`exec zsh`) and sign into Antigravity:
        agy login
-  2. Start the verified local Qwen4-35B-A3B UD-Q4_K_M server offline (auto-downloaded by the qwen4 recipe on >=40 GB Macs; re-run `tin recipe qwen4` anytime):
+  2. Monitor or resume Qwen4 download (running in background on >=40 GB Macs):
+       tail -f ~/models/.qwen4-download.log
+       # or run manually: tin recipe qwen4 --locked
+     Once downloaded, start offline:
        llama-local
   3. Open Neovim and run `:checkhealth agent_ui` to verify Antigravity + native llama-cpp.
 EOF

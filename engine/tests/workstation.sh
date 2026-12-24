@@ -49,4 +49,29 @@ printf 'changed' >"$LLAMA_MODELS_DIR/$last"
 reject "$launcher" demo
 reject "$launcher" verify demo
 test ! -e "$LLAMA_MODELS_DIR/launched"
+
+cat >"$work/curl" <<'EOF'
+#!/bin/sh
+out=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-o" ]; then out="$2"; shift 2; continue; fi
+  shift
+done
+count_file="$LLAMA_MODELS_DIR/curl-attempts"
+n="$(cat "$count_file" 2>/dev/null || echo 0)"
+n=$((n + 1))
+printf '%s' "$n" >"$count_file"
+if [ "$n" -eq 1 ]; then
+  printf 'part1' >"$out"
+  exit 18
+fi
+printf 'part1part2' >"$out"
+EOF
+chmod +x "$work/curl"
+resumed_sha="$(printf 'part1part2' | shasum -a 256 | awk '{print $1}')"
+LLAMA_FETCH_RETRIES=3 LLAMA_FETCH_DELAY=0 LLAMA_SHA256="$resumed_sha" "$launcher" fetch https://example.invalid/resumed.gguf
+test -f "$LLAMA_MODELS_DIR/resumed.gguf"
+test "$(cat "$LLAMA_MODELS_DIR/curl-attempts")" = "2"
+"$launcher" verify resumed
+
 printf 'Workstation launcher checks passed\n'
