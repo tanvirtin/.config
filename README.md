@@ -11,10 +11,12 @@ git clone https://github.com/tanvirtin/.config.git ~/.tin && ~/.tin/bootstrap.sh
 Then:
 
 1. Start a new shell (`exec zsh`) and sign into Antigravity: `agy login`
-2. Start local Qwen 4 (auto-tuned for your Mac's RAM — 128K ctx + `q8_0` KV cache on 48 GB M4 Pro):
+2. Place your standalone raw Qwen 4 `.gguf` file in `~/models/` (copied from your cloud/SSD, or downloaded once with `llama-local fetch <url|org/repo/file.gguf>` which writes a `.sha256` sidecar), then start it offline:
    ```sh
-   llama-local <qwen4-hf-repo:quant>
+   llama-local verify
+   llama-local
    ```
+   (`llama-local` auto-selects a single `.gguf` in `~/models/`, runs with `--offline` + `--fit on`, Qwen sampling defaults, and 128K ctx + `q8_0` KV cache on a 48 GB M4 Pro.)
 3. Open Neovim and run `:checkhealth agent_ui` to verify `antigravity` and local `native` (`llama-cpp`).
 
 ## CLI Only

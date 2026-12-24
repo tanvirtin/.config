@@ -1,44 +1,77 @@
 #!/bin/sh
 set -eu
 
+MODELS_DIR="${LLAMA_MODELS_DIR:-$HOME/models}"
+
 usage() {
   cat <<'EOF'
-Usage: llama-local <hf-repo:quant | /path/to/model.gguf> [llama-server args...]
+Usage:
+  llama-local [name | /path/to/model.gguf | hf-repo:quant] [llama-server args...]
+  llama-local fetch <https-url | org/repo/file.gguf> [local-name.gguf]
+  llama-local import </path/to/model.gguf> [local-name.gguf]
+  llama-local list
+  llama-local verify [name | /path/to/model.gguf]
 
-Starts llama-server on loopback with Apple Silicon defaults tuned for the native
-Neovim agent harness. Set LLAMA_LOCAL_MODEL to run without a positional argument.
+Raw-file-first local launcher for Qwen 4 and llama-server on Apple Silicon.
+Models live as standalone, cloud-copyable raw .gguf files (+ .sha256 sidecars)
+in LLAMA_MODELS_DIR (default: ~/models) and run 100% offline with --offline.
+
+If invoked with no model argument, llama-local uses LLAMA_LOCAL_MODEL or
+auto-selects the model when ~/models contains exactly one .gguf file.
 
 Environment overrides:
-  LLAMA_LOCAL_MODEL   Default HuggingFace repo:quant or local .gguf path
+  LLAMA_MODELS_DIR    Portable raw .gguf directory (default: ~/models)
+  LLAMA_LOCAL_MODEL   Default model name, raw .gguf path, or hf-repo:quant
   LLAMA_HOST          Bind address (default: 127.0.0.1)
   LLAMA_PORT          Listen port (default: 8080)
-  LLAMA_CTX           Context window tokens (default: auto by RAM — 131072 on 48GB+, 65536 on 24GB+, 16384 below)
+  LLAMA_CTX           Context tokens (default: auto — 131072 on 48GB+, 65536 on 24GB+, 16384 below)
   LLAMA_PARALLEL      Concurrent slots (default: 1)
   LLAMA_CACHE_TYPE    KV cache quantization for K and V (default: q8_0)
   LLAMA_REASONING     Reasoning parser format (default: deepseek)
+  LLAMA_TEMP          Sampling temperature (default: 0.6)
+  LLAMA_TOP_P         Nucleus sampling top-p (default: 0.95)
+  LLAMA_TOP_K         Top-k sampling (default: 20)
+  LLAMA_MIN_P         Min-p sampling (default: 0.0)
 EOF
 }
 
-if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
-  usage
-  exit 0
-fi
-
-if [ $# -ge 1 ] && [ "${1#-}" = "$1" ]; then
-  MODEL="$1"
-  shift
-else
-  MODEL="${LLAMA_LOCAL_MODEL:-}"
-fi
-
-if [ -z "$MODEL" ]; then
-  usage >&2
-  exit 2
-fi
-
-command -v llama-server >/dev/null 2>&1 || {
-  echo "llama-server not found on PATH; install with: tin recipe llama-cpp" >&2
+die() {
+  printf 'llama-local: %s\n' "$*" >&2
   exit 1
+}
+
+sha256_file() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    die "need shasum or sha256sum to compute checksums"
+  fi
+}
+
+write_checksum() {
+  target="$1"
+  hash="$(sha256_file "$target")"
+  printf '%s  %s\n' "$hash" "$(basename "$target")" >"${target}.sha256"
+  printf 'checksum: %s.sha256 (%s)\n' "$target" "$hash"
+}
+
+resolve_local_file() {
+  spec="$1"
+  if [ -f "$spec" ]; then
+    printf '%s\n' "$spec"
+    return 0
+  fi
+  if [ -f "$MODELS_DIR/$spec" ]; then
+    printf '%s\n' "$MODELS_DIR/$spec"
+    return 0
+  fi
+  if [ -f "$MODELS_DIR/${spec}.gguf" ]; then
+    printf '%s\n' "$MODELS_DIR/${spec}.gguf"
+    return 0
+  fi
+  return 1
 }
 
 detect_default_ctx() {
@@ -58,15 +91,205 @@ detect_default_ctx() {
   fi
 }
 
+cmd_list() {
+  if [ ! -d "$MODELS_DIR" ]; then
+    printf 'No models directory yet (%s). Run: llama-local fetch <url|org/repo/file.gguf>\n' "$MODELS_DIR"
+    return 0
+  fi
+  found=0
+  for file in "$MODELS_DIR"/*.gguf; do
+    [ -e "$file" ] || continue
+    found=1
+    size="$(ls -lh "$file" | awk '{print $5}')"
+    status="no-sha256"
+    [ -f "${file}.sha256" ] && status="sha256"
+    printf '%-44s %6s  [%s]\n' "$(basename "$file")" "$size" "$status"
+  done
+  if [ "$found" -eq 0 ]; then
+    printf 'No raw .gguf files in %s\n' "$MODELS_DIR"
+  fi
+}
+
+cmd_fetch() {
+  [ $# -ge 1 ] || die "fetch requires a URL or org/repo/file.gguf"
+  source_spec="$1"
+  shift
+  dest_name="${1:-}"
+
+  case "$source_spec" in
+  http://* | https://*)
+    url="$source_spec"
+    default_name="$(basename "${source_spec%%\?*}")"
+    ;;
+  */*/*.gguf)
+    org="${source_spec%%/*}"
+    rest="${source_spec#*/}"
+    repo="${rest%%/*}"
+    filepath="${rest#*/}"
+    url="https://huggingface.co/${org}/${repo}/resolve/main/${filepath}"
+    default_name="$(basename "$filepath")"
+    ;;
+  *)
+    die "expected https:// URL or org/repo/file.gguf, got: $source_spec"
+    ;;
+  esac
+
+  name="${dest_name:-$default_name}"
+  case "$name" in
+  *.gguf) ;;
+  *) name="${name}.gguf" ;;
+  esac
+  case "$name" in
+  */*) die "local name must be a filename, not a path: $name" ;;
+  esac
+
+  mkdir -p "$MODELS_DIR"
+  dest="$MODELS_DIR/$name"
+  part="${dest}.part"
+
+  printf 'downloading %s -> %s\n' "$url" "$dest"
+  curl -fL --retry 3 --retry-delay 2 -C - -o "$part" "$url"
+  mv -f "$part" "$dest"
+  write_checksum "$dest"
+  printf 'ready (offline raw file): %s\n' "$dest"
+}
+
+cmd_import() {
+  [ $# -ge 1 ] || die "import requires a source .gguf file path"
+  src="$1"
+  shift
+  [ -f "$src" ] || die "source file not found: $src"
+
+  name="${1:-$(basename "$src")}"
+  case "$name" in
+  *.gguf) ;;
+  *) name="${name}.gguf" ;;
+  esac
+  case "$name" in
+  */*) die "local name must be a filename, not a path: $name" ;;
+  esac
+
+  mkdir -p "$MODELS_DIR"
+  dest="$MODELS_DIR/$name"
+  part="${dest}.part"
+
+  printf 'copying raw file %s -> %s\n' "$src" "$dest"
+  cp -L "$src" "$part"
+  mv -f "$part" "$dest"
+  write_checksum "$dest"
+  printf 'ready (offline raw file): %s\n' "$dest"
+}
+
+verify_one() {
+  target="$1"
+  sidecar="${target}.sha256"
+  [ -f "$target" ] || die "model not found: $target"
+  [ -f "$sidecar" ] || die "missing checksum sidecar: $sidecar"
+
+  expected="$(awk 'NR==1 {print $1}' "$sidecar")"
+  actual="$(sha256_file "$target")"
+  if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+    printf 'FAIL %s (expected %s, got %s)\n' "$(basename "$target")" "${expected:-none}" "$actual" >&2
+    return 1
+  fi
+  printf 'OK   %s\n' "$(basename "$target")"
+}
+
+cmd_verify() {
+  if [ $# -ge 1 ]; then
+    target="$(resolve_local_file "$1")" || die "model not found: $1"
+    verify_one "$target"
+    return $?
+  fi
+
+  [ -d "$MODELS_DIR" ] || die "models directory not found: $MODELS_DIR"
+  checked=0
+  failed=0
+  for file in "$MODELS_DIR"/*.gguf; do
+    [ -e "$file" ] || continue
+    checked=1
+    if ! verify_one "$file"; then failed=1; fi
+  done
+  [ "$checked" -eq 1 ] || die "no .gguf files found in $MODELS_DIR"
+  [ "$failed" -eq 0 ]
+}
+
+find_single_local_model() {
+  [ -d "$MODELS_DIR" ] || return 1
+  count=0
+  chosen=""
+  for file in "$MODELS_DIR"/*.gguf; do
+    [ -e "$file" ] || continue
+    count=$((count + 1))
+    chosen="$file"
+  done
+  if [ "$count" -eq 1 ]; then
+    printf '%s\n' "$chosen"
+    return 0
+  fi
+  return 1
+}
+
+case "${1:-}" in
+-h | --help)
+  usage
+  exit 0
+  ;;
+list)
+  shift
+  cmd_list "$@"
+  exit 0
+  ;;
+fetch)
+  shift
+  cmd_fetch "$@"
+  exit 0
+  ;;
+import)
+  shift
+  cmd_import "$@"
+  exit 0
+  ;;
+verify)
+  shift
+  cmd_verify "$@"
+  exit $?
+  ;;
+esac
+
+if [ $# -ge 1 ] && [ "${1#-}" = "$1" ]; then
+  MODEL="$1"
+  shift
+else
+  MODEL="${LLAMA_LOCAL_MODEL:-}"
+  if [ -z "$MODEL" ]; then
+    MODEL="$(find_single_local_model || true)"
+  fi
+fi
+
+if [ -z "$MODEL" ]; then
+  cmd_list >&2
+  printf '\n' >&2
+  usage >&2
+  exit 2
+fi
+
+command -v llama-server >/dev/null 2>&1 || die "llama-server not found on PATH; install with: tin recipe llama-cpp"
+
 HOST="${LLAMA_HOST:-127.0.0.1}"
 PORT="${LLAMA_PORT:-8080}"
 CTX="${LLAMA_CTX:-$(detect_default_ctx)}"
 PARALLEL="${LLAMA_PARALLEL:-1}"
 CACHE_TYPE="${LLAMA_CACHE_TYPE:-q8_0}"
 REASONING="${LLAMA_REASONING:-deepseek}"
+TEMP="${LLAMA_TEMP:-0.6}"
+TOP_P="${LLAMA_TOP_P:-0.95}"
+TOP_K="${LLAMA_TOP_K:-20}"
+MIN_P="${LLAMA_MIN_P:-0.0}"
 
-if [ -f "$MODEL" ]; then
-  set -- -m "$MODEL" "$@"
+if LOCAL_PATH="$(resolve_local_file "$MODEL")"; then
+  ALIAS="$(basename "$LOCAL_PATH" .gguf)"
+  set -- -m "$LOCAL_PATH" --alias "$ALIAS" --offline "$@"
 else
   set -- -hf "$MODEL" "$@"
 fi
@@ -75,10 +298,15 @@ exec llama-server \
   --host "$HOST" \
   --port "$PORT" \
   --ctx-size "$CTX" \
+  --fit on \
   --parallel "$PARALLEL" \
   --flash-attn on \
   --cache-type-k "$CACHE_TYPE" \
   --cache-type-v "$CACHE_TYPE" \
   --reasoning-format "$REASONING" \
   --jinja \
+  --temp "$TEMP" \
+  --top-p "$TOP_P" \
+  --top-k "$TOP_K" \
+  --min-p "$MIN_P" \
   "$@"

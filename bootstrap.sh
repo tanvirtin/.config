@@ -5,7 +5,10 @@ TIN_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 export TIN_DIR
 
 info() { printf '[bootstrap] %s\n' "$*"; }
-die() { printf '[bootstrap] ERROR: %s\n' "$*" >&2; exit 1; }
+die() {
+  printf '[bootstrap] ERROR: %s\n' "$*" >&2
+  exit 1
+}
 
 ensure_homebrew() {
   [ "$(uname -s)" = "Darwin" ] || return 0
@@ -159,6 +162,8 @@ main() {
   info "Exporting skills for Antigravity (~/.agents/skills)..."
   "$TIN_DIR/bin/tin" artifact export
 
+  mkdir -p "${LLAMA_MODELS_DIR:-$HOME/models}"
+
   cat <<'EOF'
 
 [bootstrap] Workstation setup complete.
@@ -166,8 +171,9 @@ main() {
 Next steps:
   1. Start a fresh shell (`exec zsh`) and sign into Antigravity:
        agy login
-  2. Start local Qwen 4 (auto-sized for your Mac's RAM — 128K ctx on 48GB M4 Pro):
-       llama-local <qwen4-hf-repo:quant>
+  2. Put your portable raw Qwen 4 .gguf file in ~/models/ (from your cloud/SSD or via `llama-local fetch <url|org/repo/file.gguf>`), verify it with `llama-local verify`, and run:
+       llama-local
+     (Runs 100% offline from the raw .gguf file; auto-sized to 128K ctx + q8_0 KV cache on 48GB M4 Pro.)
   3. Open Neovim and run `:checkhealth agent_ui` to verify Antigravity + native llama-cpp.
 EOF
 }
