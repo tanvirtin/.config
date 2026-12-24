@@ -120,6 +120,14 @@ function commands.send_queued(view, block)
   return true
 end
 
+function commands.dismiss_queued(view)
+  local row = Window.get_current():get_cursor()[1]
+  local block = view.document:block_at(row - 1)
+  if not block or block.kind ~= Block.KIND.queued then return end
+
+  if not view.session.prompts:dismiss(block.slot, block.id) then notice.info('Agent: queue has changed') end
+end
+
 function commands.activate(view)
   local window = Window.get_current()
   local row = window:get_cursor()[1]

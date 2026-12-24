@@ -6,6 +6,7 @@ return Config({
     interrupt = '<C-c>',
     decline = '0',
     activate = '<CR>',
+    dismiss_queued = 'dd',
     bottom = 'G',
     open = 'gf',
     yank = 'gy',

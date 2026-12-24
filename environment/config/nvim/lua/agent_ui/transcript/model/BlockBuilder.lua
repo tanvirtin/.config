@@ -320,11 +320,16 @@ function BlockBuilder:run(history, title)
   return BlockBuilder.frame(BlockBuilder.tighten(list))
 end
 
-function BlockBuilder.queued(texts)
+function BlockBuilder.queued(texts, items)
   local out = {}
 
   for slot, text in ipairs(texts or {}) do
-    out[#out + 1] = Block.make(Block.KIND.queued, block_text.quoted(str.trim(text)), { slot = slot, text = text })
+    local item = items and items[slot]
+    out[#out + 1] = Block.make(Block.KIND.queued, block_text.quoted(str.trim(text)), {
+      slot = slot,
+      text = text,
+      id = item and tostring(item.order) or nil,
+    })
   end
 
   return out

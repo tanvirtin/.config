@@ -4,6 +4,7 @@ local keymaps = require('agent_ui.settings.keymaps')
 
 return function(block)
   local out = {}
+  local keys = keymaps:get('transcript')
 
   for row = block.start, block.finish - 2 do
     local line = block.lines[row - block.start + 1] or ''
@@ -22,7 +23,7 @@ return function(block)
     virt_text = {
       { '  ' },
       { ' queued ', 'UiSurfaceRaised' },
-      { '  ' .. keymaps:get('transcript').activate .. ' sends it now', 'UiMuted' },
+      { '  ' .. keys.activate .. ' sends it now  ' .. keys.dismiss_queued .. ' dismisses it', 'UiMuted' },
     },
     virt_text_pos = 'eol',
   })

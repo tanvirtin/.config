@@ -335,6 +335,30 @@ describe('agent_ui.transcript.view:', function()
       assert.is_truthy(vim.wo.winbar:find('$1.50', 1, true))
     end)
 
+    it('dismisses just the queued message under the cursor with dd', function()
+      session:transition('running')
+      session:emit(events.prompt('working'))
+      session:submit('first')
+      session:submit('second\ncontinued')
+      session:submit('third')
+      local buf = transcript.open(session)
+      local row
+      for i, line in ipairs(lines(buf)) do
+        if line == '> continued' then row = i end
+      end
+      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      vim.api.nvim_feedkeys('dd', 'x', false)
+      eq(3, #session:queued())
+      vim.api.nvim_win_set_cursor(0, { row, 0 })
+      vim.api.nvim_feedkeys('dd', 'x', false)
+      eq({ 'first', 'third' }, session:queued())
+      eq(true, session:running())
+      assert.is_true(vim.wait(500, function()
+        return not vim.tbl_contains(lines(buf), '> continued')
+      end))
+      session:transition('idle')
+    end)
+
     it('opens the file a reply names in a new tab on <CR>, and jumps between turns', function()
       local dir = vim.fn.tempname()
 

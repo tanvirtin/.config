@@ -25,6 +25,20 @@ describe('agent_ui.session.PromptQueue:', function()
     eq({ 'much later' }, queue:queued())
   end)
 
+  it('does not dismiss a replacement at the same slot even when the text matches', function()
+    local session = fake.session()
+    local queue = PromptQueue(session)
+    session.state = 'running'
+    queue:enqueue('same')
+    queue:enqueue('same')
+    local id = tostring(queue.items[1].order)
+
+    eq(true, queue:dismiss(1, id))
+    eq(false, queue:dismiss(1, id))
+    eq({ 'same' }, queue:queued())
+    eq(3, #session.notified)
+  end)
+
   it('hands everything back, emptying the same table', function()
     local session = fake.session()
     local queue = PromptQueue(session)

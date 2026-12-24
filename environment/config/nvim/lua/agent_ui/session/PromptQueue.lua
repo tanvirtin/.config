@@ -72,6 +72,15 @@ function PromptQueue:drain()
   end
 end
 
+function PromptQueue:dismiss(slot, id)
+  local item = self.items[slot]
+  if not item or tostring(item.order) ~= id then return false end
+
+  table.remove(self.items, slot)
+  self:_changed()
+  return true
+end
+
 function PromptQueue:promote(slot)
   local item = self.items[slot]
 

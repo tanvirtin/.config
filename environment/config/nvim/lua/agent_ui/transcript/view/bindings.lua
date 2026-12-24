@@ -114,6 +114,13 @@ function bindings.bindings(view)
       'Open or fold what is under the cursor',
     },
     {
+      keys.dismiss_queued,
+      function()
+        view:dismiss_queued()
+      end,
+      'Dismiss the queued message under the cursor',
+    },
+    {
       keys.bottom,
       function()
         local count = keymap.count()

@@ -433,7 +433,7 @@ function TranscriptView:write(history, state, stream)
     end
   end
 
-  core_list.extend(list, BlockBuilder.queued(state.queue))
+  core_list.extend(list, BlockBuilder.queued(state.queue, self.session.queue))
 
   self.document:write(list, state)
   self.stream_event = history[#history]
@@ -795,6 +795,10 @@ end
 
 function TranscriptView:activate()
   return commands.activate(self)
+end
+
+function TranscriptView:dismiss_queued()
+  return commands.dismiss_queued(self)
 end
 
 function TranscriptView:open_target()
