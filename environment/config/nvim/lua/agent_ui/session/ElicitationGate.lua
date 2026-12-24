@@ -27,7 +27,7 @@ function ElicitationGate:request(request)
       self.accepted[request.id] = request
     end
 
-    session:notify({ kind = events.NOTICE.waiting })
+    if pending.notified then session:notify({ kind = events.NOTICE.waiting }) end
     session:emit(events.elicitation(request, result, opts))
     answer:set_result(result)
   end
@@ -38,7 +38,6 @@ function ElicitationGate:request(request)
   end
 
   self.pending[pending] = true
-  session:notify({ kind = events.NOTICE.waiting })
 
   if not session.elicit then
     pending.settle(elicitation.decline())
@@ -49,12 +48,16 @@ function ElicitationGate:request(request)
 
   if not ok then
     pending.settle(elicitation.decline())
-  elseif async.is_awaitable(value) then
+  elseif async.is_awaitable(value) and not value.done then
+    pending.notified = true
     pending.dismiss = value.dismiss
+    session:notify({ kind = events.NOTICE.waiting })
     async.detach(function()
       local result, err = async.await(value)
       pending.settle(not err and result or elicitation.decline())
     end)
+  elseif async.is_awaitable(value) then
+    pending.settle(value.err == nil and value.result or elicitation.decline())
   else
     pending.settle(value)
   end

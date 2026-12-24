@@ -50,6 +50,7 @@ describe('agent_ui.session.ElicitationGate:', function()
     eq(events.KIND.elicitation, event.kind)
     eq({ 'Which database?', 'accept', 't1' }, { event.message, event.action, event.tool })
     eq({ { label = 'Database', value = 'Postgres; v16' } }, event.answers)
+    eq({}, session.notified)
     eq({}, gate:waiting())
   end)
 

@@ -26,6 +26,7 @@ describe('agent_ui.session.PermissionGate:', function()
 
     eq('allow_once', answer.result.kind)
     eq({ kind = events.KIND.permission, tool = 'Edit', allowed = true, id = 't1' }, session.emitted[1])
+    eq({ events.NOTICE.permissions }, session.notified)
     eq({}, gate:waiting())
   end)
 

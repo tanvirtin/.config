@@ -31,7 +31,7 @@ function PermissionGate:_answer(pending)
 
   self.pending[pending] = nil
   if pending.grant and allowed then self.state:grant(pending.grant) end
-  session:notify({ kind = events.NOTICE.waiting })
+  if pending.notified then session:notify({ kind = events.NOTICE.waiting }) end
   self.state:record({
     tool = pending.tool,
     kind = decision.kind,
@@ -70,7 +70,6 @@ function PermissionGate:request(request)
   end
 
   self.pending[pending] = true
-  session:notify({ kind = events.NOTICE.waiting })
 
   local ok, decision = pcall(session.approve, {
     tool = tool,
@@ -87,12 +86,16 @@ function PermissionGate:request(request)
 
   if not ok then
     decide(DECISION.reject_once)
-  elseif async.is_awaitable(decision) then
+  elseif async.is_awaitable(decision) and not decision.done then
+    pending.notified = true
     pending.dismiss = decision.dismiss
+    session:notify({ kind = events.NOTICE.waiting })
     async.detach(function()
       local value, err = async.await(decision)
       decide(not err and value or DECISION.reject_once)
     end)
+  elseif async.is_awaitable(decision) then
+    decide(decision.err == nil and decision.result or DECISION.reject_once)
   else
     decide(decision)
   end
