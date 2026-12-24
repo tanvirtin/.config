@@ -44,7 +44,7 @@ inputs:
     sha256: "02bbc28917de33e669af9fc8c1bfa884a17bda0ca584ef254ffdf09626ff9766"
   - path: "recipes/libghostty-vt.yml"
     origin: repo
-    sha256: "05371bad2d2bc5f2e874954956cb80ff34583a0102d97cd8e8b04aa35b76b4c4"
+    sha256: "933715070e168b723aab4529013f3e77f10bb526bd820d390221ade8b79f8c32"
   - path: "recipes/libgit2.yml"
     origin: repo
     sha256: "49fc38f77f587ab4aee7269b03d7981239cc99ca1eee174d98fe41ed23f9b623"
