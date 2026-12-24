@@ -23,7 +23,7 @@ inputs:
     sha256: "3852675eae7a04b0a0c329f556f83f27787df32774def7fcc3644bf5657e5f22"
   - path: "config/nvim/lua/plugins/lsp/mason.lua"
     origin: repo
-    sha256: "5b839389b44d4ad0813095a447a471c6920517f8f8f0581a7144afb99c10402b"
+    sha256: "373ea75158e9a6fc0c77a8d4a183cbf94273dba20c442aba6ed9aef37a6c0804"
   - path: "config/nvim/lua/plugins/treesitter.lua"
     origin: repo
     sha256: "9dbf71aecf396065049724b34b06e12640b98c02f34fd9cb6b9a7721dfb37dfb"
