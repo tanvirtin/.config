@@ -228,7 +228,7 @@ ensure_llama_launchagent() {
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>$HOME/.local/bin:$HOME/.tin/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <string>$HOME/.local/bin:$HOME/.tin/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>LLAMA_MODELS_DIR</key>
     <string>$models_dir</string>
   </dict>
