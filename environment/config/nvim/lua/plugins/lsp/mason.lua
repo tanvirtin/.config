@@ -39,7 +39,7 @@ end
 function runtime.is_available(requirement)
   if cache[requirement] ~= nil then return cache[requirement] end
 
-  local available = false
+  local available
   if requirement == 'python310' then
     available = runtime.has_python310()
   else
