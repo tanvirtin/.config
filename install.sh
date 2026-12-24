@@ -40,6 +40,8 @@ Options:
 Environment:
   TIN_INSTALL_MODE     auto | source | binary   (default: auto)
   TIN_VERSION          release tag to install
+  TIN_ARCHIVE_SHA256   trusted release archive digest for binary installs
+  TIN_SOURCE_COMMIT    independently verified Git commit for remote builds
   TIN_FROM_SOURCE      non-empty value forces source mode
   TIN_FROM_BINARY      non-empty value forces binary mode
   TIN_DIR              install directory (default: ~/.tin)
@@ -139,7 +141,7 @@ is_git_worktree() {
 check_clean_checkout() {
     dir="$1"
     if [ -d "$dir" ] && is_git_worktree "$dir"; then
-        dirty="$(git -C "$dir" status --porcelain --untracked-files=no 2>/dev/null || true)"
+        dirty="$(git -C "$dir" status --porcelain --untracked-files=no)" || die "unable to inspect $dir"
         if [ -n "$dirty" ]; then
             die "refusing to modify a dirty checkout at $dir; commit or move your changes first"
         fi
@@ -161,7 +163,7 @@ resolve_repo_slug() {
 
 fetch_latest_tag() {
     slug="$(resolve_repo_slug)"
-    body="$(curl -fsSL "https://api.github.com/repos/$slug/releases/latest" 2>/dev/null || true)"
+    body="$(curl -q --proto "=https,file" --proto-redir "=https" -fsSL "https://api.github.com/repos/$slug/releases/latest" 2>/dev/null || true)"
     printf '%s' "$body" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
 }
 
@@ -289,10 +291,10 @@ acquire_binary() {
     sidecar="$WORK/$archive_name.sha256"
 
     info "Downloading $ARTIFACT ($tag)..."
-    if ! curl -fsSL -o "$archive" "$base/$archive_name" 2>/dev/null; then
+    if ! curl -q --proto "=https,file" --proto-redir "=https" -fsSL -o "$archive" "$base/$archive_name" 2>/dev/null; then
         return 1
     fi
-    if ! curl -fsSL -o "$sidecar" "$base/$archive_name.sha256" 2>/dev/null; then
+    if ! curl -q --proto "=https,file" --proto-redir "=https" -fsSL -o "$sidecar" "$base/$archive_name.sha256" 2>/dev/null; then
         err "no checksum sidecar at $base/$archive_name.sha256"
         die "refusing to install an unverified package; older release artifacts are not supported"
     fi
@@ -300,6 +302,9 @@ acquire_binary() {
     actual="$(sha256_of "$archive")"
     if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
         die "checksum mismatch for $archive_name (expected ${expected:-none}, got ${actual:-none})"
+    fi
+    if [ "${TIN_ARCHIVE_SHA256:-}" != "$actual" ]; then
+        die "set TIN_ARCHIVE_SHA256 to the trusted digest for this platform and release"
     fi
     sidecar_name="$(awk 'NR==1 {print $2}' "$sidecar")"
     if [ -n "$sidecar_name" ] && [ "$sidecar_name" != "$archive_name" ]; then
@@ -318,6 +323,15 @@ build_source() {
     src="$1"
     if ! command -v zig >/dev/null 2>&1; then
         die "zig not found; install Zig to build from source (or use --from-binary)"
+    fi
+    if [ -n "${TIN_SOURCE_COMMIT:-}" ] && [ "$TIN_SOURCE_COMMIT" != "$commit" ]; then
+        die "source commit does not match TIN_SOURCE_COMMIT"
+    fi
+    if [ "$src" != "$TIN_DIR" ] && [ "${TIN_SOURCE_COMMIT:-$PIN_COMMIT}" != "$commit" ]; then
+        case "$TIN_REPO_URL" in
+        /*) ;;
+        *) die "set TIN_SOURCE_COMMIT to the trusted commit for remote builds" ;;
+        esac
     fi
     info "Building tin from source..."
     (cd "$src/engine" && zig build install-tin -Doptimize=ReleaseSafe) || die "source build failed"
@@ -383,6 +397,9 @@ restore() {
 }
 
 promote() {
+    if [ -e "$TIN_DIR/.tin-previous" ] || [ -L "$TIN_DIR/.tin-previous" ]; then
+        die "review and move $TIN_DIR/.tin-previous before replacing another installation"
+    fi
     bk="$STAGE_ROOT/backup"
     PHASE="backup"
     IN_PROMOTE=1
@@ -424,14 +441,20 @@ promote() {
         die "installed tin failed to run: $TIN_DIR/bin/tin help"
     fi
     IN_PROMOTE=0
-    rm -rf "$bk"
+    if [ "$MODE" = source ] && [ -z "$VERSION" ] && is_git_worktree "$TIN_DIR"; then
+        rm -rf "$bk"
+    elif [ -d "$bk" ]; then
+        if ! mv "$bk" "$TIN_DIR/.tin-previous"; then
+            restore
+            die "could not retain prior installation"
+        fi
+        info "Previous installation retained at $TIN_DIR/.tin-previous"
+    fi
 }
 
 check_clean_checkout "$TIN_DIR"
 mkdir -p "$TIN_DIR"
-STAGE_ROOT="$TIN_DIR/.tin-install-$$"
-rm -rf "$STAGE_ROOT"
-mkdir -p "$STAGE_ROOT"
+STAGE_ROOT="$(mktemp -d "$TIN_DIR/.tin-install.XXXXXXXX")"
 STAGE="$STAGE_ROOT/stage"
 
 if [ -n "$VERSION" ]; then
@@ -461,6 +484,7 @@ auto)
         if acquire_binary "$tag"; then
             :
         else
+            [ -z "${TIN_ARCHIVE_SHA256:-}" ] || die "pinned binary unavailable"
             info "No prebuilt binary for $ARTIFACT at $tag; building from source"
             VERSION="$tag"
             if [ -z "$PIN_COMMIT" ]; then
@@ -469,6 +493,7 @@ auto)
             prepare_source
         fi
     else
+        [ -z "${TIN_ARCHIVE_SHA256:-}" ] || die "pinned release unavailable"
         info "No release found; building from source"
         prepare_source
     fi

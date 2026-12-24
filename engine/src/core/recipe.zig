@@ -37,11 +37,33 @@ pub const Step = struct {
     name: ?[]const u8 = null,
     action: Action,
     condition: ?[]const u8 = null,
+    probe: ?[]const []const u8 = null,
+    expected: ?[]const u8 = null,
+
+    pub fn hasVersion(self: Step) bool {
+        return self.action == .install or self.probe != null;
+    }
+
+    pub fn version(self: Step, allocator: std.mem.Allocator) ![]const u8 {
+        const argv = self.probe orelse return platform.packageVersion(allocator, self.action.install);
+        const result = try process.capture(allocator, argv);
+        defer result.deinit(allocator);
+        const value = std.mem.trim(u8, result.stdout, " \t\r\n");
+        if (result.code != 0) return error.PackageNotInstalled;
+        if (value.len == 0 or value.len > 256) return error.InvalidVersionProbe;
+        for (value) |c| {
+            if (c < 32 or c == '"' or c == '\\' or c == 127) return error.InvalidVersionProbe;
+        }
+        return allocator.dupe(u8, value);
+    }
 };
 
+pub const Catalog = std.StringHashMapUnmanaged(Recipe);
+
+catalog: ?*const Catalog = null,
 name: []const u8,
 description: ?[]const u8,
-steps: []const Step,
+steps: []Step,
 
 pub fn parse(allocator: std.mem.Allocator, content: []const u8) !Recipe {
     var doc = yaml.parse(allocator, content) catch return RecipeError.ParseFailed;
@@ -63,7 +85,12 @@ pub fn parse(allocator: std.mem.Allocator, content: []const u8) !Recipe {
 
     for (steps_seq) |step_val| {
         const action = try parseAction(step_val, allocator);
+        const probe = if (step_val.getMapping("probe")) |v| try yaml.decodeValue([]const []const u8, allocator, v) else null;
+        if (probe) |argv| {
+            if (argv.len == 0 or argv[0].len == 0 or (action != .run and action != .install)) return RecipeError.InvalidStep;
+        }
         try steps.append(allocator, .{
+            .probe = probe,
             .name = if (step_val.getMapping("name")) |v| blk: {
                 const s = v.getString() orelse break :blk null;
                 break :blk try allocator.dupe(u8, s);
@@ -101,12 +128,12 @@ fn parseAction(step_val: yaml.Value, allocator: std.mem.Allocator) !Action {
         if (v.getString()) |s| return .{ .recipe = try allocator.dupe(u8, s) };
     }
     if (step_val.getMapping("link")) |v| {
-        const enabled = parseYamlBool(v) orelse return RecipeError.InvalidStep;
-        return if (enabled) .link else .noop;
+        const active = parseYamlBool(v) orelse return RecipeError.InvalidStep;
+        return if (active) .link else .noop;
     }
     if (step_val.getMapping("fonts")) |v| {
-        const enabled = parseYamlBool(v) orelse return RecipeError.InvalidStep;
-        return if (enabled) .fonts else .noop;
+        const active = parseYamlBool(v) orelse return RecipeError.InvalidStep;
+        return if (active) .fonts else .noop;
     }
     if (step_val.getMapping("mkdir")) |v| {
         if (v.getString()) |s| return .{ .mkdir = try allocator.dupe(u8, s) };
@@ -194,7 +221,7 @@ pub fn runSteps(
             output.record(.info, .{ .action = "step", .target = name, .status = "running" }, "  Step: {s}", .{name});
         }
 
-        executeAction(allocator, step.action, vars, paths, config) catch |err| {
+        self.applyStep(allocator, step, vars, paths, config) catch |err| {
             output.record(.err, .{ .action = "step", .target = step.name orelse "unnamed", .status = "failed" }, "  step failed: {s} ({s})", .{ step.name orelse "unnamed", @errorName(err) });
             return RecipeError.ExecutionFailed;
         };
@@ -208,7 +235,29 @@ fn renderField(allocator: std.mem.Allocator, text: []const u8, vars: []const Env
     };
 }
 
-fn executeAction(allocator: std.mem.Allocator, action: Action, vars: []const Environment.TemplateVar, paths: Environment.Paths, config: Environment.Config) !void {
+fn applyStep(self: *const Recipe, allocator: std.mem.Allocator, step: Step, vars: []const Environment.TemplateVar, paths: Environment.Paths, config: Environment.Config) !void {
+    if (step.expected) |expected| {
+        const current = step.version(allocator) catch |err| switch (err) {
+            error.PackageNotInstalled, error.FileNotFound => null,
+            else => return err,
+        };
+        if (current) |version| {
+            if (std.mem.eql(u8, expected, version)) return;
+            output.err("version mismatch in {s}: expected {s}, found {s}", .{ self.name, expected, version });
+            return error.VersionMismatch;
+        }
+    }
+    try self.executeAction(allocator, step.action, vars, paths, config);
+    if (step.expected) |expected| {
+        const installed = try step.version(allocator);
+        if (!std.mem.eql(u8, expected, installed)) {
+            output.err("installed version mismatch in {s}: expected {s}, found {s}", .{ self.name, expected, installed });
+            return error.VersionMismatch;
+        }
+    }
+}
+
+fn executeAction(self: *const Recipe, allocator: std.mem.Allocator, action: Action, vars: []const Environment.TemplateVar, paths: Environment.Paths, config: Environment.Config) !void {
     switch (action) {
         .run => |cmd| {
             const rendered = renderField(allocator, cmd, vars);
@@ -235,6 +284,10 @@ fn executeAction(allocator: std.mem.Allocator, action: Action, vars: []const Env
         },
         .recipe => |recipe_name| {
             const rendered = renderField(allocator, recipe_name, vars);
+            if (self.catalog) |catalog| {
+                const sub = catalog.get(rendered) orelse return error.UnlockedRecipe;
+                return sub.runSteps(allocator, vars, paths, config);
+            }
             var search = try paths.recipeSearch(allocator);
             defer search.deinit(allocator);
             const found = (try search.resolve(allocator, rendered)) orelse {
@@ -290,6 +343,12 @@ fn checkCondition(cond: []const u8, allocator: std.mem.Allocator, env: *const ex
         return false;
     };
     return v.truthy();
+}
+
+pub fn enabled(allocator: std.mem.Allocator, step: Step) !bool {
+    const condition = step.condition orelse return true;
+    const env = try buildConditionEnv(allocator);
+    return checkCondition(condition, allocator, &env);
 }
 
 fn buildConditionEnv(allocator: std.mem.Allocator) !expression.EvalEnv {

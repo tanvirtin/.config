@@ -65,6 +65,32 @@ pub fn writeFile(path: []const u8, content: []const u8) !void {
     try std.Io.Dir.cwd().writeFile(runtime.io(), .{ .sub_path = path, .data = content });
 }
 
+pub fn writeAtomic(allocator: std.mem.Allocator, path: []const u8, content: []const u8) !void {
+    try ensureParentDirExists(path);
+    const io = runtime.io();
+
+    var attempt: usize = 0;
+    while (attempt < 16) : (attempt += 1) {
+        var rand: [8]u8 = undefined;
+        io.random(&rand);
+        const suffix = std.fmt.bytesToHex(rand, .lower);
+        const tmp = try std.fmt.allocPrint(allocator, "{s}.tin-tmp.{s}", .{ path, suffix });
+        defer allocator.free(tmp);
+        const file = std.Io.Dir.createFileAbsolute(io, tmp, .{ .exclusive = true }) catch |e| switch (e) {
+            error.PathAlreadyExists => continue,
+            else => return e,
+        };
+        errdefer deleteTempFile(tmp);
+        {
+            defer file.close(io);
+            try file.writeStreamingAll(io, content);
+        }
+        try std.Io.Dir.renameAbsolute(tmp, path, io);
+        return;
+    }
+    return error.PathAlreadyExists;
+}
+
 pub fn copyFile(source: []const u8, target: []const u8) !void {
     try ensureParentDirExists(target);
     try std.Io.Dir.copyFileAbsolute(source, target, runtime.io(), .{});

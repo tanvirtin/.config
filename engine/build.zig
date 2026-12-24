@@ -17,6 +17,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     exe.root_module.addImport("yaml", yaml_mod);
+    exe.root_module.addAnonymousImport("installer", .{ .root_source_file = b.path("../install.sh") });
     b.installArtifact(exe);
     const install_tin_step = b.step("install-tin", "Install only Tin to the selected prefix");
     install_tin_step.dependOn(&b.addInstallArtifact(exe, .{}).step);
@@ -79,6 +80,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     bench_exe.root_module.addImport("yaml", yaml_mod);
+    bench_exe.root_module.addAnonymousImport("installer", .{ .root_source_file = b.path("../install.sh") });
 
     const bench_run = b.addRunArtifact(bench_exe);
     const bench_step = b.step("bench", "Run performance benchmarks");
@@ -92,6 +94,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     unit_test.root_module.addImport("yaml", yaml_mod);
+    unit_test.root_module.addAnonymousImport("installer", .{ .root_source_file = b.path("../install.sh") });
 
     const flow_test = b.addTest(.{
         .root_module = b.createModule(.{
@@ -101,6 +104,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     flow_test.root_module.addImport("yaml", yaml_mod);
+    flow_test.root_module.addAnonymousImport("installer", .{ .root_source_file = b.path("../install.sh") });
 
     const test_runner_exe = b.addExecutable(.{
         .name = "test_runner",

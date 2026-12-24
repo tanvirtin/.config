@@ -77,6 +77,7 @@ write_sidecar() {
     local archive sha
     archive="$1"
     sha="$(sha256_of "$archive")"
+    TRUSTED_SHA="$sha"
     printf '%s  %s\n' "$sha" "$(basename "$archive")" > "$archive.sha256"
 }
 
@@ -139,6 +140,7 @@ reset_env() {
     CUR_TIN="$TMPROOT/tin-$1"
     CUR_REPO="$SRC_REPO"
     CUR_RELBASE="$REL_BASE_URL"
+    TRUSTED_SHA=""
     CUR_EXTRA=""
     OUT=""; RC=0
 }
@@ -152,6 +154,7 @@ run_sh() {
         TMPDIR="$TMPROOT" \
         TIN_DIR="$CUR_TIN" \
         TIN_REPO_URL="$CUR_REPO" \
+        TIN_ARCHIVE_SHA256="$TRUSTED_SHA" \
         TIN_RELEASE_BASE_URL="$CUR_RELBASE" \
         STUB_RELEASES_DIR="$REL_BASE" \
         STUB_LATEST_FILE="$TMPROOT/latest.json" \
@@ -172,6 +175,7 @@ run_stdin() {
         TMPDIR="$TMPROOT" \
         TIN_DIR="$CUR_TIN" \
         TIN_REPO_URL="$CUR_REPO" \
+        TIN_ARCHIVE_SHA256="$TRUSTED_SHA" \
         TIN_RELEASE_BASE_URL="$CUR_RELBASE" \
         sh -s -- "$@" < "$INSTALL_SH" 2>&1)"
     RC=$?
@@ -463,8 +467,17 @@ test_reinstall() {
     make_release v1.2.3 "$rev" "v1.2.3"
     run_sh "$PATH_NOZIG" --from-binary --version v1.2.3
     expect_rc 0 "first install succeeds"
+    printf 'personal\n' > "$CUR_TIN/environment/untracked"
     run_sh "$PATH_NOZIG" --from-binary --version v1.2.3
     expect_rc 0 "reinstall over an existing install succeeds"
+    expect_file_eq "$CUR_TIN/.tin-previous/environment/untracked" "personal" "untracked content retained"
+    run_sh "$PATH_NOZIG" --from-binary --version v1.2.3
+    expect_rc 1 "next install preserves prior backup"
+    expect_out_has "review and move" "backup requires review"
+    TRUSTED_SHA=incorrect
+    run_sh "$PATH_NOZIG" --from-binary --version v1.2.3
+    expect_rc 1 "matching release sidecar cannot replace the trusted digest"
+    expect_out_has "TIN_ARCHIVE_SHA256" "expected digest required"
     expect_file_eq "$CUR_TIN/environment/marker" "v1.2.3" "reinstall replaced the runtime"
     expect_exists "$CUR_TIN/bin/tin" "reinstall kept the binary"
 }

@@ -667,10 +667,12 @@ else
     fail "tin upgrade --check reports behind with exit 1"
 fi
 
-if upgrade_run upgrade --from-binary 2>&1 | grep -q "installed:--from-binary"; then
-    pass "tin upgrade applies through the installer"
+if TIN_RELEASE_BASE_URL="file://$UPGRADE_ROOT/missing" upgrade_run upgrade --from-binary --version v9.9.9 > "$UPGRADE_ROOT/apply.out" 2>&1; then
+    fail "tin upgrade ignores remote installer overrides"
+elif grep -q "no prebuilt binary" "$UPGRADE_ROOT/apply.out"; then
+    pass "tin upgrade uses its embedded installer"
 else
-    fail "tin upgrade applies through the installer"
+    fail "tin upgrade failed before invoking its embedded installer"
 fi
 
 if compgen -G "$UPGRADE_ROOT/tin/.tin-upgrade-*.sh" >/dev/null; then

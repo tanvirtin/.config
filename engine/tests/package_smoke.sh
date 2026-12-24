@@ -250,7 +250,8 @@ recipe_checks() {
     rhome="$WORK/recipe-home-$label"
     rcfg="$rhome/.config/tin"
     fx="$WORK/recipe-fixtures-$label"
-    mkdir -p "$rcfg/recipes" "$fx"
+    mkdir -p "$rcfg/recipes" "$fx" "$fx/runtime"
+    cp -R "$root/environment" "$root/engine" "$fx/runtime/"
 
     printf 'payload\n' > "$fx/asset.txt"
     git init -q "$fx/gitsrc"
@@ -274,9 +275,11 @@ recipe_checks() {
             'recipes:' '  dev: [setup, git]' \
             'install:' '  - recipes: dev'
     } > "$rcfg/tinrc.yml"
+    run_bounded 90 env HOME="$rhome" TIN_DIR="$fx/runtime" PATH="$SAFE_PATH" \
+        "$root/bin/tin" lock > "$WORK/lock-$label.out" 2>&1 || fail "could not lock smoke recipes ($label)"
 
     rc=0
-    run_bounded 90 env HOME="$rhome" TIN_DIR="$root" PATH="$SAFE_PATH" \
+    run_bounded 90 env HOME="$rhome" TIN_DIR="$fx/runtime" PATH="$SAFE_PATH" \
         "$root/bin/tin" install > "$WORK/recipe-$label.out" 2>&1 || rc=$?
     if [ "$rc" = 0 ] && grep -q "recipe complete: setup" "$WORK/recipe-$label.out" \
         && grep -q "recipe complete: git" "$WORK/recipe-$label.out"; then
@@ -318,7 +321,7 @@ recipe_checks() {
     fi
 
     rc=0
-    run_bounded 90 env HOME="$rhome" TIN_DIR="$root" PATH="$SAFE_PATH" \
+    run_bounded 90 env HOME="$rhome" TIN_DIR="$fx/runtime" PATH="$SAFE_PATH" \
         "$root/bin/tin" install > "$WORK/recipe-$label.2.out" 2>&1 || rc=$?
     if [ "$rc" = 0 ] && grep -q "skip clone (already exists)" "$WORK/recipe-$label.2.out"; then
         pass "recipe install is idempotent ($label)"
@@ -342,7 +345,7 @@ installer_checks() {
     mkdir -p "$inst_home"
     rc=0
     run_bounded 120 env HOME="$inst_home" TIN_DIR="$inst_tin" \
-        TIN_RELEASE_BASE_URL="file://$base" TIN_VERSION="$REVISION" \
+        TIN_ARCHIVE_SHA256="$ACTUAL_SUM" TIN_RELEASE_BASE_URL="file://$base" TIN_VERSION="$REVISION" \
         sh "$installer" --from-binary > "$WORK/installer.out" 2>&1 || rc=$?
     if [ "$rc" = 0 ]; then
         pass "install.sh --from-binary consumed the candidate package"

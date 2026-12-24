@@ -117,33 +117,27 @@ fn createInstallerScript(allocator: std.mem.Allocator, tin_dir: []const u8) ![]c
                 return e;
             },
         };
-        file.close(io);
+        defer file.close(io);
+        errdefer {
+            fs.deleteTempFile(script);
+            allocator.free(script);
+        }
+        try file.writeStreamingAll(io, @embedFile("installer"));
         return script;
     }
     return error.PathAlreadyExists;
 }
 
 fn applyInstaller(allocator: std.mem.Allocator, paths: Paths, extra: []const []const u8) u8 {
-    const url = upgrade.installerUrl(allocator);
     const script = createInstallerScript(allocator, paths.tin_dir) catch {
         output.err("could not prepare the installer path", .{});
         return 1;
     };
+    defer allocator.free(script);
     defer fs.deleteTempFile(script);
 
-    output.info("downloading installer from {s}", .{url});
-    const download = process.capture(allocator, &.{ "curl", "-fsSL", "--max-time", "60", "-o", script, "--", url }) catch {
-        output.err("could not run curl", .{});
-        return 1;
-    };
-    defer download.deinit(allocator);
-    if (download.code != 0) {
-        output.err("could not download the installer", .{});
-        return 1;
-    }
-
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
-    argv.append(allocator, "sh") catch return 1;
+    argv.append(allocator, "/bin/sh") catch return 1;
     argv.append(allocator, script) catch return 1;
     for (extra) |arg| argv.append(allocator, arg) catch return 1;
 

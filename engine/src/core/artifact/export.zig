@@ -467,33 +467,7 @@ fn writeManifest(allocator: std.mem.Allocator, base_dir: []const u8, entries: []
 
     const dest = try manifestPath(allocator, base_dir);
     defer allocator.free(dest);
-    try writeAtomic(allocator, dest, buf.written());
-}
-
-fn writeAtomic(allocator: std.mem.Allocator, path: []const u8, content: []const u8) !void {
-    try fs.ensureParentDirExists(path);
-    const io = runtime.io();
-
-    var attempt: usize = 0;
-    while (attempt < 16) : (attempt += 1) {
-        var rand: [8]u8 = undefined;
-        io.random(&rand);
-        const suffix = std.fmt.bytesToHex(rand, .lower);
-        const tmp = try std.fmt.allocPrint(allocator, "{s}.tin-tmp.{s}", .{ path, suffix });
-        defer allocator.free(tmp);
-        const file = std.Io.Dir.createFileAbsolute(io, tmp, .{ .exclusive = true }) catch |e| switch (e) {
-            error.PathAlreadyExists => continue,
-            else => return e,
-        };
-        errdefer fs.deleteTempFile(tmp);
-        {
-            defer file.close(io);
-            try file.writeStreamingAll(io, content);
-        }
-        try std.Io.Dir.renameAbsolute(tmp, path, io);
-        return;
-    }
-    return error.PathAlreadyExists;
+    try fs.writeAtomic(allocator, dest, buf.written());
 }
 
 fn deleteStaleFile(path: []const u8) !void {
@@ -532,7 +506,7 @@ pub fn apply(allocator: std.mem.Allocator, prepared: Prepared) !void {
                 try owned.append(allocator, .{ .slug = entry.slug, .hash = utils.sha256Hex(entry.content.?) });
             },
             .create, .update => {
-                writeAtomic(allocator, entry.path, entry.content.?) catch return Error.WriteFailed;
+                fs.writeAtomic(allocator, entry.path, entry.content.?) catch return Error.WriteFailed;
                 try owned.append(allocator, .{ .slug = entry.slug, .hash = utils.sha256Hex(entry.content.?) });
                 writeManifest(allocator, prepared.base_dir, owned.items) catch return Error.WriteFailed;
             },

@@ -4,7 +4,6 @@ const process = @import("../lib/process.zig");
 
 pub const default_repo_slug = "tanvirtin/.config";
 pub const default_api_base = "https://api.github.com";
-pub const default_installer_url = "https://raw.githubusercontent.com/tanvirtin/.config/master/install.sh";
 
 pub const State = enum { current, behind, unknown };
 
@@ -16,10 +15,6 @@ pub fn classify(installed: ?[]const u8, latest: ?[]const u8) State {
 
 pub fn repoSlug(_: std.mem.Allocator) []const u8 {
     return runtime.env("TIN_REPO_SLUG") orelse default_repo_slug;
-}
-
-pub fn installerUrl(_: std.mem.Allocator) []const u8 {
-    return runtime.env("TIN_INSTALLER_URL") orelse default_installer_url;
 }
 
 pub fn apiBase(_: std.mem.Allocator) []const u8 {

@@ -6,6 +6,7 @@ const link = @import("commands/link.zig");
 const heal = @import("commands/heal.zig");
 const fonts = @import("commands/fonts.zig");
 const unlink = @import("commands/unlink.zig");
+const lock = @import("commands/lock.zig");
 const recipe = @import("commands/recipe.zig");
 const schema = @import("commands/schema.zig");
 const artifact = @import("commands/artifact.zig");
@@ -44,6 +45,7 @@ pub const command_entries = [_]Entry{
     entry(fonts),
     entry(unlink),
     entry(recipe),
+    entry(lock),
     entry(validate),
     entry(schema),
     entry(upgrade),

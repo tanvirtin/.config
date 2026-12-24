@@ -6,5 +6,6 @@ else
     @import("linux.zig");
 
 pub const getFontDir = impl.getFontDir;
+pub const packageVersion = impl.packageVersion;
 pub const installPackage = impl.installPackage;
 pub const postFontInstall = impl.postFontInstall;

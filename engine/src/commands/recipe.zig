@@ -2,6 +2,8 @@ const std = @import("std");
 const runtime = @import("../lib/runtime.zig");
 const fs = @import("../lib/fs.zig");
 const output = @import("../lib/output.zig");
+const Lock = @import("../core/lock.zig");
+const lock = @import("lock.zig");
 const shared = @import("shared.zig");
 const Recipe = @import("../core/recipe.zig");
 const Engine = @import("../schemalang/engine.zig").Engine;
@@ -26,6 +28,12 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) u8 {
         return 0;
     }
 
+    const locked = args.len == 2 and std.mem.eql(u8, args[1], "--locked");
+    if ((!locked and args.len != 1) or std.mem.startsWith(u8, args[0], "--")) return output.ExitCode.usage;
+    if (locked or lock.present(allocator, paths)) {
+        const snapshot = lock.prepare(allocator, paths, true) orelse return 1;
+        return runLocked(allocator, snapshot, args[0]);
+    }
     const name = args[0];
     const found = search.resolve(allocator, name) catch {
         output.err("allocation failed", .{});
@@ -50,6 +58,18 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) u8 {
         return 1;
     };
 
+    return run(allocator, recipe);
+}
+
+pub fn runLocked(allocator: std.mem.Allocator, snapshot: *const Lock, name: []const u8) u8 {
+    const recipe = snapshot.catalog.get(name) orelse {
+        output.err("recipe is not locked: {s}", .{name});
+        return 1;
+    };
+    return run(allocator, recipe);
+}
+
+fn run(allocator: std.mem.Allocator, recipe: Recipe) u8 {
     output.record(.info, .{ .action = "recipe", .target = recipe.name, .status = "start" }, "running recipe: {s}", .{recipe.name});
     recipe.execute(allocator) catch {
         output.record(.err, .{ .action = "recipe", .target = recipe.name, .status = "failed" }, "recipe failed: {s}", .{recipe.name});

@@ -3,6 +3,7 @@ const output = @import("../lib/output.zig");
 const shared = @import("shared.zig");
 const link = @import("../commands/link.zig");
 const fonts = @import("../commands/fonts.zig");
+const lock = @import("lock.zig");
 const recipe = @import("../commands/recipe.zig");
 const Environment = @import("../core/environment.zig");
 
@@ -11,8 +12,12 @@ pub const meta = .{
     .description = "Full environment bootstrap from tinrc.yml",
 };
 
-pub fn execute(allocator: std.mem.Allocator, _: []const []const u8) u8 {
+pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) u8 {
     const paths = shared.paths(allocator) orelse return output.ExitCode.failure;
+
+    const locked = args.len == 1 and std.mem.eql(u8, args[0], "--locked");
+    if (!locked and args.len != 0) return output.ExitCode.usage;
+    const snapshot = if (locked or lock.present(allocator, paths)) lock.prepare(allocator, paths, true) orelse return 1 else null;
 
     const loaded_config = Environment.Config.load(allocator, paths) catch {
         output.err("install aborted: configuration could not be loaded", .{});
@@ -27,6 +32,18 @@ pub fn execute(allocator: std.mem.Allocator, _: []const []const u8) u8 {
         output.err("could not read install steps from tinrc.yml", .{});
         return output.ExitCode.failure;
     };
+
+    if (snapshot) |verified| {
+        for (steps) |step| {
+            if (step != .recipes) continue;
+            for (step.recipes) |name| {
+                if (!verified.catalog.contains(name)) {
+                    output.err("recipe is not locked: {s}", .{name});
+                    return 1;
+                }
+            }
+        }
+    }
 
     if (steps.len == 0) {
         output.warn("no install steps defined in tinrc.yml", .{});
@@ -43,7 +60,8 @@ pub fn execute(allocator: std.mem.Allocator, _: []const []const u8) u8 {
             .fonts => accountStep(fonts.execute(allocator, &.{}), &hard_failures, &partial_failures),
             .recipes => |names| {
                 for (names) |name| {
-                    accountStep(recipe.execute(allocator, &.{name}), &hard_failures, &partial_failures);
+                    const code = if (snapshot) |verified| recipe.runLocked(allocator, verified, name) else recipe.execute(allocator, &.{name});
+                    accountStep(code, &hard_failures, &partial_failures);
                 }
             },
         }

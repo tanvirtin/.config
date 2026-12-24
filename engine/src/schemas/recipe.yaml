@@ -29,6 +29,12 @@ fields:
         - name: run
           type: string
           required: false
+        - name: probe
+          type: sequence
+          required: false
+          min_items: 1
+          items:
+            type: string
         - name: install
           type: string
           required: false
@@ -55,5 +61,6 @@ fields:
           required: false
       additional: forbid
       refinements:
-        - require_one_of: [run, install, recipe, link, fonts, mkdir, clone, download]
+        - require_one_of:
+            [run, install, recipe, link, fonts, mkdir, clone, download]
 additional: forbid

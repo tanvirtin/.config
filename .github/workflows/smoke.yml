@@ -85,7 +85,8 @@ jobs:
             'install:' \
             '  - link' \
             '  - recipes: dev' > "$HOME/.config/tin/tinrc.yml"
-          "$HOME/.tin/bin/tin" install
+          "$HOME/.tin/bin/tin" lock
+          "$HOME/.tin/bin/tin" install --locked
           test -f "$HOME/smoke-artifacts/marker"
           test "$(git config --global user.name)" = "Smoke Test"
 
@@ -93,6 +94,7 @@ jobs:
         run: |
           export HOME="$SMOKE_HOME"
           bash "$HOME/.tin/engine/tests/installer.sh"
+          sh "$HOME/.tin/engine/tests/lock.sh" "$HOME/.tin/bin/tin"
 
       - name: Verify installer flags
         run: |

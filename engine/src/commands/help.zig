@@ -21,6 +21,9 @@ const Topic = struct {
 const artifact_children = [_][]const u8{ "list", "validate", "export", "inspect" };
 const mcp_children = [_][]const u8{ "list", "diff", "apply" };
 const topics = [_]Topic{
+    .{ .name = "lock", .description = "Snapshot recipes and workstation inputs or verify them without writing", .children = &.{}, .usage = "tin lock [--check|--capture]" },
+    .{ .name = "install", .description = "Apply the install plan, optionally requiring a matching lock", .children = &.{}, .usage = "tin install [--locked]" },
+    .{ .name = "recipe", .description = "Run a recipe, optionally from the verified snapshot", .children = &.{}, .usage = "tin recipe NAME [--locked]" },
     .{ .name = "artifact", .description = "Validate, inspect, and export skills and rules", .children = &artifact_children, .usage = "tin artifact <list|validate|inspect|export> [...]" },
     .{ .name = "mcp", .description = "Project MCP server artifacts into configured runtimes", .children = &mcp_children, .usage = "tin mcp <list|diff|apply> [runtime]" },
 };
@@ -92,7 +95,7 @@ fn printTopic(allocator: std.mem.Allocator, args: []const []const u8) void {
         if (std.mem.eql(u8, topic.name, name)) {
             output.plain("{s}\n", .{topic.description});
             output.plain("Usage: {s}", .{topic.usage});
-            output.plain("\nSubcommands:", .{});
+            if (topic.children.len != 0) output.plain("\nSubcommands:", .{});
             for (topic.children) |child| output.plain("  {s}", .{child});
             if (args.len > 1) printDetail(topic.name, args[1]);
             return;

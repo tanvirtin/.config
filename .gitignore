@@ -9,6 +9,8 @@ zig-out/
 /.config
 /bin/
 /.tin-revision
+/.tin-previous/
+/.tin-install.*/
 /tmp/
 
 # Secrets — keep real keys in an untracked .env
