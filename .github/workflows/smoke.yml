@@ -126,3 +126,97 @@ jobs:
               exit 1
               ;;
           esac
+
+  workstation:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-15]
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash --noprofile --norc -euo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Run bootstrap.sh workstation smoke (real agy SHA-512 + locked qwen4 guard)
+        run: |
+          export HOME=/tmp/tin-workstation-home
+          rm -rf "$HOME"
+          mkdir -p "$HOME/.config/tin"
+          cp -r "$GITHUB_WORKSPACE" "$HOME/.tin"
+          git -C "$HOME/.tin" remote remove origin 2>/dev/null || true
+
+          cat > "$HOME/.config/tin/tinrc.yml" <<'EOF'
+          identity:
+            name: Smoke Test
+            email: smoke@example.com
+
+          symlinks:
+            shell:
+              - source: environment/config/.zshrc
+                target: ~/.zshrc
+            editor:
+              - source: environment/config/nvim
+                target: ~/.config/nvim
+            bin:
+              - source: environment/bin/llama-local
+                target: ~/.local/bin/llama-local
+
+          exports:
+            agents:
+              dir: ~/.agents/skills
+
+          recipes:
+            workstation:
+              - git
+              - antigravity-cli
+              - qwen4
+
+          install:
+            - link
+            - recipes: workstation
+          EOF
+
+          "$HOME/.tin/bootstrap.sh"
+          "$HOME/.tin/bootstrap.sh"
+
+          export TIN_DIR="$HOME/.tin"
+          "$HOME/.tin/bin/tin" lock --check
+          for recipe in "$HOME/.tin"/environment/recipes/*.yml; do
+            "$HOME/.tin/bin/tin" validate recipe "$recipe"
+          done
+          sh "$HOME/.tin/engine/tests/workstation.sh"
+
+          test -L "$HOME/.zshrc"
+          test -L "$HOME/.config/nvim"
+          test -L "$HOME/.local/bin/llama-local"
+          test -x "$HOME/.local/bin/agy"
+          "$HOME/.local/bin/agy" --version
+          test -f "$HOME/.agents/skills/tin-engineering/SKILL.md"
+          test -f "$HOME/.agents/skills/zig/SKILL.md"
+          test -d "$HOME/models"
+
+      - name: Verify pinned Qwen 4 shard URLs and SHA-256 headers (0 bytes downloaded)
+        run: |
+          rev="$(sed -n 's/^[[:space:]]*REV="\([^"]*\)"/\1/p' "$GITHUB_WORKSPACE/environment/recipes/qwen4.yml")"
+          s1="$(sed -n 's/^[[:space:]]*S1="\([^"]*\)"/\1/p' "$GITHUB_WORKSPACE/environment/recipes/qwen4.yml")"
+          s2="$(sed -n 's/^[[:space:]]*S2="\([^"]*\)"/\1/p' "$GITHUB_WORKSPACE/environment/recipes/qwen4.yml")"
+          sha1="$(sed -n 's/^[[:space:]]*SHA1="\([^"]*\)"/\1/p' "$GITHUB_WORKSPACE/environment/recipes/qwen4.yml")"
+          sha2="$(sed -n 's/^[[:space:]]*SHA2="\([^"]*\)"/\1/p' "$GITHUB_WORKSPACE/environment/recipes/qwen4.yml")"
+          base="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/$rev/UD-Q4_K_M"
+
+          check_shard() {
+            local url="$1" expected="$2" etag
+            etag="$(curl -fsSI "$url" | awk 'tolower($1)=="x-linked-etag:" {gsub(/["\r]/, "", $2); print $2; exit}')"
+            echo "Verified $url -> $etag"
+            test "$etag" = "$expected"
+          }
+
+          check_shard "$base/$s1" "$sha1"
+          check_shard "$base/$s2" "$sha2"
