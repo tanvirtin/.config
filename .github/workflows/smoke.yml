@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   SMOKE_HOME: /tmp/tin-smoke-home
 
@@ -13,7 +17,7 @@ jobs:
   bootstrap:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-15]
+        os: [ubuntu-latest, macos-15-intel]
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -116,7 +120,7 @@ jobs:
   workstation:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-15]
+        os: [ubuntu-latest, macos-15-intel]
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
