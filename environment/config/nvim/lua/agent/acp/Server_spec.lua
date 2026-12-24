@@ -450,8 +450,8 @@ describe('agent.acp.Server sessions:', function()
 
     local _, sent, again = start_server()
 
-    eq({}, call('session/load', { sessionId = session, cwd = cwd, mcpServers = {} }).result)
-    eq({}, again('session/load', { sessionId = session, cwd = cwd, mcpServers = {} }).result)
+    eq('mode', call('session/load', { sessionId = session, cwd = cwd, mcpServers = {} }).result.configOptions[1].id)
+    eq('mode', again('session/load', { sessionId = session, cwd = cwd, mcpServers = {} }).result.configOptions[1].id)
     eq('hello agent', filter_updates(sent, 'user_message_chunk')[1].content.text)
     eq('hi there', filter_updates(sent, 'agent_message_chunk')[1].content.text)
 
@@ -582,7 +582,7 @@ describe('agent.acp.Server sessions:', function()
     eq(paused.resume_state.pause_id, assert(store.read_pause(session_id)).resume_state.pause_id)
 
     local fallback, fallback_frames, fallback_load = start_server(build_fake_model, build_tools)
-    eq({}, fallback_load('session/load', { sessionId = session_id, cwd = cwd }).result)
+    eq('mode', fallback_load('session/load', { sessionId = session_id, cwd = cwd }).result.configOptions[1].id)
     wait_for_permission(fallback_frames, 'second')
     fallback:close()
     assert.is_true(store.has_pause(session_id))

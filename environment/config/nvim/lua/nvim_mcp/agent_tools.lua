@@ -97,6 +97,7 @@ function agent_tools.build(options)
         or entry.risk == 'write' and 'edit'
         or 'execute'
       tool.requires_approval = entry.risk ~= 'read'
+      tool.always_ask = tools.always_ask(entry.name)
       tool.build_permission_request = function()
         return { title = entry.name }
       end

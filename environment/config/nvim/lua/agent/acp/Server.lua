@@ -24,6 +24,56 @@ local SystemPromptBlock = require('agent.messages.SystemPromptBlock')
 local Acp = Object:extend()
 local SESSION_LIST_CACHE_SIZE = 8
 
+Acp.DEFAULT_MODE = 'ask'
+Acp.MODES = {
+  {
+    value = 'ask',
+    name = 'Ask',
+    description = 'Ask before buffer edits, saves, shell commands, and Lua',
+  },
+  {
+    value = 'accept_edits',
+    name = 'Accept edits',
+    description = 'Auto-approve buffer edits and saves; ask before shell and Lua',
+  },
+  {
+    value = 'plan',
+    name = 'Plan',
+    description = 'Read-only inspection and planning; no edits or commands',
+  },
+  {
+    value = 'auto',
+    name = 'Auto',
+    description = 'Auto-approve edits, saves, shell commands, and Lua',
+  },
+}
+
+function Acp:_is_valid_mode(mode)
+  if type(mode) ~= 'string' then return false end
+
+  for _, entry in ipairs(Acp.MODES) do
+    if entry.value == mode then return true end
+  end
+
+  return false
+end
+
+function Acp:_get_mode_options(session)
+  local options = {}
+
+  for _, entry in ipairs(Acp.MODES) do
+    if not session.locked_read_only or entry.value == 'plan' then
+      options[#options + 1] = {
+        value = entry.value,
+        name = entry.name,
+        description = entry.description,
+      }
+    end
+  end
+
+  return options
+end
+
 math.randomseed(os.time() + tonumber(tostring({}):match('0x(%x+)') or '0', 16))
 
 function Acp:_extract_prompt_text(blocks)
@@ -57,6 +107,7 @@ function Acp:constructor(options)
     system_prompt = options.system_prompt,
     default_prompt = options.default_prompt,
     default_thinking = options.thinking,
+    default_mode = self:_is_valid_mode(options.mode) and options.mode or Acp.DEFAULT_MODE,
     next_permission = 0,
     next_listing = 0,
     listings = {},
@@ -249,6 +300,7 @@ function Acp:_resolve_prompt(prompt)
 end
 
 function Acp:_build_config(session)
+  local config = {}
   local options = {}
   local models = session.models or self.models
   if session.model_id and not object.contains(models, session.model_id) then
@@ -257,17 +309,25 @@ function Acp:_build_config(session)
   for _, name in ipairs(models) do
     options[#options + 1] = { value = name, name = name }
   end
-  if #options == 0 then return end
-  return {
-    {
+  if #options > 0 then
+    config[#config + 1] = {
       id = 'model',
       category = 'model',
       type = 'select',
       name = 'Model',
       currentValue = session.model_id,
       options = options,
-    },
+    }
+  end
+  config[#config + 1] = {
+    id = 'mode',
+    category = 'mode',
+    type = 'select',
+    name = 'Mode',
+    currentValue = session.mode or self.default_mode,
+    options = self:_get_mode_options(session),
   }
+  return config
 end
 
 function Acp:_run_request(id, fn)
@@ -332,9 +392,29 @@ function Acp:_set_model(id, params)
   end)
 end
 
+function Acp:_set_mode(id, params)
+  local session = self.sessions[params.sessionId]
+  if not session then return self.send(jsonrpc.error(id, -32602, 'Unknown session')) end
+
+  local mode = params.modeId
+  if not self:_is_valid_mode(mode) then return self.send(jsonrpc.error(id, -32602, 'Invalid mode')) end
+  if session.locked_read_only and mode ~= 'plan' then
+    return self.send(jsonrpc.error(id, -32602, 'Read-only session is locked to plan mode'))
+  end
+
+  session.mode = mode
+  self:_update(params.sessionId, { sessionUpdate = 'current_mode_update', currentModeId = mode })
+  self.send(jsonrpc.result(id, { configOptions = self:_build_config(session) }))
+end
+
 function Acp:_set_config_option(id, params)
-  if params.configId ~= 'model' then return self.send(jsonrpc.error(id, -32602, 'Unsupported configuration option')) end
-  return self:_set_model(id, { sessionId = params.sessionId, modelId = params.value })
+  if params.configId == 'model' then
+    return self:_set_model(id, { sessionId = params.sessionId, modelId = params.value })
+  end
+  if params.configId == 'mode' then
+    return self:_set_mode(id, { sessionId = params.sessionId, modeId = params.value })
+  end
+  return self.send(jsonrpc.error(id, -32602, 'Unsupported configuration option'))
 end
 
 function Acp:_parse_session_meta(meta)
@@ -343,6 +423,9 @@ function Acp:_parse_session_meta(meta)
 
   local read_only = meta.read_only
   if read_only ~= nil and type(read_only) ~= 'boolean' then return nil, 'Invalid _meta.read_only' end
+
+  local mode = meta.mode
+  if mode ~= nil and not self:_is_valid_mode(mode) then return nil, 'Invalid _meta.mode' end
 
   local thinking = meta.thinking
   if thinking == nil then thinking = self.default_thinking end
@@ -361,6 +444,7 @@ function Acp:_parse_session_meta(meta)
 
   return {
     read_only = read_only == true,
+    mode = mode,
     thinking = thinking,
     allowed_tools = allowed_tools and object.deep_copy(allowed_tools) or nil,
     output_schema = output_schema and object.deep_copy(output_schema) or nil,
@@ -415,12 +499,17 @@ function Acp:_open(id, params)
     end
   end
 
+  local locked_read_only = parsed_meta.read_only == true
+  local mode = locked_read_only and 'plan' or parsed_meta.mode or self.default_mode
+
   return {
     model = model,
     model_id = resolved_id,
     models = session_models,
     system_prompt = system,
-    read_only = parsed_meta.read_only,
+    read_only = locked_read_only,
+    locked_read_only = locked_read_only,
+    mode = mode,
     thinking = parsed_meta.thinking,
     allowed_tools = parsed_meta.allowed_tools,
     output_schema = parsed_meta.output_schema,
@@ -531,13 +620,22 @@ function Acp:_delete(id, params)
   self.send(jsonrpc.result(id, {}))
 end
 
-function Acp:_guard(tool)
+function Acp:_should_approve(tool, mode)
+  if tool.always_ask == true then return true end
+  if mode == 'auto' then return false end
+  if mode == 'accept_edits' and tool.risk == 'write' then return false end
+  return tool.requires_approval ~= false or tool.risk == 'write' or tool.risk == 'exec'
+end
+
+function Acp:_guard(tool, mode)
   local run = tool.run
 
   assert(tool.requirement_kind ~= 'external_result', 'Native ACP tools cannot require an external result')
   tool.sequential = true
-  if tool.requires_approval ~= false or tool.risk == 'write' or tool.risk == 'exec' then
+  if self:_should_approve(tool, mode) then
     tool.requirement_kind = 'approval'
+  else
+    tool.requirement_kind = nil
   end
   tool.run = function(arguments, call, context)
     local ok, result = pcall(run, arguments, call, context)
@@ -555,10 +653,13 @@ end
 function Acp:_build_tools(session_id)
   local tools, by_name = {}, {}
   local session = self.sessions[session_id]
-  local tool_opts = { read_only = session.read_only, tools = session.allowed_tools }
+  local tool_opts = {
+    read_only = session.read_only or session.mode == 'plan',
+    tools = session.allowed_tools,
+  }
 
   for _, tool in ipairs(self.tools and self.tools(session_id, session.cwd, tool_opts) or {}) do
-    local guarded = self:_guard(object.deep_copy(tool))
+    local guarded = self:_guard(object.deep_copy(tool), session.mode)
     tools[#tools + 1] = guarded
     by_name[guarded.name] = guarded
   end
@@ -752,13 +853,25 @@ function Acp:_build_model(session, system_prompt)
 end
 
 function Acp:_build_turn_system_prompt(session)
-  local base = session.system_prompt
-  if not session.output_schema then return base end
+  local parts = {}
 
-  local contract = 'Respond with a single JSON value matching this JSON Schema:\n' .. json.encode(session.output_schema)
-  if type(base) == 'string' and base ~= '' then return base .. '\n\n' .. contract end
+  if type(session.system_prompt) == 'string' and session.system_prompt ~= '' then
+    parts[#parts + 1] = session.system_prompt
+  end
 
-  return contract
+  if session.mode == 'plan' and not session.output_schema then
+    parts[#parts + 1] =
+      'You are in plan mode (read-only). Inspect the workspace and propose a clear plan without modifying files or running commands.'
+  end
+
+  if session.output_schema then
+    parts[#parts + 1] = 'Respond with a single JSON value matching this JSON Schema:\n'
+      .. json.encode(session.output_schema)
+  end
+
+  if #parts == 0 then return nil end
+
+  return table.concat(parts, '\n\n')
 end
 
 function Acp:_build_turn_settings(session)
@@ -1095,6 +1208,7 @@ end
 
 local REQUEST_HANDLERS = {
   ['_session/steering'] = Acp._steer,
+  ['session/set_mode'] = Acp._set_mode,
   ['session/set_model'] = Acp._set_model,
   ['session/set_config_option'] = Acp._set_config_option,
   ['session/new'] = Acp._create_session,

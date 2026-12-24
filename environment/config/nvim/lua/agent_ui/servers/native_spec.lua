@@ -281,4 +281,120 @@ describe('agent_ui.servers.native:', function()
     eq('openai/gpt-oss-20b', seen_opts.model)
     eq('http://127.0.0.1:8080/v1', seen_opts.base_url)
   end)
+
+  it('supports ask, accept_edits, plan, and auto modes through ACP config options', function()
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'hello' })
+
+    local seen_tools, requests = {}, {}
+    local model = FakeModel({
+      name = 'test-modes',
+      leader = true,
+      script = { requests = 0 },
+      env = env.freeze(),
+      turns = {
+        {
+          blocks = {
+            {
+              tool_call = {
+                name = 'buffer_edit',
+                id = 'edit-1',
+                args = { bufnr = buf, old_string = 'hello', new_string = 'edited' },
+              },
+            },
+            { tool_call = { name = 'shell', id = 'shell-1', args = { command = 'pwd' } } },
+          },
+        },
+        { blocks = { { text = 'accept_edits done' } } },
+        { blocks = { { text = 'plan done' } } },
+        {
+          blocks = {
+            { tool_call = { name = 'shell', id = 'shell-2', args = { command = 'pwd' } } },
+          },
+        },
+        { blocks = { { text = 'auto done' } } },
+      },
+    })
+
+    function model:request(history, settings, options)
+      seen_tools[#seen_tools + 1] = vim.tbl_map(function(tool)
+        return tool.name
+      end, options.tools)
+      return FakeModel.request(self, history, settings, options)
+    end
+
+    local dir = vim.fn.getcwd()
+    local outcome, err = async
+      .run(function()
+        local conn = assert(native.connect({}, dir, {
+          model = function()
+            return model
+          end,
+        }))
+        local opened = assert(conn:new_session({ cwd = dir }))
+        conn:attach(opened.id, {
+          permission = function(req)
+            requests[#requests + 1] = req.tool
+            return 'allow_once'
+          end,
+        })
+
+        local mode_opt = opened.options[#opened.options]
+        local accept_opts = assert(conn:set_option(opened.id, 'mode', 'accept_edits'))
+        assert(conn:prompt(opened.id, { { type = 'text', text = 'edit and run' } }))
+
+        local plan_opts = assert(conn:set_option(opened.id, 'mode', 'plan'))
+        assert(conn:prompt(opened.id, { { type = 'text', text = 'plan only' } }))
+
+        local auto_opts = assert(conn:set_option(opened.id, 'mode', 'auto'))
+        assert(conn:prompt(opened.id, { { type = 'text', text = 'run freely' } }))
+
+        conn:close()
+        return {
+          initial = mode_opt.current,
+          accept = accept_opts[#accept_opts].current,
+          plan = plan_opts[#plan_opts].current,
+          auto = auto_opts[#auto_opts].current,
+        }
+      end)
+      :wait()
+
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    vim.api.nvim_buf_delete(buf, { force = true })
+
+    eq(nil, err)
+    eq({ initial = 'ask', accept = 'accept_edits', plan = 'plan', auto = 'auto' }, outcome)
+    eq({ 'edited' }, lines)
+    eq({ 'shell' }, requests)
+    assert.is_false(vim.tbl_contains(seen_tools[3], 'buffer_edit'))
+    assert.is_false(vim.tbl_contains(seen_tools[3], 'shell'))
+  end)
+
+  it('locks read-only native sessions to plan mode and rejects escalation', function()
+    local dir = vim.fn.getcwd()
+    local outcome, err = async
+      .run(function()
+        local conn = assert(native.connect({}, dir, {
+          model = function()
+            return FakeModel({
+              name = 'test-ro-lock',
+              leader = true,
+              script = { requests = 0 },
+              env = env.freeze(),
+              turns = { { blocks = { { text = 'ok' } } } },
+            })
+          end,
+        }))
+        local opened = assert(conn:new_session({ cwd = dir, meta = { read_only = true } }))
+        local _, escalate_err = conn:set_option(opened.id, 'mode', 'auto')
+        conn:close()
+        return { mode = opened.options[#opened.options], escalate_err = escalate_err }
+      end)
+      :wait()
+
+    eq(nil, err)
+    eq('plan', outcome.mode.current)
+    eq(1, #outcome.mode.choices)
+    assert.is_truthy(outcome.escalate_err)
+  end)
 end)
