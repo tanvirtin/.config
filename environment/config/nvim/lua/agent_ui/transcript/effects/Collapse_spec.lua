@@ -58,13 +58,13 @@ function SPEC.build_form()
 end
 
 describe('agent_ui.transcript.effects.Collapse:', function()
-  it('pulses on open, step advance, and validation error, then preserves the full card on accept', function()
+  it('stays quiet on open, pulses softly on step advance and error, and preserves the full card on accept', function()
     local view = SPEC.create_view()
     local collapse = Collapse(view)
     local prompt = Elicitation({ request = SPEC.build_form(), session = view.session })
 
-    eq(true, collapse:before({ asks = { prompt } }))
-    eq(tone.WARN, collapse.pulse.tone)
+    eq(false, collapse:before({ asks = { prompt } }))
+    assert.is_nil(collapse.pulse)
 
     view.document.state.asks = { prompt }
     view.document.status = { lines = status_line.lines({ running = true, asks = { prompt } }, 100) }

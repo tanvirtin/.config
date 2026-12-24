@@ -222,21 +222,23 @@ describe('agent_ui.transcript.status_line:', function()
       eq('▎', card()[1][1][1])
     end)
 
-    it('flashes its rail and surface in the tone of the answer first, then collapses a row at a time', function()
+    it('flashes its rail and surface softly in the tone of the answer, then collapses a row at a time', function()
+      local ms = status_line.closing_ms()
       local flashing = status_line.closing_rows(closing('Error'), 1000)
 
       eq(4, #flashing)
-      eq({ 'UiRailError', 'UiFlashError1' }, flashing[1][1][2])
+      assert.is_truthy(flashing[1][1][2][1]:match('^UiBreathError%d+$'))
+      assert.is_truthy(flashing[1][1][2][2]:match('^UiFlashError%d+$'))
 
-      local early = #status_line.closing_rows(closing(), 1250)
-      local late = #status_line.closing_rows(closing(), 1400)
+      local early = #status_line.closing_rows(closing(), 1000 + ms * 0.45)
+      local late = #status_line.closing_rows(closing(), 1000 + ms * 0.7)
 
       assert.is_true(early <= 4)
       assert.is_true(late < early)
-      eq(0, #status_line.closing_rows(closing(), 1500))
+      eq(0, #status_line.closing_rows(closing(), 1000 + ms + 10))
     end)
 
-    it('squashes to a glowing tone rule, then a fading dot, without scrambling the text', function()
+    it('squashes to a subtle hairline rule, then a soft dot, without scrambling the text', function()
       local ms = status_line.closing_ms()
       local squashing = status_line.closing_rows(closing(), 1000 + ms * 0.55)
 
@@ -245,7 +247,7 @@ describe('agent_ui.transcript.status_line:', function()
       local bar = status_line.closing_rows(closing(), 1000 + ms * 0.8)
 
       eq(1, #bar)
-      assert.is_truthy(text(bar[1]):find('━', 1, true))
+      assert.is_truthy(text(bar[1]):find('─', 1, true))
       assert.is_truthy(bar[1][1][2]:match('^UiBreathAccent%d+$'))
 
       local dot = status_line.closing_rows(closing(), 1000 + ms * 0.95)
@@ -254,17 +256,16 @@ describe('agent_ui.transcript.status_line:', function()
       eq('UiBreathAccent5', dot[1][1][2])
     end)
 
-    it('pulses an open card in the requested tone and settles back to warn surface', function()
+    it('pulses an open card softly in the requested tone and settles back to warn surface', function()
       local state = {
         running = true,
         asks = { { text = 'Bash ls', choices = { { key = '1', label = 'Allow' } } } },
-        card_pulse = { started = 1000, tone = 'Accent', ms = 250 },
+        card_pulse = { started = 1000, tone = 'Accent', ms = 150 },
       }
       local pulsing = status_line.card_of(status_line.lines(state, 1020))
-      local settled = status_line.card_of(status_line.lines(state, 1300))
+      local settled = status_line.card_of(status_line.lines(state, 1200))
 
-      eq('UiRailAccent', pulsing[1][1][2][1])
-      assert.is_truthy(pulsing[1][1][2][2]:match('^UiFlashAccent%d+$'))
+      assert.is_truthy(pulsing[1][1][2][2]:match('^UiFlashAccent[4-8]$'))
       eq({ '', 'UiSurfaceWarn' }, settled[1][#settled[1]])
     end)
 

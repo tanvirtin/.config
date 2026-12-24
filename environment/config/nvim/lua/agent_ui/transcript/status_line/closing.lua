@@ -3,17 +3,18 @@ local tone = require('ui.tone')
 local text = require('core.text')
 local motion = require('ui.motion')
 local glyph = require('ui.design.glyph')
+local tokens = require('ui.design.motion')
 local settings = require('agent_ui.settings.transcript')
 local card = require('agent_ui.transcript.status_line.card')
 
 local closing = { id = 'closing', order = 10, exclusive = false }
 
-closing.FLASH = 0.35
-closing.SQUASH = 0.72
-closing.DOT = 0.90
+closing.FLASH = 0.3
+closing.SQUASH = 0.75
+closing.DOT = 0.9
 
 function closing.ms()
-  return settings:get('flash_ms')
+  return math.min(settings:get('flash_ms'), tokens.DURATION.moderate)
 end
 
 function closing.applies(state)
@@ -57,14 +58,15 @@ function closing._paint_row(source, rail_group, surface_group, dim)
 end
 
 function closing._resolve_glow(tone_name, t)
-  local step = math.min(5, motion.steps(5, motion.clamp(t)))
+  local step = math.min(5, math.max(3, motion.steps(5, 0.5 + 0.5 * motion.clamp(t))))
   return 'UiBreath' .. tone_name .. step
 end
 
 local function flash(shown, progress)
-  local step = motion.steps(hl.FLASH_STEPS, motion.ease.out_cubic(progress / closing.FLASH))
+  local eased = motion.ease.out_cubic(progress / closing.FLASH)
+  local step = math.min(hl.FLASH_STEPS, math.max(3, motion.steps(hl.FLASH_STEPS, 0.3 + 0.7 * eased)))
   local surface = tone.flash(shown.tone, step)
-  local rail = tone.rail(shown.tone)
+  local rail = closing._resolve_glow(shown.tone, 0.2 * eased)
   local rows = {}
 
   for _, source in ipairs(shown.lines) do
@@ -78,9 +80,9 @@ local function squash(shown, progress)
   local t = (progress - closing.FLASH) / (closing.SQUASH - closing.FLASH)
   local eased = motion.ease.in_out(t)
   local count = math.max(1, math.ceil(#shown.lines * (1 - eased)))
-  local step = math.min(hl.FLASH_STEPS, math.max(4, motion.steps(hl.FLASH_STEPS, 0.4 + 0.6 * eased)))
+  local step = math.min(hl.FLASH_STEPS, math.max(6, motion.steps(hl.FLASH_STEPS, 0.7 + 0.3 * eased)))
   local surface = tone.flash(shown.tone, step)
-  local rail = closing._resolve_glow(shown.tone, 0.25 + 0.5 * eased)
+  local rail = closing._resolve_glow(shown.tone, 0.4 + 0.5 * eased)
   local rows = {}
 
   for index = 1, count do
@@ -102,9 +104,9 @@ local function line(shown, progress)
   local t = (progress - closing.SQUASH) / (closing.DOT - closing.SQUASH)
   local eased = motion.ease.in_out(t)
   local length = math.max(1, math.floor(full * (1 - eased)))
-  local rule_group = closing._resolve_glow(shown.tone, eased * 0.8)
+  local rule_group = closing._resolve_glow(shown.tone, 0.3 + 0.6 * eased)
 
-  return { { { string.rep(' ', math.floor((full - length) / 2)) .. string.rep(glyph.LINE.heavy, length), rule_group } } }
+  return { { { string.rep(' ', math.floor((full - length) / 2)) .. string.rep(glyph.LINE.rule, length), rule_group } } }
 end
 
 function closing.rows(shown, now)

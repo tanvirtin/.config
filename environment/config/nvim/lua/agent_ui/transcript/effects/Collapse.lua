@@ -62,12 +62,10 @@ function Collapse:_build_pulse(prompt, now)
   self.last_step = prompt and prompt.step or nil
   self.last_error = prompt and prompt.error or nil
 
-  if not prompt then return nil end
-
-  if previous == nil then return { started = now, tone = tone.WARN, ms = tokens.DURATION.fast } end
+  if not prompt or previous == nil then return nil end
 
   if previous ~= prompt or (prompt.step ~= nil and prompt.step ~= prev_step) then
-    return { started = now, tone = tone.ACCENT, ms = tokens.DURATION.moderate }
+    return { started = now, tone = tone.ACCENT, ms = tokens.DURATION.fast }
   end
 
   if prompt.error ~= nil and prompt.error ~= prev_error then

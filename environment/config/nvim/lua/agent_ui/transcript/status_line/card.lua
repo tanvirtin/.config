@@ -29,11 +29,12 @@ function card._resolve_pulse(pulse, now)
   local progress = (now - pulse.started) / ms
   if progress < 0 or progress >= 1 then return nil, nil end
 
-  local step = motion.steps(hl.FLASH_STEPS, motion.ease.out_cubic(progress))
+  local floor = math.min(4, hl.FLASH_STEPS)
+  local span = math.max(1, hl.FLASH_STEPS - floor)
+  local step = floor + math.min(span, math.floor(motion.ease.out_cubic(progress) * span))
   local surface = step < hl.FLASH_STEPS and tone.flash(pulse.tone, step) or SURFACE
-  local rail = progress < 0.6 and tone.rail(pulse.tone) or nil
 
-  return surface, rail
+  return surface, nil
 end
 
 function card.build(lines, now, pulse)
