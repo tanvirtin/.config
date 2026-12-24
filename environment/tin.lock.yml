@@ -29,7 +29,7 @@ inputs:
     sha256: "9dbf71aecf396065049724b34b06e12640b98c02f34fd9cb6b9a7721dfb37dfb"
   - path: "recipes/antigravity-cli.yml"
     origin: repo
-    sha256: "a17354e48b8485911e01f0d63c0e6342b0d7e74a775fb06d5bfa1e9f1b83b0dd"
+    sha256: "e74368eb629cc7a5cd8b6db793c203f425a8338b92650cf6588dca501838dc90"
   - path: "recipes/claude-code-acp.yml"
     origin: repo
     sha256: "760007b0efbe11b064776b8880db635fb6a2858b5cd6f4332c2e40e913f327cb"

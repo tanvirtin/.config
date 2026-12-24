@@ -1,16 +1,12 @@
 # config
 
-## Workstation setup
-
-Use a normal user account. Install Git, developer tools and Homebrew on macOS from verified distributions. Provision the Antigravity executable at `~/.local/bin/agy`. Obtain its platform-specific SHA-256 independently and export it as `TIN_AGY_SHA256`. Never use the hash of an unverified download as its own expected value.
+## Workstation setup (one command)
 
 ```sh
-git clone https://github.com/tanvirtin/.config.git ~/.tin
-git -C ~/.tin checkout --detach "${TIN_SOURCE_COMMIT:?set the reviewed full commit}"
-~/.tin/bootstrap.sh
+git clone https://github.com/tanvirtin/.config.git ~/.tin && ~/.tin/bootstrap.sh
 ```
 
-Bootstrap builds Tin, seeds a missing user configuration, links configs and fonts, installs the pinned Neovim source with libgit2 and libghostty-vt, verifies agy, sets up llama.cpp on macOS and exports skills. Existing user configuration controls subsequent runs. Login shell changes are manual. Use `chsh -s /bin/zsh` only after checking the system shell list.
+`bootstrap.sh` builds `tin` (installing Homebrew/Zig on macOS if missing), seeds `~/.config/tin/tinrc.yml` (if absent), and hands everything else to `tin install --locked` and `tin artifact export`. Every tool runs through pinned, lockfile-verified recipes in [environment/recipes/](environment/recipes/) (Neovim, `libgit2`, `libghostty-vt`, `zsh-autosuggestions`, `antigravity-cli` with SHA-512 verification, `llama-cpp`, and `qwen4` with SHA-256 verification on >=40 GB Macs). Optionally export `TIN_SOURCE_COMMIT` or `TIN_AGY_SHA256` to pin a checkout or pre-existing `agy` binary. Login shell changes are manual (`chsh -s /bin/zsh` after checking `/etc/shells`).
 
 On Debian-family Linux, have an administrator provision zsh, gh, ripgrep, fontconfig, build-essential, cmake, ninja-build, gettext, curl, pkg-config, unzip, git, shasum, libssh2-1-dev, libssl-dev, libkrb5-dev and zlib1g-dev first. Provide Zig 0.17, llama-server and /usr/local/bin/starship, with the trusted digest in `TIN_STARSHIP_SHA256`. The default build does not provision other Linux package managers.
 

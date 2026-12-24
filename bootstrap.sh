@@ -17,7 +17,16 @@ ensure_homebrew() {
   elif [ -x /usr/local/bin/brew ]; then
     eval "$(/usr/local/bin/brew shellenv)"
   fi
-  command -v brew >/dev/null 2>&1 || die "Install Homebrew from a verified package first"
+  if ! command -v brew >/dev/null 2>&1; then
+    info "Installing Homebrew..."
+    /bin/bash -c "$(curl -q --proto '=https' --proto-redir '=https' -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+    if [ -x /opt/homebrew/bin/brew ]; then
+      eval "$(/opt/homebrew/bin/brew shellenv)"
+    elif [ -x /usr/local/bin/brew ]; then
+      eval "$(/usr/local/bin/brew shellenv)"
+    fi
+  fi
+  command -v brew >/dev/null 2>&1 || die "Homebrew installation failed"
 }
 
 ensure_zig() {
@@ -150,9 +159,6 @@ seed_skills() {
 
 main() {
   [ "$(id -u)" != 0 ] || die "Run as the target user, never as root"
-  if [ ! -f "$HOME/.config/tin/tinrc.yml" ]; then
-    [ -n "${TIN_AGY_SHA256:-}" ] && [ -x "$HOME/.local/bin/agy" ] || die "Provision ~/.local/bin/agy and set its trusted TIN_AGY_SHA256 before workstation setup"
-  fi
   ensure_homebrew
   ensure_zig
   install_tin_binary
