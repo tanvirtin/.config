@@ -116,6 +116,7 @@ recipes:
   agents:
     - antigravity-cli
     - llama-cpp
+    - qwen4
 
 install:
   - link
@@ -175,11 +176,8 @@ main() {
 Next steps:
   1. Start a fresh shell (`exec zsh`) and sign into Antigravity:
        agy login
-  2. Download Unsloth Qwen4-35B-A3B UD-Q4_K_M (2 shards, 35.18 GB total) into ~/models/ with .sha256 sidecars:
-       LLAMA_SHA256="$SHARD_1_SHA256" llama-local fetch unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
-       LLAMA_SHA256="$SHARD_2_SHA256" llama-local fetch unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
-     Then verify and start offline (auto-picks shard 1, 128K ctx + q8_0 KV cache on 48GB M4 Pro):
-       llama-local verify && llama-local
+  2. Start the verified local Qwen4-35B-A3B UD-Q4_K_M server offline (auto-downloaded by the qwen4 recipe on >=40 GB Macs; re-run `tin recipe qwen4` anytime):
+       llama-local
   3. Open Neovim and run `:checkhealth agent_ui` to verify Antigravity + native llama-cpp.
 EOF
 }

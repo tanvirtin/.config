@@ -54,6 +54,9 @@ inputs:
   - path: "recipes/neovim.yml"
     origin: repo
     sha256: "528bee075d1ab4cd06357643fae6afb72522a222c1603ce33fa35c0750b9e82f"
+  - path: "recipes/qwen4.yml"
+    origin: repo
+    sha256: "df395c9953eb2fc09ab259d8cfad91bbb541fd09071a3304e7a50f1af34aa5fc"
   - path: "recipes/ripgrep.yml"
     origin: repo
     sha256: "188550f3862a3912c0929b6cd759f12a1252dde5c3efec84706a436868a0a3f4"

@@ -19,21 +19,13 @@ For Neovim, install Node/npm, Python with pip and venv, Go, Rust and the project
 Next steps
 
 1. Start a new shell (`exec zsh`) and sign into Antigravity: `agy login`
-2. Download Unsloth `Qwen4-35B-A3B-UD-Q4_K_M` (2 standalone raw shards, **35.18 GB** total) into `~/models/` (with `.sha256` sidecars for cloud backup):
+2. On macOS with >=40 GB RAM, `bootstrap.sh` automatically runs the `qwen4` recipe (`environment/recipes/qwen4.yml`) to download and SHA-256-verify both pinned Unsloth `Qwen4-35B-A3B-UD-Q4_K_M` shards (**35.18 GB** total, commit `3260a77d6f04ad2a5b227b1915b6a1d148140fad`) into `~/models/` with `.sha256` sidecars (resumable and idempotent). Start it offline with:
 
    ```sh
-   LLAMA_SHA256="${SHARD_1_SHA256:?set trusted first digest}" llama-local fetch unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
-   LLAMA_SHA256="${SHARD_2_SHA256:?set trusted second digest}" llama-local fetch unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
-   llama-local verify
    llama-local
    ```
 
-   Direct browser download links (inspect the repo SHA-256 values, then `LLAMA_SHA256=... llama-local import <file>`):
-   - Shard 1 (23.66 GB): https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf?download=true
-   - Shard 2 (11.52 GB): https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf?download=true
-   - Repo: https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-Q4_K_M
-
-   Use independently authenticated digests for both shards. For offline files use `llama-local import` with the expected LLAMA_SHA256. Keep the sidecars alongside the models.
+   You can also run `tin recipe qwen4 --locked` standalone, or import pre-downloaded shards with `LLAMA_SHA256=... llama-local import <file>`. Once migrated, remove `environment/recipes/qwen4.yml` (and `- qwen4` from `bootstrap.sh`) and refresh `tin lock`.
 
    (`llama-local` auto-selects shard 1, runs with `--offline` + `--fit on`, Qwen sampling defaults, and 128K ctx + `q8_0` KV cache on a 48 GB M4 Pro.)
 

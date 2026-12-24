@@ -1,0 +1,50 @@
+name: qwen4
+description: Download and verify pinned Unsloth Qwen4-35B-A3B UD-Q4_K_M raw GGUF shards into ~/models
+
+steps:
+  - name: Fetch and verify pinned Qwen4-35B-A3B UD-Q4_K_M shards (macOS >=40 GB RAM)
+    if: os == 'darwin'
+    run: |
+      set -eu
+      LLAMA_LOCAL="${TIN_DIR:-$HOME/.tin}/environment/bin/llama-local"
+      [ -x "$LLAMA_LOCAL" ] || { echo "  llama-local not found at $LLAMA_LOCAL" >&2; exit 1; }
+
+      mem_bytes="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
+      if [ "$mem_bytes" -lt 42949672960 ] 2>/dev/null && [ -z "${TIN_FORCE_QWEN4:-}" ]; then
+        echo "  skipping Qwen4-35B-A3B-UD-Q4_K_M (~35.18 GB): requires >=40 GB RAM (set TIN_FORCE_QWEN4=1 to override)"
+        exit 0
+      fi
+
+      MODELS_DIR="${LLAMA_MODELS_DIR:-$HOME/models}"
+      REV="3260a77d6f04ad2a5b227b1915b6a1d148140fad"
+      BASE="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/$REV/UD-Q4_K_M"
+      S1="Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
+      S2="Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
+      SHA1="d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433"
+      SHA2="419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+
+      mkdir -p "$MODELS_DIR"
+      needed_kb=2097152
+      if [ ! -f "$MODELS_DIR/$S1" ]; then
+        part_kb=0
+        [ -f "$MODELS_DIR/$S1.part" ] && part_kb="$(du -k "$MODELS_DIR/$S1.part" | awk '{print $1}')"
+        rem=$((23109697 - part_kb))
+        [ "$rem" -gt 0 ] && needed_kb=$((needed_kb + rem))
+      fi
+      if [ ! -f "$MODELS_DIR/$S2" ]; then
+        part_kb=0
+        [ -f "$MODELS_DIR/$S2.part" ] && part_kb="$(du -k "$MODELS_DIR/$S2.part" | awk '{print $1}')"
+        rem=$((11250253 - part_kb))
+        [ "$rem" -gt 0 ] && needed_kb=$((needed_kb + rem))
+      fi
+      if [ "$needed_kb" -gt 2097152 ]; then
+        avail_kb="$(df -Pk "$MODELS_DIR" | awk 'NR==2 {print $4}')"
+        if [ "${avail_kb:-0}" -lt "$needed_kb" ]; then
+          echo "  not enough free disk space in $MODELS_DIR (need ~$((needed_kb / 1048576)) GiB, have ~$((avail_kb / 1048576)) GiB)" >&2
+          exit 1
+        fi
+      fi
+
+      LLAMA_SHA256="$SHA1" "$LLAMA_LOCAL" fetch "$BASE/$S1"
+      LLAMA_SHA256="$SHA2" "$LLAMA_LOCAL" fetch "$BASE/$S2"
+      "$LLAMA_LOCAL" verify Qwen4-35B-A3B-UD-Q4_K_M
