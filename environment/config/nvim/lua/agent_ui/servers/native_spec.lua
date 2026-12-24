@@ -397,4 +397,45 @@ describe('agent_ui.servers.native:', function()
     eq(1, #outcome.mode.choices)
     assert.is_truthy(outcome.escalate_err)
   end)
+
+  it('injects live local runtime identity into the system prompt for provider-backed models', function()
+    local seen_system
+    local model = FakeModel({
+      name = 'llama-cpp/Qwen4-35B-A3B-UD-Q4_K_M',
+      leader = true,
+      script = { requests = 0 },
+      env = env.freeze(),
+      turns = { { blocks = { { text = 'i am local qwen4' } } } },
+    })
+    model.get_provider_name = function()
+      return 'llama-cpp'
+    end
+    model.is_local = function()
+      return true
+    end
+    function model:request(history, settings, options)
+      seen_system = history[1] and history[1].blocks[1] and history[1].blocks[1].content
+      return FakeModel.request(self, history, settings, options)
+    end
+
+    local dir = vim.fn.getcwd()
+    local stop, err = async
+      .run(function()
+        local conn = assert(native.connect({}, dir, {
+          model = function()
+            return model
+          end,
+        }))
+        local opened = assert(conn:new_session({ cwd = dir }))
+        local reason, failure = conn:prompt(opened.id, { { type = 'text', text = 'Who are you?' } })
+        conn:close()
+        return reason, failure
+      end)
+      :wait()
+
+    eq(nil, err)
+    eq('end_turn', stop)
+    assert.is_truthy(seen_system:find('served locally via llama-cpp', 1, true))
+    assert.is_truthy(seen_system:find('llama-cpp/Qwen4-35B-A3B-UD-Q4_K_M', 1, true))
+  end)
 end)

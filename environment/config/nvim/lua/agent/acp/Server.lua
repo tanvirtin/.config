@@ -852,6 +852,24 @@ function Acp:_build_model(session, system_prompt)
   }, { __index = model })
 end
 
+function Acp:_build_runtime_identity(session)
+  local model = session.model
+  if type(model) ~= 'table' or type(model.get_provider_name) ~= 'function' then return nil end
+
+  local provider = model:get_provider_name()
+  if type(provider) ~= 'string' or provider == '' then return nil end
+
+  local route = type(model.get_model_route) == 'function' and model:get_model_route() or session.model_id or provider
+  local is_local = type(model.is_local) == 'function' and model:is_local() == true
+  local location = is_local and ('locally via ' .. provider) or ('via cloud provider ' .. provider)
+
+  return string.format(
+    'Runtime identity: you are the Neovim native agent, served %s (model: %s). Other Neovim sessions may run separate local or cloud agents.',
+    location,
+    tostring(route)
+  )
+end
+
 function Acp:_build_turn_system_prompt(session)
   local parts = {}
 
@@ -859,9 +877,14 @@ function Acp:_build_turn_system_prompt(session)
     parts[#parts + 1] = session.system_prompt
   end
 
-  if session.mode == 'plan' and not session.output_schema then
-    parts[#parts + 1] =
-      'You are in plan mode (read-only). Inspect the workspace and propose a clear plan without modifying files or running commands.'
+  if not session.output_schema then
+    local identity = self:_build_runtime_identity(session)
+    if identity then parts[#parts + 1] = identity end
+
+    if session.mode == 'plan' then
+      parts[#parts + 1] =
+        'You are in plan mode (read-only). Inspect the workspace and propose a clear plan without modifying files or running commands.'
+    end
   end
 
   if session.output_schema then
