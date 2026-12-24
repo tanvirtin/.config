@@ -59,5 +59,4 @@ steps:
       if [ "$OS" = Darwin ]; then
         xattr -d com.apple.quarantine "$BIN" 2>/dev/null || true
       fi
-      "$BIN" install --dir "$HOME/.local/bin" || true
       "$BIN" --version
