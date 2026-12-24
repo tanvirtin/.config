@@ -1,4 +1,5 @@
 local object = require('core.utils.object')
+local agent = require('agent_ui.agent')
 local async = require('agent_ui.async')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 local hub = require('agent_ui.session.hub')
@@ -22,6 +23,7 @@ describe('agent_ui.session.hub:', function()
   before_each(function()
     async.drain()
     hub.shutdown()
+    agent.load('/nonexistent')
     hub.config = object.deep_copy(defaults)
     use_fakes()
   end)
@@ -29,6 +31,7 @@ describe('agent_ui.session.hub:', function()
   after_each(function()
     async.drain()
     hub.shutdown()
+    agent.load('/nonexistent')
     hub.config = object.deep_copy(defaults)
   end)
 
@@ -222,13 +225,13 @@ describe('agent_ui.session.hub:', function()
 
     local session = hub.start({ dir = '/w' }):wait()
     hub.prompt(session, 'hi'):wait()
-    eq('allow', spawned[1].fake:selected())
+    eq('reject', spawned[1].fake:selected())
 
-    hub.config.auto_allow = false
+    hub.config.auto_allow = true
 
-    local strict = hub.start({ dir = '/other' }):wait()
-    hub.prompt(strict, 'hi'):wait()
-    eq('reject', spawned[2].fake:selected())
+    local permissive = hub.start({ dir = '/other' }):wait()
+    hub.prompt(permissive, 'hi'):wait()
+    eq('allow', spawned[2].fake:selected())
   end)
 
   it('requires explicit auto approval and an unbroken exec grant to run member code without asking', function()
@@ -395,7 +398,6 @@ describe('agent_ui.session.hub:', function()
   end)
 
   it('falls back to the exported default agent when none is configured', function()
-    local agent = require('agent_ui.agent')
     local previous = agent.default_name
 
     agent.default_name = 'opencode'

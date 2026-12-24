@@ -111,7 +111,9 @@ describe('agent_ui.picker.SessionPicker:', function()
     hub.shutdown()
     surfaces.close_all()
     require('agent_ui.picker.stored_cache').clear()
+    agent.load('/nonexistent')
     hub.config = object.deep_copy(defaults)
+    hub.config.agent = 'claude'
     hub.config.spawn = function()
       fake = fake_agent.new(FORKABLE)
       fake.stored = { { sessionId = 'old', cwd = '/w', title = 'Yesterday', updatedAt = '2026-10-17T09:30:00Z' } }
@@ -136,6 +138,7 @@ describe('agent_ui.picker.SessionPicker:', function()
     surfaces.close_all()
     async.drain()
     hub.shutdown()
+    agent.load('/nonexistent')
     hub.config = object.deep_copy(defaults)
   end)
 
