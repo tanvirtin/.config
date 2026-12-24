@@ -171,9 +171,11 @@ main() {
 Next steps:
   1. Start a fresh shell (`exec zsh`) and sign into Antigravity:
        agy login
-  2. Put your portable raw Qwen 4 .gguf file in ~/models/ (from your cloud/SSD or via `llama-local fetch <url|org/repo/file.gguf>`), verify it with `llama-local verify`, and run:
-       llama-local
-     (Runs 100% offline from the raw .gguf file; auto-sized to 128K ctx + q8_0 KV cache on 48GB M4 Pro.)
+  2. Download Unsloth Qwen4-35B-A3B UD-Q4_K_M (2 shards, 35.18 GB total) into ~/models/ with .sha256 sidecars:
+       llama-local fetch unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+       llama-local fetch unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
+     Then verify and start offline (auto-picks shard 1, 128K ctx + q8_0 KV cache on 48GB M4 Pro):
+       llama-local verify && llama-local
   3. Open Neovim and run `:checkhealth agent_ui` to verify Antigravity + native llama-cpp.
 EOF
 }

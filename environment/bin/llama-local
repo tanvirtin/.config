@@ -71,6 +71,12 @@ resolve_local_file() {
     printf '%s\n' "$MODELS_DIR/${spec}.gguf"
     return 0
   fi
+  for shard in "$MODELS_DIR/${spec}-00001-of-"*.gguf; do
+    if [ -f "$shard" ]; then
+      printf '%s\n' "$shard"
+      return 0
+    fi
+  done
   return 1
 }
 
@@ -220,6 +226,10 @@ find_single_local_model() {
   chosen=""
   for file in "$MODELS_DIR"/*.gguf; do
     [ -e "$file" ] || continue
+    case "$(basename "$file")" in
+    *-00001-of-*.gguf) ;;
+    *-[0-9][0-9][0-9][0-9][0-9]-of-[0-9][0-9][0-9][0-9][0-9].gguf) continue ;;
+    esac
     count=$((count + 1))
     chosen="$file"
   done
@@ -288,7 +298,7 @@ TOP_K="${LLAMA_TOP_K:-20}"
 MIN_P="${LLAMA_MIN_P:-0.0}"
 
 if LOCAL_PATH="$(resolve_local_file "$MODEL")"; then
-  ALIAS="$(basename "$LOCAL_PATH" .gguf)"
+  ALIAS="$(basename "$LOCAL_PATH" .gguf | sed 's/-[0-9]\{5\}-of-[0-9]\{5\}$//')"
   set -- -m "$LOCAL_PATH" --alias "$ALIAS" --offline "$@"
 else
   set -- -hf "$MODEL" "$@"

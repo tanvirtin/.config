@@ -11,12 +11,22 @@ git clone https://github.com/tanvirtin/.config.git ~/.tin && ~/.tin/bootstrap.sh
 Then:
 
 1. Start a new shell (`exec zsh`) and sign into Antigravity: `agy login`
-2. Place your standalone raw Qwen 4 `.gguf` file in `~/models/` (copied from your cloud/SSD, or downloaded once with `llama-local fetch <url|org/repo/file.gguf>` which writes a `.sha256` sidecar), then start it offline:
+2. Download Unsloth `Qwen4-35B-A3B-UD-Q4_K_M` (2 standalone raw shards, **35.18 GB** total) into `~/models/` (with `.sha256` sidecars for cloud backup):
+
    ```sh
+   llama-local fetch unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+   llama-local fetch unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
    llama-local verify
    llama-local
    ```
-   (`llama-local` auto-selects a single `.gguf` in `~/models/`, runs with `--offline` + `--fit on`, Qwen sampling defaults, and 128K ctx + `q8_0` KV cache on a 48 GB M4 Pro.)
+
+   Direct browser download links (drop both files into `~/models/`):
+   - Shard 1 (23.66 GB): https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf?download=true
+   - Shard 2 (11.52 GB): https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf?download=true
+   - Repo: https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-Q4_K_M
+
+   (`llama-local` auto-selects shard 1, runs with `--offline` + `--fit on`, Qwen sampling defaults, and 128K ctx + `q8_0` KV cache on a 48 GB M4 Pro.)
+
 3. Open Neovim and run `:checkhealth agent_ui` to verify `antigravity` and local `native` (`llama-cpp`).
 
 ## CLI Only
