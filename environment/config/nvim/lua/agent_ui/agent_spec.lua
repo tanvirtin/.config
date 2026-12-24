@@ -28,9 +28,14 @@ describe('agent_ui.agent:', function()
     end
   end)
 
-  it('has a built-in claude agent', function()
+  it('has built-in antigravity, claude, codex, copilot and native agents', function()
     local loaded = agent.load('/nonexistent/agents.json')
 
+    eq('agy', loaded.antigravity.command)
+    eq({ 'acp' }, loaded.antigravity.args)
+    eq('run `agy login` in a terminal', loaded.antigravity.login)
+    eq(true, loaded.antigravity.policy.auto_allow)
+    assert.is_truthy(loaded.antigravity.system:find('session_map', 1, true))
     eq('claude-agent-acp', loaded.claude.command)
     eq('claude-sonnet-5-5', loaded.claude.model)
     eq(true, loaded.claude.policy.auto_allow)
@@ -67,7 +72,7 @@ describe('agent_ui.agent:', function()
     eq('run `claude auth login` in a terminal', agent.get('claude').login)
     eq({ '--acp', '--stdio' }, agent.get('copilot').args)
     eq('run `copilot login` in a terminal', agent.get('copilot').login)
-    eq({ 'claude', 'codex', 'copilot', 'gemini', 'native', 'opencode' }, agent.names())
+    eq({ 'antigravity', 'claude', 'codex', 'copilot', 'gemini', 'native', 'opencode' }, agent.names())
   end)
 
   it('loads the old tin profile under the native agent name', function()
@@ -89,7 +94,7 @@ describe('agent_ui.agent:', function()
     assert.is_true(agent.get('tin') == agent.get('native'))
   end)
 
-  it('defaults to the agent tin marks as default, else claude', function()
+  it('defaults to the agent tin marks as default, else antigravity', function()
     agent.load(write_json({
       agents = { claude = { command = 'claude-agent-acp' }, opencode = { command = 'opencode' } },
       default = 'opencode',
@@ -99,7 +104,7 @@ describe('agent_ui.agent:', function()
 
     agent.load(write_json({ agents = { claude = { command = 'claude-agent-acp' } } }))
 
-    eq('claude-agent-acp', agent.get(nil).command)
+    eq('agy', agent.get(nil).command)
   end)
 
   it('ignores an unreadable file with a warning', function()
@@ -117,7 +122,7 @@ describe('agent_ui.agent:', function()
     local names = vim.tbl_keys(loaded)
 
     table.sort(names)
-    eq({ 'claude', 'codex', 'copilot', 'native', 'opencode' }, names)
+    eq({ 'antigravity', 'claude', 'codex', 'copilot', 'native', 'opencode' }, names)
     assert.is_truthy(warned:find('unreadable', 1, true))
   end)
 

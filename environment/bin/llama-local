@@ -12,7 +12,7 @@ Environment overrides:
   LLAMA_LOCAL_MODEL   Default HuggingFace repo:quant or local .gguf path
   LLAMA_HOST          Bind address (default: 127.0.0.1)
   LLAMA_PORT          Listen port (default: 8080)
-  LLAMA_CTX           Context window tokens (default: 65536)
+  LLAMA_CTX           Context window tokens (default: auto by RAM — 131072 on 48GB+, 65536 on 24GB+, 16384 below)
   LLAMA_PARALLEL      Concurrent slots (default: 1)
   LLAMA_CACHE_TYPE    KV cache quantization for K and V (default: q8_0)
   LLAMA_REASONING     Reasoning parser format (default: deepseek)
@@ -41,9 +41,26 @@ command -v llama-server >/dev/null 2>&1 || {
   exit 1
 }
 
+detect_default_ctx() {
+  mem_bytes=0
+  if command -v sysctl >/dev/null 2>&1; then
+    mem_bytes="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
+  elif [ -r /proc/meminfo ]; then
+    mem_kb="$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 0)"
+    mem_bytes="$((mem_kb * 1024))"
+  fi
+  if [ "$mem_bytes" -ge 42949672960 ] 2>/dev/null; then
+    echo 131072
+  elif [ "$mem_bytes" -ge 25769803776 ] 2>/dev/null; then
+    echo 65536
+  else
+    echo 16384
+  fi
+}
+
 HOST="${LLAMA_HOST:-127.0.0.1}"
 PORT="${LLAMA_PORT:-8080}"
-CTX="${LLAMA_CTX:-65536}"
+CTX="${LLAMA_CTX:-$(detect_default_ctx)}"
 PARALLEL="${LLAMA_PARALLEL:-1}"
 CACHE_TYPE="${LLAMA_CACHE_TYPE:-q8_0}"
 REASONING="${LLAMA_REASONING:-deepseek}"

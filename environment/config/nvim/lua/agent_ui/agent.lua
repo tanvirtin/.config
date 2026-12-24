@@ -11,7 +11,7 @@ local agent = {}
 local root = fs.dirname(fs.dirname(fs.dirname(fs.full_path(debug.getinfo(1, 'S').source:sub(2)))))
 
 agent.PATH = fs.expand('~/.local/share/tin/nvim/agents.json')
-agent.DEFAULT = 'claude'
+agent.DEFAULT = 'antigravity'
 
 local SYSTEM = table.concat({
   'You are working in the user\'s live Neovim. <editor-context> describes their current buffer, window and visible panes.',
@@ -31,6 +31,14 @@ local SYSTEM = table.concat({
 }, '\n')
 
 agent.BUILTIN = {
+  antigravity = {
+    description = 'Google Antigravity over ACP, on the Google AI Pro plan',
+    command = 'agy',
+    args = { 'acp' },
+    login = 'run `agy login` in a terminal',
+    system = SYSTEM,
+    policy = { auto_allow = true },
+  },
   claude = {
     description = 'Claude Code over ACP, on the Claude subscription',
     command = 'claude-agent-acp',
