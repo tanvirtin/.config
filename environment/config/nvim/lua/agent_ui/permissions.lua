@@ -183,7 +183,7 @@ function permissions.new(opts)
 
     if not destructive then
       if not held and opts.auto_allow and opts.auto_tools and opts.auto_tools[request.tool] then return allow_once end
-      if tier == 'read' or tier == 'write' or (tier and opts.auto_allow and not held) then return allow_once end
+      if tier == 'read' or (tier and opts.auto_allow and not held) then return allow_once end
       if grants:granted(permissions.grant_key(request.tool)) then return allow_once end
       if tier == nil and opts.allow_read_only_shell and read_only.allows(request) then return allow_once end
     end

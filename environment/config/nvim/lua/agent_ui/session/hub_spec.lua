@@ -231,7 +231,7 @@ describe('agent_ui.session.hub:', function()
     eq('reject', spawned[2].fake:selected())
   end)
 
-  it('lets a member run code in the editor only when its lead allowed exec', function()
+  it('requires explicit auto approval and an unbroken exec grant to run member code without asking', function()
     use_fakes({
       ['session/prompt'] = function(message, fake)
         fake.prompt_id = message.id
@@ -244,6 +244,11 @@ describe('agent_ui.session.hub:', function()
     })
 
     local lead = hub.start({ dir = '/w' }):wait()
+    local strict = hub.start({ parent = lead.key, allow_exec = true }):wait()
+    hub.prompt(strict, 'hi'):wait()
+    eq('reject', spawned[2].fake:selected())
+
+    hub.config.auto_allow = true
     local held = hub.start({ parent = lead.key }):wait()
     local granted = hub.start({ parent = lead.key, allow_exec = true }):wait()
     local nested = hub.start({ parent = held.key, allow_exec = true }):wait()
@@ -255,7 +260,7 @@ describe('agent_ui.session.hub:', function()
     eq({ false, true, false }, { held.allow_exec, granted.allow_exec, nested.allow_exec })
     eq(
       { 'reject', 'allow', 'reject' },
-      { spawned[2].fake:selected(), spawned[3].fake:selected(), spawned[4].fake:selected() }
+      { spawned[3].fake:selected(), spawned[4].fake:selected(), spawned[5].fake:selected() }
     )
   end)
 

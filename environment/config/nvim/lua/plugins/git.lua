@@ -1,10 +1,10 @@
-local checkout = vim.env.VGIT_DIR or vim.fn.expand('~/workspace/vgit.nvim')
+local checkout = vim.env.VGIT_DIR
 
 return {
   {
     'tanvirtin/vgit.nvim',
     branch = 'v2.0.x',
-    dir = vim.fn.isdirectory(checkout) == 1 and checkout or nil,
+    dir = checkout and vim.fn.isdirectory(checkout) == 1 and checkout or nil,
     dependencies = { 'nvim-tree/nvim-web-devicons' },
     event = 'VimEnter',
     config = function()

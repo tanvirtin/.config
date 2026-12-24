@@ -149,26 +149,23 @@ describe('agent_ui.permissions:', function()
       eq('acceptEdits', approve(plan).option)
     end)
 
-    it('allows read and write tools without asking', function()
+    it('allows reads and requests confirmation for editor writes and native execution by default', function()
+      local asked = {}
       local approve = permissions.new({
-        ask = function()
-          error('should not ask')
+        ask = function(req)
+          asked[#asked + 1] = req.tool
+          return 'reject_once'
         end,
       })
 
-      eq('allow_once', approve(request('mcp__nvim__buffer_read')).kind)
-      eq('allow_once', approve(request('mcp__nvim__buffer_edit')).kind)
-    end)
-
-    it('allows read and write tools of a session-scoped editor without asking', function()
-      local approve = permissions.new({
-        ask = function()
-          error('should not ask')
-        end,
-      })
-
-      eq('allow_once', approve(request('mcp__nvim_h3__buffer_read')).kind)
-      eq('allow_once', approve(request('mcp__nvim_h3__buffer_edit')).kind)
+      for _, prefix in ipairs({ 'mcp__nvim__', 'mcp__nvim_h3__' }) do
+        eq('allow_once', approve(request(prefix .. 'buffer_read')).kind)
+        eq('reject_once', approve(request(prefix .. 'buffer_edit')).kind)
+      end
+      for _, name in ipairs({ 'shell', 'lua', 'buffer_save' }) do
+        eq('reject_once', approve(request(name)).kind)
+      end
+      eq({ 'mcp__nvim__buffer_edit', 'mcp__nvim_h3__buffer_edit', 'shell', 'lua', 'buffer_save' }, asked)
     end)
 
     describe('always_ask', function()

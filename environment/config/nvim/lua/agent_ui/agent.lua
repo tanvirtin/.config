@@ -37,7 +37,7 @@ agent.BUILTIN = {
     args = { 'acp' },
     login = 'run `agy login` in a terminal',
     system = SYSTEM,
-    policy = { auto_allow = true },
+    policy = { auto_allow = false },
   },
   claude = {
     description = 'Claude Code over ACP, on the Claude subscription',
@@ -47,14 +47,14 @@ agent.BUILTIN = {
     fork_at_message = true,
     background_agents = true,
     system = SYSTEM,
-    policy = { auto_allow = true },
+    policy = { auto_allow = false },
   },
   codex = {
     description = 'OpenAI Codex over ACP, on the ChatGPT or OpenAI subscription',
     command = 'codex-acp',
     login = 'run `codex login` in a terminal',
     system = SYSTEM,
-    policy = { auto_allow = true },
+    policy = { auto_allow = false },
   },
   native = {
     description = 'Native local/cloud agent with structured editor, git, LSP and shell tools',
@@ -67,7 +67,7 @@ agent.BUILTIN = {
     meta = {
       context_window = 65536,
     },
-    policy = { auto_allow = true },
+    policy = { auto_allow = false },
   },
   opencode = {
     description = 'opencode over ACP, with the models opencode is set up for',
@@ -76,7 +76,7 @@ agent.BUILTIN = {
     per_session = true,
     login = 'run `opencode auth login` in a terminal',
     system = SYSTEM,
-    policy = { auto_allow = true },
+    policy = { auto_allow = false },
   },
   copilot = {
     description = 'GitHub Copilot over ACP, on the Copilot subscription',
@@ -84,7 +84,7 @@ agent.BUILTIN = {
     args = { '--acp', '--stdio' },
     login = 'run `copilot login` in a terminal',
     system = SYSTEM,
-    policy = { auto_allow = true },
+    policy = { auto_allow = false },
   },
 }
 

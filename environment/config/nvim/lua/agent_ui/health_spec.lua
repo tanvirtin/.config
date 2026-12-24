@@ -91,6 +91,6 @@ describe('agent_ui.health:', function()
 
     eq('warn', native_entry.kind)
     assert.is_truthy(native_entry.message:find('offline', 1, true))
-    eq({ 'Start locally with: llama-local <hf-repo:quant>' }, native_entry.advice)
+    eq({ 'Start locally with: llama-local <verified-local-name>' }, native_entry.advice)
   end)
 end)
