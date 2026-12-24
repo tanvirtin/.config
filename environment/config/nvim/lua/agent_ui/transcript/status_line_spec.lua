@@ -222,23 +222,23 @@ describe('agent_ui.transcript.status_line:', function()
       eq('▎', card()[1][1][1])
     end)
 
-    it('flashes its surface in the tone of the answer first, then collapses a row at a time', function()
+    it('flashes its rail and surface in the tone of the answer first, then collapses a row at a time', function()
       local flashing = status_line.closing_rows(closing('Error'), 1000)
 
       eq(4, #flashing)
-      eq({ theme.breath('Warn', 0, 'UiRailWarn'), 'UiFlashError1' }, flashing[1][1][2])
+      eq({ 'UiRailError', 'UiFlashError1' }, flashing[1][1][2])
 
-      local early = #status_line.closing_rows(closing(), 1300)
-      local late = #status_line.closing_rows(closing(), 1450)
+      local early = #status_line.closing_rows(closing(), 1250)
+      local late = #status_line.closing_rows(closing(), 1400)
 
       assert.is_true(early <= 4)
       assert.is_true(late < early)
       eq(0, #status_line.closing_rows(closing(), 1500))
     end)
 
-    it('squashes to a bright line, then a dot, without scrambling the text', function()
+    it('squashes to a glowing tone rule, then a fading dot, without scrambling the text', function()
       local ms = status_line.closing_ms()
-      local squashing = status_line.closing_rows(closing(), 1000 + ms * 0.6)
+      local squashing = status_line.closing_rows(closing(), 1000 + ms * 0.55)
 
       eq(text(card()[1]), text(squashing[1]))
 
@@ -246,11 +246,26 @@ describe('agent_ui.transcript.status_line:', function()
 
       eq(1, #bar)
       assert.is_truthy(text(bar[1]):find('━', 1, true))
-      eq('UiFlashAccent1', bar[1][1][2])
+      assert.is_truthy(bar[1][1][2]:match('^UiBreathAccent%d+$'))
 
       local dot = status_line.closing_rows(closing(), 1000 + ms * 0.95)
 
       eq('·', vim.trim(text(dot[1])))
+      eq('UiBreathAccent5', dot[1][1][2])
+    end)
+
+    it('pulses an open card in the requested tone and settles back to warn surface', function()
+      local state = {
+        running = true,
+        asks = { { text = 'Bash ls', choices = { { key = '1', label = 'Allow' } } } },
+        card_pulse = { started = 1000, tone = 'Accent', ms = 250 },
+      }
+      local pulsing = status_line.card_of(status_line.lines(state, 1020))
+      local settled = status_line.card_of(status_line.lines(state, 1300))
+
+      eq('UiRailAccent', pulsing[1][1][2][1])
+      assert.is_truthy(pulsing[1][1][2][2]:match('^UiFlashAccent%d+$'))
+      eq({ '', 'UiSurfaceWarn' }, settled[1][#settled[1]])
     end)
 
     it('sits under the spacer while no ask is open, and goes once an ask returns', function()

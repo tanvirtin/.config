@@ -368,7 +368,7 @@ function TranscriptView:render()
 
   self:update_plan()
 
-  if state.running or state.loading or next(state.active) then self.live = true end
+  if state.running or state.loading or next(state.active) or #(state.asks or {}) > 0 then self.live = true end
 
   self:resume()
 
@@ -581,7 +581,12 @@ function TranscriptView:_step()
 
   local active = self:active_now()
 
-  if not self.session:running() and not self.session:loading() and not next(active) then
+  if
+    not self.session:running()
+    and not self.session:loading()
+    and not next(active)
+    and #asks.asks_of(self.session) == 0
+  then
     self.live = false
     return self:render()
   end

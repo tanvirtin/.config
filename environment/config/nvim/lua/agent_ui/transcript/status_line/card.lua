@@ -1,4 +1,6 @@
+local hl = require('ui.hl')
 local tone = require('ui.tone')
+local motion = require('ui.motion')
 local list = require('core.utils.list')
 local glyph = require('ui.design.glyph')
 local indicators = require('ui.pixel.indicators')
@@ -11,15 +13,34 @@ card.RAIL = glyph.LINE.rail
 local SURFACE = tone.surface(tone.WARN)
 local rows = setmetatable({}, { __mode = 'k' })
 
-local function shaded(group)
-  if type(group) == 'table' then return list.extend(list.slice(group), { SURFACE }) end
+local function shaded(group, surface)
+  local bg = surface or SURFACE
+  if type(group) == 'table' then return list.extend(list.slice(group), { bg }) end
 
-  return { group or 'UiMuted', SURFACE }
+  return { group or 'UiMuted', bg }
 end
 
-function card.build(lines, now)
+function card._resolve_pulse(pulse, now)
+  if not pulse or not now or theme.reduced() then return nil, nil end
+
+  local ms = pulse.ms or 0
+  if ms <= 0 then return nil, nil end
+
+  local progress = (now - pulse.started) / ms
+  if progress < 0 or progress >= 1 then return nil, nil end
+
+  local step = motion.steps(hl.FLASH_STEPS, motion.ease.out_cubic(progress))
+  local surface = step < hl.FLASH_STEPS and tone.flash(pulse.tone, step) or SURFACE
+  local rail = progress < 0.6 and tone.rail(pulse.tone) or nil
+
+  return surface, rail
+end
+
+function card.build(lines, now, pulse)
   local out = {}
-  local pixels = now and not theme.reduced()
+  local surface, pulse_rail = card._resolve_pulse(pulse, now)
+  local bg = surface or SURFACE
+  local pixels = now and not pulse_rail and not theme.reduced()
 
   for index = 1, #lines do
     local line, card_line = lines[index], {}
@@ -27,20 +48,20 @@ function card.build(lines, now)
     local pixel = pixels and indicators.chunk('rail', 'warn', index, #lines)
 
     if pixel then
-      card_line[1], card_line[2] = pixel, { indent and '  ' or '', SURFACE }
+      card_line[1], card_line[2] = pixel, { indent and '  ' or '', bg }
     else
-      local rail = theme.breath(tone.WARN, now, tone.rail(tone.WARN))
+      local rail = pulse_rail or theme.breath(tone.WARN, now, tone.rail(tone.WARN))
 
-      card_line[1] = { indent and card.RAIL .. '  ' or card.RAIL, { rail, SURFACE } }
+      card_line[1] = { indent and card.RAIL .. '  ' or card.RAIL, { rail, bg } }
     end
 
     for chunk_index = indent and 2 or 1, #line do
       local chunk = line[chunk_index]
 
-      if chunk then card_line[#card_line + 1] = { chunk[1], shaded(chunk[2]) } end
+      if chunk then card_line[#card_line + 1] = { chunk[1], shaded(chunk[2], bg) } end
     end
 
-    card_line[#card_line + 1] = { '', SURFACE }
+    card_line[#card_line + 1] = { '', bg }
 
     rows[card_line] = true
     out[#out + 1] = card_line
@@ -64,13 +85,14 @@ function card.of(lines)
 end
 
 function card.retint(group, flash)
-  if group == SURFACE then return flash end
+  if group == SURFACE or (type(group) == 'string' and group:match('^UiFlash%a+%d+$')) then return flash end
   if type(group) ~= 'table' then return group end
 
   local out = {}
 
   for _, name in ipairs(group) do
-    out[#out + 1] = name == SURFACE and flash or name
+    local is_surface = name == SURFACE or (type(name) == 'string' and name:match('^UiFlash%a+%d+$'))
+    out[#out + 1] = is_surface and flash or name
   end
 
   return out
