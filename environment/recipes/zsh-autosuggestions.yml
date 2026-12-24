@@ -5,6 +5,14 @@ steps:
   - name: Create plugin directory
     mkdir: ~/.zsh
 
-  - name: Clone zsh-autosuggestions
-    clone: https://github.com/zsh-users/zsh-autosuggestions
-    to: ~/.zsh/zsh-autosuggestions
+  - name: Install pinned autosuggestions
+    run: |
+      set -eu
+      DIR="$HOME/.zsh/zsh-autosuggestions"
+      REV=a411ef3e0992d4839f0732ebeb9823024afaaaa8
+      if [ ! -e "$DIR" ]; then
+        git clone --no-checkout https://github.com/zsh-users/zsh-autosuggestions "$DIR"
+        git -C "$DIR" checkout --detach "$REV"
+      fi
+      test "$(git -C "$DIR" rev-parse HEAD)" = "$REV"
+      git -C "$DIR" diff --quiet HEAD -- zsh-autosuggestions.zsh

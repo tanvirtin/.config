@@ -6,23 +6,26 @@ MODELS_DIR="${LLAMA_MODELS_DIR:-$HOME/models}"
 usage() {
   cat <<'EOF'
 Usage:
-  llama-local [name | /path/to/model.gguf | hf-repo:quant] [llama-server args...]
-  llama-local fetch <https-url | org/repo/file.gguf> [local-name.gguf]
+  llama-local [name | /path/to/model.gguf] [llama-server args...]
+  LLAMA_SHA256=<sha256> llama-local fetch <https-url | org/repo/file.gguf> [local-name.gguf]
   llama-local import </path/to/model.gguf> [local-name.gguf]
   llama-local list
   llama-local verify [name | /path/to/model.gguf]
 
-Raw-file-first local launcher for Qwen 4 and llama-server on Apple Silicon.
-Models live as standalone, cloud-copyable raw .gguf files (+ .sha256 sidecars)
-in LLAMA_MODELS_DIR (default: ~/models) and run 100% offline with --offline.
+Raw-file-first, loopback-only local launcher for Qwen 4 and llama-server on
+Apple Silicon. Models live as standalone, cloud-copyable raw .gguf files
+(+ .sha256 sidecars) in LLAMA_MODELS_DIR (default: ~/models) and run 100%
+offline with --offline.
 
 If invoked with no model argument, llama-local uses LLAMA_LOCAL_MODEL or
-auto-selects the model when ~/models contains exactly one .gguf file.
+auto-selects the model when ~/models contains exactly one model (single file
+or sharded set).
 
 Environment overrides:
   LLAMA_MODELS_DIR    Portable raw .gguf directory (default: ~/models)
-  LLAMA_LOCAL_MODEL   Default model name, raw .gguf path, or hf-repo:quant
-  LLAMA_HOST          Bind address (default: 127.0.0.1)
+  LLAMA_LOCAL_MODEL   Default local model name or raw .gguf path
+  LLAMA_SHA256        Required 64-hex SHA-256 for fetch (optional check for import)
+  LLAMA_HOST          Loopback bind address: 127.0.0.1, localhost, or ::1 (default: 127.0.0.1)
   LLAMA_PORT          Listen port (default: 8080)
   LLAMA_CTX           Context tokens (default: auto — 131072 on 48GB+, 65536 on 24GB+, 16384 below)
   LLAMA_PARALLEL      Concurrent slots (default: 1)
@@ -40,6 +43,62 @@ die() {
   exit 1
 }
 
+normalize_sha256() {
+  val="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$val" in
+  *[!0-9a-f]*) return 1 ;;
+  esac
+  [ "${#val}" -eq 64 ] || return 1
+  printf '%s\n' "$val"
+}
+
+validate_loopback_host() {
+  case "$1" in
+  127.0.0.1 | localhost | ::1) return 0 ;;
+  *) die "refusing non-loopback host '$1'; llama-server has no API auth (use 127.0.0.1, localhost, or ::1)" ;;
+  esac
+}
+
+sha256_string() {
+  if command -v shasum >/dev/null 2>&1; then
+    printf '%s' "$1" | shasum -a 256 | awk '{print $1}'
+  elif command -v sha256sum >/dev/null 2>&1; then
+    printf '%s' "$1" | sha256sum | awk '{print $1}'
+  else
+    die "need shasum or sha256sum to compute checksums"
+  fi
+}
+
+refuse_symlink() {
+  [ ! -L "$1" ] || die "refusing symlink path: $1"
+}
+
+validate_extra_args() {
+  expect_host=0
+  for arg in "$@"; do
+    if [ "$expect_host" -eq 1 ]; then
+      validate_loopback_host "$arg"
+      expect_host=0
+      continue
+    fi
+    case "$arg" in
+    --host)
+      expect_host=1
+      ;;
+    --host=*)
+      validate_loopback_host "${arg#--host=}"
+      ;;
+    -m | --model | --model=* | -mu | --model-url | --model-url=* | --no-offline | --models-dir | --models-dir=*)
+      die "refusing model/offline override flag '$arg'; select a verified local model instead"
+      ;;
+    -hf | -hfr | -hff | -hfd | -hfrd | --hf-repo | --hf-repo=* | --hf-file | --hf-file=* | --spec-draft-hf | --hf-repo-draft | --hf-repo-draft=*)
+      die "refusing remote HuggingFace flag '$arg'; fetch with LLAMA_SHA256 first and run offline"
+      ;;
+    esac
+  done
+  [ "$expect_host" -eq 0 ] || die "--host requires a loopback address"
+}
+
 sha256_file() {
   if command -v shasum >/dev/null 2>&1; then
     shasum -a 256 "$1" | awk '{print $1}'
@@ -52,9 +111,11 @@ sha256_file() {
 
 write_checksum() {
   target="$1"
-  hash="$(sha256_file "$target")"
-  printf '%s  %s\n' "$hash" "$(basename "$target")" >"${target}.sha256"
-  printf 'checksum: %s.sha256 (%s)\n' "$target" "$hash"
+  hash="${2:-$(sha256_file "$target")}"
+  sidecar="${target}.sha256"
+  refuse_symlink "$sidecar"
+  printf '%s  %s\n' "$hash" "$(basename "$target")" >"$sidecar"
+  printf 'checksum: %s (%s)\n' "$sidecar" "$hash"
 }
 
 resolve_local_file() {
@@ -80,6 +141,37 @@ resolve_local_file() {
   return 1
 }
 
+shard_parts() {
+  base="$(basename "$1")"
+  case "$base" in
+  *-[0-9][0-9][0-9][0-9][0-9]-of-[0-9][0-9][0-9][0-9][0-9].gguf)
+    stem="${base%-*-of-*.gguf}"
+    total="${base##*-of-}"
+    total="${total%.gguf}"
+    printf '%s\t%s\t%s\n' "$(dirname "$1")" "$stem" "$total"
+    return 0
+    ;;
+  esac
+  return 1
+}
+
+check_shards_present() {
+  parts="$(shard_parts "$1" || true)"
+  [ -n "$parts" ] || return 0
+  dir="$(printf '%s' "$parts" | cut -f1)"
+  stem="$(printf '%s' "$parts" | cut -f2)"
+  total_str="$(printf '%s' "$parts" | cut -f3)"
+  total="$(expr "$total_str" + 0)"
+  [ "$total" -ge 1 ] || die "invalid shard count in $(basename "$1")"
+  i=1
+  while [ "$i" -le "$total" ]; do
+    idx="$(printf '%05d' "$i")"
+    shard="$dir/${stem}-${idx}-of-${total_str}.gguf"
+    [ -f "$shard" ] || die "missing shard $i of $total: $shard"
+    i=$((i + 1))
+  done
+}
+
 detect_default_ctx() {
   mem_bytes=0
   if command -v sysctl >/dev/null 2>&1; then
@@ -99,7 +191,7 @@ detect_default_ctx() {
 
 cmd_list() {
   if [ ! -d "$MODELS_DIR" ]; then
-    printf 'No models directory yet (%s). Run: llama-local fetch <url|org/repo/file.gguf>\n' "$MODELS_DIR"
+    printf 'No models directory yet (%s). Run: LLAMA_SHA256=<sha256> llama-local fetch <https-url|org/repo/file.gguf>\n' "$MODELS_DIR"
     return 0
   fi
   found=0
@@ -109,11 +201,58 @@ cmd_list() {
     size="$(ls -lh "$file" | awk '{print $5}')"
     status="no-sha256"
     [ -f "${file}.sha256" ] && status="sha256"
-    printf '%-44s %6s  [%s]\n' "$(basename "$file")" "$size" "$status"
+    printf '%-48s %6s  [%s]\n' "$(basename "$file")" "$size" "$status"
   done
   if [ "$found" -eq 0 ]; then
     printf 'No raw .gguf files in %s\n' "$MODELS_DIR"
   fi
+}
+
+verify_one() {
+  target="$1"
+  sidecar="${target}.sha256"
+  refuse_symlink "$target"
+  refuse_symlink "$sidecar"
+  if [ ! -f "$target" ]; then
+    printf 'FAIL %s (missing file)\n' "$(basename "$target")" >&2
+    return 1
+  fi
+  if [ ! -f "$sidecar" ]; then
+    printf 'FAIL %s (missing checksum sidecar)\n' "$(basename "$target")" >&2
+    return 1
+  fi
+
+  expected="$(awk 'NR==1 {print $1}' "$sidecar")"
+  expected="$(normalize_sha256 "$expected" || true)"
+  actual="$(sha256_file "$target")"
+  if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+    printf 'FAIL %s (expected %s, got %s)\n' "$(basename "$target")" "${expected:-invalid}" "$actual" >&2
+    return 1
+  fi
+  printf 'OK   %s\n' "$(basename "$target")"
+}
+
+verify_shard_set() {
+  target="$1"
+  parts="$(shard_parts "$target" || true)"
+  if [ -z "$parts" ]; then
+    verify_one "$target"
+    return $?
+  fi
+  dir="$(printf '%s' "$parts" | cut -f1)"
+  stem="$(printf '%s' "$parts" | cut -f2)"
+  total_str="$(printf '%s' "$parts" | cut -f3)"
+  total="$(expr "$total_str" + 0)"
+  [ "$total" -ge 1 ] || die "invalid shard count in $(basename "$target")"
+  failed=0
+  i=1
+  while [ "$i" -le "$total" ]; do
+    idx="$(printf '%05d' "$i")"
+    shard="$dir/${stem}-${idx}-of-${total_str}.gguf"
+    if ! verify_one "$shard"; then failed=1; fi
+    i=$((i + 1))
+  done
+  return "$failed"
 }
 
 cmd_fetch() {
@@ -123,9 +262,12 @@ cmd_fetch() {
   dest_name="${1:-}"
 
   case "$source_spec" in
-  http://* | https://*)
+  https://*)
     url="$source_spec"
     default_name="$(basename "${source_spec%%\?*}")"
+    ;;
+  http://*)
+    die "refusing insecure http:// download; use https://"
     ;;
   */*/*.gguf)
     org="${source_spec%%/*}"
@@ -140,23 +282,59 @@ cmd_fetch() {
     ;;
   esac
 
+  [ -n "${LLAMA_SHA256:-}" ] || die "LLAMA_SHA256=<64-hex> is required to verify fetched files"
+  expected_sha="$(normalize_sha256 "$LLAMA_SHA256")" || die "LLAMA_SHA256 must be a 64-character hex SHA-256"
+
   name="${dest_name:-$default_name}"
   case "$name" in
   *.gguf) ;;
   *) name="${name}.gguf" ;;
   esac
   case "$name" in
-  */*) die "local name must be a filename, not a path: $name" ;;
+  */* | . | .. | .*) die "local name must be a plain filename: $name" ;;
   esac
 
   mkdir -p "$MODELS_DIR"
   dest="$MODELS_DIR/$name"
   part="${dest}.part"
+  part_url="${part}.url"
+  refuse_symlink "$dest"
+  refuse_symlink "$part"
+  refuse_symlink "$part_url"
+  refuse_symlink "${dest}.sha256"
 
-  printf 'downloading %s -> %s\n' "$url" "$dest"
-  curl -fL --retry 3 --retry-delay 2 -C - -o "$part" "$url"
+  url_hash="$(sha256_string "$url")"
+
+  if [ -f "$dest" ] && [ -f "${dest}.sha256" ]; then
+    actual="$(sha256_file "$dest")"
+    sidecar_sha="$(awk 'NR==1 {print $1}' "${dest}.sha256" | tr '[:upper:]' '[:lower:]')"
+    if [ "$actual" = "$sidecar_sha" ] && [ "$actual" = "$expected_sha" ]; then
+      rm -f "$part" "$part_url"
+      printf 'already present and verified: %s\n' "$dest"
+      return 0
+    fi
+  fi
+
+  if [ -f "$part" ]; then
+    prev_hash="$(cat "$part_url" 2>/dev/null || true)"
+    if [ "$prev_hash" != "$url_hash" ]; then
+      rm -f "$part" "$part_url"
+    fi
+  fi
+
+  printf '%s\n' "$url_hash" >"$part_url"
+  printf 'downloading %s -> %s\n' "$(printf '%s' "$url" | sed 's/[?#].*$//')" "$dest"
+  curl -q -fL --proto '=https' --proto-redir '=https' --retry 3 --retry-delay 2 -C - -o "$part" "$url"
+
+  actual="$(sha256_file "$part")"
+  if [ "$actual" != "$expected_sha" ]; then
+    rm -f "$part" "$part_url"
+    die "checksum mismatch for $name (expected $expected_sha, got $actual); partial download removed"
+  fi
+
   mv -f "$part" "$dest"
-  write_checksum "$dest"
+  rm -f "$part_url"
+  write_checksum "$dest" "$actual"
   printf 'ready (offline raw file): %s\n' "$dest"
 }
 
@@ -172,39 +350,55 @@ cmd_import() {
   *) name="${name}.gguf" ;;
   esac
   case "$name" in
-  */*) die "local name must be a filename, not a path: $name" ;;
+  */* | . | .. | .*) die "local name must be a plain filename: $name" ;;
   esac
+
+  expected_sha=""
+  if [ -n "${LLAMA_SHA256:-}" ]; then
+    expected_sha="$(normalize_sha256 "$LLAMA_SHA256")" || die "LLAMA_SHA256 must be a 64-character hex SHA-256"
+  fi
 
   mkdir -p "$MODELS_DIR"
   dest="$MODELS_DIR/$name"
-  part="${dest}.part"
+  part="${dest}.part.$$"
+  refuse_symlink "$dest"
+  refuse_symlink "$part"
+  refuse_symlink "${dest}.sha256"
 
+  if [ -f "$dest" ]; then
+    src_sha="$(sha256_file "$src")"
+    dest_sha="$(sha256_file "$dest")"
+    if [ -n "$expected_sha" ] && [ "$src_sha" != "$expected_sha" ]; then
+      die "checksum mismatch for $src (expected $expected_sha, got $src_sha)"
+    fi
+    if [ "$src_sha" = "$dest_sha" ]; then
+      [ -f "${dest}.sha256" ] || write_checksum "$dest" "$dest_sha"
+      printf 'already imported and verified: %s\n' "$dest"
+      return 0
+    fi
+  fi
+
+  trap 'rm -f "$part"' EXIT HUP INT TERM
   printf 'copying raw file %s -> %s\n' "$src" "$dest"
   cp -L "$src" "$part"
-  mv -f "$part" "$dest"
-  write_checksum "$dest"
-  printf 'ready (offline raw file): %s\n' "$dest"
-}
 
-verify_one() {
-  target="$1"
-  sidecar="${target}.sha256"
-  [ -f "$target" ] || die "model not found: $target"
-  [ -f "$sidecar" ] || die "missing checksum sidecar: $sidecar"
-
-  expected="$(awk 'NR==1 {print $1}' "$sidecar")"
-  actual="$(sha256_file "$target")"
-  if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
-    printf 'FAIL %s (expected %s, got %s)\n' "$(basename "$target")" "${expected:-none}" "$actual" >&2
-    return 1
+  actual="$(sha256_file "$part")"
+  if [ -n "$expected_sha" ] && [ "$actual" != "$expected_sha" ]; then
+    rm -f "$part"
+    trap - EXIT HUP INT TERM
+    die "checksum mismatch for $name (expected $expected_sha, got $actual)"
   fi
-  printf 'OK   %s\n' "$(basename "$target")"
+
+  mv -f "$part" "$dest"
+  trap - EXIT HUP INT TERM
+  write_checksum "$dest" "$actual"
+  printf 'ready (offline raw file): %s\n' "$dest"
 }
 
 cmd_verify() {
   if [ $# -ge 1 ]; then
     target="$(resolve_local_file "$1")" || die "model not found: $1"
-    verify_one "$target"
+    verify_shard_set "$target"
     return $?
   fi
 
@@ -214,7 +408,25 @@ cmd_verify() {
   for file in "$MODELS_DIR"/*.gguf; do
     [ -e "$file" ] || continue
     checked=1
-    if ! verify_one "$file"; then failed=1; fi
+    case "$(basename "$file")" in
+    *-00001-of-*.gguf)
+      if ! verify_shard_set "$file"; then failed=1; fi
+      ;;
+    *-[0-9][0-9][0-9][0-9][0-9]-of-[0-9][0-9][0-9][0-9][0-9].gguf)
+      parts="$(shard_parts "$file" || true)"
+      dir="$(printf '%s' "$parts" | cut -f1)"
+      stem="$(printf '%s' "$parts" | cut -f2)"
+      total_str="$(printf '%s' "$parts" | cut -f3)"
+      first="$dir/${stem}-00001-of-${total_str}.gguf"
+      if [ ! -f "$first" ]; then
+        printf 'FAIL %s (missing shard 1: %s)\n' "$(basename "$file")" "$(basename "$first")" >&2
+        failed=1
+      fi
+      ;;
+    *)
+      if ! verify_one "$file"; then failed=1; fi
+      ;;
+    esac
   done
   [ "$checked" -eq 1 ] || die "no .gguf files found in $MODELS_DIR"
   [ "$failed" -eq 0 ]
@@ -287,6 +499,9 @@ fi
 command -v llama-server >/dev/null 2>&1 || die "llama-server not found on PATH; install with: tin recipe llama-cpp"
 
 HOST="${LLAMA_HOST:-127.0.0.1}"
+validate_loopback_host "$HOST"
+validate_extra_args "$@"
+
 PORT="${LLAMA_PORT:-8080}"
 CTX="${LLAMA_CTX:-$(detect_default_ctx)}"
 PARALLEL="${LLAMA_PARALLEL:-1}"
@@ -297,12 +512,14 @@ TOP_P="${LLAMA_TOP_P:-0.95}"
 TOP_K="${LLAMA_TOP_K:-20}"
 MIN_P="${LLAMA_MIN_P:-0.0}"
 
-if LOCAL_PATH="$(resolve_local_file "$MODEL")"; then
-  ALIAS="$(basename "$LOCAL_PATH" .gguf | sed 's/-[0-9]\{5\}-of-[0-9]\{5\}$//')"
-  set -- -m "$LOCAL_PATH" --alias "$ALIAS" --offline "$@"
-else
-  set -- -hf "$MODEL" "$@"
-fi
+LOCAL_PATH="$(resolve_local_file "$MODEL")" || {
+  cmd_list >&2
+  die "local model not found: $MODEL (fetch with LLAMA_SHA256=<sha256> llama-local fetch ... or place raw .gguf files in $MODELS_DIR)"
+}
+check_shards_present "$LOCAL_PATH"
+verify_shard_set "$LOCAL_PATH" >/dev/null || die "checksum verification failed for $LOCAL_PATH"
+ALIAS="$(basename "$LOCAL_PATH" .gguf | sed 's/-[0-9]\{5\}-of-[0-9]\{5\}$//')"
+set -- -m "$LOCAL_PATH" --alias "$ALIAS" --offline "$@"
 
 exec llama-server \
   --host "$HOST" \

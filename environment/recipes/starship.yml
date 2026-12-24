@@ -7,5 +7,8 @@ steps:
     if: os == 'darwin'
 
   - name: Install starship (Linux)
-    run: sh -c "$(curl -fsSL https://starship.rs/install.sh)" -- --yes
+    run: |
+      set -eu
+      : "${TIN_STARSHIP_SHA256:?Set TIN_STARSHIP_SHA256 for your provisioned Starship binary}"
+      test "$(shasum -a 256 /usr/local/bin/starship | awk '{print $1}')" = "$TIN_STARSHIP_SHA256"
     if: os == 'linux'

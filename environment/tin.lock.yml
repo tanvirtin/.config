@@ -1,0 +1,68 @@
+version: 1
+inputs:
+  - path: "bin/check-mason.mjs"
+    origin: repo
+    sha256: "297b2a2afab6c07920a9141820b741441ba425df4ee4d7c9f61a37a2312e5543"
+  - path: "bin/llama-local"
+    origin: repo
+    sha256: "a930e851adc616a35fea4c4b874a27e705b38379fecf614fbba7584d4d799993"
+  - path: "config/.zshrc"
+    origin: repo
+    sha256: "e350e1c36c44acde669ba5f421fb08291da36ea96e493d854abf7973c7acc12c"
+  - path: "config/nvim/lazy-lock.json"
+    origin: repo
+    sha256: "f850c0e94003e8dbc70358d07016e6476b62a7935b3142953d3d26e630fdc3d6"
+  - path: "config/nvim/lua/config/init.lua"
+    origin: repo
+    sha256: "012900ee3c2aae0e7bd5ddb35a2876fb9db4b903f30e618459916e7e561b6037"
+  - path: "config/nvim/lua/config/lazy.lua"
+    origin: repo
+    sha256: "04c67c980b5553727f447c3ab28d0f02a48e5c0e6570ee0a2970879e83edf5a3"
+  - path: "config/nvim/lua/plugins/git.lua"
+    origin: repo
+    sha256: "3852675eae7a04b0a0c329f556f83f27787df32774def7fcc3644bf5657e5f22"
+  - path: "config/nvim/lua/plugins/lsp/mason.lua"
+    origin: repo
+    sha256: "4c2a9bef75ba3c0f0cd0ef4c1c84f3d674dca6ea1ec6e504d5ac525988c0d59a"
+  - path: "config/nvim/lua/plugins/treesitter.lua"
+    origin: repo
+    sha256: "9dbf71aecf396065049724b34b06e12640b98c02f34fd9cb6b9a7721dfb37dfb"
+  - path: "recipes/antigravity-cli.yml"
+    origin: repo
+    sha256: "a17354e48b8485911e01f0d63c0e6342b0d7e74a775fb06d5bfa1e9f1b83b0dd"
+  - path: "recipes/claude-code-acp.yml"
+    origin: repo
+    sha256: "760007b0efbe11b064776b8880db635fb6a2858b5cd6f4332c2e40e913f327cb"
+  - path: "recipes/codex-acp.yml"
+    origin: repo
+    sha256: "c634677e092b6a432e9415b0318a02690406bd5d42f9d7e1769ed2d9c6abc98e"
+  - path: "recipes/gh.yml"
+    origin: repo
+    sha256: "4b1909354808bf0beca69b2f0418bc652754b911ad669f9201258d79c526fb26"
+  - path: "recipes/git.yml"
+    origin: repo
+    sha256: "02bbc28917de33e669af9fc8c1bfa884a17bda0ca584ef254ffdf09626ff9766"
+  - path: "recipes/libghostty-vt.yml"
+    origin: repo
+    sha256: "05371bad2d2bc5f2e874954956cb80ff34583a0102d97cd8e8b04aa35b76b4c4"
+  - path: "recipes/libgit2.yml"
+    origin: repo
+    sha256: "49fc38f77f587ab4aee7269b03d7981239cc99ca1eee174d98fe41ed23f9b623"
+  - path: "recipes/llama-cpp.yml"
+    origin: repo
+    sha256: "2719f9ff1df81199baf8dbaa56ec47bb13a87baf2a088f0db241dcf8760a0840"
+  - path: "recipes/neovim.yml"
+    origin: repo
+    sha256: "528bee075d1ab4cd06357643fae6afb72522a222c1603ce33fa35c0750b9e82f"
+  - path: "recipes/ripgrep.yml"
+    origin: repo
+    sha256: "188550f3862a3912c0929b6cd759f12a1252dde5c3efec84706a436868a0a3f4"
+  - path: "recipes/starship.yml"
+    origin: repo
+    sha256: "f367ada5e3d7331d97b97c116afff535346206b76efddaf87803992205bba782"
+  - path: "recipes/zsh-autosuggestions.yml"
+    origin: repo
+    sha256: "f7380a214481ed1e417a9e32ff797682441ccab7c849b423ee13ccd78b465e4e"
+  - path: "recipes/zsh.yml"
+    origin: repo
+    sha256: "42147a055da4a815de0cd1a49a906216a2ff7504c99f0a5068d150ed561af2c0"

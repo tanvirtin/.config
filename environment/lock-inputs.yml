@@ -1,0 +1,10 @@
+files:
+  - bin/check-mason.mjs
+  - bin/llama-local
+  - config/.zshrc
+  - config/nvim/lazy-lock.json
+  - config/nvim/lua/config/init.lua
+  - config/nvim/lua/config/lazy.lua
+  - config/nvim/lua/plugins/git.lua
+  - config/nvim/lua/plugins/lsp/mason.lua
+  - config/nvim/lua/plugins/treesitter.lua

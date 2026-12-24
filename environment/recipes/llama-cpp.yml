@@ -9,15 +9,20 @@ steps:
   - name: Link llama-local onto PATH
     run: |
       set -e
-      SRC="$HOME/.tin/environment/bin/llama-local"
+      SRC="${TIN_DIR:-$HOME/.tin}/environment/bin/llama-local"
       if [ ! -f "$SRC" ]; then
         echo "  llama-local script not found at $SRC" >&2
         exit 1
       fi
       chmod +x "$SRC"
       mkdir -p "$HOME/.local/bin"
-      ln -sf "$SRC" "$HOME/.local/bin/llama-local"
-      echo "  linked $HOME/.local/bin/llama-local -> $SRC"
+      LINK="$HOME/.local/bin/llama-local"
+      if [ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$SRC" ]; then
+        echo "  llama-local already linked to $SRC"
+        exit 0
+      fi
+      ln -sf "$SRC" "$LINK"
+      echo "  linked $LINK -> $SRC"
 
   - name: Verify llama-server
     run: |
@@ -27,4 +32,4 @@ steps:
         exit 1
       }
       llama-server --version
-      echo "Start Qwen 4 locally: llama-local <repo:quant>"
+      echo "Start Qwen 4 locally: llama-local <verified-local-name>"

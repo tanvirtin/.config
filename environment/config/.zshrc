@@ -9,12 +9,19 @@ export NVIM_LOG_FILE=/dev/null
 export PATH="$HOME/.tin/bin:$PATH"
 
 function configure_starship {
-  eval "$(starship init zsh)"
+  local binary
+  for binary in /opt/homebrew/bin/starship /usr/local/bin/starship; do
+    if [[ -x "$binary" ]]; then
+      eval "$("$binary" init zsh)"
+      return
+    fi
+  done
 }
 
 function configure_zsh_autosuggestions {
-  if [[ -e "$HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh" ]]; then
-    source "$HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
+  local plugin="$HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
+  if [[ -f "$plugin" && "$(/usr/bin/git hash-object --no-filters -- "$plugin")" == b19cac73a554880196e17249b3dcc8dc07eee7dd ]]; then
+    source "$plugin"
   fi
 }
 

@@ -10,9 +10,13 @@ steps:
         brew list --versions "$pkg" >/dev/null || brew install "$pkg"
       done
 
-  - name: Install build dependencies (Linux)
+  - name: Check build dependencies (Linux)
     if: os == 'linux'
-    run: apt-get install -y build-essential git cmake pkg-config libssh2-1-dev libssl-dev libkrb5-dev zlib1g-dev
+    run: |
+      set -e
+      for pkg in build-essential git cmake pkg-config libssh2-1-dev libssl-dev libkrb5-dev zlib1g-dev; do
+        dpkg-query -W -f='${Status}' "$pkg" | grep -q 'ok installed' || { echo "Provision $pkg before bootstrap" >&2; exit 1; }
+      done
 
   - name: Build the pinned shared library
     run: |

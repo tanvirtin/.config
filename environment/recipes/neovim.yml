@@ -2,41 +2,37 @@ name: neovim
 description: Build Neovim from source (nightly; required for vim.async)
 
 steps:
-  - name: Build or update neovim (macOS)
+  - name: Install build dependencies (macOS)
+    if: os == 'darwin'
     run: |
       set -e
-      if brew list --versions neovim 2>/dev/null | grep -q HEAD; then
-        brew upgrade --fetch-HEAD neovim
-      else
-        brew install --HEAD neovim
-      fi
-    if: os == 'darwin'
+      for pkg in cmake ninja gettext; do
+        brew list --versions "$pkg" >/dev/null || brew install "$pkg"
+      done
 
-  - name: Build or update neovim (Linux)
+  - name: Build the pinned Neovim revision
     run: |
       set -e
       DEST="$HOME/.local/nvim-nightly"
-      SRC="$HOME/.local/nvim-nightly-src"
-      if [ -d "$SRC/.git" ]; then
-        git -C "$SRC" pull --ff-only
-      else
-        apt-get install -y build-essential cmake ninja-build gettext curl pkg-config unzip
-        git clone --depth 1 https://github.com/neovim/neovim "$SRC"
+      SRC="$(mktemp -d)"
+      trap 'rm -rf "$SRC"' EXIT
+      REV=aa7da04a05ebf1b5d7bcb29091372730979b49c5
+      if [ "$(uname -s)" = Darwin ]; then
+        export PATH="$(brew --prefix gettext)/bin:$PATH"
       fi
+      git init -q "$SRC"
+      git -C "$SRC" fetch --depth 1 https://github.com/neovim/neovim "$REV"
+      git -C "$SRC" checkout --detach "$REV"
+      test "$(git -C "$SRC" rev-parse HEAD)" = "$REV"
       make -C "$SRC" CMAKE_BUILD_TYPE=RelWithDebInfo CMAKE_INSTALL_PREFIX="$DEST"
       make -C "$SRC" install
-    if: os == 'linux'
 
   - recipe: libgit2
 
   - name: Link nightly nvim onto PATH
     run: |
       set -e
-      if [ "$(uname -s)" = "Darwin" ]; then
-        BIN="$(brew --prefix)/bin/nvim"
-      else
-        BIN="$HOME/.local/nvim-nightly/bin/nvim"
-      fi
+      BIN="$HOME/.local/nvim-nightly/bin/nvim"
       if [ ! -x "$BIN" ]; then
         echo "  neovim binary not found at $BIN"
         exit 1

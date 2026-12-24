@@ -2,11 +2,11 @@ name: antigravity-cli
 description: Install the Antigravity CLI (agy) for Google AI Pro ACP sessions
 
 steps:
-  - name: Install Antigravity CLI
+  - name: Verify the provisioned Antigravity CLI
     run: |
-      set -e
-      mkdir -p "$HOME/.local/bin"
-      if [ ! -x "$HOME/.local/bin/agy" ]; then
-        curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir "$HOME/.local/bin"
-      fi
-      "$HOME/.local/bin/agy" --version
+      set -eu
+      BIN="$HOME/.local/bin/agy"
+      test -x "$BIN" || { echo "Provision a verified agy at $BIN first" >&2; exit 1; }
+      : "${TIN_AGY_SHA256:?Set TIN_AGY_SHA256 from an independently verified agy release}"
+      test "$(shasum -a 256 "$BIN" | awk '{print $1}')" = "$TIN_AGY_SHA256"
+      "$BIN" --version
