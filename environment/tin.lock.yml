@@ -54,6 +54,9 @@ inputs:
   - path: "recipes/macos-input.yml"
     origin: repo
     sha256: "22d4f2422e2986f161530ac5ea36401edb3a65074e1203a9d007404133420d1b"
+  - path: "recipes/macos-mouse.yml"
+    origin: repo
+    sha256: "24ee2e1867dad45ac245bceb7fca78d4c1ff4c51509946af9358ee4423f04ed7"
   - path: "recipes/neovim.yml"
     origin: repo
     sha256: "661ae1d948a8a9feeec63afce3a0838728012a19ec0e89154044528895375168"
@@ -66,6 +69,9 @@ inputs:
   - path: "recipes/starship.yml"
     origin: repo
     sha256: "f367ada5e3d7331d97b97c116afff535346206b76efddaf87803992205bba782"
+  - path: "recipes/vusted.yml"
+    origin: repo
+    sha256: "07972992e09840a389267ac92e6744273d3332ab63afabf583f24a1735dc8d1a"
   - path: "recipes/zsh-autosuggestions.yml"
     origin: repo
     sha256: "f7380a214481ed1e417a9e32ff797682441ccab7c849b423ee13ccd78b465e4e"

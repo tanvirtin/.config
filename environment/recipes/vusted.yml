@@ -1,0 +1,49 @@
+name: vusted
+description: Install pinned Lua 5.1 test and lint tools (vusted, luacheck, luacov)
+
+steps:
+  - name: Install LuaJIT (macOS)
+    install: luajit
+    if: os == 'darwin'
+
+  - name: Install LuaRocks (macOS)
+    install: luarocks
+    if: os == 'darwin'
+
+  - name: Install pinned LuaRocks test and lint tools
+    run: |
+      set -eu
+      VUSTED_VERSION="2.5.3-1"
+      LUACHECK_VERSION="1.2.0-1"
+      LUACOV_VERSION="0.16.0-1"
+      TREE="$HOME/.luarocks"
+      BIN_DIR="$HOME/.local/bin"
+
+      command -v luarocks >/dev/null 2>&1 || {
+        echo "luarocks not found on PATH; install luarocks and Lua 5.1/LuaJIT first" >&2
+        exit 1
+      }
+
+      LUA_ARGS="--lua-version=5.1"
+      if [ "$(uname -s)" = "Darwin" ] && command -v brew >/dev/null 2>&1; then
+        LUA_DIR="$(brew --prefix luajit)"
+        LUA_ARGS="$LUA_ARGS --lua-dir=$LUA_DIR"
+      fi
+
+      mkdir -p "$TREE" "$BIN_DIR"
+
+      install_rock() {
+        rock="$1"
+        version="$2"
+        # shellcheck disable=SC2086
+        if ! luarocks $LUA_ARGS --tree="$TREE" show "$rock" "$version" >/dev/null 2>&1; then
+          # shellcheck disable=SC2086
+          luarocks $LUA_ARGS --tree="$TREE" install "$rock" "$version"
+        fi
+        ln -sf "$TREE/bin/$rock" "$BIN_DIR/$rock"
+        echo "  $rock $version -> $BIN_DIR/$rock"
+      }
+
+      install_rock vusted "$VUSTED_VERSION"
+      install_rock luacheck "$LUACHECK_VERSION"
+      install_rock luacov "$LUACOV_VERSION"

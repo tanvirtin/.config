@@ -49,7 +49,7 @@ ensure_zig() {
   if command -v zig >/dev/null 2>&1; then return 0; fi
   if command -v brew >/dev/null 2>&1; then
     info "Installing Zig via Homebrew..."
-    brew install zig
+    NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 brew install zig
   else
     die "zig is required to build tin from source; install Zig 0.17+ and re-run"
   fi
@@ -72,11 +72,36 @@ install_tin_binary() {
   fi
 }
 
+emit_yaml_list() {
+  for item in $1; do
+    printf '    - %s\n' "$item"
+  done
+}
+
 seed_tinrc() {
   cfg_dir="$HOME/.config/tin"
   cfg="$cfg_dir/tinrc.yml"
+  shell_recipes="zsh starship zsh-autosuggestions"
+  editor_recipes="neovim libghostty-vt"
+  dev_recipes="git gh ripgrep vusted"
+  agent_recipes="antigravity-cli"
+  macos_recipes=""
+  if [ "$(uname -s)" = "Darwin" ]; then
+    macos_recipes="macos-input macos-mouse"
+  fi
+
   if [ -f "$cfg" ]; then
     info "Keeping existing $cfg"
+    missing=""
+    for recipe in $shell_recipes $editor_recipes $dev_recipes $agent_recipes $macos_recipes; do
+      if ! grep -Eq "^[[:space:]]*-[[:space:]]+${recipe}([[:space:]]|$)" "$cfg"; then
+        missing="${missing:+$missing, }$recipe"
+      fi
+    done
+    if [ -n "$missing" ]; then
+      info "NOTE: $cfg does not list default recipe(s): $missing"
+      info "      Add them under recipes: or run: tin recipe <name> --locked"
+    fi
     return 0
   fi
 
@@ -88,6 +113,12 @@ seed_tinrc() {
   esac
   name="$(printf '%s' "$name" | sed "s/'/''/g")"
   email="$(printf '%s' "$email" | sed "s/'/''/g")"
+  macos_recipe_block=""
+  macos_install_entry=""
+  if [ -n "$macos_recipes" ]; then
+    macos_recipe_block="$(printf '\n\n  macos:\n%s' "$(emit_yaml_list "$macos_recipes")")"
+    macos_install_entry="$(printf '\n  - recipes: macos')"
+  fi
   mkdir -p "$cfg_dir"
   cat >"$cfg" <<EOF
 identity:
@@ -125,21 +156,16 @@ exports:
 
 recipes:
   shell:
-    - zsh
-    - starship
-    - zsh-autosuggestions
+$(emit_yaml_list "$shell_recipes")
 
   editor:
-    - neovim
-    - libghostty-vt
+$(emit_yaml_list "$editor_recipes")
 
   dev:
-    - git
-    - gh
-    - ripgrep
+$(emit_yaml_list "$dev_recipes")
 
   agents:
-    - antigravity-cli
+$(emit_yaml_list "$agent_recipes")$macos_recipe_block
 
 install:
   - link
@@ -147,7 +173,7 @@ install:
   - recipes: shell
   - recipes: editor
   - recipes: dev
-  - recipes: agents
+  - recipes: agents$macos_install_entry
 EOF
   info "Created $cfg"
 }
@@ -361,11 +387,13 @@ main() {
   done
 
   [ "$(id -u)" != 0 ] || die "Run as the target user, never as root"
+  export NONINTERACTIVE=1
+  export HOMEBREW_NO_AUTO_UPDATE=1
   ensure_homebrew
   ensure_zig
   install_tin_binary
 
-  export PATH="$PATH:$TIN_DIR/bin:$HOME/.local/bin"
+  export PATH="$HOME/.local/bin:$TIN_DIR/bin:$PATH"
   seed_tinrc
   seed_skills
 
@@ -377,6 +405,18 @@ main() {
 
   mkdir -p "${LLAMA_MODELS_DIR:-$HOME/models}"
   setup_native_agent "$with_native"
+
+  info "Running post-bootstrap verification..."
+  "$TIN_DIR/bin/tin" lock --check
+  if command -v nvim >/dev/null 2>&1; then
+    nvim --headless -u NONE -c 'quit'
+    info "nvim: $(nvim --version | head -n 1)"
+  fi
+  for tool in vusted luacheck stylua; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      info "$tool: $(command -v "$tool")"
+    fi
+  done
 
   cat <<'EOF'
 

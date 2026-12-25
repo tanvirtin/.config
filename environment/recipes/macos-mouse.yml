@@ -1,0 +1,14 @@
+name: macos-mouse
+description: Tune macOS mouse tracking and click response for fast, 1:1 linear feel
+
+steps:
+  - name: Set fast linear mouse tracking, scroll, and click timing
+    run: |
+      set -e
+      defaults write NSGlobalDomain com.apple.mouse.scaling -float 3
+      defaults write NSGlobalDomain com.apple.mouse.linear -bool true
+      defaults write NSGlobalDomain com.apple.scrollwheel.scaling -float 1.0
+      defaults write NSGlobalDomain com.apple.mouse.doubleClickThreshold -float 0.25
+      defaults write NSGlobalDomain com.apple.springing.delay -float 0.1
+      killall cfprefsd 2>/dev/null || true
+    if: os == 'darwin'
