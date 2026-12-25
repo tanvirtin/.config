@@ -11,19 +11,21 @@ Usage:
   llama-local import </path/to/model.gguf> [local-name.gguf]
   llama-local list
   llama-local verify [name | /path/to/model.gguf]
+  llama-local seal [name | /path/to/model.gguf]
 
 Raw-file-first, loopback-only local launcher for Qwen 4 and llama-server on
 Apple Silicon. Models live as standalone, cloud-copyable raw .gguf files
 (+ .sha256 sidecars) in LLAMA_MODELS_DIR (default: ~/models) and run 100%
 offline with --offline.
 
-If invoked with no model argument, llama-local uses LLAMA_LOCAL_MODEL or
-auto-selects the model when ~/models contains exactly one model (single file
-or sharded set).
+If invoked with no model argument, llama-local uses LLAMA_LOCAL_MODEL,
+auto-selects a single model in ~/models, or launches llama-server in offline
+router mode (--models-preset) exposing every model in ~/models on demand.
 
 Environment overrides:
   LLAMA_MODELS_DIR    Portable raw .gguf directory (default: ~/models)
   LLAMA_LOCAL_MODEL   Default local model name or raw .gguf path
+  LLAMA_MODELS_MAX    Max simultaneously loaded models in router mode (default: 1)
   LLAMA_SHA256        Required 64-hex SHA-256 for fetch (optional check for import)
   LLAMA_HOST          Loopback bind address: 127.0.0.1, localhost, or ::1 (default: 127.0.0.1)
   LLAMA_PORT          Listen port (default: 8080)
@@ -90,7 +92,7 @@ validate_extra_args() {
     --host=*)
       validate_loopback_host "${arg#--host=}"
       ;;
-    -m | --model | --model=* | -mu | --model-url | --model-url=* | --no-offline | --models-dir | --models-dir=*)
+    -m | --model | --model=* | -mu | --model-url | --model-url=* | --no-offline | --models-dir | --models-dir=* | --models-preset | --models-preset=*)
       die "refusing model/offline override flag '$arg'; select a verified local model instead"
       ;;
     -hf | -hfr | -hff | -hfd | -hfrd | --hf-repo | --hf-repo=* | --hf-file | --hf-file=* | --spec-draft-hf | --hf-repo-draft | --hf-repo-draft=*)
@@ -488,6 +490,141 @@ cmd_verify() {
   [ "$failed" -eq 0 ]
 }
 
+verify_existing_sidecar() {
+  target="$1"
+  sidecar="${target}.sha256"
+  refuse_symlink "$target"
+  refuse_symlink "$sidecar"
+  [ -f "$target" ] || die "missing model file: $target"
+  if [ -f "$sidecar" ]; then
+    verify_one "$target" >/dev/null || die "checksum verification failed for $target"
+  else
+    printf 'llama-local: warning: %s has no .sha256 sidecar (run: llama-local seal %s)\n' \
+      "$(basename "$target")" "$(basename "$target")" >&2
+  fi
+}
+
+verify_router_model() {
+  target="$1"
+  check_shards_present "$target"
+  parts="$(shard_parts "$target" || true)"
+  if [ -z "$parts" ]; then
+    verify_existing_sidecar "$target"
+    return 0
+  fi
+  dir="$(printf '%s' "$parts" | cut -f1)"
+  stem="$(printf '%s' "$parts" | cut -f2)"
+  total_str="$(printf '%s' "$parts" | cut -f3)"
+  total="$(expr "$total_str" + 0)"
+  i=1
+  while [ "$i" -le "$total" ]; do
+    idx="$(printf '%05d' "$i")"
+    verify_existing_sidecar "$dir/${stem}-${idx}-of-${total_str}.gguf"
+    i=$((i + 1))
+  done
+}
+
+seal_shard_set() {
+  target="$1"
+  check_shards_present "$target"
+  parts="$(shard_parts "$target" || true)"
+  if [ -z "$parts" ]; then
+    refuse_symlink "$target"
+    write_checksum "$target"
+    return 0
+  fi
+  dir="$(printf '%s' "$parts" | cut -f1)"
+  stem="$(printf '%s' "$parts" | cut -f2)"
+  total_str="$(printf '%s' "$parts" | cut -f3)"
+  total="$(expr "$total_str" + 0)"
+  i=1
+  while [ "$i" -le "$total" ]; do
+    idx="$(printf '%05d' "$i")"
+    shard="$dir/${stem}-${idx}-of-${total_str}.gguf"
+    refuse_symlink "$shard"
+    write_checksum "$shard"
+    i=$((i + 1))
+  done
+}
+
+cmd_seal() {
+  if [ $# -ge 1 ]; then
+    target="$(resolve_local_file "$1")" || die "model not found: $1"
+    seal_shard_set "$target"
+    return 0
+  fi
+
+  [ -d "$MODELS_DIR" ] || die "models directory not found: $MODELS_DIR"
+  sealed=0
+  for file in "$MODELS_DIR"/*.gguf; do
+    [ -e "$file" ] || continue
+    case "$(basename "$file")" in
+    *-00001-of-*.gguf)
+      seal_shard_set "$file"
+      sealed=1
+      ;;
+    *-[0-9][0-9][0-9][0-9][0-9]-of-[0-9][0-9][0-9][0-9][0-9].gguf)
+      ;;
+    *)
+      if [ ! -f "${file}.sha256" ]; then
+        refuse_symlink "$file"
+        write_checksum "$file"
+        sealed=1
+      fi
+      ;;
+    esac
+  done
+  if [ "$sealed" -eq 0 ]; then
+    printf 'all models in %s already have .sha256 sidecars\n' "$MODELS_DIR"
+  fi
+}
+
+list_primary_models() {
+  [ -d "$MODELS_DIR" ] || return 1
+  count=0
+  for file in "$MODELS_DIR"/*.gguf; do
+    [ -e "$file" ] || continue
+    case "$(basename "$file")" in
+    *-00001-of-*.gguf) ;;
+    *-[0-9][0-9][0-9][0-9][0-9]-of-[0-9][0-9][0-9][0-9][0-9].gguf) continue ;;
+    esac
+    printf '%s\n' "$file"
+    count=$((count + 1))
+  done
+  [ "$count" -gt 0 ]
+}
+
+build_router_preset() {
+  preset_dir="${XDG_CACHE_HOME:-$HOME/.cache}/tin/llama-local"
+  mkdir -p "$preset_dir"
+  preset_file="$preset_dir/models.ini"
+  tmp_file="${preset_file}.tmp.$$"
+  refuse_symlink "$preset_file"
+  refuse_symlink "$tmp_file"
+  : >"$tmp_file"
+
+  count=0
+  for file in "$MODELS_DIR"/*.gguf; do
+    [ -e "$file" ] || continue
+    case "$(basename "$file")" in
+    *-00001-of-*.gguf) ;;
+    *-[0-9][0-9][0-9][0-9][0-9]-of-[0-9][0-9][0-9][0-9][0-9].gguf) continue ;;
+    esac
+    verify_router_model "$file"
+    alias_name="$(basename "$file" .gguf | sed 's/-[0-9]\{5\}-of-[0-9]\{5\}$//')"
+    printf '[%s]\nmodel = %s\n\n' "$alias_name" "$file" >>"$tmp_file"
+    count=$((count + 1))
+  done
+
+  if [ "$count" -eq 0 ]; then
+    rm -f "$tmp_file"
+    return 1
+  fi
+
+  mv -f "$tmp_file" "$preset_file"
+  printf '%s\n' "$preset_file"
+}
+
 find_single_local_model() {
   [ -d "$MODELS_DIR" ] || return 1
   count=0
@@ -533,8 +670,15 @@ verify)
   cmd_verify "$@"
   exit $?
   ;;
+seal)
+  shift
+  cmd_seal "$@"
+  exit $?
+  ;;
 esac
 
+ROUTER_MODE=0
+MODEL=""
 if [ $# -ge 1 ] && [ "${1#-}" = "$1" ]; then
   MODEL="$1"
   shift
@@ -542,10 +686,13 @@ else
   MODEL="${LLAMA_LOCAL_MODEL:-}"
   if [ -z "$MODEL" ]; then
     MODEL="$(find_single_local_model || true)"
+    if [ -z "$MODEL" ] && list_primary_models >/dev/null 2>&1; then
+      ROUTER_MODE=1
+    fi
   fi
 fi
 
-if [ -z "$MODEL" ]; then
+if [ -z "$MODEL" ] && [ "$ROUTER_MODE" -eq 0 ]; then
   cmd_list >&2
   printf '\n' >&2
   usage >&2
@@ -569,14 +716,20 @@ TOP_P="${LLAMA_TOP_P:-0.95}"
 TOP_K="${LLAMA_TOP_K:-20}"
 MIN_P="${LLAMA_MIN_P:-0.0}"
 
-LOCAL_PATH="$(resolve_local_file "$MODEL")" || {
-  cmd_list >&2
-  die "local model not found: $MODEL (fetch with LLAMA_SHA256=<sha256> llama-local fetch ... or place raw .gguf files in $MODELS_DIR)"
-}
-check_shards_present "$LOCAL_PATH"
-verify_shard_set "$LOCAL_PATH" >/dev/null || die "checksum verification failed for $LOCAL_PATH"
-ALIAS="$(basename "$LOCAL_PATH" .gguf | sed 's/-[0-9]\{5\}-of-[0-9]\{5\}$//')"
-set -- -m "$LOCAL_PATH" --alias "$ALIAS" --offline "$@"
+if [ "$ROUTER_MODE" -eq 1 ]; then
+  MODELS_MAX="${LLAMA_MODELS_MAX:-1}"
+  PRESET_PATH="$(build_router_preset)" || die "no valid models found in $MODELS_DIR"
+  set -- --models-preset "$PRESET_PATH" --models-max "$MODELS_MAX" --models-autoload --offline "$@"
+else
+  LOCAL_PATH="$(resolve_local_file "$MODEL")" || {
+    cmd_list >&2
+    die "local model not found: $MODEL (fetch with LLAMA_SHA256=<sha256> llama-local fetch ... or place raw .gguf files in $MODELS_DIR)"
+  }
+  check_shards_present "$LOCAL_PATH"
+  verify_shard_set "$LOCAL_PATH" >/dev/null || die "checksum verification failed for $LOCAL_PATH"
+  ALIAS="$(basename "$LOCAL_PATH" .gguf | sed 's/-[0-9]\{5\}-of-[0-9]\{5\}$//')"
+  set -- -m "$LOCAL_PATH" --alias "$ALIAS" --offline "$@"
+fi
 
 exec "$LLAMA_SERVER" \
   --host "$HOST" \

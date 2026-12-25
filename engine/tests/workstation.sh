@@ -74,6 +74,25 @@ test -f "$LLAMA_MODELS_DIR/resumed.gguf"
 test "$(cat "$LLAMA_MODELS_DIR/curl-attempts")" = "2"
 "$launcher" verify resumed
 
+printf 'extra model' >"$LLAMA_MODELS_DIR/extra.gguf"
+"$launcher" seal extra
+"$launcher" verify extra
+"$launcher" import "$work/fixture" "$last"
+XDG_CACHE_HOME="$work/cache" "$launcher"
+grep -qx -- --models-preset "$LLAMA_MODELS_DIR/launched"
+grep -qx -- --models-autoload "$LLAMA_MODELS_DIR/launched"
+grep -qx -- --offline "$LLAMA_MODELS_DIR/launched"
+grep -Fq '[demo]' "$work/cache/tin/llama-local/models.ini"
+grep -Fq '[extra]' "$work/cache/tin/llama-local/models.ini"
+grep -Fq '[resumed]' "$work/cache/tin/llama-local/models.ini"
+if grep -Fq '00002-of-00002' "$work/cache/tin/llama-local/models.ini"; then
+  echo "Unexpected secondary shard in router preset" >&2
+  exit 1
+fi
+rm "$LLAMA_MODELS_DIR/launched"
+printf 'tampered' >"$LLAMA_MODELS_DIR/extra.gguf"
+reject env XDG_CACHE_HOME="$work/cache" "$launcher"
+
 "$root/bootstrap.sh" --help | grep -Fq -- --with-native
 reject "$root/bootstrap.sh" --unknown-flag
 
