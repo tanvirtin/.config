@@ -44,6 +44,15 @@ reject "$launcher" demo --no-offline
 test ! -e "$LLAMA_MODELS_DIR/launched"
 "$launcher" demo
 grep -qx -- --offline "$LLAMA_MODELS_DIR/launched"
+grep -qx -- --presence-penalty "$LLAMA_MODELS_DIR/launched"
+grep -qx -- --reasoning-budget "$LLAMA_MODELS_DIR/launched"
+grep -qx -- 8192 "$LLAMA_MODELS_DIR/launched"
+rm "$LLAMA_MODELS_DIR/launched"
+LLAMA_REASONING_BUDGET=-1 LLAMA_PRESENCE_PENALTY=0 "$launcher" demo
+if grep -qx -- --reasoning-budget "$LLAMA_MODELS_DIR/launched"; then
+  echo "Unexpected --reasoning-budget when disabled" >&2
+  exit 1
+fi
 rm "$LLAMA_MODELS_DIR/launched"
 printf 'changed' >"$LLAMA_MODELS_DIR/$last"
 reject "$launcher" demo

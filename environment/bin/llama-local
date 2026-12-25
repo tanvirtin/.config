@@ -37,6 +37,8 @@ Environment overrides:
   LLAMA_TOP_P         Nucleus sampling top-p (default: 0.95)
   LLAMA_TOP_K         Top-k sampling (default: 20)
   LLAMA_MIN_P         Min-p sampling (default: 0.0)
+  LLAMA_PRESENCE_PENALTY  Presence penalty to curb repetition loops (default: 1.0; 0 disables)
+  LLAMA_REASONING_BUDGET  Max thinking tokens per turn (default: 8192; -1 unrestricted)
   LLAMA_SPEC_TYPE     Speculative decoding type (default: none; use draft-mtp
                       for Qwen4 MTP models whose GGUF carries an MTP head)
   LLAMA_SPEC_DRAFT_N_MAX  Max drafted tokens per step (default: 3)
@@ -720,13 +722,20 @@ TEMP="${LLAMA_TEMP:-0.6}"
 TOP_P="${LLAMA_TOP_P:-0.95}"
 TOP_K="${LLAMA_TOP_K:-20}"
 MIN_P="${LLAMA_MIN_P:-0.0}"
+PRESENCE_PENALTY="${LLAMA_PRESENCE_PENALTY:-1.0}"
+REASONING_BUDGET="${LLAMA_REASONING_BUDGET:-8192}"
 SPEC_TYPE="${LLAMA_SPEC_TYPE:-none}"
 SPEC_DRAFT_N_MAX="${LLAMA_SPEC_DRAFT_N_MAX:-3}"
 SLEEP_IDLE="${LLAMA_SLEEP_IDLE:-600}"
 
-SPEC_ARGS=()
+REASONING_ARGS=""
+if [ "$REASONING_BUDGET" != "-1" ]; then
+  REASONING_ARGS=1
+fi
+
+SPEC_ARGS=""
 if [ "$SPEC_TYPE" != "none" ]; then
-  SPEC_ARGS=(--spec-type "$SPEC_TYPE" --spec-draft-n-max "$SPEC_DRAFT_N_MAX")
+  SPEC_ARGS=1
 fi
 
 if [ "$ROUTER_MODE" -eq 1 ]; then
@@ -744,6 +753,13 @@ else
   set -- -m "$LOCAL_PATH" --alias "$ALIAS" --offline "$@"
 fi
 
+if [ -n "$SPEC_ARGS" ]; then
+  set -- --spec-type "$SPEC_TYPE" --spec-draft-n-max "$SPEC_DRAFT_N_MAX" "$@"
+fi
+if [ -n "$REASONING_ARGS" ]; then
+  set -- --reasoning-budget "$REASONING_BUDGET" --reasoning-budget-message "Enough reasoning; emit the tool call or final answer now." "$@"
+fi
+
 exec "$LLAMA_SERVER" \
   --host "$HOST" \
   --port "$PORT" \
@@ -759,6 +775,6 @@ exec "$LLAMA_SERVER" \
   --top-p "$TOP_P" \
   --top-k "$TOP_K" \
   --min-p "$MIN_P" \
+  --presence-penalty "$PRESENCE_PENALTY" \
   --sleep-idle-seconds "$SLEEP_IDLE" \
-  "${SPEC_ARGS[@]+${SPEC_ARGS[@]}}" \
   "$@"
