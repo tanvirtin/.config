@@ -3,86 +3,114 @@ local lazy = require('core.lazy')
 local Object = lazy('core.Object')
 local async = lazy('agent_ui.async')
 local events = lazy('agent_ui.types.events')
+local AskGate = require('agent_ui.session.gates.AskGate')
 local elicitation = require('agent_ui.types.elicitation')
 
 local ElicitationGate = Object:extend()
 
+function ElicitationGate:_deliver_immediate(entry, value, opts)
+  if entry.answer.done then return end
+
+  local session = self.session
+  local result = elicitation.answer_of(value)
+
+  if entry.request.id and result.action == elicitation.ACTION.accept and not (opts and opts.completed) then
+    self.accepted[entry.request.id] = entry.request
+  end
+
+  if entry.notified then session:notify({ kind = events.NOTICE.waiting }) end
+  session:emit(events.elicitation(entry.request, result, opts))
+  entry.answer:set_result(result)
+end
+
+function ElicitationGate:_deliver(entry)
+  self:_deliver_immediate(entry, entry.decision, entry.decision_opts)
+end
+
 function ElicitationGate:constructor(session)
-  return { session = session, pending = {}, accepted = {} }
+  local gate
+
+  local queue = AskGate(session, {
+    deliver = function(entry)
+      ElicitationGate._deliver(gate, entry)
+    end,
+    cancel = function(entry, opts)
+      ElicitationGate._deliver_immediate(
+        gate,
+        entry,
+        opts and opts.answer or elicitation.cancel(),
+        opts and opts.event_opts
+      )
+    end,
+  })
+
+  gate = {
+    session = session,
+    queue = queue,
+    pending = queue.pending,
+    accepted = {},
+  }
+
+  return gate
+end
+
+function ElicitationGate:has_pending()
+  return self.queue:has_pending()
+end
+
+function ElicitationGate:resume()
+  self.queue:resume()
+end
+
+function ElicitationGate:_build_cancel(entry)
+  return function()
+    self.queue:cancel(entry, { answer = elicitation.cancel() })
+    async.drain()
+  end
 end
 
 function ElicitationGate:request(request)
   local session = self.session
   local answer = async.Future.new()
-  local pending = { request = request, answer = answer }
+  local entry = { request = request, answer = answer }
 
-  function pending.settle(value, opts)
-    if answer.done then return end
-
-    self.pending[pending] = nil
-
-    local result = elicitation.answer_of(value)
-
-    if request.id and result.action == elicitation.ACTION.accept and not (opts and opts.completed) then
-      self.accepted[request.id] = request
-    end
-
-    if pending.notified then session:notify({ kind = events.NOTICE.waiting }) end
-    session:emit(events.elicitation(request, result, opts))
-    answer:set_result(result)
-  end
-
-  function answer.cancel()
-    self:_close(pending, elicitation.cancel())
-    async.drain()
-  end
-
-  self.pending[pending] = true
+  self.queue:enqueue(entry)
+  answer.cancel = self:_build_cancel(entry)
 
   if not session.elicit then
-    pending.settle(elicitation.decline())
+    self.queue:resolve(entry, elicitation.decline())
     return answer
   end
 
   local ok, value = pcall(session.elicit, { request = request, session = session })
 
   if not ok then
-    pending.settle(elicitation.decline())
+    self.queue:resolve(entry, elicitation.decline())
   elseif async.is_awaitable(value) and not value.done then
-    pending.notified = true
-    pending.dismiss = value.dismiss
+    entry.notified = true
+    entry.dismiss = value.dismiss
     session:notify({ kind = events.NOTICE.waiting })
     async.detach(function()
       local result, err = async.await(value)
-      pending.settle(not err and result or elicitation.decline())
+      self.queue:resolve(entry, not err and result or elicitation.decline())
     end)
   elseif async.is_awaitable(value) then
-    pending.settle(value.err == nil and value.result or elicitation.decline())
+    self.queue:resolve(entry, value.err == nil and value.result or elicitation.decline())
   else
-    pending.settle(value)
+    self.queue:resolve(entry, value)
   end
 
   return answer
 end
 
-function ElicitationGate:_close(pending, answer, opts)
-  if not self.pending[pending] then return end
-
-  local dismiss = pending.dismiss
-
-  pending.dismiss = nil
-  pending.settle(answer, opts)
-
-  if dismiss then pcall(dismiss) end
-end
-
 function ElicitationGate:complete(id)
-  for pending in pairs(self.pending) do
-    if pending.request.id == id then return self:_close(pending, elicitation.accept(), { completed = true }) end
+  for _, entry in ipairs(self.queue:get_entries()) do
+    if entry.request.id == id then
+      return self.queue:cancel(entry, { answer = elicitation.accept(), event_opts = { completed = true } })
+    end
   end
 
   local request = self.accepted[id]
-
   if not request then return end
 
   self.accepted[id] = nil
@@ -92,19 +120,17 @@ end
 function ElicitationGate:waiting()
   local out = {}
 
-  for pending in pairs(self.pending) do
-    out[#out + 1] = { kind = events.ASK.elicitation, id = pending.request.tool, title = pending.request.message }
+  for _, entry in ipairs(self.queue:get_entries()) do
+    if not entry.decided then
+      out[#out + 1] = { kind = events.ASK.elicitation, id = entry.request.tool, title = entry.request.message }
+    end
   end
 
   return out
 end
 
 function ElicitationGate:cancel_all()
-  for pending in pairs(self.pending) do
-    self:_close(pending, elicitation.cancel())
-  end
-
-  async.drain()
+  self.queue:cancel_all({ answer = elicitation.cancel() })
 end
 
 return ElicitationGate

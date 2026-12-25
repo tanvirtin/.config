@@ -56,8 +56,6 @@ return {
   ['lua/agent_ui/servers/native.lua:transport:send'] = 1,
   ['lua/agent_ui/session/gates/Admission.lua:later'] = 1,
   ['lua/agent_ui/session/gates/Admission.lua:self._dispose'] = 1,
-  ['lua/agent_ui/session/gates/ElicitationGate.lua:answer.cancel'] = 1,
-  ['lua/agent_ui/session/gates/ElicitationGate.lua:pending.settle'] = 1,
   ['lua/agent_ui/session/gates/PermissionGate.lua:decide'] = 1,
   ['lua/agent_ui/session/SessionHub.lua:instance._admit'] = 1,
   ['lua/agent_ui/session/SessionHub.lua:notify_parent'] = 1,

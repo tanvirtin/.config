@@ -201,7 +201,7 @@ function Summary.build(data)
   return clip_bytes(table.concat(lines, '\n'), Summary.LIMIT)
 end
 
-function Summary.of(session, member)
+function Summary.of(session, member, fleet_children)
   local files = diff.files(session.history, session.edits, session.dir)
   local changed_files = {}
 
@@ -213,6 +213,14 @@ function Summary.of(session, member)
       added = stat.added or 0,
       removed = stat.removed or 0,
     }
+  end
+
+  local children = session.children
+  if type(fleet_children) == 'table' and #fleet_children > 0 then
+    children = {}
+    for _, child in ipairs(fleet_children) do
+      children[#children + 1] = type(child) == 'table' and child.key or child
+    end
   end
 
   return Summary.build({
@@ -227,7 +235,7 @@ function Summary.of(session, member)
     waiting = session:waiting(),
     queued = session.prompts and session.prompts:size() or 0,
     parent = session.parent,
-    children = session.children,
+    children = children,
     changed = changed_files,
     cost = member and member.cost,
     reply = member and member.reply,

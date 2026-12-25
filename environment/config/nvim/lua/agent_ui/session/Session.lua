@@ -6,6 +6,7 @@ local Object = require('core.Object')
 local async = require('agent_ui.async')
 local core_list = lazy('core.utils.list')
 local dataclass = require('core.dataclass')
+local Turn = require('agent_ui.session.Turn')
 local buffers = require('core.editor.buffers')
 local events = require('agent_ui.types.events')
 local EditLog = require('agent_ui.edits.EditLog')
@@ -30,13 +31,16 @@ local K = events.KIND
 
 local Session = Object:extend()
 
-Session.STATE = dataclass.enum({ 'idle', 'running', 'loading', 'reloading', 'lost', 'closed' })
+Session.STATE = dataclass.enum({ 'idle', 'running', 'cancelling', 'loading', 'reloading', 'lost', 'closed' })
 
 Session.SENT = dataclass.enum({ 'started', 'queued', 'steered' })
 
+Session.RETURNED = dataclass.enum({ 'interrupted', 'failed', 'disconnected' })
+
 Session.TRANSITIONS = {
   idle = { running = true, loading = true, reloading = true, lost = true, closed = true },
-  running = { idle = true, lost = true, closed = true },
+  running = { cancelling = true, idle = true, lost = true, closed = true },
+  cancelling = { idle = true, lost = true, closed = true },
   loading = { idle = true, lost = true, closed = true },
   reloading = { idle = true, lost = true, closed = true },
   lost = { idle = true, closed = true },
@@ -83,9 +87,10 @@ function Session:constructor(opts)
     _listeners = {},
     _tools = {},
     _turn = nil,
+    _turn_seq = 0,
+    _last_outcome = nil,
     _instructed = nil,
-    _send_next = nil,
-    _cancelling = nil,
+    _cancel_timed_out = nil,
     auto_edits = nil,
     turn_ended = nil,
     edits = EditLog(opts.file_lines or Session._build_lines_reader(opts.dir)),
@@ -156,8 +161,88 @@ function Session:emit(event)
   if self.log:append(event) then self:notify(self.log:last()) end
 end
 
+function Session:transition(state)
+  if state == self.state then return self end
+
+  if not Session.TRANSITIONS[self.state][state] then
+    error(string.format('session %s cannot go from %s to %s', tostring(self.key), self.state, state), 2)
+  end
+
+  self.state = state
+
+  return self
+end
+
 function Session:loading()
   return self.state == Session.STATE.loading or self.state == Session.STATE.reloading
+end
+
+function Session:running()
+  return self.state == Session.STATE.running
+end
+
+function Session:is_cancelling()
+  return self.state == Session.STATE.cancelling
+end
+
+function Session:idle()
+  return self.state == Session.STATE.idle
+end
+
+function Session:lost()
+  return self.state == Session.STATE.lost
+end
+
+function Session:has_pending_asks()
+  return self.permissions:has_pending() or self.elicitations:has_pending()
+end
+
+function Session:waiting()
+  return core_list.extend(self.permissions:waiting(), self.elicitations:waiting())
+end
+
+function Session:get_status()
+  local waiting = self:waiting()
+  local queued = self.prompts:size()
+  local state
+
+  if self.state == Session.STATE.closed then
+    state = 'closed'
+  elseif #waiting > 0 then
+    state = 'waiting'
+  elseif self.state == Session.STATE.running or self.state == Session.STATE.cancelling then
+    state = self.state
+  elseif self:loading() or self.state == Session.STATE.lost then
+    state = self.state
+  elseif queued > 0 then
+    state = 'queued'
+  else
+    state = Session.STATE.idle
+  end
+
+  return {
+    state = state,
+    lifecycle = self.state,
+    waiting = waiting[1],
+    queued = queued,
+    outcome = self._last_outcome,
+  }
+end
+
+function Session:can(name)
+  local connection = self.connection
+
+  return type(connection) == 'table' and connection.capabilities ~= nil and connection:capabilities()[name] == true
+end
+
+function Session:steering()
+  local current = self._steering
+
+  if current and current.connection == self.connection then return current end
+  if current then current:settle() end
+
+  self._steering = steering.create(self)
+  return self._steering
 end
 
 function Session:_on_event(event)
@@ -181,7 +266,7 @@ function Session:_on_event(event)
   end
 
   if event.kind == K.delegation then return end
-  if self._cancelling then return end
+  if self:is_cancelling() then return end
   if event.kind == K.user and event.text then event.text = editor_context.strip_echoed(event.text) end
 
   self:handle(event)
@@ -203,7 +288,7 @@ function Session:handle(event)
   elseif event.kind == K.title then
     self.title = session_types.title(event.title) or self.title
   elseif event.kind == K.message and self._turn and not event.parent then
-    self._turn.text[#self._turn.text + 1] = event.text
+    self._turn:append_text(event.text)
   end
 
   self:emit(event)
@@ -212,10 +297,8 @@ function Session:handle(event)
 end
 
 function Session:record_permission(tool, allowed)
-  if self._turn then self._turn.permissions[#self._turn.permissions + 1] = { tool = tool, allowed = allowed } end
+  if self._turn then self._turn:add_permission(tool, allowed) end
 end
-
-Session.RETURNED = dataclass.enum({ 'interrupted', 'failed', 'disconnected' })
 
 function Session:_return_queued(reason, draft)
   local returned = self.prompts:take_all()
@@ -226,121 +309,22 @@ function Session:_return_queued(reason, draft)
   return returned
 end
 
-function Session:_on_close(reason)
+function Session:suspend(reason)
+  if self.state == Session.STATE.lost or self.state == Session.STATE.closed then return self end
+
   local running = self:running()
-
-  if self.state == Session.STATE.lost or self.state == Session.STATE.closed then return end
-
   if self.log:replaying() then self.log:end_replay(false) end
 
   if running and self._turn and self._turn.draft then
     self:_return_queued(Session.RETURNED.disconnected, self._turn.draft)
   end
 
-  if self.on_lost then
-    self:transition(Session.STATE.lost)
-    self.permissions:cancel_all()
-    self.elicitations:cancel_all()
-    self.on_lost(self, reason)
-
-    return
-  end
-
-  self:transition(Session.STATE.closed)
-  self.permissions:close()
-  self.permissions:dismiss_all()
+  self:transition(Session.STATE.lost)
+  self.permissions:cancel_all()
   self.elicitations:cancel_all()
-  self.subagents:detach_all()
-  self.watch:clear()
-  if self.background then self.background:stop() end
-  if self.id and self.connection and self.connection.detach then self.connection:detach(self.id) end
+  if self.on_lost then self.on_lost(self, reason) end
 
-  if not running then self:emit(events.error(reason)) end
-end
-
-function Session:prompt(text, context, opts)
-  if self:running() then return nil, 'a turn is already running in this session' end
-  if self:loading() then return nil, 'this session is loading' end
-  if self.state == Session.STATE.lost then return nil, 'this session is restarting' end
-  if self.state == Session.STATE.closed then return nil, 'this session is closed' end
-  if self._cancelling then return nil, PromptQueue.BUSY end
-  if self.admit and not self.admit(self) then return nil, PromptQueue.BUSY end
-
-  self._cancel_timed_out = nil
-  self.watch:prompted(opts)
-
-  self:transition(Session.STATE.running)
-  self._turn = { text = {}, permissions = {}, draft = opts and opts.draft }
-  if not (opts and opts.shown) then
-    self:emit(events.prompt(text, { selections = content.labels(context, { skip_inline = true }) }))
-  end
-
-  local continue_paused = opts and opts.continue_paused
-  local instruct, prompt
-  if not continue_paused then
-    local system = self:_system()
-    instruct = self:_needs_instructions(system)
-    prompt = content.prompt(text, context, instruct and system and editor_context.instructions(system) or nil)
-  end
-
-  return async.run(function()
-    local reason, err
-    if continue_paused then
-      reason, err = self.connection:continue_paused_turn(self.id)
-    else
-      reason, err = self.connection:prompt(self.id, prompt)
-    end
-
-    if not err and instruct then self._instructed = true end
-
-    local turn = self._turn
-    local send_next = self._send_next
-    local cancelling = self._cancelling
-
-    self._turn = nil
-    self._send_next = nil
-    self._cancelling = nil
-    self:steering():settle()
-
-    if self:running() then self:transition(Session.STATE.idle) end
-    if next(self.pending) then self.permissions:dismiss_all() end
-
-    if cancelling then
-      self._cancel_timed_out = err ~= nil
-      self:_resume_cancelled()
-
-      return {
-        stop_reason = events.STOP_REASON.cancelled,
-        text = table.concat(turn.text, ''),
-        permissions = turn.permissions,
-      }
-    end
-
-    if err then
-      self.turn_ended = Timer.now()
-      self:emit(events.error(tostring(err)))
-      self:emit(events.stop('error'))
-      self.watch:turn_ended('error')
-      self:_return_queued(Session.RETURNED.failed)
-
-      return nil, err
-    end
-
-    self.attribution:settle(true)
-    self.turn_ended = Timer.now()
-    self:emit(events.stop(reason))
-    self.watch:turn_ended(reason)
-    self:_look_up_title()
-    self:_note_unasked()
-
-    if (reason ~= events.STOP_REASON.cancelled or send_next) and self.prompts:size() > 0 then
-      Timer.defer(0, function()
-        self.prompts:drain()
-      end)
-    end
-
-    return { stop_reason = reason, text = table.concat(turn.text, ''), permissions = turn.permissions }
-  end)
+  return self
 end
 
 function Session:adopt_title(title)
@@ -361,6 +345,82 @@ function Session:_look_up_title()
       if entry.id == self.id then return self:adopt_title(entry.title) end
     end
   end)
+end
+
+function Session:_note_unasked()
+  if self.auto_edits or #self.audit:unasked_edits() == 0 then return end
+
+  self.auto_edits = true
+  self:notify({ kind = events.NOTICE.config })
+end
+
+function Session:_cancel_active_turn()
+  self:steering():settle()
+
+  local returned = self:_return_queued(Session.RETURNED.interrupted)
+
+  self.elicitations:cancel_all()
+
+  if not self:running() then return returned end
+
+  if self._turn then self._turn:mark_cancelling(Turn.CANCEL_INTENT.stop) end
+  self:transition(Session.STATE.cancelling)
+  self.attribution:settle(true)
+  self.turn_ended = Timer.now()
+  self._last_outcome = { reason = events.STOP_REASON.cancelled }
+  self:emit(events.stop(events.STOP_REASON.cancelled))
+  self.watch:turn_ended(events.STOP_REASON.cancelled)
+  self:_look_up_title()
+  self:_note_unasked()
+
+  self.connection:cancel(self.id)
+  self.permissions:cancel_all()
+
+  return returned
+end
+
+function Session:dispose(opts)
+  opts = opts or {}
+  if self.state == Session.STATE.closed then return self end
+
+  local running = self:running()
+  if self.log:replaying() then self.log:end_replay(false) end
+
+  if running and opts.disconnected and self._turn and self._turn.draft then
+    self:_return_queued(Session.RETURNED.disconnected, self._turn.draft)
+  end
+
+  self.subagents:detach_all()
+  if self.background then self.background:stop() end
+  self.watch:clear()
+
+  if opts.cancel_turn then
+    self:_cancel_active_turn()
+  else
+    self.permissions:dismiss_all()
+    self.elicitations:cancel_all()
+  end
+
+  self.permissions:close()
+  self:transition(Session.STATE.closed)
+
+  if opts.detach and self.id and self.connection and self.connection.detach then self.connection:detach(self.id) end
+  if opts.return_queued then self:_return_queued(opts.return_queued) end
+  if opts.note then self:emit(events.error(opts.note)) end
+
+  return self
+end
+
+function Session:_on_close(reason)
+  if self.state == Session.STATE.lost or self.state == Session.STATE.closed then return end
+  if self.on_lost then return self:suspend(reason) end
+
+  local running = self:running()
+  self:dispose({
+    disconnected = true,
+    detach = true,
+    note = not running and reason or nil,
+  })
 end
 
 function Session:_active_content()
@@ -393,30 +453,100 @@ function Session:_needs_instructions(system)
   return not self._instructed and type(system) == 'string' and system ~= '' and not self:can('system_prompt')
 end
 
-function Session:can(name)
-  local connection = self.connection
+function Session:_resume_cancelled()
+  if self.prompts:size() == 0 then return end
 
-  return type(connection) == 'table' and connection.capabilities ~= nil and connection:capabilities()[name] == true
+  Timer.defer(0, function()
+    self.prompts:drain()
+  end)
 end
 
-function Session:transition(state)
-  if state == self.state then return self end
+function Session:prompt(text, context, opts)
+  if self:running() then return nil, 'a turn is already running in this session' end
+  if self:loading() then return nil, 'this session is loading' end
+  if self.state == Session.STATE.lost then return nil, 'this session is restarting' end
+  if self.state == Session.STATE.closed then return nil, 'this session is closed' end
+  if self:is_cancelling() then return nil, PromptQueue.BUSY end
+  if self.admit and not self.admit(self) then return nil, PromptQueue.BUSY end
 
-  if not Session.TRANSITIONS[self.state][state] then
-    error(string.format('session %s cannot go from %s to %s', tostring(self.key), self.state, state), 2)
+  self._cancel_timed_out = nil
+  self.watch:prompted(opts)
+
+  self:transition(Session.STATE.running)
+  self._turn_seq = self._turn_seq + 1
+  local turn = Turn(self._turn_seq, opts and opts.draft)
+  self._turn = turn
+
+  if not (opts and opts.shown) then
+    self:emit(events.prompt(text, { selections = content.labels(context, { skip_inline = true }) }))
   end
 
-  self.state = state
+  local continue_paused = opts and opts.continue_paused
+  local instruct, payload
+  if not continue_paused then
+    local system = self:_system()
+    instruct = self:_needs_instructions(system)
+    payload = content.prompt(text, context, instruct and system and editor_context.instructions(system) or nil)
+  end
 
-  return self
-end
+  return async.run(function()
+    local reason, err
+    if continue_paused then
+      reason, err = self.connection:continue_paused_turn(self.id)
+    else
+      reason, err = self.connection:prompt(self.id, payload)
+    end
 
-function Session:idle()
-  return self.state == Session.STATE.idle and not self._cancelling
-end
+    if not err and instruct then self._instructed = true end
 
-function Session:lost()
-  return self.state == Session.STATE.lost
+    local cancelling = self:is_cancelling() or turn.cancel_intent == Turn.CANCEL_INTENT.stop
+    local send_next = turn:should_send_next()
+
+    if self._turn == turn then self._turn = nil end
+    self:steering():settle()
+
+    if self:running() or self:is_cancelling() then self:transition(Session.STATE.idle) end
+    if self.permissions:has_pending() then self.permissions:dismiss_all() end
+
+    if cancelling then
+      self._cancel_timed_out = err ~= nil
+      self._last_outcome = { reason = events.STOP_REASON.cancelled }
+      self:_resume_cancelled()
+
+      return {
+        stop_reason = events.STOP_REASON.cancelled,
+        text = turn:get_text(),
+        permissions = turn.permissions,
+      }
+    end
+
+    if err then
+      self.turn_ended = Timer.now()
+      self._last_outcome = { reason = 'error', error = tostring(err) }
+      self:emit(events.error(tostring(err)))
+      self:emit(events.stop('error'))
+      self.watch:turn_ended('error')
+      self:_return_queued(Session.RETURNED.failed)
+
+      return nil, err
+    end
+
+    self.attribution:settle(true)
+    self.turn_ended = Timer.now()
+    self._last_outcome = { reason = reason }
+    self:emit(events.stop(reason))
+    self.watch:turn_ended(reason)
+    self:_look_up_title()
+    self:_note_unasked()
+
+    if (reason ~= events.STOP_REASON.cancelled or send_next) and self.prompts:size() > 0 then
+      Timer.defer(0, function()
+        self.prompts:drain()
+      end)
+    end
+
+    return { stop_reason = reason, text = turn:get_text(), permissions = turn.permissions }
+  end)
 end
 
 function Session:reattach(connection)
@@ -433,22 +563,11 @@ function Session:reattach(connection)
 end
 
 function Session:close_lost(note)
-  if self.state == Session.STATE.closed then return end
-
-  if self.log:replaying() then self.log:end_replay(false) end
-  self:transition(Session.STATE.closed)
-  self.permissions:close()
-  self.permissions:dismiss_all()
-  self.elicitations:cancel_all()
-  self.subagents:detach_all()
-  self.watch:clear()
-  if self.background then self.background:stop() end
-  if self.id and self.connection and self.connection.detach then self.connection:detach(self.id) end
-
-  self:_return_queued(Session.RETURNED.failed)
-  if note then self:emit(events.error(note)) end
-
-  return self
+  return self:dispose({
+    detach = true,
+    return_queued = Session.RETURNED.failed,
+    note = note,
+  })
 end
 
 function Session:inform_parent(text)
@@ -457,19 +576,22 @@ function Session:inform_parent(text)
   return pcall(self.notify_parent, text)
 end
 
-function Session:running()
-  return self.state == Session.STATE.running
-end
-
-function Session:_note_unasked()
-  if self.auto_edits or #self.audit:unasked_edits() == 0 then return end
-
-  self.auto_edits = true
-  self:notify({ kind = events.NOTICE.config })
-end
-
 function Session:record_edit(diff)
   return self.attribution:record(diff)
+end
+
+function Session:enqueue(text, context, opts)
+  if self.state == Session.STATE.closed then return nil, 'this session is closed' end
+
+  self.prompts:enqueue(text, context, opts)
+
+  return self
+end
+
+function Session:steer(text, context)
+  if self.state == Session.STATE.closed then return nil, 'this session is closed' end
+
+  return self.prompts:steer(text, context)
 end
 
 function Session:_queued(text, context, opts)
@@ -483,7 +605,7 @@ end
 function Session:submit(text, context, opts)
   if
     self:loading()
-    or self._cancelling
+    or self:is_cancelling()
     or self.state == Session.STATE.lost
     or (self:running() and not (opts and opts.steer))
   then
@@ -507,36 +629,8 @@ function Session:submit(text, context, opts)
   return { how = Session.SENT.started, task = task }
 end
 
-function Session:enqueue(text, context, opts)
-  if self.state == Session.STATE.closed then return nil, 'this session is closed' end
-
-  self.prompts:enqueue(text, context, opts)
-
-  return self
-end
-
-function Session:steer(text, context)
-  if self.state == Session.STATE.closed then return nil, 'this session is closed' end
-
-  return self.prompts:steer(text, context)
-end
-
-function Session:steering()
-  local current = self._steering
-
-  if current and current.connection == self.connection then return current end
-  if current then current:settle() end
-
-  self._steering = steering.create(self)
-  return self._steering
-end
-
 function Session:queued()
   return self.prompts:queued()
-end
-
-function Session:waiting()
-  return core_list.extend(self.permissions:waiting(), self.elicitations:waiting())
 end
 
 function Session:usage()
@@ -638,7 +732,7 @@ function Session:send_now(slot)
     return true
   end
 
-  self._send_next = true
+  if self._turn then self._turn:mark_cancelling(Turn.CANCEL_INTENT.send_next) end
   self.elicitations:cancel_all()
   self.connection:cancel(self.id)
   self.permissions:cancel_all()
@@ -646,49 +740,12 @@ function Session:send_now(slot)
   return true
 end
 
-function Session:_resume_cancelled()
-  if self.prompts:size() == 0 then return end
-
-  Timer.defer(0, function()
-    self.prompts:drain()
-  end)
-end
-
 function Session:cancel()
-  self:steering():settle()
-
-  local returned = self:_return_queued(Session.RETURNED.interrupted)
-
-  self.elicitations:cancel_all()
-
-  if not self:running() then return returned end
-
-  self:transition(Session.STATE.idle)
-  self.attribution:settle(true)
-  self.turn_ended = Timer.now()
-  self:emit(events.stop(events.STOP_REASON.cancelled))
-  self.watch:turn_ended(events.STOP_REASON.cancelled)
-  self:_look_up_title()
-  self:_note_unasked()
-
-  self._cancelling = true
-  self.connection:cancel(self.id)
-  self.permissions:cancel_all()
-
-  return returned
+  return self:_cancel_active_turn()
 end
 
 function Session:shutdown()
-  if self.state == Session.STATE.closed then return self end
-
-  self.subagents:detach_all()
-  if self.background then self.background:stop() end
-  self.watch:clear()
-  self:cancel()
-  self.permissions:close()
-  self:transition(Session.STATE.closed)
-
-  return self
+  return self:dispose({ cancel_turn = true })
 end
 
 function Session:close()
@@ -698,7 +755,7 @@ function Session:close()
 
   local connection, id = self.connection, self.id
 
-  async.run(function()
+  return async.run(function()
     connection:close_session(id)
   end)
 end

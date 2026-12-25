@@ -369,13 +369,14 @@ describe('agent_ui.session.Session:', function()
       end, session.history)
     end
 
-    it('shows the stop block and idle state at once, before the agent answers', function()
+    it('shows the stop block and cancelling state at once, before the agent answers', function()
       local session = start()
 
       session:cancel()
 
       eq(false, session:running())
-      eq('idle', session.state)
+      eq('cancelling', session.state)
+      eq(false, session:idle())
       eq({ kind = 'stop', reason = 'cancelled' }, session.history[#session.history])
     end)
 
@@ -417,7 +418,7 @@ describe('agent_ui.session.Session:', function()
       session:cancel()
       agent:push(jsonrpc.result(ids[1], { stopReason = 'cancelled' }))
       vim.wait(500, function()
-        return session._cancelling == nil
+        return session:idle()
       end)
 
       eq(1, #stops(session))
@@ -447,7 +448,7 @@ describe('agent_ui.session.Session:', function()
       session.connection.CANCEL_GRACE_MS = 10
       session:cancel()
       vim.wait(500, function()
-        return session._cancelling == nil
+        return session:idle()
       end)
 
       eq(1, #stops(session))

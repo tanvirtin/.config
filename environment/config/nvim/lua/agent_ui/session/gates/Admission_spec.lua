@@ -176,4 +176,24 @@ describe('agent_ui.session.Admission:', function()
 
     eq({ true, true, false }, { first.drained, second.drained, third.drained })
   end)
+
+  it('supports ref-counted lease handles that lend a lead slot until every lease is released', function()
+    local lead = fake_session('lead', 'running')
+    local member = fake_session('member', 'idle', 1, 1)
+    local a = admission({ lead, member }, 1)
+
+    lead.key, member.key, member.parent = 'h1', 'h2', 'h1'
+    eq(1, a:running(member))
+
+    local release_one = a:reserve_lease(lead)
+    local release_two = a:reserve_lease(lead)
+    eq(0, a:running(member))
+
+    release_one()
+    release_one()
+    eq(0, a:running(member))
+
+    release_two()
+    eq(1, a:running(member))
+  end)
 end)

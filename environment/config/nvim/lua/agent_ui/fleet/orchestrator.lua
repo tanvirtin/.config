@@ -2,7 +2,6 @@ local lazy = require('core.lazy')
 
 local Timer = lazy('core.Timer')
 local str = lazy('core.utils.str')
-local async = lazy('agent_ui.async')
 local list = lazy('core.utils.list')
 local core_async = lazy('core.async')
 local agents = lazy('agent_ui.agents')
@@ -10,6 +9,7 @@ local mail = lazy('agent_ui.types.mail')
 local hub = lazy('agent_ui.session.hub')
 local object = lazy('core.utils.object')
 local providers = lazy('agent.providers')
+local store = lazy('agent_ui.session.store')
 local Diff = lazy('agent_ui.session.history.diff')
 local settings = lazy('agent_ui.settings.transcript')
 local SessionHub = lazy('agent_ui.session.SessionHub')
@@ -22,7 +22,6 @@ local orchestrator = {}
 orchestrator.WAIT = { default_ms = 120000, max_ms = 600000, retry_ms = 500, hold_ms = 2000 }
 orchestrator.TURN_BREAK = '\n\n---\n\n'
 
-local prompting = {}
 local show_opener
 local read_up_to = setmetatable({}, { __mode = 'k' })
 
@@ -92,9 +91,11 @@ end
 function orchestrator._send_prompt(session, text)
   if session:running() then orchestrator._fail('a turn is already running in this session') end
 
-  local _, err = hub.send(session, text)
+  local sent, err = hub.send(session, text)
 
   if err then orchestrator._fail(err) end
+
+  return sent
 end
 
 function orchestrator.on_show(opener)
@@ -160,6 +161,7 @@ function orchestrator.validate_depth(ctx)
 end
 
 function orchestrator.start_worker(args, ctx, text, item)
+  local show = args.show and show_opener and show_opener() or nil
   local task = hub.start({
     dir = orchestrator._get_scope(ctx),
     label = item,
@@ -171,18 +173,9 @@ function orchestrator.start_worker(args, ctx, text, item)
     tools = args.tools,
     thinking = args.thinking,
     output_schema = args.output_schema,
+    prompt = text,
+    on_ready = show,
   })
-
-  local show = args.show and show_opener and show_opener() or nil
-
-  if text then prompting[task.key] = true end
-
-  async.detach(function()
-    local session, err = async.await(task)
-    if session and not err and text then pcall(orchestrator._send_prompt, session, text) end
-    prompting[task.key] = nil
-    if session and not err and show then show(session) end
-  end)
 
   return task.key
 end
@@ -234,9 +227,9 @@ function orchestrator.send_prompt(args, ctx)
 
   if session:running() then orchestrator._fail('session ' .. args.session .. ' is still running a turn') end
 
-  orchestrator._send_prompt(session, args.text)
+  local sent = orchestrator._send_prompt(session, args.text)
 
-  return { session = session.key, state = 'running' }
+  return { session = session.key, state = sent and sent.how == 'queued' and 'queued' or 'running' }
 end
 
 function orchestrator.send_message(args, ctx)
@@ -278,7 +271,7 @@ end
 function orchestrator.get_summary(args, ctx)
   local session = orchestrator._resolve_target(args.session, ctx)
 
-  return Summary.of(session, FleetMember.of(session))
+  return Summary.of(session, FleetMember.of(session), store.find_children(session.key))
 end
 
 function orchestrator.diff_session(args, ctx)
@@ -324,7 +317,7 @@ end
 function orchestrator._check_settled(key, ctx, waiting, batch)
   local starting, item = hub.starting(key)
 
-  if starting == true or prompting[key] then return nil end
+  if starting == true then return nil end
   if (batch or item ~= nil) and type(starting) == 'string' then
     return { session = key, item = item, state = 'failed', error = starting }
   end

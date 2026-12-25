@@ -4,7 +4,6 @@ local fs = lazy('core.system.fs')
 local Object = lazy('core.Object')
 local env = lazy('core.system.env')
 local async = lazy('agent_ui.async')
-local policy = require('acp.policy')
 local agent = lazy('agent_ui.agents')
 local object = lazy('core.utils.object')
 local servers = lazy('agent_ui.servers')
@@ -16,6 +15,7 @@ local permissions = lazy('agent_ui.permissions')
 local session_types = lazy('agent_ui.types.session')
 local Workspace = lazy('agent_ui.session.Workspace')
 local session_store = require('agent_ui.session.store')
+local session_policy = require('agent_ui.session.policy')
 local Admission = lazy('agent_ui.session.gates.Admission')
 local PermissionState = lazy('agent_ui.session.gates.PermissionState')
 
@@ -133,6 +133,10 @@ function SessionHub:workspace(dir)
 
         return configured
       end,
+      on_closed = function(session)
+        self.store.remove(session.key)
+        self._fleets[session.key] = nil
+      end,
     })
   end
 
@@ -151,13 +155,8 @@ function SessionHub:admit_waiting()
   self.admission:release()
 end
 
-function SessionHub:_resolve_ceiling(parent, restricted, allow_exec)
-  local ceiling = parent and parent.ceiling or policy.DEFAULT_CEILING
-
-  if restricted then ceiling = policy.clip(ceiling, policy.PRESETS.plan) end
-  if parent and not allow_exec then ceiling = policy.clip(ceiling, policy.PRESETS.accept_edits) end
-
-  return ceiling
+function SessionHub:reserve_lease(session)
+  return self.admission:reserve_lease(session)
 end
 
 function SessionHub:_approve_for(a, extra)
@@ -176,12 +175,6 @@ function SessionHub:_approve_for(a, extra)
     allow_read_only_shell = not restricted and member and self.config.allow_read_only_shell == true,
     allow_exec = not restricted and (not member or extra.allow_exec == true),
   })
-end
-
-function SessionHub:_resolve_allow_exec(parent, requested)
-  if not parent or requested ~= true then return false end
-
-  return parent.depth == 0 or parent.allow_exec == true
 end
 
 function SessionHub:_session_opts(a, extra)
@@ -231,10 +224,6 @@ function SessionHub:_open(key, opts)
   if err then return nil, err end
 
   if native_options and a.server ~= 'native' then return nil, 'Delegation options require a native agent' end
-  if a.server == 'native' then
-    restricted = restricted or a.meta.read_only == true
-    allowed = agent_tools.select_tools(a.meta.tools, allowed)
-  end
   local depth = parent and parent.depth + 1 or 0
 
   if depth > self.config.max_depth then
@@ -251,8 +240,7 @@ function SessionHub:_open(key, opts)
   end
 
   local workspace = self:workspace(dir)
-  local allow_exec = not restricted and self:_resolve_allow_exec(parent, opts.allow_exec)
-  local ceiling = self:_resolve_ceiling(parent, restricted, allow_exec)
+  local derived = session_policy.build(a, parent, opts)
   local session, start_err = workspace:new_session(
     a,
     self:_session_opts(a, {
@@ -260,17 +248,11 @@ function SessionHub:_open(key, opts)
       label = opts.label,
       parent = parent and parent.key,
       depth = depth,
-      allow_exec = allow_exec,
-      read_only = restricted == true,
-      ceiling = ceiling,
-      allowed_tools = allowed,
-      meta = {
-        read_only = restricted or nil,
-        ceiling = (restricted or (parent ~= nil and not allow_exec)) and ceiling or nil,
-        tools = allowed,
-        thinking = opts.thinking,
-        output_schema = opts.output_schema,
-      },
+      allow_exec = derived.allow_exec,
+      read_only = derived.read_only,
+      ceiling = derived.ceiling,
+      allowed_tools = derived.allowed_tools,
+      meta = derived.meta,
       grants = self:_fleet_grants(parent),
       model = opts.model,
       notify_parent = notify_parent,
@@ -279,12 +261,16 @@ function SessionHub:_open(key, opts)
 
   if start_err then return nil, start_err end
   if not self._starting[key] or (parent and self.store.get(parent.key) ~= parent) then
-    session:close()
-    workspace:forget(key)
+    local closing = session:close()
+    workspace:forget(key, closing)
     return nil, 'Session closed during startup'
   end
 
-  return self.store.add(session)
+  self.store.add(session)
+  if opts.prompt then pcall(self.send, self, session, opts.prompt) end
+  if opts.on_ready then pcall(opts.on_ready, session) end
+
+  return session
 end
 
 function SessionHub:start(opts)
@@ -331,6 +317,7 @@ function SessionHub:_load(workspace, a, opts)
   local live = workspace:find(opts.id, a.name)
   if live and live.state ~= Session.STATE.closed then return live end
 
+  local derived = session_policy.build(a, nil, opts)
   local shown
   local session, load_err = workspace:load_session(
     a,
@@ -338,6 +325,11 @@ function SessionHub:_load(workspace, a, opts)
     self:_session_opts(a, {
       key = self:_new_key(),
       title = opts.title,
+      allow_exec = derived.allow_exec,
+      read_only = derived.read_only,
+      ceiling = derived.ceiling,
+      allowed_tools = derived.allowed_tools,
+      meta = derived.meta,
       on_session = opts.on_session and function(session)
         shown = self.store.add(session)
         opts.on_session(session)
@@ -385,7 +377,7 @@ function SessionHub:load(opts)
 end
 
 function SessionHub:fork(session, message_id)
-  local mode = session:mode()
+  local snapshot = session_policy.snapshot(session)
 
   return async.run(function()
     local forked, err = self:workspace(session.dir):fork(
@@ -393,12 +385,13 @@ function SessionHub:fork(session, message_id)
       message_id,
       self:_session_opts(session.agent, {
         key = self:_new_key(),
-        allow_exec = session.allow_exec,
-        read_only = session.read_only,
-        ceiling = session.ceiling,
-        allowed_tools = session.allowed_tools,
-        meta = session.meta,
-        mode = mode and mode.id or nil,
+        allow_exec = snapshot.allow_exec,
+        read_only = snapshot.read_only,
+        ceiling = snapshot.ceiling,
+        allowed_tools = snapshot.allowed_tools,
+        meta = snapshot.meta,
+        model = snapshot.model,
+        mode = snapshot.mode,
         title = (session.title or 'untitled') .. ' (fork)',
       })
     )
@@ -433,11 +426,11 @@ function SessionHub:_find_descendants(key, found)
 end
 
 function SessionHub:_close_session(session)
-  session:close()
+  local closing = session:close()
   self.store.remove(session.key)
   self._fleets[session.key] = nil
 
-  if self.workspaces[session.dir] then self.workspaces[session.dir]:forget(session.key) end
+  if self.workspaces[session.dir] then self.workspaces[session.dir]:forget(session.key, closing) end
 end
 
 function SessionHub:delete(opts)

@@ -105,6 +105,20 @@ function session_store.list(dir)
   return out
 end
 
+function session_store.find_children(parent_key)
+  local out = {}
+
+  for _, session in pairs(sessions) do
+    if session.parent == parent_key and session.state ~= 'closed' then out[#out + 1] = session end
+  end
+
+  table.sort(out, function(a, b)
+    return tonumber(a.key:sub(2)) < tonumber(b.key:sub(2))
+  end)
+
+  return out
+end
+
 function session_store.clear()
   for key in pairs(sessions) do
     session_store.remove(key)

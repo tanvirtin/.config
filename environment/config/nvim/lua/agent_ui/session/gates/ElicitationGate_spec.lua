@@ -146,4 +146,33 @@ describe('agent_ui.session.ElicitationGate:', function()
     eq(2, #session.emitted)
     eq({ nil, true }, { session.emitted[1].completed, session.emitted[2].completed })
   end)
+
+  it('gates elicitation resume behind local GPU admission symmetrically with permissions', function()
+    local object = require('core.utils.object')
+    local later = async.Future.new()
+    local admitted = false
+    local session = object.extend(fake.session(), {
+      elicit = function()
+        return later
+      end,
+      endpoint_pool = 'http://127.0.0.1:8080/v1',
+      admit = function()
+        return admitted
+      end,
+    })
+    local gate = ElicitationGate(session)
+
+    local answer = gate:request(FORM)
+    later:set_result(elicitation.accept({ db = 'pg' }))
+    async.drain()
+
+    eq(false, answer.done)
+    eq(true, gate:has_pending())
+
+    admitted = true
+    gate:resume()
+    eq(true, answer.done)
+    eq('accept', answer.result.action)
+    eq(false, gate:has_pending())
+  end)
 end)

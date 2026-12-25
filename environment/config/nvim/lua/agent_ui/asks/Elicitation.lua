@@ -19,6 +19,13 @@ local Elicitation = Object:extend()
 
 Elicitation.MAX_KEYS = 9
 
+Elicitation.PHASE = {
+  selecting = 'selecting',
+  writing = 'writing',
+  picking = 'picking',
+  settled = 'settled',
+}
+
 function Elicitation:_steps_of(request)
   if request.mode ~= elicitation.MODE.form then return {} end
 
@@ -68,13 +75,14 @@ function Elicitation:constructor(ask)
     step = 1,
     values = {},
     picked = self:_defaults(request),
+    phase = Elicitation.PHASE.selecting,
     writing_key = nil,
     error = nil,
   }
 end
 
 function Elicitation:is_open()
-  return not self.future.done
+  return self.phase ~= Elicitation.PHASE.settled and not self.future.done
 end
 
 function Elicitation:current()
@@ -230,6 +238,7 @@ function Elicitation:answer(key)
     self:_done(field)
   elseif action == CHOICE.write then
     self.writing_key = chosen.target
+    self.phase = Elicitation.PHASE.writing
   end
 
   return action
@@ -332,6 +341,7 @@ function Elicitation:submit_text(text)
   if value == nil then return nil, why end
 
   self.writing_key = nil
+  self.phase = Elicitation.PHASE.selecting
   self.error = nil
   self.values[field.key] = value
 
@@ -347,6 +357,7 @@ end
 
 function Elicitation:stop_writing()
   self.writing_key = nil
+  if self:is_open() then self.phase = Elicitation.PHASE.selecting end
 
   return self
 end
@@ -370,6 +381,7 @@ end
 function Elicitation:_settle(answer)
   if self.future.done then return end
 
+  self.phase = Elicitation.PHASE.settled
   self.writing_key = nil
   self.future:set_result(answer)
   async.drain()
@@ -407,12 +419,20 @@ function Elicitation.ask(ask)
   return presenter.present(ask.session, Elicitation(ask))
 end
 
+function Elicitation.notify_holders(session)
+  for _, holder in ipairs(asks.get_holders(session)) do
+    asks.changed(holder)
+  end
+end
+
 function Elicitation.select(prompt)
   local field = prompt:current()
 
-  if not field then return end
+  if not field or not prompt:is_open() then return end
 
   local multi = field.kind == FIELD.multi
+  local step = prompt.step
+  prompt.phase = Elicitation.PHASE.picking
 
   console.select(prompt:options(), {
     prompt = field.title or field.description or prompt.request.message,
@@ -422,8 +442,11 @@ function Elicitation.select(prompt)
       return checked .. option.label .. (option.description and (' — ' .. option.description) or '')
     end,
   }, function(option)
-    if option and prompt:is_open() then prompt:pick(option.value) end
-    asks.changed(prompt.session)
+    if prompt:is_open() and prompt.step == step then
+      prompt.phase = Elicitation.PHASE.selecting
+      if option then prompt:pick(option.value) end
+    end
+    Elicitation.notify_holders(prompt.session)
   end)
 end
 
@@ -434,7 +457,7 @@ function Elicitation:follow(view, action)
     Elicitation.select(self)
   end
 
-  asks.changed(view.session)
+  Elicitation.notify_holders(view.session)
 end
 
 return Elicitation

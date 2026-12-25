@@ -29,14 +29,18 @@ function WaitingNotice:shown()
   return false
 end
 
+function WaitingNotice:dismiss()
+  if self.notice_id ~= nil then
+    notifier.dismiss(self.notice_id)
+    self.notice_id = nil
+  end
+end
+
 function WaitingNotice:announce()
   local waiting = self.session:waiting()
 
   if #waiting == 0 or self:shown() then
-    if self.notice_id ~= nil then
-      notifier.dismiss(self.notice_id)
-      self.notice_id = nil
-    end
+    self:dismiss()
     return
   end
 

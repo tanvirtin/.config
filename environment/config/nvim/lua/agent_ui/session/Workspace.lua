@@ -112,7 +112,7 @@ function Workspace:_use_model(connection, agent, id, model)
   return connection:use_model(id, model)
 end
 
-function Workspace:forget(key)
+function Workspace:forget(key, pending_close)
   local slot = self._slots[key]
   local session = self.sessions[key]
   local future = slot and self._connections[slot]
@@ -127,7 +127,14 @@ function Workspace:forget(key)
   if future then
     self._connections[slot] = nil
 
-    if future.done and not future.err then future.result:close() end
+    if pending_close and async.is_awaitable(pending_close) and not pending_close.done then
+      async.detach(function()
+        async.await(pending_close)
+        if future.done and not future.err then future.result:close() end
+      end)
+    elseif future.done and not future.err then
+      future.result:close()
+    end
   end
 end
 
@@ -173,6 +180,7 @@ end
 function Workspace:_restore(session, connection)
   local opened, err
   local saved_mode = session:mode()
+  local saved_model = session:choice('model')
   local opts = self:_session_opts(session.agent, session.key, session.meta)
 
   if connection:can_resume() then
@@ -194,7 +202,7 @@ function Workspace:_restore(session, connection)
     end
   end
 
-  local options = self:_use_model(connection, session.agent, session.id)
+  local options = self:_use_model(connection, session.agent, session.id, saved_model and saved_model.value or nil)
   if session.connection ~= connection or not session:loading() then return nil, 'recovery superseded' end
   self:_configure(session, opened, options)
   self:_restore_mode(session, connection, saved_mode and saved_mode.id or nil)
@@ -228,6 +236,8 @@ function Workspace:_lost_failed(session, reason, why, generation)
   if self._generations[session.key] ~= generation then return end
 
   session:close_lost(string.format('%s; not restarting: %s', reason, tostring(why)))
+  self:forget(session.key)
+  if self._opts.on_closed then self._opts.on_closed(session) end
 end
 
 function Workspace:_reconnect(session, reason, generation)
@@ -248,7 +258,12 @@ end
 function Workspace:_recover(session, reason)
   local times = self:_restart_times(session)
 
-  if #times >= Workspace.RESTART_LIMIT then return session:close_lost(reason .. '; restart limit reached') end
+  if #times >= Workspace.RESTART_LIMIT then
+    session:close_lost(reason .. '; restart limit reached')
+    self:forget(session.key)
+    if self._opts.on_closed then self._opts.on_closed(session) end
+    return
+  end
 
   times[#times + 1] = Timer.now()
 
@@ -353,7 +368,7 @@ function Workspace:load_session(agent, id, opts)
     return nil, load_err
   end
 
-  self:_configure(session, loaded, self:_use_model(connection, agent, id))
+  self:_configure(session, loaded, self:_use_model(connection, agent, id, opts.model))
   self:_restore_mode(session, connection, opts.mode)
   session.on_lost = self:_lost_hook(opts)
   session:end_load(loaded and loaded.has_paused_turn)
