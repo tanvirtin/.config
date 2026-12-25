@@ -45,7 +45,7 @@ describe('agent_ui.tools:', function()
     end
     require('agent_ui.fleet.tools').register()
     require('agent_ui.fleet.tools').on_show(require('agent_ui.transcript.view').opener)
-    require('agent_ui.ui.actions')
+    require('agent_ui.ui.actions').register_events()
     vim.cmd('silent! tabonly!')
   end)
 
