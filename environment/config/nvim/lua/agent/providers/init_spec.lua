@@ -250,11 +250,12 @@ describe('providers:', function()
       model = 'llama-cpp/auto',
       transport = {
         stream = function()
-          return { status = 200, code = 0, body = '{"data":[{"id":"qwen4-live"}]}' }
+          return { status = 200, code = 0, body = '{"data":[{"id":"qwen4-live","meta":{"n_ctx":131072}}]}' }
         end,
       },
     })
     eq('llama-cpp/qwen4-live', auto_model.model_route)
+    eq(131072, auto_model:get_context_window())
 
     local missing, missing_err = providers.build_model({
       provider = 'llama-cpp',

@@ -191,9 +191,33 @@ describe('agent.store:', function()
 
   it('titles a session from its first prompt, shortened', function()
     eq('hello there', store.make_title('  hello\n there '))
+    eq(
+      'fix the bug',
+      store.make_title(
+        '<agent-instructions>rules</agent-instructions><editor-context>line 1</editor-context>fix the bug'
+      )
+    )
+    assert.is_nil(store.make_title('<editor-context>only context</editor-context>'))
     assert.is_nil(store.make_title('   '))
     assert.is_true(#store.make_title(string.rep('word ', 40)) <= store.TITLE_LONG + 3)
     eq('hello', store.find_title(build_history('hello', 'hi')))
+  end)
+
+  it('repairs legacy context-wrapped titles from history when listing or loading', function()
+    local wrapped = '<editor-context>The user is in the transcript</editor-context>Fix the picker'
+    assert(store.create_session('legacy-list', { cwd = '/w', updated_at = 10, title = '<editor-context>The user...' }))
+    assert(store.append_history('legacy-list', build_history(wrapped, 'done'), 0))
+
+    local listed = store.collect_sessions('/w')
+    eq('Fix the picker', listed[1].title)
+    eq('Fix the picker', store.read_session_meta('legacy-list').title)
+
+    assert(store.create_session('legacy-load', { cwd = '/w', updated_at = 11, title = '<agent-instructions>rules...' }))
+    assert(store.append_history('legacy-load', build_history(wrapped, 'done'), 0))
+
+    local meta = assert(store.load_session('legacy-load', '/w'))
+    eq('Fix the picker', meta.title)
+    eq('Fix the picker', store.read_session_meta('legacy-load').title)
   end)
 
   it('preserves embedded UTF-8 BOM bytes across pause and history round-trips', function()

@@ -40,7 +40,7 @@ function observe._dump_failure(failure)
   local out = { type = kind }
 
   for key, value in pairs(failure) do
-    if key ~= 'kind' then out[key] = value end
+    if key ~= 'kind' and key ~= 'detail' and key ~= 'status' then out[key] = value end
   end
 
   return out

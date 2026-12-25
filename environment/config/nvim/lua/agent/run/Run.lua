@@ -637,6 +637,8 @@ function Run:execute()
     error = {
       kind = outcome.kind,
       message = outcome.message:match('^[^\n]*'),
+      detail = outcome.detail,
+      status = outcome.status,
       failed_attempts = outcome.failed_attempts,
     },
     usage = self.usage:snapshot(),

@@ -20,6 +20,19 @@ describe('nvim_mcp.agent_tools lua:', function()
     assert.matches('truncated', result)
   end)
 
+  it('sanitizes NUL and invalid UTF-8 bytes from tool output while keeping valid UTF-8', function()
+    local raw = 'ok\0\255\254caf\195\169\237\160\128\240\159\152\128'
+    local cleaned = agent_tools.format_output(raw)
+
+    assert.is_nil(cleaned:find('\0', 1, true))
+    assert.matches('café', cleaned, 1, true)
+    assert.matches('😀', cleaned, 1, true)
+    eq('ok\239\191\189\239\191\189\239\191\189café\239\191\189\239\191\189\239\191\189😀', cleaned)
+
+    local wrapped = agent_tools.format_output({ line = 'a\0\255b' })
+    eq({ line = 'a\239\191\189\239\191\189b' }, wrapped)
+  end)
+
   it('waits for shell exit on cancellation without resuming the caller', function()
     local original = process.system
     local exit, killed, resumed

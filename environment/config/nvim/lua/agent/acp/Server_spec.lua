@@ -946,4 +946,90 @@ describe('agent.acp.Server sessions:', function()
     }, sent[#sent].result.configOptions[1].options)
     acp:close()
   end)
+
+  it('surfaces provider error bodies and keeps session history clean after HTTP 400 failures', function()
+    local model = FakeModel({
+      name = 'local-qwen',
+      turns = {
+        { blocks = { { text = 'first ok' } } },
+        {
+          raise = {
+            kind = 'http',
+            status = 400,
+            body = '{"error":{"message":"invalid UTF-8 byte in JSON"}}',
+          },
+        },
+        { blocks = { { text = 'recovered ok' } } },
+      },
+      script = { requests = 0 },
+      leader = true,
+      env = env.freeze(),
+    })
+
+    local acp, _, call = start_server(function()
+      return model
+    end)
+    local sid = call('session/new', { cwd = cwd }).result.sessionId
+
+    eq(
+      'end_turn',
+      call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'first' } } }).result.stopReason
+    )
+    eq(2, #store.read_history(sid))
+
+    local failed = call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'bad turn' } } })
+    assert.is_table(failed.error)
+    assert.truthy(failed.error.message:find('status_code: 400', 1, true))
+    assert.truthy(failed.error.message:find('invalid UTF-8 byte in JSON', 1, true))
+    eq(2, #store.read_history(sid))
+
+    eq(
+      'end_turn',
+      call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'second' } } }).result.stopReason
+    )
+    eq(4, #store.read_history(sid))
+    acp:close()
+  end)
+
+  it('prefers the model context window over the static server default', function()
+    local model = FakeModel({
+      name = 'qwen4',
+      turns = { { blocks = { { text = 'hi' } }, usage = { input_tokens = 10, output_tokens = 5 } } },
+      script = { requests = 0 },
+      leader = true,
+      env = env.freeze(),
+    })
+    model.get_context_window = function()
+      return 131072
+    end
+
+    local sent = {}
+    local acp = Acp({
+      send = function(message)
+        sent[#sent + 1] = message
+      end,
+      model = function()
+        return model
+      end,
+      context_window = 65536,
+    })
+    acp:receive({ jsonrpc = '2.0', id = 0, method = 'initialize', params = { protocolVersion = 1 } })
+    acp:receive({ jsonrpc = '2.0', id = 1, method = 'session/new', params = { cwd = cwd } })
+    local sid = sent[#sent].result.sessionId
+    acp:receive({
+      jsonrpc = '2.0',
+      id = 2,
+      method = 'session/prompt',
+      params = { sessionId = sid, prompt = { { type = 'text', text = 'hi' } } },
+    })
+    assert.is_true(vim.wait(2000, function()
+      for _, message in ipairs(sent) do
+        if message.id == 2 then return true end
+      end
+    end, 5))
+
+    local usages = filter_updates(sent, 'usage_update')
+    eq(131072, usages[#usages].size)
+    acp:close()
+  end)
 end)

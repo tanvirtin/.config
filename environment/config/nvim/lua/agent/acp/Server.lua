@@ -1,4 +1,5 @@
 local json = require('core.utils.json')
+local str = require('core.utils.str')
 local object = require('core.utils.object')
 local fs = require('core.system.fs')
 local async = require('core.async')
@@ -192,6 +193,17 @@ function Acp:_handle_stream_event(session_id, turn, event)
   self:_drain_stream(session_id, turn)
 end
 
+function Acp:_get_context_window(session)
+  local model = session and session.model
+  local discovered = type(model) == 'table'
+      and type(model.get_context_window) == 'function'
+      and model:get_context_window()
+    or nil
+  if type(discovered) == 'number' and discovered > 0 then return discovered end
+
+  return self.context_window
+end
+
 function Acp:_capture_message(session_id, turn, message, history)
   if turn.discard then return end
 
@@ -205,11 +217,12 @@ function Acp:_capture_message(session_id, turn, message, history)
     end
     self:_send_request_updates(session_id, turn, message)
   elseif turn.stream then
-    if message.usage and self.context_window then
+    local context_window = self:_get_context_window(self.sessions[session_id])
+    if message.usage and context_window then
       self:_update(session_id, {
         sessionUpdate = 'usage_update',
         used = message.usage.input_tokens + message.usage.output_tokens,
-        size = self.context_window,
+        size = context_window,
       })
     end
     if message.state == 'interrupted' then turn.stream:finish() end
@@ -777,8 +790,8 @@ function Acp:_resume_pause(session_id, turn, paused, agent, tools, options)
   return agent:resume(paused, resolutions, resume_options)
 end
 
-function Acp:_build_compacted_history(history, system)
-  local limit = self.context_window * 0.8
+function Acp:_build_compacted_history(history, system, context_window)
+  local limit = (context_window or self.context_window) * 0.8
   local empty = { blocks = {} }
   local overhead = tokens.estimate({}, empty).input_tokens
   local used = overhead + tokens.count_text(system)
@@ -823,13 +836,14 @@ end
 function Acp:_build_model(session, system_prompt)
   local model = session.model
   local prompt = system_prompt or session.system_prompt
-  if not self.context_window and not prompt then return model end
+  local context_window = self:_get_context_window(session)
+  if not context_window and not prompt then return model end
   return setmetatable({
     begin = function()
       return model:begin()
     end,
     request = function(_, history, ...)
-      local view = self.context_window and self:_build_compacted_history(history, prompt) or history
+      local view = context_window and self:_build_compacted_history(history, prompt, context_window) or history
       local head = view[1]
       if prompt and head and head.kind == 'request' then
         local block = head.blocks[1]
@@ -984,6 +998,60 @@ function Acp:_finalize_interrupted_history(turn, history, persisted_history_leng
   end
 end
 
+function Acp._extract_provider_body(detail)
+  if type(detail) ~= 'string' then return nil end
+
+  local body = detail:match(', body: (.+)$')
+  if not body or body == '' or body == 'None' then return nil end
+
+  local ok, decoded = pcall(json.decode, body)
+  if ok and type(decoded) == 'table' then
+    local inner = type(decoded.error) == 'table' and decoded.error.message
+      or type(decoded.error) == 'string' and decoded.error
+      or decoded.message
+    if type(inner) == 'string' and inner ~= '' then body = inner end
+  end
+
+  local compact = str.clean_utf8(body):gsub('%s+', ' '):gsub('^%s+', ''):gsub('%s+$', '')
+  if compact == '' then return nil end
+  if #compact > 200 then
+    local last = 197
+    while last > 0 and compact:byte(last + 1) >= 128 and compact:byte(last + 1) < 192 do
+      last = last - 1
+    end
+    compact = compact:sub(1, last) .. '...'
+  end
+
+  return compact
+end
+
+function Acp._is_client_request_error(err)
+  return type(err) == 'table'
+    and err.kind == 'ProviderRequestFailed'
+    and type(err.status) == 'number'
+    and err.status >= 400
+    and err.status < 500
+end
+
+function Acp._format_error(err)
+  local kind = err.kind
+  if kind == 'ProviderRequestFailed' or kind == 'ProviderConnectionFailed' then
+    local head = kind .. ': ' .. err.message
+    local detail = Acp._extract_provider_body(err.detail)
+    return detail and (head .. ' — ' .. detail) or head
+  end
+
+  if
+    (kind == 'LimitExceeded' or kind == 'ProviderRateLimited')
+    and type(err.message) == 'string'
+    and err.message ~= ''
+  then
+    return kind .. ': ' .. err.message
+  end
+
+  return kind
+end
+
 function Acp:_finish_turn(id, session_id, session, turn, err, result)
   if turn.discard then
     turn.text:close()
@@ -992,8 +1060,9 @@ function Acp:_finish_turn(id, session_id, session, turn, err, result)
   end
   session.turn = nil
 
+  local failed_request = not turn.cancelled and result and Acp._is_client_request_error(result.error)
   local history = turn.history
-  if not turn.discard and not turn.waiting_on_pause and history then
+  if not turn.discard and not turn.waiting_on_pause and not failed_request and history then
     local persisted = session.persisted_history_length
     if turn.cancelled then self:_finalize_interrupted_history(turn, history, persisted) end
     if #history > persisted then
@@ -1026,13 +1095,7 @@ function Acp:_finish_turn(id, session_id, session, turn, err, result)
 
   if not result then return self:_reply_to_turn(id, session_id, 'cancelled') end
 
-  if result.error then
-    local kind = result.error.kind
-    local provider = kind == 'ProviderRequestFailed' or kind == 'ProviderConnectionFailed'
-    local message = provider and (kind .. ': ' .. result.error.message) or kind
-
-    return self:_reply_to_turn(id, session_id, nil, message)
-  end
+  if result.error then return self:_reply_to_turn(id, session_id, nil, Acp._format_error(result.error)) end
 
   if result.output and result.output.kind == 'object' then
     self:_update(session_id, { sessionUpdate = 'structured_output', data = result.output.value })

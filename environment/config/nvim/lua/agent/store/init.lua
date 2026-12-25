@@ -74,6 +74,14 @@ end
 function store.make_title(text)
   if type(text) ~= 'string' then return nil end
 
+  repeat
+    local stripped = text
+      :gsub('^%s*<agent%-instructions>.-</agent%-instructions>%s*', '')
+      :gsub('^%s*<editor%-context>.-</editor%-context>%s*', '')
+    if stripped == text then break end
+    text = stripped
+  until false
+
   text = str.trim((text:gsub('%s+', ' ')))
 
   if text == '' then return nil end
@@ -94,6 +102,19 @@ function store._find_prompt_title(blocks)
       return store.make_title(block.content)
     end
   end
+end
+
+function store.find_title(history)
+  for _, message in ipairs(type(history) == 'table' and history or {}) do
+    local title = message and store._find_prompt_title(message.blocks)
+
+    if title then return title end
+  end
+end
+
+function store._has_wrapper_prefix(text)
+  return type(text) == 'string'
+    and (text:match('^%s*<agent%-instructions>') ~= nil or text:match('^%s*<editor%-context>') ~= nil)
 end
 
 function store.has_session(id)
@@ -278,6 +299,20 @@ function store.read_history(id)
   return snapshot.history, nil, snapshot.paused, snapshot.claim ~= nil
 end
 
+function store._repair_title(id, meta, history)
+  if not store._has_wrapper_prefix(meta.title) then return meta end
+
+  local messages = history or store.read_history(id)
+  local title = messages and store.find_title(messages) or nil
+
+  if title == meta.title then return meta end
+
+  meta.title = title
+  store.write_session_meta(id, meta)
+
+  return meta
+end
+
 function store.load_session(id, cwd)
   local meta, metadata_error = store.read_session_meta(id)
 
@@ -287,6 +322,8 @@ function store.load_session(id, cwd)
 
   local history, err, paused = store.read_history(id)
   if not history then return nil, err end
+
+  store._repair_title(id, meta, history)
 
   return meta, history, paused
 end
@@ -364,6 +401,7 @@ function store.collect_sessions(cwd)
     local meta = store.read_session_meta(id)
 
     if meta and (cwd == nil or meta.cwd == cwd) then
+      store._repair_title(id, meta)
       meta.id = id
       entries[#entries + 1] = meta
     end
@@ -402,14 +440,6 @@ function store.delete_session(id)
   if not fs.remove_dir(store._get_dir(id)) then return nil, 'could not remove ' .. store._get_dir(id) end
 
   return true
-end
-
-function store.find_title(history)
-  for _, message in ipairs(type(history) == 'table' and history or {}) do
-    local title = message and store._find_prompt_title(message.blocks)
-
-    if title then return title end
-  end
 end
 
 return store

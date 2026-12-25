@@ -48,6 +48,10 @@ function RetryModel:is_local()
   return self.model:is_local()
 end
 
+function RetryModel:get_context_window()
+  return type(self.model.get_context_window) == 'function' and self.model:get_context_window() or nil
+end
+
 function RetryModel:get_endpoint_key()
   return self.model:get_endpoint_key()
 end

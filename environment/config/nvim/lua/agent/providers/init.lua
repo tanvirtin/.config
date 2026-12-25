@@ -340,13 +340,19 @@ function providers.fetch_models(options)
     return nil, 'invalid model discovery response'
   end
 
-  local ids = {}
+  local ids, metadata = {}, {}
   for _, model in ipairs(decoded.data) do
-    if type(model) == 'table' and type(model.id) == 'string' and model.id ~= '' then ids[model.id] = true end
+    if type(model) == 'table' and type(model.id) == 'string' and model.id ~= '' then
+      ids[model.id] = true
+      local ctx = (type(model.meta) == 'table' and tonumber(model.meta.n_ctx))
+        or tonumber(model.context_length)
+        or tonumber(model.max_model_len)
+      if ctx and ctx > 0 then metadata[model.id] = { context_window = ctx } end
+    end
   end
   local names = object.keys(ids)
   table.sort(names)
-  return names
+  return names, nil, metadata
 end
 
 function providers.check_endpoint(options)
@@ -409,13 +415,13 @@ function providers._find_local_models(options)
   local task = async.task(function()
     return providers.fetch_models(fetch_options)
   end)
-  local ok, models, err = task:pwait(5500)
+  local ok, models, err, metadata = task:pwait(5500)
   if not ok then
     if not task:completed() then task:close() end
     return nil, 'model discovery timed out'
   end
 
-  return models, err
+  return models, err, metadata
 end
 
 function providers.build_model(options)
@@ -428,7 +434,7 @@ function providers.build_model(options)
   end
   local default_provider, default_model = providers.split(providers.DEFAULT_MODEL)
   local configured_provider = provider or providers._read_env('DEFAULT_PROVIDER', options.env)
-  local discovered
+  local discovered, discovered_meta
 
   if model == 'auto' then model = nil end
 
@@ -445,7 +451,7 @@ function providers.build_model(options)
         env = options.env,
       })
       if endpoint and endpoint.local_server then
-        local models, fetch_err = providers._find_local_models({
+        local models, fetch_err, metadata = providers._find_local_models({
           provider = endpoint.id,
           api_key = endpoint.api_key,
           base_url = endpoint.base_url,
@@ -464,6 +470,7 @@ function providers.build_model(options)
             )
         end
         discovered = models
+        discovered_meta = metadata
         model = models[1]
       end
     end
@@ -489,6 +496,7 @@ function providers.build_model(options)
   if resolved.extra_body or options.extra_body then
     extra_body = object.extend({}, resolved.extra_body or {}, options.extra_body or {})
   end
+  local model_meta = discovered_meta and discovered_meta[resolved.model] or nil
   local target = protocol.model({
     model_route = resolved.id .. '/' .. resolved.model,
     provider_name = resolved.id,
@@ -499,6 +507,7 @@ function providers.build_model(options)
     extra_headers = resolved.extra_headers,
     extra_body = extra_body,
     connect_timeout = options.connect_timeout,
+    context_window = model_meta and model_meta.context_window or nil,
     is_local = resolved.local_server == true,
     protocol = protocol.codec(merged_protocol_options),
     transport = options.transport,

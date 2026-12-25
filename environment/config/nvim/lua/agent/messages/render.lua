@@ -1,4 +1,5 @@
 local schema = require('agent.schema')
+local str = require('core.utils.str')
 local json = require('core.utils.json')
 
 local render = {}
@@ -39,7 +40,7 @@ function render._encode(value, out)
   elseif kind == 'number' then
     out[#out + 1] = (render.format_number(value):gsub('e%+', 'e'):gsub('e(%-?)0+(%d)', 'e%1%2'))
   elseif kind == 'string' then
-    out[#out + 1] = json.encode(value)
+    out[#out + 1] = json.encode(str.clean_utf8(value))
   elseif schema.is_array(value) then
     out[#out + 1] = '['
 

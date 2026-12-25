@@ -1,4 +1,5 @@
 local json = require('core.utils.json')
+local str = require('core.utils.str')
 local Tool = require('agent.tools.Tool')
 local tools = require('nvim_mcp.tools')
 local object = require('core.utils.object')
@@ -47,9 +48,22 @@ agent_tools.SYSTEM = table.concat({
   'Keep answers short and concrete.',
 }, ' ')
 
+function agent_tools.clean_output(value)
+  if type(value) == 'string' then return str.clean_utf8(value) end
+  if type(value) ~= 'table' then return value end
+
+  local out = {}
+  for k, v in pairs(value) do
+    out[k] = agent_tools.clean_output(v)
+  end
+
+  return out
+end
+
 function agent_tools.format_output(value)
-  local text = type(value) == 'string' and value or json.encode(value)
-  if #text <= OUTPUT_LIMIT then return value end
+  local clean = agent_tools.clean_output(value)
+  local text = type(clean) == 'string' and clean or json.encode(clean)
+  if #text <= OUTPUT_LIMIT then return clean end
   local suffix = '\n[Output truncated. Use line ranges or narrow your search.]'
   local last = OUTPUT_LIMIT - #suffix
   while last > 0 and text:byte(last + 1) >= 128 and text:byte(last + 1) < 192 do

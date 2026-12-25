@@ -32,6 +32,8 @@ function ChatModel:constructor(options)
     extra_headers = options.extra_headers,
     extra_body = options.extra_body,
     connect_timeout = options.connect_timeout,
+    context_window = type(options.context_window) == 'number' and options.context_window > 0 and options.context_window
+      or nil,
     local_server = options.is_local == true,
   }
 end
@@ -48,6 +50,10 @@ end
 
 function ChatModel:is_local()
   return self.local_server == true
+end
+
+function ChatModel:get_context_window()
+  return self.context_window
 end
 
 function ChatModel:get_endpoint_key()
