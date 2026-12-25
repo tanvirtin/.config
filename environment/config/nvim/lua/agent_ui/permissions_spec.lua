@@ -177,7 +177,7 @@ describe('agent_ui.permissions:', function()
         tools.unregister('git')
       end)
 
-      it('asks for always_ask tools even with auto_allow, plain or scoped', function()
+      it('asks for always_ask tools even with auto_allow, plain, bare, or scoped', function()
         local asked = {}
         local approve = permissions.new({
           auto_allow = true,
@@ -189,10 +189,11 @@ describe('agent_ui.permissions:', function()
 
         eq('reject_once', approve(request('mcp__nvim__git_discard')).kind)
         eq('reject_once', approve(request('mcp__nvim_h3__git_discard')).kind)
-        eq({ 'mcp__nvim__git_discard', 'mcp__nvim_h3__git_discard' }, asked)
+        eq('reject_once', approve(request('git_discard')).kind)
+        eq({ 'mcp__nvim__git_discard', 'mcp__nvim_h3__git_discard', 'git_discard' }, asked)
       end)
 
-      it('never remembers an always_ask tool, plain or scoped, even when the user allows always', function()
+      it('never remembers an always_ask tool, plain, bare, or scoped, even when the user allows always', function()
         local asks = 0
         local approve = permissions.new({
           auto_allow = true,
@@ -206,7 +207,23 @@ describe('agent_ui.permissions:', function()
         eq('allow_once', approve(request('mcp__nvim__git_discard')).kind)
         eq('allow_once', approve(request('mcp__nvim_h3__git_discard')).kind)
         eq('allow_once', approve(request('mcp__nvim_h3__git_discard')).kind)
-        eq(4, asks)
+        eq('allow_once', approve(request('git_discard')).kind)
+        eq('allow_once', approve(request('git_discard')).kind)
+        eq(6, asks)
+      end)
+
+      it('does not synthesize allow always for bare always_ask tool names', function()
+        local asked = request('git_discard')
+
+        asked.choices = {
+          { kind = 'allow_once', label = 'Allow', option = 'allow' },
+          { kind = 'reject_once', label = 'Deny', option = 'deny' },
+        }
+
+        eq({
+          { key = '1', kind = 'allow_once', label = 'Allow', option = 'allow' },
+          { key = '2', kind = 'reject_once', label = 'Deny', option = 'deny' },
+        }, permissions.choices(asked))
       end)
     end)
 

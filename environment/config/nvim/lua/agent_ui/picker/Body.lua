@@ -1,5 +1,6 @@
 local lazy = require('core.lazy')
 
+local glyph = lazy('ui.design.glyph')
 local Component = lazy('ui.Component')
 local Element = lazy('ui.elements.Element')
 local LayoutSpec = lazy('ui.layout.LayoutSpec')
@@ -38,9 +39,13 @@ function SessionPickerBody:mount()
       number = false,
       relativenumber = false,
       wrap = false,
-      winhl = 'Normal:UiNormal',
+      statuscolumn = ' ',
+      winhl = 'Normal:UiNormal,LineNr:UiNormal,FloatBorder:UiArtifactBorder',
     },
-    win_plot = { focusable = true },
+    win_plot = {
+      focusable = true,
+      border = { '', '', '', '', '', glyph.LINE.rule, '', '' },
+    },
   })
 
   self.elements.list = Element({
@@ -64,13 +69,18 @@ function SessionPickerBody:mount()
       wrap = true,
       linebreak = true,
       breakindent = true,
+      breakindentopt = 'list:-1',
       list = false,
       conceallevel = 2,
       concealcursor = 'nvic',
-      fillchars = 'eob: ',
-      winhl = 'Normal:UiNormal,EndOfBuffer:UiNormal',
+      fillchars = 'fold: ,eob: ',
+      statuscolumn = ' ',
+      winhl = 'Normal:UiNormal,LineNr:UiNormal,EndOfBuffer:UiNormal,FloatBorder:UiArtifactBorder',
     },
-    win_plot = { focusable = false },
+    win_plot = {
+      focusable = false,
+      border = { '', '', '', '', '', '', '', glyph.LINE.bar },
+    },
   })
 
   self.elements.footer = Element({
@@ -80,9 +90,12 @@ function SessionPickerBody:mount()
       number = false,
       relativenumber = false,
       wrap = false,
-      winhl = 'Normal:UiNormal',
+      winhl = 'Normal:UiNormal,FloatBorder:UiArtifactBorder',
     },
-    win_plot = { focusable = false },
+    win_plot = {
+      focusable = false,
+      border = { '', glyph.LINE.rule, '', '', '', '', '', '' },
+    },
   })
 
   self._mounted = true
@@ -92,12 +105,12 @@ function SessionPickerBody:get_layout_spec()
   return LayoutSpec.absolute(
     LayoutSpec.vertical({
       LayoutSpec.view(self.elements.title, { height = 1 }),
-      LayoutSpec.view(self.elements.input, { height = 1 }),
+      LayoutSpec.view(self.elements.input, { height = 2 }),
       LayoutSpec.horizontal({
         LayoutSpec.view(self.elements.list, { flex = 3 }),
         LayoutSpec.view(self.elements.preview, { flex = 2 }),
       }, { flex = 1 }),
-      LayoutSpec.view(self.elements.footer, { height = 1 }),
+      LayoutSpec.view(self.elements.footer, { height = 2 }),
     }),
     {
       anchor = LayoutSpec.Anchor.CENTER,

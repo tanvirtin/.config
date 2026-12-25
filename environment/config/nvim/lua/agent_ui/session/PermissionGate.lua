@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local Object = lazy('core.Object')
+local console = lazy('core.console')
 local async = lazy('agent_ui.async')
 local events = lazy('agent_ui.types.events')
 local permission = require('agent_ui.types.permission')
@@ -32,11 +33,13 @@ function PermissionGate:_answer(pending)
   self.pending[pending] = nil
   if pending.grant and allowed then self.state:grant(pending.grant) end
   if pending.notified then session:notify({ kind = events.NOTICE.waiting }) end
+  local recorded_kind = pending.grant and allowed and DECISION.allow_always or decision.kind
+  local label = not (pending.grant and allowed) and self:_label_of(pending.choices, decision) or nil
   self.state:record({
     tool = pending.tool,
-    kind = decision.kind,
+    kind = recorded_kind,
     title = pending.title,
-    label = self:_label_of(pending.choices, decision),
+    label = label,
   })
   session:notify({ kind = events.NOTICE.permissions })
   session:record_permission(pending.tool, allowed)
@@ -85,6 +88,7 @@ function PermissionGate:request(request)
   })
 
   if not ok then
+    console.warn('Agent: permission check failed for ' .. tostring(tool) .. ': ' .. tostring(decision))
     decide(DECISION.reject_once)
   elseif async.is_awaitable(decision) and not decision.done then
     pending.notified = true
@@ -92,9 +96,13 @@ function PermissionGate:request(request)
     session:notify({ kind = events.NOTICE.waiting })
     async.detach(function()
       local value, err = async.await(decision)
+      if err then console.warn('Agent: permission check failed for ' .. tostring(tool) .. ': ' .. tostring(err)) end
       decide(not err and value or DECISION.reject_once)
     end)
   elseif async.is_awaitable(decision) then
+    if decision.err ~= nil then
+      console.warn('Agent: permission check failed for ' .. tostring(tool) .. ': ' .. tostring(decision.err))
+    end
     decide(decision.err == nil and decision.result or DECISION.reject_once)
   else
     decide(decision)

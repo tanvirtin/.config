@@ -61,9 +61,13 @@ local KINDS = {
 }
 
 function permissions._is_destructive(request)
-  local name = request and permissions.tool_name(request.tool)
+  if type(request) ~= 'table' then return false end
 
-  return name ~= nil and tools.always_ask(name)
+  local name = permissions.tool_name(request.tool)
+
+  if name ~= nil then return tools.always_ask(name) end
+
+  return type(request.tool) == 'string' and tools.always_ask(request.tool)
 end
 
 function permissions.choices(request)
@@ -178,7 +182,7 @@ function permissions.new(opts)
     local grants = request.grants or own
     local tier = permissions.tier(request.tool)
     local name = permissions.tool_name(request.tool)
-    local destructive = tier ~= nil and name ~= nil and tools.always_ask(name)
+    local destructive = permissions._is_destructive(request)
     local held = opts.allow_exec == false and permissions.EXEC_GRANT[name or request.tool] == true
 
     if not destructive then

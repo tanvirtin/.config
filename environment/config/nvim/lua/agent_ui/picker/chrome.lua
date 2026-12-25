@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local text = lazy('core.text')
+local fs = lazy('core.system.fs')
 local glyph = lazy('ui.design.glyph')
 local client = lazy('agent_ui.client')
 local keymaps = lazy('agent_ui.settings.keymaps')
@@ -124,6 +125,7 @@ function chrome:_swarm_parts()
   if working > 0 then parts[#parts + 1] = working .. ' working' end
   if waiting > 0 then parts[#parts + 1] = waiting .. ' need you' end
   if cost > 0 then parts[#parts + 1] = string.format('$%.3f', cost) end
+  if type(self._dir) == 'string' and self._dir ~= '' then parts[#parts + 1] = fs.display(self._dir) end
 
   return parts
 end

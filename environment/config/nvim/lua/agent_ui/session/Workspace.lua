@@ -401,7 +401,7 @@ function Workspace:list(agent)
       if not seen[stored.id] then
         out[#out + 1] = { id = stored.id, title = session_types.title(stored.title), updated_at = stored.updated_at }
       elseif live[stored.id].session:adopt_title(stored.title) then
-        live[stored.id].title = stored.title
+        live[stored.id].title = live[stored.id].session.title
       end
     end
   end

@@ -80,6 +80,26 @@ function health.check(options)
     sink.warn('llama-server not found on PATH', { 'Install with: tin recipe llama-cpp' })
   end
 
+  for _, tool in ipairs({ 'vusted', 'luacheck' }) do
+    local found = fs.exepath(tool)
+    if found ~= '' then
+      sink.mark_ok(tool .. ': ' .. found)
+    else
+      sink.mark_info(tool .. ': not found on PATH (install with: tin recipe vusted)')
+    end
+  end
+
+  local stylua = fs.exepath('stylua')
+  if stylua == '' then
+    local mason_stylua = fs.expand('~/.local/share/nvim/mason/bin/stylua')
+    if fs.exists(mason_stylua) then stylua = mason_stylua end
+  end
+  if stylua ~= '' then
+    sink.mark_ok('stylua: ' .. stylua)
+  else
+    sink.mark_info('stylua: not found (install via Mason or cargo install stylua)')
+  end
+
   for _, name in ipairs(agent.names()) do
     local spec = agent.get(name)
     if spec.server == 'native' then

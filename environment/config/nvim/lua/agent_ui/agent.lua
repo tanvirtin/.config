@@ -46,6 +46,10 @@ agent.BUILTIN = {
     login = 'run `claude auth login` in a terminal',
     fork_at_message = true,
     background_agents = true,
+    permission_rules = {
+      format = 'claude',
+      paths = { '~/.claude/settings.json', '.claude/settings.json', '.claude/settings.local.json' },
+    },
     system = SYSTEM,
     policy = { auto_allow = false },
   },

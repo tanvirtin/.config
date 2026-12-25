@@ -158,6 +158,23 @@ describe('agent_ui.session.PermissionGate:', function()
     eq({ events.NOTICE.permissions }, session.notified)
   end)
 
+  it('records allow_always when a deferred session grant is approved', function()
+    local session = fake.session({
+      approve = function(request)
+        request.defer_grant('mcp__nvim__lua')
+        return 'allow_once'
+      end,
+    })
+    local gate = PermissionGate(session)
+
+    local decision = gate:request(PARAMS).result
+
+    eq('allow_once', decision.kind)
+    eq('allow_always', gate:decisions()[1].kind)
+    eq(nil, gate:decisions()[1].label)
+    assert.is_true(gate.state:granted('mcp__nvim__lua'))
+  end)
+
   it('rejects when approve fails', function()
     local session = fake.session({
       approve = function()

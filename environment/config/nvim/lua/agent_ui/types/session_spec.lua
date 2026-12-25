@@ -23,6 +23,16 @@ describe('agent_ui.types.session:', function()
       eq(nil, session.title(''))
       eq(nil, session.title(nil))
     end)
+
+    it('strips injected instruction and editor context wrappers', function()
+      eq(
+        'Fix the picker',
+        session.title(
+          '<agent-instructions>rules</agent-instructions><editor-context>ctx</editor-context>Fix the picker'
+        )
+      )
+      eq(nil, session.title('<editor-context>The user is in the transcript for session...'))
+    end)
   end)
 
   describe('label', function()

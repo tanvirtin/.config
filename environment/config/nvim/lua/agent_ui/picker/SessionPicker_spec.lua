@@ -397,6 +397,25 @@ describe('agent_ui.picker.SessionPicker:', function()
       end
     )
 
+    it('folds long tool output in the preview pane and divides it from the list', function()
+      local session = hub.start({ dir = '/w' }):wait()
+
+      hub.send(session, 'inspect')
+      settle(function()
+        return not session:running()
+      end)
+
+      local picker = open()
+      pick(picker, session)
+
+      local preview_win = picker._body.elements.preview:get_window()
+      local border = preview_win:get_config().border
+
+      eq('expr', preview_win:get_option('foldmethod'))
+      eq(true, preview_win:get_option('foldenable'))
+      eq('│', type(border[8]) == 'table' and border[8][1] or border[8])
+    end)
+
     it('keeps up with a turn that lands while the picker is open, scrolled to its end', function()
       local session = hub.start({ dir = '/w' }):wait()
       local picker = open()
@@ -545,8 +564,19 @@ describe('agent_ui.picker.SessionPicker:', function()
     end)
   end)
 
-  it('keeps the footer short, and shows the fork and delete keys behind <C-k>', function()
+  it('shows the scoped directory in the title bar and keeps the footer short behind <C-k>', function()
     local picker = open()
+    local title_marks = vim.api.nvim_buf_get_extmarks(picker._body.elements.title:get_buffer().bufnr, -1, 0, -1, {
+      details = true,
+    })
+    local has_dir = false
+    for _, mark in ipairs(title_marks) do
+      for _, chunk in ipairs(mark[4].virt_text or {}) do
+        if chunk[1]:find('/w', 1, true) then has_dir = true end
+      end
+    end
+    assert.is_true(has_dir)
+
     local footer = picker._body.elements.footer:get_lines()[1]
 
     assert.is_truthy(footer:find('<C-k> keys', 1, true))

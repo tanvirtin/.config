@@ -1,4 +1,4 @@
-.PHONY: look sim test architecture test-filter test-file bench bench-picker bench-composer bench-check quality quality-composer quality-lifecycle quality-stream coverage lint format format-check fix-requires check ci install-deps clean
+.PHONY: look sim smoke test architecture test-filter test-file bench bench-picker bench-composer bench-check quality quality-composer quality-lifecycle quality-stream coverage lint format format-check fix-requires check ci install-deps clean
 
 LUA_VERSION ?= 5.1
 
@@ -30,6 +30,10 @@ sim:
 
 test-file:
 	$(GIT_ENV) vusted $(FILE)
+
+smoke:
+	$(NVIM_BIN) --headless -i NONE -c 'lua require("agent_ui.health").check()' -c 'quit'
+	$(GIT_ENV) vusted lua/agent_ui/permissions_spec.lua lua/agent_ui/session/hub_spec.lua lua/agent_ui/session/PermissionGate_spec.lua lua/agent_ui/picker/SessionPicker_spec.lua lua/agent_ui/sim/picker_look_spec.lua lua/agent_ui/agent_spec.lua lua/agent_ui/health_spec.lua lua/agent/acp/Server_spec.lua lua/agent/store/init_spec.lua lua/nvim_mcp/agent_tools_spec.lua
 
 bench:
 	$(NVIM_BIN) --headless -i NONE -c 'luafile bench/agent_ui.lua' -c 'cquit 1'

@@ -98,12 +98,25 @@ function preview:_scroll_preview(direction)
   if self._preview_following then self:_preview_to_end(element) end
 end
 
+function preview:_apply_fold_options(element)
+  local window = element:get_window()
+
+  if not window or not window:is_valid() then return end
+
+  for _, option in ipairs(TranscriptView.FOLD_OPTIONS) do
+    local value = TranscriptView.WINDOW_OPTIONS[option]
+
+    if window:get_option(option) ~= value then window:set_option(option, value) end
+  end
+end
+
 function preview:_preview_document(element)
   local bufnr = element:get_buffer().bufnr
 
   if not self._document or self._document.bufnr ~= bufnr then
     self._document = Document(bufnr):attach()
     self._previewed = nil
+    self:_apply_fold_options(element)
   end
 
   return self._document

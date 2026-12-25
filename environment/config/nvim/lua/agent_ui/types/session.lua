@@ -39,6 +39,16 @@ end
 function session.title(text)
   if type(text) ~= 'string' then return nil end
 
+  repeat
+    local stripped = text
+      :gsub('^%s*<agent%-instructions>.-</agent%-instructions>%s*', '')
+      :gsub('^%s*<editor%-context>.-</editor%-context>%s*', '')
+    if stripped == text then break end
+    text = stripped
+  until false
+
+  if text:match('^%s*<agent%-instructions>') or text:match('^%s*<editor%-context>') then return nil end
+
   text = str.trim((text:gsub('%s+', ' ')))
 
   local starts = {}
