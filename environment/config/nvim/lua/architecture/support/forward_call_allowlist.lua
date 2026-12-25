@@ -1,5 +1,4 @@
 return {
-  ['lua/agent/acp/Server.lua:Acp._delete -> Acp._cancel'] = 1,
   ['lua/agent/run/ToolRound.lua:ToolRound._is_function -> ToolRound._is_answered'] = 1,
   ['lua/agent/run/ToolRound.lua:ToolRound._run_early -> ToolRound._run_function_calls'] = 1,
   ['lua/agent/run/ToolRound.lua:ToolRound._run_function_calls -> ToolRound._call_tools'] = 1,
@@ -199,7 +198,6 @@ return {
   ['lua/core/testing/assertion.lua:assertion.assert_types -> assertion.assert_list'] = 1,
   ['lua/core/utils/object.lua:object.pick -> object.each'] = 1,
   ['lua/features/Agent.lua:AgentFeature.setup -> AgentFeature.start'] = 1,
-  ['lua/nvim_mcp/script.lua:script.clear -> script.reset'] = 1,
   ['lua/nvim_mcp/tools/init.lua:load -> tools.register'] = 1,
   ['lua/surfaces/Canvas.lua:Canvas._show -> Canvas.close'] = 2,
   ['lua/surfaces/Canvas.lua:Canvas._step -> Canvas.close'] = 2,

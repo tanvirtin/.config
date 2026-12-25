@@ -39,8 +39,8 @@ request require reserve reset resolve restore resume retry return reveal reverse
 scan schedule scroll search seek select send serialize set settle setup should show signal skip sleep
 slice snapshot sort spawn split start steer step stop store stream strip submit subscribe substitute suspend
 swap sync take teardown throw tick toggle touch trace track trim truncate try unbind uncover undo unfold
-unhide unload unmount unpack unpin unregister unsubscribe update upload use validate verify visit wait
-wake walk warn watch wrap write yank
+unhide unload unmount unpack unpin unregister unsubscribe update upload use using validate verify visit wait
+wake walk warn watch with wrap write yank
 ]]):gmatch('%S+')
 do
   rules.FUNCTION_ACTIONS[action] = true

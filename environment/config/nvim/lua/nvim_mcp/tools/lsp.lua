@@ -88,6 +88,7 @@ return {
   {
     name = 'diagnostics',
     risk = 'read',
+    always_load = true,
     summary = 'LSP and linter diagnostics, errors first, grouped by file with 1-based line:col, for one buffer or every buffer when path and bufnr are omitted.',
     params = util.params(util.TARGET, OFFSET),
     fn = diagnostics,

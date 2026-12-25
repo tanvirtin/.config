@@ -56,8 +56,6 @@ return {
           },
         },
       })
-
-      require('nvim_mcp.tools').register('git', require('nvim_mcp.tools.git'))
     end,
   },
 }

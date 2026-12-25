@@ -4,7 +4,6 @@ local list = require('core.utils.list')
 local buffers = require('core.editor.buffers')
 local compact = require('compact')
 local editor = require('core.editor.editor')
-local fs = require('core.system.fs')
 local schema = require('core.schema')
 local layout = require('nvim_mcp.tools.layout')
 local util = require('nvim_mcp.tools.util')
@@ -22,7 +21,7 @@ local function editor_state(_, ctx)
   local lines = {
     string.format(
       'cwd %s, mode %s, tab %d of %d',
-      compact.path(fs.local_cwd()),
+      compact.path(util.get_cwd()),
       editor.mode(),
       editor.tab_number(),
       editor.tab_count()

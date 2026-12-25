@@ -85,7 +85,8 @@ describe('agent.acp.Server sessions:', function()
 
   it('passes the native request budget to each run', function()
     local acp = Acp({ request_limit = 12 })
-    eq(12, acp:_build_run_options('test', {}, {}).usage_limits.request_limit)
+    local TurnRunner = require('agent.acp.TurnRunner')
+    eq(12, TurnRunner('test', { history = {} }, acp):build_run_options().usage_limits.request_limit)
     assert.has_error(function()
       Acp({ request_limit = -1 })
     end)
@@ -947,7 +948,11 @@ describe('agent.acp.Server sessions:', function()
       'end_turn',
       call('session/prompt', { sessionId = session_id, prompt = { { type = 'text', text = 'hi' } } }).result.stopReason
     )
-    eq({ read_only = true, tools = { 'buffer_read', 'search' } }, received_opts)
+    eq({
+      read_only = true,
+      ceiling = require('acp.policy').PRESETS.plan,
+      tools = { 'buffer_read', 'search' },
+    }, received_opts)
   end)
 
   it('exposes discovered local models in configOptions and allows switching between them', function()
@@ -1099,10 +1104,6 @@ describe('agent.acp.Server sessions:', function()
       send = function(message)
         sent[#sent + 1] = message
       end,
-      normalize_model_id = function(requested)
-        if requested:match('^ollama/') then return requested, true end
-        return requested, false
-      end,
       model = function(name)
         seen_name = name
         local fake = FakeModel({
@@ -1232,6 +1233,95 @@ describe('agent.acp.Server sessions:', function()
 
     local usages = filter_updates(sent, 'usage_update')
     eq(131072, usages[#usages].size)
+    acp:close()
+  end)
+
+  it('emits MODEL_UNAVAILABLE (-32001) instead of AUTH_REQUIRED when a model fails to load', function()
+    local acp, _, call = start_server(function()
+      return nil, 'llama.cpp has no loaded models'
+    end)
+
+    local reply = call('session/new', { cwd = cwd })
+    eq(Acp.MODEL_UNAVAILABLE, reply.error.code)
+    assert.is_truthy(reply.error.message:find('no loaded models', 1, true))
+    acp:close()
+  end)
+
+  it('persists ceiling and mode in meta.json and restores them monotonically on session/load', function()
+    local policy = require('acp.policy')
+    local model = FakeModel({
+      name = 'local-qwen',
+      turns = { { blocks = { { text = 'saved' } } } },
+      script = { requests = 0 },
+      leader = true,
+      env = env.freeze(),
+    })
+
+    local acp, _, call = start_server(function()
+      return model
+    end)
+    local sid = call('session/new', { cwd = cwd, _meta = { read_only = true } }).result.sessionId
+    eq(
+      'end_turn',
+      call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'inspect' } } }).result.stopReason
+    )
+    acp:close()
+
+    local reloaded, _, call_reload = start_server(function()
+      return model
+    end)
+    local loaded = call_reload('session/load', { sessionId = sid, cwd = cwd })
+    assert.is_table(loaded.result)
+    assert.is_true(policy.is_read_only(reloaded.sessions[sid].ceiling))
+    eq('plan', reloaded.sessions[sid].mode)
+    assert.is_table(call_reload('session/set_mode', { sessionId = sid, modeId = 'auto' }).error)
+    reloaded:close()
+  end)
+
+  it('rejects session/load while a turn is running', function()
+    local release
+    local model = FakeModel({
+      name = 'local-qwen',
+      turns = { { blocks = { { text = 'done' } } } },
+      script = { requests = 0 },
+      leader = true,
+      env = env.freeze(),
+    })
+    local original_request = model.request
+    function model:request(...)
+      require('agent.suspend').wait(function(done)
+        release = done
+      end)
+      return original_request(self, ...)
+    end
+
+    local acp, sent, call = start_server(function()
+      return model
+    end)
+    local sid = call('session/new', { cwd = cwd }).result.sessionId
+    acp:receive({
+      jsonrpc = '2.0',
+      id = 50,
+      method = 'session/prompt',
+      params = { sessionId = sid, prompt = { { type = 'text', text = 'slow' } } },
+    })
+    assert.is_true(vim.wait(1000, function()
+      return release ~= nil
+    end, 5))
+
+    acp:receive({ jsonrpc = '2.0', id = 51, method = 'session/load', params = { sessionId = sid, cwd = cwd } })
+    local load_reply
+    assert.is_true(vim.wait(1000, function()
+      for _, msg in ipairs(sent) do
+        if msg.id == 51 then
+          load_reply = msg
+          return true
+        end
+      end
+    end, 5))
+    assert.is_table(load_reply.error)
+    assert.is_truthy(load_reply.error.message:find('already running', 1, true))
+    release()
     acp:close()
   end)
 end)

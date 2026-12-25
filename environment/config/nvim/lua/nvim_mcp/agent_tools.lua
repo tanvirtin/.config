@@ -1,5 +1,6 @@
 local json = require('core.utils.json')
 local str = require('core.utils.str')
+local policy = require('acp.policy')
 local Tool = require('agent.tools.Tool')
 local tools = require('nvim_mcp.tools')
 local object = require('core.utils.object')
@@ -93,7 +94,7 @@ function agent_tools.build(options)
         name = entry.name,
         timeout = options.timeout,
         run = function(args)
-          local value = tools.run(entry.name, args, options.caller or '', options.waited)
+          local value = tools.run(entry.name, args, options.caller or '', options.waited, options.cwd)
 
           if value == nil or value == json.null then return 'ok' end
 
@@ -193,10 +194,18 @@ end
 
 function agent_tools.build_native(options)
   options = options or {}
-  local allowed = options.read_only == true and agent_tools.READ_ONLY_TOOLS or agent_tools.NATIVE_TOOLS
+  local ceiling = options.ceiling
+  local read_only = options.read_only == true or (ceiling ~= nil and policy.is_read_only(ceiling))
+  local allowed = read_only and agent_tools.READ_ONLY_TOOLS or agent_tools.NATIVE_TOOLS
   local selected = agent_tools.select_tools(allowed, options.names)
-  local out = agent_tools.build({ names = selected, caller = options.caller })
-  if options.read_only ~= true and object.contains(selected, 'shell') then
+  local built = agent_tools.build({ names = selected, caller = options.caller, cwd = options.cwd })
+  local out = {}
+  for _, tool in ipairs(built) do
+    local risk = tool.always_ask and policy.RISK.destructive or tool.risk or policy.RISK.exec
+    if not ceiling or ceiling[risk] ~= policy.ACTION.deny then out[#out + 1] = tool end
+  end
+  local can_exec = not read_only and (not ceiling or ceiling[policy.RISK.exec] ~= policy.ACTION.deny)
+  if can_exec and object.contains(selected, 'shell') then
     local tool = Tool({
       name = 'shell',
       declaration = Declaration.build({

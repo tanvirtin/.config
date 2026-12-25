@@ -15,7 +15,7 @@ local function git(args, opts)
 
   local out = process
     .system(list.extend({ 'git' }, args), {
-      cwd = opts.cwd or fs.local_cwd(),
+      cwd = opts.cwd or util.get_cwd(),
       text = true,
       stdin = opts.stdin,
     })
@@ -29,7 +29,7 @@ local function git(args, opts)
 end
 
 local function relative(path)
-  return path and fs.make_relative(fs.local_cwd(), path) or nil
+  return path and fs.make_relative(util.get_cwd(), util.resolve_path(path)) or nil
 end
 
 local function git_status(_, ctx)
@@ -345,16 +345,14 @@ return {
   },
   {
     name = 'git_discard',
-    risk = 'exec',
-    always_ask = true,
+    risk = 'destructive',
     summary = 'Throw away unstaged changes of a whole file, or of the hunk at line. Cannot be undone: the user is always asked.',
     params = util.params(util.TARGET, { { name = 'line', type = schema.int(), optional = true } }),
     fn = git_discard,
   },
   {
     name = 'git_run',
-    risk = 'exec',
-    always_ask = true,
+    risk = 'destructive',
     summary = 'Run any :VGit command, including ones that change the repository (stash pop/drop, worktree add/remove). The user is always asked.',
     params = { { name = 'command', type = schema.str() }, ARGS },
     fn = git_run,

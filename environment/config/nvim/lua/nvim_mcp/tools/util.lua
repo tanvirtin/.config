@@ -15,6 +15,33 @@ local schema = require('core.schema')
 local util = {}
 
 local focus = {}
+local active_cwd
+
+function util.get_cwd()
+  return active_cwd or fs.local_cwd()
+end
+
+function util.with_cwd(cwd, fn)
+  if type(cwd) ~= 'string' or cwd == '' then return fn() end
+
+  local previous = active_cwd
+  active_cwd = fs.normalize(cwd)
+
+  local ok, result = pcall(fn)
+  active_cwd = previous
+
+  if not ok then error(result, 0) end
+
+  return result
+end
+
+function util.resolve_path(path)
+  if type(path) ~= 'string' or path == '' then return util.get_cwd() end
+  if path:sub(1, 1) == '/' or path:sub(1, 1) == '~' then return fs.normalize(fs.full_path(path)) end
+  if active_cwd then return fs.normalize(fs.joinpath(active_cwd, path)) end
+
+  return fs.normalize(fs.full_path(path))
+end
 
 function util.set_focus(win, buf)
   local target = Window.find(win)
@@ -103,7 +130,7 @@ function util.resolve(args, create)
   end
 
   if args.path then
-    local path = fs.normalize(fs.full_path(args.path))
+    local path = util.resolve_path(args.path)
     local found = buffers.find(path)
     local buf = found and found.bufnr
 

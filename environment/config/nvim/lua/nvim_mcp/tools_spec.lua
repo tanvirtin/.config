@@ -24,7 +24,7 @@ describe('nvim_mcp.tools:', function()
 
   it('gives every entry a tier, a summary and a runner', function()
     for _, entry in ipairs(tools.entries()) do
-      assert.is_truthy(({ read = true, write = true, exec = true })[entry.risk], entry.name)
+      assert.is_truthy(({ read = true, write = true, exec = true, destructive = true })[entry.risk], entry.name)
       assert.is_truthy(entry.summary ~= '', entry.name)
       eq('editor', entry.kind)
       eq(entry.risk, tools.risk(entry.name))
@@ -811,7 +811,7 @@ describe('nvim_mcp.tools:', function()
       end, tools.entries())
 
       eq('editor_state', names[1])
-      eq('ex', names[#names])
+      eq('git_run', names[#names])
     end)
 
     it('runs a registered tool with validated arguments and the caller', function()

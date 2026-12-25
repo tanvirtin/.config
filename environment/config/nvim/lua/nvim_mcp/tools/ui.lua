@@ -49,11 +49,11 @@ local function source_opts(args)
 
   if args.source == 'diagnostics' then return { buf = (args.path or args.bufnr) and util.resolve(args) or nil } end
 
-  local full = args.path and fs.normalize(fs.full_path(args.path)) or nil
+  local full = args.path and util.resolve_path(args.path) or nil
 
   if full and not fs.is_dir(full) then return { cwd = fs.dirname(full), path = fs.basename(full) } end
 
-  return { cwd = full }
+  return { cwd = full or util.get_cwd() }
 end
 
 local function render(items, args)
@@ -228,6 +228,7 @@ return {
   {
     name = 'search',
     risk = 'read',
+    always_load = true,
     summary = 'Search a source and get compact results at once: files (fuzzy path), grep (regex, smart case; context adds the lines around each match, so no read has to follow), lsp (method: definition, references, type_definition, implementation at line/col, default the cursor), diagnostics, buffers. show = true also plays the search out in a picker the user sees (optional: use it when showing your work helps).',
     params = util.params(
       {

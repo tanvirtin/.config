@@ -3,8 +3,6 @@ local native = require('agent_ui.servers.native')
 local async = require('agent_ui.async')
 local env = require('agent.testing.env')
 
-local tools_registry = require('nvim_mcp.tools')
-local git = require('nvim_mcp.tools.git')
 local store = require('agent.store')
 local fs = require('core.system.fs')
 
@@ -20,10 +18,8 @@ describe('agent_ui.servers.native:', function()
     store.get_root = function()
       return root
     end
-    tools_registry.register('git', git)
   end)
   after_each(function()
-    tools_registry.unregister('git')
     store.get_root = original
     fs.remove_dir(root)
   end)

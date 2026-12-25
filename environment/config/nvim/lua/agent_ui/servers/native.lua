@@ -15,6 +15,7 @@ function native.build_model_options(agent, requested)
   return {
     provider = target,
     model = name or (not selected and model or nil),
+    discover = true,
     env = agent.environment and agent:environment() or agent.env,
     base_url = target == base and meta.base_url or nil,
     extra_body = target == base and meta.extra_body or nil,
@@ -36,6 +37,7 @@ function native.spawn(agent, dir, options)
         cwd = cwd or dir,
         names = agent_tools.select_tools(meta.tools, tool_opts.tools),
         read_only = meta.read_only == true or tool_opts.read_only == true,
+        ceiling = tool_opts.ceiling,
       })
     end,
     system_prompt = agent_tools.SYSTEM,
@@ -44,16 +46,9 @@ function native.spawn(agent, dir, options)
     mode = meta.mode,
     request_limit = meta.request_limit,
     context_window = meta.context_window,
+    default_provider = meta.provider or provider,
     model_id = model,
     models = meta.models,
-    normalize_model_id = function(requested, current)
-      local base = meta.provider or provider
-      local selected, bare = providers.split(requested)
-      if selected and selected ~= base then return requested, true end
-      if selected and (not bare or bare == 'auto') then return current or 'auto' end
-      if selected and bare and providers.split(bare) then return requested end
-      return bare or requested
-    end,
     model = options.model or function(model_id)
       return providers.build_model(native.build_model_options(agent, model_id))
     end,

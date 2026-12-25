@@ -23,7 +23,7 @@ Connection.PROTOCOL_VERSION = 1
 
 Connection.CLIENT_INFO = { name = 'agent_ui', title = 'Neovim agent_ui', version = '0.1.0' }
 
-Connection.AUTH_REQUIRED = -32000
+Connection.AUTH_REQUIRED = jsonrpc.AUTH_REQUIRED
 
 Connection.REQUEST_TIMEOUT_MS = 30000
 Connection.CANCEL_GRACE_MS = 10000
@@ -47,6 +47,7 @@ function Connection:constructor(transport, dir)
     _terminals = {},
     _session_terminals = {},
     _tool_inputs = {},
+    _model_options = {},
     _terminal_manager = Terminals(),
     closed = false,
     agent_capabilities = {},
@@ -110,6 +111,7 @@ function Connection:_closed(out, reason)
 
   self.closed = true
   self._tool_inputs = {}
+  self._model_options = {}
   self._terminals = {}
   self._session_terminals = {}
   self._early = {}
@@ -277,6 +279,7 @@ function Connection:detach(session_id)
   self._detached[session_id] = true
   self._early[session_id] = nil
   self._tool_inputs[session_id] = nil
+  self._model_options[session_id] = nil
 
   for _, message in ipairs(self._early_asks[session_id] or {}) do
     self:_refuse(message)
@@ -633,12 +636,28 @@ function Connection:logout()
   return async.await(self:request('logout', {}))
 end
 
+function Connection:_track_model_option(session_id, options)
+  if not session_id or type(options) ~= 'table' or #options == 0 then return end
+
+  for _, option in ipairs(options) do
+    if type(option) == 'table' and option.category == 'model' and type(option.id) == 'string' then
+      self._model_options[session_id] = option.id
+      return
+    end
+  end
+
+  self._model_options[session_id] = false
+end
+
 function Connection:new_session(opts)
   local result, err = async.await(self:request('session/new', self:session_params(opts)))
 
   if err then return nil, err end
 
-  return acp_config.opened(result)
+  local opened = acp_config.opened(result)
+  self:_track_model_option(opened.id, opened.options)
+
+  return opened
 end
 
 function Connection:can_load()
@@ -665,7 +684,10 @@ function Connection:load_session(session_id, opts)
 
   if err then return nil, err end
 
-  return acp_config.opened(result)
+  local opened = acp_config.opened(result)
+  self:_track_model_option(session_id, opened.options)
+
+  return opened
 end
 
 function Connection:can_resume()
@@ -683,7 +705,10 @@ function Connection:resume_session(session_id, opts)
 
   if err then return nil, err end
 
-  return acp_config.opened(result)
+  local opened = acp_config.opened(result)
+  self:_track_model_option(session_id, opened.options)
+
+  return opened
 end
 
 function Connection:list_sessions(cwd)
@@ -739,7 +764,10 @@ function Connection:fork_session(session_id, opts)
 
   if err then return nil, err end
 
-  return acp_config.opened(result)
+  local opened = acp_config.opened(result)
+  self:_track_model_option(opened.id, opened.options)
+
+  return opened
 end
 
 function Connection:_clear_incoming(session_id)
@@ -797,20 +825,32 @@ function Connection:set_option(session_id, option_id, value)
   if err then return nil, err end
 
   local options = type(result) == 'table' and acp_config.options(result.configOptions) or {}
+  self:_track_model_option(session_id, options)
 
   return #options > 0 and options or nil
 end
 
 function Connection:use_model(session_id, model)
-  local options, err = self:set_option(session_id, 'model', model)
+  local option_id = self._model_options[session_id]
+  if type(option_id) == 'string' then
+    local options, err = self:set_option(session_id, option_id, model)
+    if not err then return options end
 
-  if not err then return options end
+    return nil, string.format('could not use model %s: %s', model, tostring(err))
+  end
 
-  local _, why = self:set_model(session_id, model)
+  if option_id == nil then
+    local options, err = self:set_option(session_id, 'model', model)
+    if not err then return options end
+  end
 
+  local result, why = self:set_model(session_id, model)
   if why then return nil, string.format('could not use model %s: %s', model, tostring(why)) end
 
-  return nil
+  local options = type(result) == 'table' and acp_config.options(result.configOptions) or {}
+  self:_track_model_option(session_id, options)
+
+  return #options > 0 and options or nil
 end
 
 function Connection:cancel(session_id)

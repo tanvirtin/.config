@@ -5,11 +5,12 @@ local Buffer = require('core.editor.Buffer')
 local script = {}
 
 local DEFAULT_TIMEOUT_MS = 10000
+local DEFAULT_CALLER = '_default'
+local RUNNER = debug.getinfo(1, 'S').short_src
 
-local scratch, created, errors
-local generation = 0
+local sandboxes = {}
 
-local function render(values, count)
+function script._render(values, count)
   local out = {}
 
   for i = 1, count do
@@ -19,34 +20,34 @@ local function render(values, count)
   return table.concat(out, '\n')
 end
 
-local function pack(...)
+function script._pack(...)
   return select('#', ...), { ... }
 end
 
-local function report(what, err)
+function script._notify_error(sandbox, what, err)
   local message = string.format('%s failed and was disabled: %s', what, tostring(err))
 
-  errors[#errors + 1] = message
+  sandbox.errors[#sandbox.errors + 1] = message
   vim.schedule(function()
     vim.notify('Agent script: ' .. message, vim.log.levels.WARN)
   end)
 end
 
-local function guard(what, fn, disable, on_fail)
+function script._guard(sandbox, what, fn, disable, on_fail)
   if type(fn) ~= 'function' then return fn end
 
   local dead = false
-  local gen = generation
+  local gen = sandbox.generation
 
   return function(...)
-    if dead or gen ~= generation then return on_fail end
+    if dead or gen ~= sandbox.generation then return on_fail end
 
-    local count, results = pack(pcall(fn, ...))
+    local count, results = script._pack(pcall(fn, ...))
 
     if results[1] then return unpack(results, 2, count) end
 
     dead = true
-    if gen == generation then report(what, results[2]) end
+    if gen == sandbox.generation then script._notify_error(sandbox, what, results[2]) end
 
     if disable then pcall(disable) end
 
@@ -54,18 +55,18 @@ local function guard(what, fn, disable, on_fail)
   end
 end
 
-local function record(kind, value)
-  created[#created + 1] = { kind = kind, value = value }
+function script._track(sandbox, kind, value)
+  sandbox.created[#sandbox.created + 1] = { kind = kind, value = value }
 
   return value
 end
 
-local function overlay(base, overrides)
+function script._wrap_table(base, overrides)
   return setmetatable(overrides, { __index = base })
 end
 
-local function guarded_timer(timer)
-  record('timer', timer)
+function script._wrap_timer(sandbox, timer)
+  script._track(sandbox, 'timer', timer)
 
   return setmetatable({}, {
     __index = function(_, key)
@@ -74,7 +75,7 @@ local function guarded_timer(timer)
           return timer:start(
             timeout,
             rep,
-            vim.schedule_wrap(guard('a timer', callback, function()
+            vim.schedule_wrap(script._guard(sandbox, 'a timer', callback, function()
               timer:stop()
               if not timer:is_closing() then timer:close() end
             end))
@@ -93,95 +94,103 @@ local function guarded_timer(timer)
   })
 end
 
-local api = overlay(vim.api, {
-  nvim_create_autocmd = function(event, opts)
-    local id
+function script._build_vim(sandbox)
+  local api = script._wrap_table(vim.api, {
+    nvim_create_autocmd = function(event, opts)
+      local id
 
-    opts = object.deep_copy(opts or {})
-    opts.callback = guard('an autocmd (' .. object.inspect(event) .. ')', opts.callback, function()
-      vim.api.nvim_del_autocmd(id)
-    end)
-    id = vim.api.nvim_create_autocmd(event, opts)
+      opts = object.deep_copy(opts or {})
+      opts.callback = script._guard(sandbox, 'an autocmd (' .. object.inspect(event) .. ')', opts.callback, function()
+        vim.api.nvim_del_autocmd(id)
+      end)
+      id = vim.api.nvim_create_autocmd(event, opts)
 
-    return record('autocmd', id)
-  end,
+      return script._track(sandbox, 'autocmd', id)
+    end,
 
-  nvim_create_augroup = function(name, opts)
-    return record('augroup', vim.api.nvim_create_augroup(name, opts))
-  end,
+    nvim_create_augroup = function(name, opts)
+      return script._track(sandbox, 'augroup', vim.api.nvim_create_augroup(name, opts))
+    end,
 
-  nvim_create_namespace = function(name)
-    return record('namespace', vim.api.nvim_create_namespace(name))
-  end,
+    nvim_create_namespace = function(name)
+      return script._track(sandbox, 'namespace', vim.api.nvim_create_namespace(name))
+    end,
 
-  nvim_set_decoration_provider = function(ns, callbacks)
-    local wrapped = {}
+    nvim_set_decoration_provider = function(ns, callbacks)
+      local wrapped = {}
 
-    for key, fn in pairs(callbacks) do
-      wrapped[key] = guard('a decoration provider (' .. key .. ')', fn, function()
-        vim.api.nvim_set_decoration_provider(ns, {})
-      end, false)
-    end
+      for key, fn in pairs(callbacks) do
+        wrapped[key] = script._guard(sandbox, 'a decoration provider (' .. key .. ')', fn, function()
+          vim.api.nvim_set_decoration_provider(ns, {})
+        end, false)
+      end
 
-    local result = vim.api.nvim_set_decoration_provider(ns, wrapped)
-    record('decoration', ns)
+      local result = vim.api.nvim_set_decoration_provider(ns, wrapped)
+      script._track(sandbox, 'decoration', ns)
 
-    return result
-  end,
+      return result
+    end,
 
-  nvim_buf_attach = function(buf, send_buffer, callbacks)
-    local wrapped = {}
+    nvim_buf_attach = function(buf, send_buffer, callbacks)
+      local token = { detached = false }
+      local wrapped = {}
 
-    for key, fn in pairs(callbacks or {}) do
-      wrapped[key] = guard('a buffer attachment (' .. key .. ')', fn, nil, true)
-    end
+      for key, fn in pairs(callbacks or {}) do
+        wrapped[key] = script._guard(sandbox, 'a buffer attachment (' .. key .. ')', function(...)
+          if token.detached then return true end
+          return fn(...)
+        end, nil, true)
+      end
 
-    return vim.api.nvim_buf_attach(buf, send_buffer, wrapped)
-  end,
+      local attached = vim.api.nvim_buf_attach(buf, send_buffer, wrapped)
+      if attached then script._track(sandbox, 'buf_attach', token) end
 
-  nvim_open_win = function(buf, enter, config)
-    return record('window', vim.api.nvim_open_win(buf, enter, config))
-  end,
+      return attached
+    end,
 
-  nvim_create_user_command = function(name, command, opts)
-    local result = vim.api.nvim_create_user_command(name, guard('the :' .. name .. ' command', command), opts)
-    record('command', name)
+    nvim_open_win = function(buf, enter, config)
+      return script._track(sandbox, 'window', vim.api.nvim_open_win(buf, enter, config))
+    end,
 
-    return result
-  end,
-})
+    nvim_create_user_command = function(name, command, opts)
+      local result =
+        vim.api.nvim_create_user_command(name, script._guard(sandbox, 'the :' .. name .. ' command', command), opts)
+      script._track(sandbox, 'command', name)
 
-local keymap = overlay(vim.keymap, {
-  set = function(mode, lhs, rhs, opts)
-    local buffer = opts and opts.buffer
-    if buffer == true or buffer == 0 then buffer = Buffer.current_number() end
+      return result
+    end,
+  })
 
-    local result = vim.keymap.set(mode, lhs, guard('the ' .. lhs .. ' mapping', rhs), opts)
-    record('keymap', { mode = mode, lhs = lhs, buffer = buffer })
+  local keymap = script._wrap_table(vim.keymap, {
+    set = function(mode, lhs, rhs, opts)
+      local buffer = opts and opts.buffer
+      if buffer == true or buffer == 0 then buffer = Buffer.current_number() end
 
-    return result
-  end,
-})
+      local result = vim.keymap.set(mode, lhs, script._guard(sandbox, 'the ' .. lhs .. ' mapping', rhs), opts)
+      script._track(sandbox, 'keymap', { mode = mode, lhs = lhs, buffer = buffer })
 
-local uv = overlay(vim.uv, {
-  new_timer = function()
-    return guarded_timer(vim.uv.new_timer())
-  end,
-})
+      return result
+    end,
+  })
 
-local script_vim = overlay(vim, {
-  api = api,
-  keymap = keymap,
-  uv = uv,
-  loop = uv,
-  defer_fn = function(fn, timeout)
-    return record('timer', vim.defer_fn(guard('a deferred function', fn), timeout))
-  end,
-})
+  local uv = script._wrap_table(vim.uv, {
+    new_timer = function()
+      return script._wrap_timer(sandbox, vim.uv.new_timer())
+    end,
+  })
 
-local RUNNER = debug.getinfo(1, 'S').short_src
+  return script._wrap_table(vim, {
+    api = api,
+    keymap = keymap,
+    uv = uv,
+    loop = uv,
+    defer_fn = function(fn, timeout)
+      return script._track(sandbox, 'timer', vim.defer_fn(script._guard(sandbox, 'a deferred function', fn), timeout))
+    end,
+  })
+end
 
-local function traceback(err)
+function script._format_traceback(err)
   local out = {}
 
   for _, line in ipairs(str.split(debug.traceback(tostring(err), 2), '\n', { plain = true })) do
@@ -195,18 +204,43 @@ local function traceback(err)
   return table.concat(out, '\n')
 end
 
-local function take_errors()
-  if #errors == 0 then return nil end
+function script._take_errors(sandbox)
+  if #sandbox.errors == 0 then return nil end
 
-  local note = 'Earlier script callbacks failed and were disabled:\n- ' .. table.concat(errors, '\n- ')
+  local note = 'Earlier script callbacks failed and were disabled:\n- ' .. table.concat(sandbox.errors, '\n- ')
 
-  errors = {}
+  sandbox.errors = {}
 
   return note
 end
 
-function script.run(code, timeout_ms)
-  local note = take_errors()
+function script._resolve_caller(caller)
+  return type(caller) == 'string' and caller ~= '' and caller or DEFAULT_CALLER
+end
+
+function script._reset_sandbox(sandbox)
+  sandbox.generation = sandbox.generation + 1
+  sandbox.created = {}
+  sandbox.errors = {}
+  sandbox.scratch = setmetatable({ vim = script._build_vim(sandbox) }, { __index = _G })
+end
+
+function script._get_sandbox(caller)
+  local key = script._resolve_caller(caller)
+  local sandbox = sandboxes[key]
+
+  if not sandbox then
+    sandbox = { generation = 0, created = {}, errors = {} }
+    script._reset_sandbox(sandbox)
+    sandboxes[key] = sandbox
+  end
+
+  return sandbox
+end
+
+function script.run(code, timeout_ms, caller)
+  local sandbox = script._get_sandbox(caller)
+  local note = script._take_errors(sandbox)
   local chunk, err = loadstring(code, '=script')
 
   if not chunk then error((note and (note .. '\n\n') or '') .. 'syntax error: ' .. err, 0) end
@@ -215,24 +249,24 @@ function script.run(code, timeout_ms)
   local timeout = timeout_ms or DEFAULT_TIMEOUT_MS
   local deadline = vim.uv.hrtime() + timeout * 1e6
 
-  setfenv(chunk, scratch)
-  scratch.print = function(...)
-    printed[#printed + 1] = render({ ... }, select('#', ...))
-  end
+  setfenv(chunk, sandbox.scratch)
+  rawset(sandbox.scratch, 'print', function(...)
+    printed[#printed + 1] = script._render({ ... }, select('#', ...))
+  end)
 
   jit.off(chunk, true)
   debug.sethook(function()
     if vim.uv.hrtime() > deadline then error(string.format('script timed out after %d ms', timeout), 0) end
   end, '', 10000)
 
-  local count, results = pack(xpcall(chunk, traceback))
+  local count, results = script._pack(xpcall(chunk, script._format_traceback))
 
   debug.sethook()
-  scratch.print = nil
+  rawset(sandbox.scratch, 'print', nil)
 
   if not results[1] then error((note and (note .. '\n\n') or '') .. results[2], 0) end
 
-  local returned = render({ unpack(results, 2, count) }, count - 1)
+  local returned = script._render({ unpack(results, 2, count) }, count - 1)
 
   if returned ~= '' then printed[#printed + 1] = returned end
 
@@ -242,6 +276,9 @@ end
 local CLEAR = {
   autocmd = vim.api.nvim_del_autocmd,
   augroup = vim.api.nvim_del_augroup_by_id,
+  buf_attach = function(token)
+    token.detached = true
+  end,
   window = function(win)
     vim.api.nvim_win_close(win, true)
   end,
@@ -263,27 +300,50 @@ local CLEAR = {
   end,
 }
 
-function script.clear()
+function script.reset(caller)
+  if caller ~= nil then
+    local key = script._resolve_caller(caller)
+    if sandboxes[key] then script._reset_sandbox(sandboxes[key]) end
+    return
+  end
+
+  for _, sandbox in pairs(sandboxes) do
+    script._reset_sandbox(sandbox)
+  end
+  sandboxes = {}
+end
+
+function script._clear_sandbox(sandbox)
   local removed = 0
 
-  for i = #created, 1, -1 do
-    local item = created[i]
+  for i = #sandbox.created, 1, -1 do
+    local item = sandbox.created[i]
 
     if pcall(CLEAR[item.kind], item.value) then removed = removed + 1 end
   end
 
-  script.reset()
+  script._reset_sandbox(sandbox)
 
   return removed
 end
 
-function script.reset()
-  generation = generation + 1
-  scratch = setmetatable({ vim = script_vim }, { __index = _G })
-  created = {}
-  errors = {}
-end
+function script.clear(caller)
+  if caller ~= nil then
+    local key = script._resolve_caller(caller)
+    local sandbox = sandboxes[key]
+    if not sandbox then return 0 end
+    local removed = script._clear_sandbox(sandbox)
+    sandboxes[key] = nil
+    return removed
+  end
 
-script.reset()
+  local removed = 0
+  for _, sandbox in pairs(sandboxes) do
+    removed = removed + script._clear_sandbox(sandbox)
+  end
+  sandboxes = {}
+
+  return removed
+end
 
 return script

@@ -87,7 +87,6 @@ return {
   ['lua/core/text.lua'] = 'joined',
   ['lua/core/utils/date.lua'] = 'days_from_civil',
   ['lua/nvim_mcp/outline.lua'] = 'defines member mentions name_of named span walk',
-  ['lua/nvim_mcp/script.lua'] = 'guard guarded_timer overlay pack record render report take_errors traceback',
   ['lua/nvim_mcp/server.lua'] = 'annotations fix_objects retry_of text_result',
   ['lua/nvim_mcp/tools/init.lua'] = 'check edited index load with_notes',
   ['lua/nvim_mcp/tools/buffer.lua'] = 'buffer_edit buffer_outline buffer_read buffer_save buffer_write changed_span definitions occurrences report requested shown substitute symbol_span treesitter_node',

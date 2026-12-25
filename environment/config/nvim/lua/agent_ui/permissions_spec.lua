@@ -116,8 +116,6 @@ describe('agent_ui.permissions:', function()
     end)
 
     it('does not synthesize allow always for always_ask tools', function()
-      tools.register('git', require('nvim_mcp.tools.git'))
-
       local asked = request('mcp__nvim_h2__git_discard')
 
       asked.choices = {
@@ -127,7 +125,6 @@ describe('agent_ui.permissions:', function()
 
       local choices = permissions.choices(asked)
 
-      tools.unregister('git')
       eq({
         { key = '1', kind = 'allow_once', label = 'Allow', option = 'allow' },
         { key = '2', kind = 'reject_once', label = 'Deny', option = 'deny' },
@@ -186,7 +183,6 @@ describe('agent_ui.permissions:', function()
     end)
 
     it('respects accept-edits, auto, and plan session modes while preserving guardrails', function()
-      tools.register('git', require('nvim_mcp.tools.git'))
       local current = { id = 'default', name = 'Default' }
       local session = {
         mode = function()
@@ -240,7 +236,6 @@ describe('agent_ui.permissions:', function()
       eq('reject_once', check('shell', { grants = shared }))
       eq('reject_once', check('mcp__nvim_h5__buffer_edit', { grants = shared }))
 
-      tools.unregister('git')
       eq({
         'shell',
         'mcp__nvim_h5__lua',
@@ -272,14 +267,6 @@ describe('agent_ui.permissions:', function()
     end)
 
     describe('always_ask', function()
-      before_each(function()
-        tools.register('git', require('nvim_mcp.tools.git'))
-      end)
-
-      after_each(function()
-        tools.unregister('git')
-      end)
-
       it('asks for always_ask tools even with auto_allow, plain, bare, or scoped', function()
         local asked = {}
         local approve = permissions.new({

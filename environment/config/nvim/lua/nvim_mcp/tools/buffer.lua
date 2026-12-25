@@ -280,6 +280,8 @@ return {
   {
     name = 'buffer_read',
     risk = 'read',
+    max_result_chars = 200000,
+    always_load = true,
     summary = 'Read a buffer as numbered lines (1-based, inclusive), including unsaved changes. Prefer this over reading the file from disk. Give symbol to read one definition instead of the whole file.',
     params = util.params(util.TARGET, {
       { name = 'start_line', type = schema.int(), optional = true },
@@ -295,6 +297,7 @@ return {
   {
     name = 'outline',
     risk = 'read',
+    always_load = true,
     summary = 'The definitions in a buffer (functions, methods, classes, types, markdown sections) with their line ranges, nested, from the syntax tree. Use it to find the part you need in a large file; skip it when you will read the whole file anyway.',
     params = util.params(util.TARGET, {
       { name = 'budget', type = schema.int({ description = 'Characters of output (default 6000).' }), optional = true },
@@ -311,6 +314,7 @@ return {
   {
     name = 'buffer_edit',
     risk = 'write',
+    always_load = true,
     summary = 'Replace exact strings in a buffer, like Edit but on the live buffer. Give old_string and new_string, or edits for several at once (in order, all or none, one undo step). Each old_string must match once unless replace_all. Leaves the buffer unsaved.',
     params = util.params(util.TARGET, {
       { name = 'old_string', type = schema.str(), optional = true },
@@ -331,6 +335,7 @@ return {
   {
     name = 'buffer_write',
     risk = 'write',
+    always_load = true,
     summary = 'Replace a buffer\'s whole content, creating the buffer for a new path. One undo step; not saved.',
     params = util.params(util.TARGET, { { name = 'content', type = schema.str() } }),
     fn = buffer_write,
@@ -338,6 +343,8 @@ return {
   {
     name = 'buffer_save',
     risk = 'write',
+    destructive_hint = true,
+    always_load = true,
     summary = 'Write a buffer to its file on disk, creating parent directories; paths saves several in one call. Only when the user asked to save, or before a command that reads the disk.',
     params = util.params(util.TARGET, {
       {

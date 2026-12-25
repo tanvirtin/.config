@@ -17,19 +17,6 @@ server.INSTRUCTIONS = table.concat({
   'Edits stay unsaved, so save with buffer_save before a command that reads files from disk.',
 }, ' ')
 
-local MAX_RESULT_CHARS = { buffer_read = 200000 }
-
-local ALWAYS_LOAD = {
-  outline = true,
-  buffer_read = true,
-  buffer_edit = true,
-  buffer_write = true,
-  buffer_save = true,
-  search = true,
-  diagnostics = true,
-  lua = true,
-}
-
 local function text_result(value, is_error)
   if value == nil then value = json.null end
 
@@ -70,7 +57,10 @@ end
 local function annotations(entry)
   if entry.risk == 'read' then return { readOnlyHint = true, openWorldHint = false } end
 
-  local destructive = entry.risk == 'exec' or entry.name == 'buffer_save' or entry.always_ask == true
+  local destructive = entry.risk == 'exec'
+    or entry.risk == 'destructive'
+    or entry.destructive_hint == true
+    or entry.always_ask == true
 
   return { readOnlyHint = false, destructiveHint = destructive, openWorldHint = false }
 end
@@ -83,8 +73,8 @@ function server.tool_definition(entry)
     annotations = annotations(entry),
     _meta = {
       tier = entry.risk,
-      ['anthropic/maxResultSizeChars'] = MAX_RESULT_CHARS[entry.name],
-      ['anthropic/alwaysLoad'] = ALWAYS_LOAD[entry.name],
+      ['anthropic/maxResultSizeChars'] = entry.max_result_chars,
+      ['anthropic/alwaysLoad'] = entry.always_load,
     },
   }
 end
@@ -92,10 +82,7 @@ end
 server.RETRY = '_retry_ms'
 server.RETRY_TOOL = '_retry_tool'
 server.RETRY_ARGS = '_retry_args'
-local RETRY_HANDOFF = {
-  session_new = { session_wait = true },
-  session_map = { session_wait = true },
-}
+server.MAX_WAIT_MS = 600000
 
 local function retry_of(value)
   local ms = type(value) == 'table' and value[server.RETRY]
@@ -103,10 +90,15 @@ local function retry_of(value)
   return type(ms) == 'number' and ms > 0 and ms or nil
 end
 
+function server._resolve_handoff(entry)
+  return type(entry) == 'table' and type(entry.handoffs) == 'table' and entry.handoffs or nil
+end
+
 function server.new(entries, call_editor, opts)
   opts = opts or {}
 
   local now = opts.now or vim.uv.now
+  local max_wait = opts.max_wait_ms or server.MAX_WAIT_MS
   local sleep = opts.sleep or function(ms)
     vim.wait(ms)
   end
@@ -124,19 +116,24 @@ function server.new(entries, call_editor, opts)
     local started = now()
 
     while true do
-      local ok, value = pcall(call_editor, name, arguments, now() - started)
+      local elapsed = now() - started
+      local ok, value = pcall(call_editor, name, arguments, elapsed)
 
       if not ok then return text_result(server.error_text(value), true) end
 
       local retry = retry_of(value)
 
       if not retry then return text_result(value, false) end
+      if elapsed >= max_wait then
+        return text_result(string.format('%s timed out after %d ms', name, max_wait), true)
+      end
 
-      local allowed_handoff = RETRY_HANDOFF[name]
+      local allowed_handoff = server._resolve_handoff(entry)
       local next_tool = value[server.RETRY_TOOL]
       local next_args = value[server.RETRY_ARGS]
-      if allowed_handoff and type(next_tool) == 'string' and allowed_handoff[next_tool] then
+      if allowed_handoff and type(next_tool) == 'string' and allowed_handoff[next_tool] and by_name[next_tool] then
         name = next_tool
+        entry = by_name[next_tool]
         if type(next_args) == 'table' then arguments = next_args end
       end
 

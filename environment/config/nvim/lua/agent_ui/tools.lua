@@ -490,6 +490,7 @@ session_tools.TOOLS = {
   {
     name = 'session_new',
     risk = 'write',
+    handoffs = { session_wait = true },
     summary = 'Start a child and return its key, or pass a prompt with wait=true to return session_wait results. Native workers support read_only, a narrower tools list, thinking and output_schema for validated data.',
     params = list.concat({
       { name = 'prompt', type = schema.str(), optional = true },
@@ -500,6 +501,7 @@ session_tools.TOOLS = {
   {
     name = 'session_map',
     risk = 'write',
+    handoffs = { session_wait = true },
     summary = 'Run one native worker per item (1 to 64). Each {item} in the prompt is replaced literally, or the target is appended. Defaults to read-only, thinking off, waiting and closing settled workers. Use wait=false for keys, or close=false to keep workers.',
     params = list.concat({
       { name = 'items', type = schema.list(schema.str()) },

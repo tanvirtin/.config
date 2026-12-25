@@ -1168,4 +1168,53 @@ describe('agent_ui.servers.acp.Connection:', function()
     eq('could not use model haiku: unknown model', err)
     eq({ 'haiku' }, models)
   end)
+
+  it('switches models using the config option advertised with category = model', function()
+    local seen_config_id
+    local conn = connected({
+      ['session/new'] = function(message)
+        return {
+          jsonrpc.result(message.id, {
+            sessionId = 's-custom',
+            configOptions = {
+              {
+                id = 'llm_model',
+                category = 'model',
+                type = 'select',
+                name = 'Model',
+                currentValue = 'sonnet',
+                options = { { value = 'sonnet', name = 'Sonnet' }, { value = 'haiku', name = 'Haiku' } },
+              },
+            },
+          }),
+        }
+      end,
+      ['session/set_config_option'] = function(message)
+        seen_config_id = message.params.configId
+        return {
+          jsonrpc.result(message.id, {
+            configOptions = {
+              {
+                id = 'llm_model',
+                category = 'model',
+                type = 'select',
+                name = 'Model',
+                currentValue = message.params.value,
+                options = { { value = 'sonnet', name = 'Sonnet' }, { value = 'haiku', name = 'Haiku' } },
+              },
+            },
+          }),
+        }
+      end,
+    })
+
+    local options, err = run(function()
+      local opened = conn:new_session({ cwd = '/w' })
+      return conn:use_model(opened.id, 'haiku')
+    end)
+
+    eq(nil, err)
+    eq('llm_model', seen_config_id)
+    eq('haiku', options[1].current)
+  end)
 end)

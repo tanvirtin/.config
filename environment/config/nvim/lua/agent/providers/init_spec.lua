@@ -303,5 +303,25 @@ describe('providers:', function()
     })
     eq(false, thrown.reachable)
     assert.is_truthy(thrown.error:find('control characters', 1, true))
+
+    local lan_model, lan_err, lan_discovered = providers.build_model({
+      model = 'ollama/qwen3',
+      base_url = 'https://gpu.lan.example/v1',
+      discover = true,
+      transport = {
+        stream = function()
+          return {
+            status = 200,
+            code = 0,
+            body = '{"data":[{"id":"qwen3","context_length":65536},{"id":"llama3"}]}',
+          }
+        end,
+      },
+    })
+    eq(nil, lan_err)
+    eq('ollama/qwen3', lan_model.model_route)
+    eq(false, lan_model:is_local())
+    eq(65536, lan_model:get_context_window())
+    eq({ 'llama3', 'qwen3' }, lan_discovered)
   end)
 end)

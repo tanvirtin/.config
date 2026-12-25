@@ -51,6 +51,35 @@ describe('nvim_mcp.script:', function()
       eq('42', script.run('return helper(21)'))
       eq(nil, rawget(_G, 'helper'))
     end)
+
+    it('isolates scratch globals and resource cleanup per caller', function()
+      script.run('owner = "h1"', nil, 'h1')
+      script.run('owner = "h2"', nil, 'h2')
+
+      eq('h1', script.run('return owner', nil, 'h1'))
+      eq('h2', script.run('return owner', nil, 'h2'))
+
+      local buf = vim.api.nvim_create_buf(false, true)
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'a' })
+      script.run(
+        string.format(
+          'hits = 0; vim.api.nvim_buf_attach(%d, false, { on_lines = function() hits = hits + 1 end })',
+          buf
+        ),
+        nil,
+        'h1'
+      )
+
+      vim.api.nvim_buf_set_lines(buf, 0, 1, false, { 'b' })
+      eq('1', script.run('return hits', nil, 'h1'))
+
+      eq(1, script.clear('h1'))
+      vim.api.nvim_buf_set_lines(buf, 0, 1, false, { 'c' })
+
+      eq('nil', script.run('return owner', nil, 'h1'))
+      eq('h2', script.run('return owner', nil, 'h2'))
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end)
   end)
 
   describe('guards', function()

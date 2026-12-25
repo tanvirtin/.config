@@ -4,6 +4,8 @@ local jsonrpc = {}
 
 jsonrpc.METHOD_NOT_FOUND = -32601
 jsonrpc.INTERNAL_ERROR = -32603
+jsonrpc.AUTH_REQUIRED = -32000
+jsonrpc.MODEL_UNAVAILABLE = -32001
 
 local VERSION = '2.0'
 

@@ -88,3 +88,40 @@ describe('agent_ui boundaries:', function()
     eq({}, found)
   end)
 end)
+
+describe('provider and mcp boundaries:', function()
+  it('keeps provider-specific names out of agent.providers.init', function()
+    local module = project.load('lua/agent/providers/init.lua')
+    local catalog = require('agent.providers.catalog')
+    local found = {}
+
+    for _, word in ipairs(source.words(module.root, module.source)) do
+      if word.kind == 'string' and catalog.PROVIDERS[word.value] and word.value ~= 'openai' then
+        found[#found + 1] = string.format('%s:%d: %s', module.path, word.line, word.value)
+      end
+    end
+
+    eq({}, found)
+  end)
+
+  it('keeps tool-specific names out of nvim_mcp.server', function()
+    local module = project.load('lua/nvim_mcp/server.lua')
+    local tools = require('nvim_mcp.tools')
+    local names = {}
+    for _, entry in ipairs(tools.entries()) do
+      names[entry.name] = true
+    end
+    names.session_new = true
+    names.session_map = true
+    names.session_wait = true
+
+    local found = {}
+    for _, word in ipairs(source.words(module.root, module.source)) do
+      if (word.kind == 'identifier' or word.kind == 'string') and names[word.value] then
+        found[#found + 1] = string.format('%s:%d: %s', module.path, word.line, word.value)
+      end
+    end
+
+    eq({}, found)
+  end)
+end)

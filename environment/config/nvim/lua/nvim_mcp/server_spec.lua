@@ -206,8 +206,20 @@ describe('nvim_mcp.server:', function()
       function()
         local calls = {}
         local proto = server.new({
-          { name = 'session_new', summary = 'new', risk = 'exec', params = {} },
-          { name = 'session_map', summary = 'map', risk = 'exec', params = {} },
+          {
+            name = 'session_new',
+            summary = 'new',
+            risk = 'exec',
+            handoffs = { session_wait = true },
+            params = {},
+          },
+          {
+            name = 'session_map',
+            summary = 'map',
+            risk = 'exec',
+            handoffs = { session_wait = true },
+            params = {},
+          },
           { name = 'session_wait', summary = 'wait', risk = 'read', params = {} },
           { name = 'buffer_read', summary = 'read', risk = 'read', params = {} },
           { name = 'ex', summary = 'ex', risk = 'exec', params = {} },
@@ -253,6 +265,28 @@ describe('nvim_mcp.server:', function()
         eq('buffer_read', calls[6].name)
       end
     )
+
+    it('fails with a timeout when retries exceed max_wait_ms', function()
+      local clock = 0
+      local result = call(
+        protocol(function()
+          return { _retry_ms = 50 }
+        end, {
+          max_wait_ms = 100,
+          now = function()
+            return clock
+          end,
+          sleep = function(ms)
+            clock = clock + ms
+          end,
+        }),
+        'buffer_read',
+        {}
+      )
+
+      eq(true, result.isError)
+      assert.is_truthy(result.content[1].text:find('timed out after 100 ms', 1, true))
+    end)
 
     it('reports an error raised on a retry as an error result', function()
       local attempts = 0

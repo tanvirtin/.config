@@ -56,6 +56,7 @@ function errors.build_provider_error(spec, model_name)
   return errors.new('ProviderRequestFailed', head, {
     provider = true,
     status = spec.status,
+    response_body = type(spec.body) == 'string' and spec.body or nil,
     detail = head .. ', body: ' .. (spec.body == nil and 'None' or tostring(spec.body)),
   })
 end

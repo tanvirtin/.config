@@ -1,5 +1,6 @@
 local console = require('core.console')
 local schema = require('core.schema')
+local policy = require('acp.policy')
 local util = require('nvim_mcp.tools.util')
 local object = require('core.utils.object')
 local list = require('core.utils.list')
@@ -7,12 +8,17 @@ local json = require('core.utils.json')
 
 local tools = {}
 
-tools.BUILTIN = { 'editor', 'buffer', 'lsp', 'ui', 'layout', 'exec' }
+tools.BUILTIN = { 'editor', 'buffer', 'lsp', 'ui', 'layout', 'exec', 'git' }
 
 tools.set_focus = util.set_focus
 tools.locations = util.locations
 
-local RISKS = { read = true, write = true, exec = true }
+local RISKS = {
+  [policy.RISK.read] = true,
+  [policy.RISK.write] = true,
+  [policy.RISK.exec] = true,
+  [policy.RISK.destructive] = true,
+}
 
 local sets, order, by_name
 
@@ -67,7 +73,7 @@ local function check(set, entry)
   local where = string.format('toolset %s, tool %s', set, tostring(entry.name))
 
   assert(type(entry.name) == 'string' and entry.name ~= '', where .. ': name must be a string')
-  assert(RISKS[entry.risk], where .. ': risk must be read, write or exec')
+  assert(RISKS[entry.risk], where .. ': risk must be read, write, exec or destructive')
   assert(type(entry.summary) == 'string', where .. ': summary must be a string')
   assert(type(entry.params) == 'table', where .. ': params must be a list of fields')
   assert(type(entry.fn) == 'function', where .. ': fn must be a function')
@@ -87,6 +93,7 @@ function tools.register(set, entries)
   load()
 
   local names = {}
+  local stored = {}
 
   for _, entry in ipairs(entries) do
     check(set, entry)
@@ -99,12 +106,12 @@ function tools.register(set, entries)
 
     assert(not names[entry.name], string.format('toolset %s lists %s twice', set, entry.name))
     names[entry.name] = true
-    entry.kind = 'editor'
+    stored[#stored + 1] = object.extend({}, entry, { kind = 'editor' })
   end
 
   if not sets[set] then order[#order + 1] = set end
 
-  sets[set] = entries
+  sets[set] = stored
   by_name = nil
 end
 
@@ -138,7 +145,11 @@ function tools.definitions()
       name = entry.name,
       kind = entry.kind,
       risk = entry.risk,
-      always_ask = entry.always_ask,
+      always_ask = entry.risk == policy.RISK.destructive or entry.always_ask == true or nil,
+      destructive_hint = entry.destructive_hint,
+      max_result_chars = entry.max_result_chars,
+      always_load = entry.always_load,
+      handoffs = entry.handoffs,
       summary = entry.summary,
       params = entry.params,
     }
@@ -162,7 +173,7 @@ end
 function tools.always_ask(name)
   local entry = index()[name]
 
-  return entry ~= nil and entry.always_ask == true
+  return entry ~= nil and (entry.risk == policy.RISK.destructive or entry.always_ask == true)
 end
 
 function tools.risk(name)
@@ -171,7 +182,7 @@ function tools.risk(name)
   return entry and entry.risk
 end
 
-function tools.run(name, args, caller, waited)
+function tools.run(name, args, caller, waited, cwd)
   local entry = index()[name]
 
   if not entry then util.fail('unknown editor tool: ' .. tostring(name)) end
@@ -182,7 +193,12 @@ function tools.run(name, args, caller, waited)
 
   caller = caller ~= '' and caller or nil
 
-  return with_notes(entry.fn(coerced, { caller = caller, edited = edited(caller), waited = waited or 0 }), caller)
+  return util.with_cwd(cwd, function()
+    return with_notes(
+      entry.fn(coerced, { caller = caller, cwd = util.get_cwd(), edited = edited(caller), waited = waited or 0 }),
+      caller
+    )
+  end)
 end
 
 return tools
