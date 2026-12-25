@@ -92,6 +92,9 @@ function Acp:_extract_prompt_text(blocks)
 end
 
 function Acp:constructor(options)
+  local limit = options.request_limit or 200
+  assert(type(limit) == 'number' and limit > 0 and limit % 1 == 0, 'Expected a positive integer request_limit')
+
   return {
     send = options.send,
     model = options.model,
@@ -108,6 +111,7 @@ function Acp:constructor(options)
     system_prompt = options.system_prompt,
     default_prompt = options.default_prompt,
     default_thinking = options.thinking,
+    request_limit = limit,
     default_mode = self:_is_valid_mode(options.mode) and options.mode or Acp.DEFAULT_MODE,
     next_permission = 0,
     next_listing = 0,
@@ -204,6 +208,38 @@ function Acp:_get_context_window(session)
   return self.context_window
 end
 
+function Acp:_check_tool_loop(turn, response, request)
+  local round = {}
+  if response and response.kind == 'response' then
+    for _, block in ipairs(response.blocks) do
+      if block.block_kind == 'tool-call' then round[#round + 1] = { name = block.tool_name, args = block.args } end
+    end
+  end
+
+  if #round == 0 or #round ~= #request.blocks then
+    turn.last_round = nil
+    return
+  end
+
+  for index, block in ipairs(request.blocks) do
+    if block.block_kind ~= 'tool-return' then
+      turn.last_round = nil
+      return
+    end
+    round[index].content = block.content
+    round[index].outcome = block.outcome
+  end
+
+  turn.repetitions = object.deep_equal(round, turn.last_round) and turn.repetitions + 1 or 1
+  turn.last_round = round
+  if turn.repetitions >= 4 then
+    errors.raise(
+      'LimitExceeded',
+      'Stopped after four identical tool rounds with unchanged results (' .. round[1].name .. ').'
+    )
+  end
+end
+
 function Acp:_capture_message(session_id, turn, message, history)
   if turn.discard then return end
 
@@ -216,6 +252,7 @@ function Acp:_capture_message(session_id, turn, message, history)
       turn.steering = {}
     end
     self:_send_request_updates(session_id, turn, message)
+    self:_check_tool_loop(turn, history[#history - 1], message)
   elseif turn.stream then
     local context_window = self:_get_context_window(self.sessions[session_id])
     if message.usage and context_window then
@@ -405,6 +442,13 @@ function Acp:_set_model(id, params)
   end)
 end
 
+function Acp:_should_approve(tool, mode)
+  if tool.always_ask == true then return true end
+  if mode == 'auto' then return false end
+  if mode == 'accept_edits' and tool.risk == 'write' then return false end
+  return tool.requires_approval ~= false or tool.risk == 'write' or tool.risk == 'exec'
+end
+
 function Acp:_set_mode(id, params)
   local session = self.sessions[params.sessionId]
   if not session then return self.send(jsonrpc.error(id, -32602, 'Unknown session')) end
@@ -416,6 +460,11 @@ function Acp:_set_mode(id, params)
   end
 
   session.mode = mode
+  if session.turn then
+    for _, tool in ipairs(session.turn.tools) do
+      tool.requirement_kind = self:_should_approve(tool, mode) and 'approval' or nil
+    end
+  end
   self:_update(params.sessionId, { sessionUpdate = 'current_mode_update', currentModeId = mode })
   self.send(jsonrpc.result(id, { configOptions = self:_build_config(session) }))
 end
@@ -633,23 +682,12 @@ function Acp:_delete(id, params)
   self.send(jsonrpc.result(id, {}))
 end
 
-function Acp:_should_approve(tool, mode)
-  if tool.always_ask == true then return true end
-  if mode == 'auto' then return false end
-  if mode == 'accept_edits' and tool.risk == 'write' then return false end
-  return tool.requires_approval ~= false or tool.risk == 'write' or tool.risk == 'exec'
-end
-
 function Acp:_guard(tool, mode)
   local run = tool.run
 
   assert(tool.requirement_kind ~= 'external_result', 'Native ACP tools cannot require an external result')
   tool.sequential = true
-  if self:_should_approve(tool, mode) then
-    tool.requirement_kind = 'approval'
-  else
-    tool.requirement_kind = nil
-  end
+  tool.requirement_kind = self:_should_approve(tool, mode) and 'approval' or nil
   tool.run = function(arguments, call, context)
     local ok, result = pcall(run, arguments, call, context)
     if not ok then
@@ -712,6 +750,8 @@ function Acp:_collect_tool_resolutions(session_id, paused, tools)
     local request, problem = self:_build_permission_details(tool, pending, call)
     if not request then
       resolutions[call_id] = { kind = 'approval', approved = false, reason = problem }
+    elseif tool.requirement_kind == nil then
+      resolutions[call_id] = { kind = 'approval', approved = true }
     else
       local decision
       repeat
@@ -753,6 +793,7 @@ end
 function Acp:_build_run_options(session_id, session, turn)
   return {
     history = session.history,
+    usage_limits = { request_limit = self.request_limit },
     conversation_id = session_id,
     on_event = function(event)
       self:_handle_stream_event(session_id, turn, event)

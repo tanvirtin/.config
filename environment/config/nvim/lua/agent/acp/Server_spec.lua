@@ -83,6 +83,62 @@ describe('agent.acp.Server sessions:', function()
     store.get_root = original
   end)
 
+  it('passes the native request budget to each run', function()
+    local acp = Acp({ request_limit = 12 })
+    eq(12, acp:_build_run_options('test', {}, {}).usage_limits.request_limit)
+    assert.has_error(function()
+      Acp({ request_limit = -1 })
+    end)
+  end)
+
+  it('uses the active mode for tools already built for a running turn', function()
+    local acp, _, call = start_server(nil, function()
+      local Tool = require('agent.tools.Tool')
+      local shell, protected = Tool({ name = 'shell' }), Tool({ name = 'protected' })
+      shell.risk, shell.requires_approval, protected.always_ask = 'exec', true, true
+      return { shell, protected }
+    end)
+    local id = call('session/new', { cwd = cwd }).result.sessionId
+    local session = acp.sessions[id]
+    session.turn = acp:_create_turn(id)
+    local shell, protected = session.turn.by_name.shell, session.turn.by_name.protected
+
+    eq('approval', shell:get_required_resolution_kind())
+    call('session/set_mode', { sessionId = id, modeId = 'auto' })
+    eq(nil, shell:get_required_resolution_kind())
+    eq('approval', protected:get_required_resolution_kind())
+    call('session/set_mode', { sessionId = id, modeId = 'ask' })
+    eq('approval', shell:get_required_resolution_kind())
+  end)
+
+  it('stops identical tool rounds only when the results stop changing', function()
+    local Tool = require('agent.tools.Tool')
+    local turns, count = {}, 0
+    for i = 1, 6 do
+      turns[i] = { blocks = { { tool_call = { name = 'probe', id = 'call-' .. i, args = {} } } } }
+    end
+
+    local acp, _, call = start_server(function()
+      return FakeModel({ turns = turns, script = { requests = 0 }, leader = true, env = env.freeze() })
+    end, function()
+      local tool = Tool({
+        name = 'probe',
+        run = function()
+          count = count + 1
+          return count == 1 and 'starting' or 'waiting'
+        end,
+      })
+      tool.requires_approval = false
+      return { tool }
+    end)
+    local id = call('session/new', { cwd = cwd }).result.sessionId
+    local reply = call('session/prompt', { sessionId = id, prompt = { { type = 'text', text = 'poll' } } })
+
+    eq(200, acp.request_limit)
+    eq(5, count)
+    assert.is_truthy(reply.error.message:find('four identical tool rounds', 1, true))
+  end)
+
   it('advertises loading, listing, closing and deleting sessions', function()
     local _, sent = start_server()
     local capabilities = sent[1].result.agentCapabilities

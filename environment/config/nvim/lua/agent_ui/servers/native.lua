@@ -42,6 +42,7 @@ function native.spawn(agent, dir, options)
     default_prompt = agent.system,
     thinking = meta.thinking,
     mode = meta.mode,
+    request_limit = meta.request_limit,
     context_window = meta.context_window,
     model_id = model,
     models = meta.models,
