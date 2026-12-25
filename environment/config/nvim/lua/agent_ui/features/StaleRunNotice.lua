@@ -30,7 +30,13 @@ function StaleRunNotice.message(run)
   )
 end
 
+function StaleRunNotice:cleanup()
+  if self._dispose then self._dispose() end
+  self._dispose = nil
+end
+
 function StaleRunNotice:register_events()
+  self:cleanup()
   self._dispose = session_store.on(session_store.EVENT.event, function(session, event)
     if not StaleRunNotice.applies(session, event) then return end
 
@@ -40,11 +46,6 @@ function StaleRunNotice:register_events()
   end)
 
   return self
-end
-
-function StaleRunNotice:cleanup()
-  if self._dispose then self._dispose() end
-  self._dispose = nil
 end
 
 return StaleRunNotice

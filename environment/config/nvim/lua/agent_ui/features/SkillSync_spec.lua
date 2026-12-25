@@ -80,4 +80,15 @@ describe('agent_ui.features.SkillSync:', function()
     vim.wait(300)
     eq(before + 1, runs())
   end)
+
+  it('retries after a failing sync instead of committing the failed stamp', function()
+    settings:assign({ artifacts = dir, command = { 'sh', '-c', 'echo fail >> ' .. log .. '; exit 1' } })
+    local feature = SkillSync()
+
+    feature:sync()
+    eq(true, sync_until(1))
+
+    feature:sync()
+    eq(true, sync_until(2))
+  end)
 end)

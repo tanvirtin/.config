@@ -253,8 +253,25 @@ function ComposerView:hints_text()
   end, self:hints()))
 end
 
+function ComposerView:_get_refresh_key()
+  local session = self.session
+  local mode = session:mode()
+  local model = session:choice('model')
+  local queued = session.prompts and session.prompts:size() or 0
+  local waiting = session.waiting and #session:waiting() or 0
+
+  return table.concat({
+    self:hints_text(),
+    tostring(session.state),
+    tostring(mode and (mode.name or mode.id)),
+    tostring(model and (model.name or model.value)),
+    tostring(queued),
+    tostring(waiting),
+  }, '\0')
+end
+
 function ComposerView:refresh()
-  local signature = self:hints_text()
+  local signature = self:_get_refresh_key()
 
   if signature ~= self.signature then
     self.signature = signature
@@ -276,7 +293,7 @@ function ComposerView:_decorate()
 
   buffer:clear_namespace(ComposerView.NAMESPACE)
 
-  self.signature = self:hints_text()
+  self.signature = self:_get_refresh_key()
   self.renderer = self.renderer or Renderer(buffer.bufnr)
 
   local drawn = self:lines()
@@ -345,6 +362,7 @@ function ComposerView:_ease_open()
 end
 
 function ComposerView:attach(buf, range)
+  if not self.destination:can_prompt() then return false, 'finish answering the question first' end
   if buf == self.element:get_buffer().bufnr or not Buffer.exists(buf) then return false end
 
   local buffer = Buffer(buf)
@@ -396,54 +414,6 @@ function ComposerView:_release()
   return self
 end
 
-function ComposerView:_hold_inline()
-  local function leave()
-    Timer.schedule(function()
-      if self:is_open() and not self.closing then self:close(false, { keep_focus = true }) end
-    end)
-  end
-
-  self.contained = self.place:follow(self.session.key, self.element, leave)
-
-  return self
-end
-
-function ComposerView:_contain(transcript_buf)
-  local anchor = self.anchor
-
-  if not anchor then return self end
-
-  local function leave()
-    if self.animator then self.animator:close() end
-    Timer.schedule(function()
-      if self:is_open() and not self.closing then self:close(false, { keep_focus = true }) end
-    end)
-  end
-
-  self.contained = event.augroup('agent_ui.composer.anchor.' .. self.session.key)
-  self.contained.on('WinClosed', function(args)
-    if tonumber(args.match) == anchor.win_id then leave() end
-  end)
-  self.contained.on('BufWinEnter', function()
-    if anchor:is_valid() and anchor:get_buffer().bufnr ~= transcript_buf then leave() end
-  end)
-  self.contained.on('WinResized', function()
-    Timer.schedule(function()
-      if not (self:is_open() and anchor:is_valid()) or self.closing then return end
-
-      local window = self.element:get_window()
-
-      if window:is_below(anchor) then
-        self.height = window:get_height()
-      else
-        window:place_below(anchor, self.height or settings.composer:get('height'))
-      end
-    end)
-  end)
-
-  return self
-end
-
 function ComposerView:close(discard, opts)
   self.closing = true
   self:_release()
@@ -475,6 +445,51 @@ function ComposerView:close(discard, opts)
   self.delegate.closed(self)
 
   if not (opts and opts.keep_focus) then ComposerView.focus_window(self.origin) end
+
+  return self
+end
+
+function ComposerView:_schedule_leave(stop_animator)
+  if stop_animator and self.animator then self.animator:close() end
+
+  Timer.schedule(function()
+    if self:is_open() and not self.closing then self:close(false, { keep_focus = true }) end
+  end)
+end
+
+function ComposerView:_hold_inline()
+  self.contained = self.place:follow(self.session.key, self.element, function()
+    self:_schedule_leave(false)
+  end)
+
+  return self
+end
+
+function ComposerView:_contain(transcript_buf)
+  local anchor = self.anchor
+
+  if not anchor then return self end
+
+  self.contained = event.augroup('agent_ui.composer.anchor.' .. self.session.key)
+  self.contained.on('WinClosed', function(args)
+    if tonumber(args.match) == anchor.win_id then self:_schedule_leave(true) end
+  end)
+  self.contained.on('BufWinEnter', function()
+    if anchor:is_valid() and anchor:get_buffer().bufnr ~= transcript_buf then self:_schedule_leave(true) end
+  end)
+  self.contained.on('WinResized', function()
+    Timer.schedule(function()
+      if not (self:is_open() and anchor:is_valid()) or self.closing then return end
+
+      local window = self.element:get_window()
+
+      if window:is_below(anchor) then
+        self.height = window:get_height()
+      else
+        window:place_below(anchor, self.height or settings.composer:get('height'))
+      end
+    end)
+  end)
 
   return self
 end
@@ -529,13 +544,19 @@ function ComposerView:_send_after_write()
     self.write_pending = false
     local sent, why = self:_deliver(message)
     if not sent then
-      self:save_draft()
+      if self:is_open() then
+        self:save_draft()
+      else
+        self.destination:closing()
+      end
       return ComposerView.warn(why)
     end
 
     if not self:is_open() then
+      self.destination:closing()
       if self.destination:keeps_draft() then self.store:clear_if_sent(message.session, message.lines) end
       if not request and self.display then self.display.reveal(message.session, message.origin, message.source) end
+      if request and ComposerView.has_text(message.lines) then self.delegate.sent(self, request) end
       return
     end
 

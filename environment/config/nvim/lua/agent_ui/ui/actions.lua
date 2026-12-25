@@ -11,6 +11,7 @@ local notice = lazy('agent_ui.ui.notice')
 local status = lazy('agent_ui.ui.status')
 local composer = lazy('agent_ui.composer')
 local compose = lazy('agent_ui.ui.compose')
+local inbox = lazy('agent_ui.picker.inbox')
 local display = lazy('agent_ui.ui.display')
 local transcript = lazy('agent_ui.transcript.view')
 local edits = lazy('agent_ui.transcript.view.edits')
@@ -203,14 +204,22 @@ function actions.switch()
   return SessionPicker.launch({ dir = client.dir() })
 end
 
-composer.set_chooser(actions.retarget)
+local start_unwatch
 
-require('agent_ui.picker.inbox').watch()
+function actions.register_events()
+  composer.set_chooser(actions.retarget)
+  inbox.watch()
 
-client.on('start', function(session)
-  if session.parent then Timer.defer(0, function()
-    transcript.open(session, { background = true })
-  end) end
-end)
+  if start_unwatch then start_unwatch() end
+  start_unwatch = client.on('start', function(session)
+    if session.parent then
+      Timer.defer(0, function()
+        if session.state ~= 'closed' then transcript.open(session, { background = true }) end
+      end)
+    end
+  end)
+
+  return actions
+end
 
 return actions

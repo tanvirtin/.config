@@ -23,8 +23,11 @@ function preview:_preview_height(window, top, count)
 end
 
 function preview.has_turns(session)
-  local starts = client.turns(session.history, session.log and session.log.turns).starts
-  local event = session.history[starts[#starts]]
+  local prompts = session.log and session.log:get_prompts() or client.turns(session.history).prompts
+
+  if #prompts > 0 then return true end
+
+  local event = session.history[1]
 
   return event ~= nil and (event.kind == EVENT.prompt or event.kind == EVENT.user)
 end
@@ -199,8 +202,9 @@ function preview:_draw_preview()
         owner = document,
       }
     or { running = false }
+  local revision = session and session.log and session.log.revision or self._revision
   local key = session
-      and table.concat({ session.key, self._revision, #session.history, session.state, #state.waiting }, ':')
+      and table.concat({ session.key, revision, self._revision, #session.history, session.state, #state.waiting }, ':')
     or ''
 
   if key == self._previewed then

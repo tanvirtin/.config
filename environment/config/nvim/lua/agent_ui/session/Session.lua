@@ -367,7 +367,7 @@ function Session:_cancel_active_turn()
 
   self.elicitations:cancel_all()
 
-  if not self:running() then return returned end
+  if self.state ~= Session.STATE.running then return returned end
 
   if self._turn then self._turn:mark_cancelling(Turn.CANCEL_INTENT.stop) end
   self:transition(Session.STATE.cancelling)

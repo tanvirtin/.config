@@ -29,24 +29,24 @@ function actions:_load_stored()
       end
 
       Timer.schedule(function()
-        local kept, fresh = {}, {}
+        local kept, fresh, cached = {}, {}, {}
 
         for _, entry in ipairs(self._stored) do
           if entry.agent ~= name then kept[#kept + 1] = entry end
         end
 
         for _, entry in ipairs(listed or {}) do
-          if not entry.session then
-            fresh[#fresh + 1] =
-              StoredSession({ id = entry.id, title = entry.title, updated_at = entry.updated_at, agent = name })
-          end
+          local stored =
+            StoredSession({ id = entry.id, title = entry.title, updated_at = entry.updated_at, agent = name })
+          cached[#cached + 1] = stored
+          if not entry.session then fresh[#fresh + 1] = stored end
         end
 
         for _, entry in ipairs(fresh) do
           kept[#kept + 1] = entry
         end
 
-        stored_cache.put(self._dir, name, fresh)
+        stored_cache.put(self._dir, name, cached)
 
         self._stored = kept
         self:_listed()

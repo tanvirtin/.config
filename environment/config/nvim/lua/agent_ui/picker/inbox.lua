@@ -7,7 +7,10 @@ local display = lazy('agent_ui.ui.display')
 local inbox = { seen = {} }
 
 function inbox.read(session)
-  inbox.seen[session.key] = math.max(Timer.now(), session.turn_ended or 0)
+  local at = math.max(Timer.now(), session.turn_ended or 0)
+
+  session.read_at = at
+  inbox.seen[session.key] = at
 end
 
 function inbox.unread(session)
@@ -21,7 +24,9 @@ function inbox.unread(session)
     return false
   end
 
-  return ended > (inbox.seen[session.key] or 0)
+  local seen = math.max(session.read_at or 0, inbox.seen[session.key] or 0)
+
+  return ended > seen
 end
 
 function inbox.watch()

@@ -455,9 +455,9 @@ function rows:_body_of(row)
   if not session then return nil end
 
   local cached = self._corpus[session.key]
-  local size = #session.history
+  local revision = session.log and session.log.revision or #session.history
 
-  if cached and cached.size == size then return cached.text end
+  if cached and cached.revision == revision then return cached.text end
 
   local parts = {}
 
@@ -467,7 +467,7 @@ function rows:_body_of(row)
 
   local joined = table.concat(parts, ' ')
 
-  self._corpus[session.key] = { size = size, text = joined }
+  self._corpus[session.key] = { revision = revision, text = joined }
 
   return joined
 end

@@ -92,8 +92,8 @@ describe('agent_ui.picker.preview:', function()
 
       return fake
     end
-    agent_names = agent.names
-    agent.names = function()
+    agent_names = agent.get_names
+    agent.get_names = function()
       return { 'claude' }
     end
     original = { available = Tile.available, upload = graphics.upload, delete = graphics.delete }
@@ -106,7 +106,7 @@ describe('agent_ui.picker.preview:', function()
     clock.stop()
     Tile.drain()
     Tile.available, graphics.upload, graphics.delete = original.available, original.upload, original.delete
-    agent.names = agent_names
+    agent.get_names = agent_names
     surfaces.close_all()
     async.drain()
     hub.shutdown()

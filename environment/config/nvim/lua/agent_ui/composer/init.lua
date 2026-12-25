@@ -207,6 +207,10 @@ function composer.retarget(view, session)
   composer.close(true, view.session)
 
   if ComposerView.has_text(lines) then
+    local target_view = composer.view(session)
+
+    if target_view then target_view:save_draft() end
+
     local existing = store:draft(session)
 
     if existing and ComposerView.has_text(existing) then

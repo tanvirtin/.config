@@ -1,5 +1,7 @@
 local lazy = require('core.lazy')
 
+local event = lazy('core.event')
+local client = lazy('agent_ui.client')
 local context = lazy('agent_ui.context')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
@@ -10,7 +12,24 @@ local display = {}
 
 local views = {}
 local current = {}
+local mru = {}
 local latest
+local close_unwatch
+local tab_group
+
+function display._prune_mru(bufnr)
+  for i = #mru, 1, -1 do
+    if mru[i] == bufnr or not views[mru[i]] or not Buffer.exists(mru[i]) then table.remove(mru, i) end
+  end
+
+  if latest == bufnr then latest = mru[1] end
+end
+
+function display._touch_mru(bufnr)
+  display._prune_mru(bufnr)
+  table.insert(mru, 1, bufnr)
+  latest = bufnr
+end
 
 function display.view(buf)
   return views[buf or Buffer.current_number()]
@@ -34,7 +53,7 @@ end
 function display.set_current(view)
   local tab = Window.current_tab()
 
-  latest = view.bufnr
+  display._touch_mru(view.bufnr)
 
   if current[tab] == view.bufnr then return end
 
@@ -81,7 +100,7 @@ function display.last()
   return win_id and views[Window(win_id):get_buffer().bufnr] or nil
 end
 
-local function create(session, opts)
+function display._create(session, opts)
   local view = TranscriptView(session, {
     composer = composer,
     display = display,
@@ -96,6 +115,7 @@ local function create(session, opts)
     end,
     on_dispose = function()
       views[view.bufnr] = nil
+      display._prune_mru(view.bufnr)
 
       for tab, buf in pairs(current) do
         if buf == view.bufnr then current[tab] = nil end
@@ -119,7 +139,7 @@ function display.open(session, opts)
 
   local view = display.view_of(session)
 
-  if not view then view = create(session, opts) end
+  if not view then view = display._create(session, opts) end
 
   if opts.source then
     view.source = opts.source
@@ -150,6 +170,37 @@ function display.select_session(session, source)
   if view then display.set_current(view) end
 end
 
+function display._live()
+  local out = {}
+
+  for buf, view in pairs(views) do
+    if Buffer.exists(buf) and view.session.state ~= 'closed' then out[#out + 1] = view end
+  end
+
+  table.sort(out, function(a, b)
+    return a.bufnr < b.bufnr
+  end)
+
+  return out
+end
+
+function display._elsewhere()
+  local live = display._live()
+
+  for _, buf in ipairs(mru) do
+    for _, view in ipairs(live) do
+      if view.bufnr == buf then return view end
+    end
+  end
+
+  for _, view in ipairs(live) do
+    if view.bufnr == latest then return view end
+  end
+
+  if #live == 1 then return live[1] end
+  if #live > 1 then return nil, live end
+end
+
 function display.target()
   local shown = display.shown()
   local view = display.last()
@@ -168,31 +219,6 @@ function display.target()
   return display._elsewhere()
 end
 
-function display._live()
-  local out = {}
-
-  for buf, view in pairs(views) do
-    if Buffer.exists(buf) and view.session.state ~= 'closed' then out[#out + 1] = view end
-  end
-
-  table.sort(out, function(a, b)
-    return a.bufnr < b.bufnr
-  end)
-
-  return out
-end
-
-function display._elsewhere()
-  local live = display._live()
-
-  for _, view in ipairs(live) do
-    if view.bufnr == latest then return view end
-  end
-
-  if #live == 1 then return live[1] end
-  if #live > 1 then return nil, live end
-end
-
 function display.is_target(view, window)
   if window:get_tab() ~= Window.current_tab() then return false end
   if display.last() ~= view then return false end
@@ -204,6 +230,26 @@ function display.forget(session)
   local view = display.view_of(session)
 
   if view then pcall(view.buffer.delete, view.buffer, { force = true }) end
+end
+
+function display.register_events()
+  if close_unwatch then close_unwatch() end
+  if tab_group then tab_group.dispose() end
+
+  close_unwatch = client.on('close', function(session)
+    local view = display.view_of(session)
+
+    if view and not view:is_visible() then display.forget(session) end
+  end)
+
+  tab_group = event.augroup('agent_ui.display')
+  tab_group.on('TabClosed', function(args)
+    local tab = tonumber(args.match)
+
+    if tab then current[tab] = nil end
+  end)
+
+  return display
 end
 
 function display.reveal(session, origin, source)

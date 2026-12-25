@@ -80,7 +80,6 @@ function SessionPicker:constructor(opts)
   instance._live = {}
   instance._stored = {}
   instance._body = nil
-  instance._timer = nil
   instance._pending_delete = nil
   instance._select_pending = true
   instance._dir = opts.dir or client.dir()
@@ -90,7 +89,6 @@ function SessionPicker:constructor(opts)
   instance._subagent_next = 0
   instance._compose = nil
   instance._messages = {}
-  instance._lines = {}
   instance._rows_at = {}
   instance._drawn = nil
   instance._detail_drawn = nil

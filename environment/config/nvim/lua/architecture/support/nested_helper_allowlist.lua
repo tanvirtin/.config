@@ -13,8 +13,6 @@ return {
   ['lua/agent/testing/init.lua:options.on_event'] = 1,
   ['lua/agent_ui/asks/Elicitation.lua:add'] = 1,
   ['lua/agent_ui/asks/presenter.lua:future.dismiss'] = 1,
-  ['lua/agent_ui/composer/View.lua:leave'] = 2,
-  ['lua/agent_ui/features/SkillSync.lua:sync'] = 1,
   ['lua/agent_ui/permissions/read_only.lua:end_segment'] = 1,
   ['lua/agent_ui/permissions/read_only.lua:end_word'] = 1,
   ['lua/agent_ui/permissions/init.lua:decide'] = 1,

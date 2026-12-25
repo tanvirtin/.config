@@ -12,7 +12,12 @@ local ComposerStore = Object:extend()
 ComposerStore.LIMIT = 200
 
 function ComposerStore:constructor()
-  return { drafts = setmetatable({}, { __mode = 'k' }), pending = {}, sent = {} }
+  return {
+    drafts = setmetatable({}, { __mode = 'k' }),
+    loaded = setmetatable({}, { __mode = 'k' }),
+    pending = {},
+    sent = {},
+  }
 end
 
 function ComposerStore.get_path(dir, name, id)
@@ -34,7 +39,8 @@ function ComposerStore.read(session)
 end
 
 function ComposerStore:draft(session)
-  if self.drafts[session] or self.pending[session] then return self.drafts[session] end
+  if self.loaded[session] or self.drafts[session] or self.pending[session] then return self.drafts[session] end
+  self.loaded[session] = true
   local ok, lines = pcall(ComposerStore.read, session)
   if ok then self.drafts[session] = lines end
   return self.drafts[session]
@@ -58,6 +64,7 @@ function ComposerStore:flush(session)
 end
 
 function ComposerStore:set_draft(session, lines, defer)
+  self.loaded[session] = true
   self.drafts[session] = lines
   if not defer then return self:flush(session) end
 

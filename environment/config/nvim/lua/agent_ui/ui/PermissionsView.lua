@@ -73,6 +73,19 @@ function PermissionsView._truncate(text)
   return compact.line(text, PermissionsView.WIDTH)
 end
 
+function PermissionsView.footer()
+  local own = settings.keymaps:get('permissions')
+  local mode = settings.keymaps:get('transcript').cycle_mode
+
+  return string.format(
+    '%s revoke or delete · %s mode · %s refresh · %s close',
+    own.act,
+    mode,
+    own.refresh,
+    own.close
+  )
+end
+
 function PermissionsView.render(model)
   local lines, highlights, rows = {}, {}, {}
 
@@ -162,19 +175,6 @@ function PermissionsView.render(model)
   return lines, highlights, rows
 end
 
-function PermissionsView.footer()
-  local own = settings.keymaps:get('permissions')
-  local mode = settings.keymaps:get('transcript').cycle_mode
-
-  return string.format(
-    '%s revoke or delete · %s mode · %s refresh · %s close',
-    own.act,
-    mode,
-    own.refresh,
-    own.close
-  )
-end
-
 function PermissionsView:refresh()
   local lines, highlights, rows = PermissionsView.render(PermissionsView.model(self.session))
 
@@ -229,7 +229,9 @@ end
 
 function PermissionsView:close()
   if self._unsubscribe then self._unsubscribe() end
+  if self._unclose then self._unclose() end
   self._unsubscribe = nil
+  self._unclose = nil
 
   Surface.close(self)
 end
@@ -273,6 +275,10 @@ function PermissionsView:open()
 
   self._unsubscribe = self.session:subscribe(function(event)
     if PermissionsView.REFRESH[event.kind] and self:is_open() then self:refresh() end
+  end)
+
+  self._unclose = client.on('close', function(closed)
+    if closed == self.session and self:is_open() then self:close() end
   end)
 
   self._body:on('BufWipeout', function()

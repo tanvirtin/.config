@@ -123,6 +123,12 @@ function context.capture_buffer(buf, range, notes)
   return describe(buffer, mark[1] > 0 and mark[1] or 1, mark[2], range, notes)
 end
 
+function context.get_anchor(source)
+  if type(source) ~= 'table' then return {} end
+
+  return { win = source.win, buf = source.buf }
+end
+
 function context.get_source(window)
   return { win = window.win_id, buf = window:get_buffer().bufnr, items = providers.capture(window) }
 end

@@ -58,7 +58,6 @@ return {
   ['lua/agent_ui/transcript/view/objects.lua'] = 'block_range last_row owner turn_range',
   ['lua/agent_ui/types/instructions.lua'] = 'any matches',
   ['lua/agent_ui/ui/actions.lua'] = 'choice_hints choose_agent current_view scoped start warn',
-  ['lua/agent_ui/ui/display.lua'] = 'create',
   ['lua/agent_ui/ui/status.lua'] = 'active',
   ['lua/agent_ui/vgit.lua'] = 'add_word cells_of changes_for context numbered padded range_width split_row unified_range unified_row visible void_text words_by_change',
   ['lua/architecture/support/source.lua'] = 'assignment_sides base contains enclosing_function_name first function_key function_scope module_definitions module_local_function_names outermost vim_root',

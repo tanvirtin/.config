@@ -11,6 +11,12 @@ describe('agent_ui.features.EditCheckTime:', function()
 
     eq(true, EditCheckTime.applies(update('Edit', 'completed')))
     eq(false, EditCheckTime.applies(update('Edit', 'in_progress')))
+    eq(
+      false,
+      EditCheckTime.applies(
+        events.new({ kind = events.KIND.tool_update, id = 't2', name = 'Read', category = 'read', status = 'completed' })
+      )
+    )
     eq(false, EditCheckTime.applies(update('mcp__nvim__buffer_edit', 'completed')))
     eq(false, EditCheckTime.applies(events.new({ kind = events.KIND.message, text = 'hi' })))
   end)

@@ -70,8 +70,8 @@ describe('agent_ui.picker.stored_cache:', function()
 
       return fake
     end
-    agent_names = agent.names
-    agent.names = function()
+    agent_names = agent.get_names
+    agent.get_names = function()
       return { 'claude' }
     end
     vim.cmd('silent! tabonly!')
@@ -81,7 +81,7 @@ describe('agent_ui.picker.stored_cache:', function()
   after_each(function()
     indicators.stop()
     clock.stop()
-    agent.names = agent_names
+    agent.get_names = agent_names
     surfaces.close_all()
     stored_cache.clear()
     async.drain()

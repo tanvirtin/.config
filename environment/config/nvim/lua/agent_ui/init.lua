@@ -98,6 +98,8 @@ local function register_events()
 
   features = { EditCheckTime():register_events(), SkillSync():register_events(), StaleRunNotice():register_events() }
   composer.register_events()
+  display.register_events()
+  actions.register_events()
 end
 
 function agent_ui.setup(opts)

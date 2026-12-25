@@ -14,8 +14,10 @@ local SkillSync = Object:extend()
 
 SkillSync.GROUP = 'agent_ui_skills'
 
+SkillSync.STATE = { idle = 'idle', running = 'running', running_dirty = 'running_dirty', disposed = 'disposed' }
+
 function SkillSync:constructor()
-  return { _group = nil, _dispose = nil, _stamp = nil, _running = false }
+  return { _group = nil, _dispose = nil, _stamp = nil, _state = SkillSync.STATE.idle }
 end
 
 function SkillSync:artifacts()
@@ -35,38 +37,36 @@ end
 function SkillSync:sync()
   local command = settings:get('command')
 
-  if self._running or fs.exepath(command[1]) == '' then return self end
+  if self._state == SkillSync.STATE.disposed or fs.exepath(command[1]) == '' then return self end
+
+  if self._state == SkillSync.STATE.running or self._state == SkillSync.STATE.running_dirty then
+    self._state = SkillSync.STATE.running_dirty
+    return self
+  end
 
   local stamp = self:stamp()
 
   if stamp == self._stamp then return self end
 
-  self._running = true
-  self._stamp = stamp
+  self._state = SkillSync.STATE.running
 
   process.system(command, { text = true }, function(result)
     Timer.schedule(function()
-      self._running = false
+      if self._state == SkillSync.STATE.disposed then return end
 
-      if result.code ~= 0 then console.debug.error('skill sync: ' .. (result.stderr or result.stdout or '')) end
+      local dirty = self._state == SkillSync.STATE.running_dirty
+
+      self._state = SkillSync.STATE.idle
+
+      if result.code == 0 then
+        self._stamp = stamp
+      else
+        console.debug.error('skill sync: ' .. (result.stderr or result.stdout or ''))
+      end
+
+      if dirty then self:sync() end
     end)
   end)
-
-  return self
-end
-
-function SkillSync:register_events()
-  self:cleanup()
-
-  local sync = function()
-    self:sync()
-  end
-
-  self._group = event.augroup(SkillSync.GROUP)
-  self._group.on('FocusGained', sync).on('BufWritePost', sync, { pattern = self:artifacts() .. '/*' })
-  self._dispose = session_store.on(session_store.EVENT.start, sync)
-
-  Timer.defer(0, sync)
 
   return self
 end
@@ -76,6 +76,30 @@ function SkillSync:cleanup()
   if self._dispose then self._dispose() end
 
   self._group, self._dispose = nil, nil
+  self._state = SkillSync.STATE.disposed
+end
+
+function SkillSync:register_events()
+  self:cleanup()
+  self._state = SkillSync.STATE.idle
+
+  self._group = event.augroup(SkillSync.GROUP)
+  self._group
+    .on('FocusGained', function()
+      self:sync()
+    end)
+    .on('BufWritePost', function()
+      self:sync()
+    end, { pattern = self:artifacts() .. '/*' })
+  self._dispose = session_store.on(session_store.EVENT.start, function()
+    self:sync()
+  end)
+
+  Timer.defer(0, function()
+    self:sync()
+  end)
+
+  return self
 end
 
 return SkillSync

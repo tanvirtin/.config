@@ -3,6 +3,7 @@ local Object = require('core.Object')
 
 local Selection = Object:extend()
 
+Selection.STATE = { included = 'included', excluded = 'excluded', over_budget = 'over_budget' }
 Selection.MAX_BYTES = 4096
 Selection.MAX_TOTAL_BYTES = 12 * 1024
 
@@ -13,13 +14,21 @@ function Selection:constructor(items, limit)
     if not seen[item.text] and item.text:find('%S') then
       seen[item.text] = true
       local value = text.clip_bytes(item.text, Selection.MAX_BYTES)
-      local enabled = not item.disabled and #value <= remaining
-      if enabled then remaining = remaining - #value end
+      local state
+
+      if item.disabled then
+        state = Selection.STATE.excluded
+      elseif #value <= remaining then
+        state = Selection.STATE.included
+        remaining = remaining - #value
+      else
+        state = Selection.STATE.over_budget
+      end
+
       entries[#entries + 1] = {
         label = item.label:gsub('%c', ' '),
         text = value,
-        enabled = enabled,
-        limited = not enabled and not item.disabled,
+        state = state,
       }
     end
   end
@@ -30,27 +39,38 @@ function Selection:count()
   return #self._entries
 end
 
+function Selection:get_state(index)
+  local entry = self._entries[index]
+
+  return entry and entry.state or nil
+end
+
 function Selection:get(index)
   local entry = self._entries[index]
-  return entry.label, entry.enabled and entry.text or nil, entry.limited
+  local included = entry.state == Selection.STATE.included
+
+  return entry.label, included and entry.text or nil, entry.state == Selection.STATE.over_budget
 end
 
 function Selection:toggle(index)
   local entry = self._entries[index]
-  if not entry.enabled and #entry.text > self._remaining then
+  local included = entry.state == Selection.STATE.included
+
+  if not included and #entry.text > self._remaining then
     return false,
       'Remove another context item first. This one needs ' .. (#entry.text - self._remaining) .. ' more bytes.'
   end
-  self._remaining = self._remaining + (entry.enabled and #entry.text or -#entry.text)
-  entry.enabled = not entry.enabled
-  entry.limited = false
+
+  self._remaining = self._remaining + (included and #entry.text or -#entry.text)
+  entry.state = included and Selection.STATE.excluded or Selection.STATE.included
+
   return true
 end
 
 function Selection:snapshot()
   local parts = {}
   for _, entry in ipairs(self._entries) do
-    if entry.enabled then parts[#parts + 1] = entry.text end
+    if entry.state == Selection.STATE.included then parts[#parts + 1] = entry.text end
   end
   return parts
 end

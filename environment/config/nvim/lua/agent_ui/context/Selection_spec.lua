@@ -23,6 +23,8 @@ describe('draft context selection', function()
     assert.is_truthy(why:find('4 more bytes', 1, true))
     selection:toggle(2)
     eq(true, selection:toggle(3))
+    eq(Selection.STATE.included, selection:get_state(3))
+    eq(Selection.STATE.excluded, selection:get_state(2))
     eq({ 'file', 'info' }, selection:snapshot())
   end)
 
