@@ -37,6 +37,11 @@ Environment overrides:
   LLAMA_TOP_P         Nucleus sampling top-p (default: 0.95)
   LLAMA_TOP_K         Top-k sampling (default: 20)
   LLAMA_MIN_P         Min-p sampling (default: 0.0)
+  LLAMA_SPEC_TYPE     Speculative decoding type (default: none; use draft-mtp
+                      for Qwen4 MTP models whose GGUF carries an MTP head)
+  LLAMA_SPEC_DRAFT_N_MAX  Max drafted tokens per step (default: 3)
+  LLAMA_SLEEP_IDLE     Seconds of idleness before the server sleeps and
+                      unloads the model (default: 300; -1 disables)
 EOF
 }
 
@@ -715,6 +720,14 @@ TEMP="${LLAMA_TEMP:-0.6}"
 TOP_P="${LLAMA_TOP_P:-0.95}"
 TOP_K="${LLAMA_TOP_K:-20}"
 MIN_P="${LLAMA_MIN_P:-0.0}"
+SPEC_TYPE="${LLAMA_SPEC_TYPE:-none}"
+SPEC_DRAFT_N_MAX="${LLAMA_SPEC_DRAFT_N_MAX:-3}"
+SLEEP_IDLE="${LLAMA_SLEEP_IDLE:-300}"
+
+SPEC_ARGS=()
+if [ "$SPEC_TYPE" != "none" ]; then
+  SPEC_ARGS=(--spec-type "$SPEC_TYPE" --spec-draft-n-max "$SPEC_DRAFT_N_MAX")
+fi
 
 if [ "$ROUTER_MODE" -eq 1 ]; then
   MODELS_MAX="${LLAMA_MODELS_MAX:-1}"
@@ -746,4 +759,6 @@ exec "$LLAMA_SERVER" \
   --top-p "$TOP_P" \
   --top-k "$TOP_K" \
   --min-p "$MIN_P" \
+  --sleep-idle-seconds "$SLEEP_IDLE" \
+  "${SPEC_ARGS[@]+${SPEC_ARGS[@]}}" \
   "$@"
