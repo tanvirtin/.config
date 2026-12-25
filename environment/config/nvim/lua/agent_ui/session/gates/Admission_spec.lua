@@ -1,4 +1,4 @@
-local Admission = require('agent_ui.session.Admission')
+local Admission = require('agent_ui.session.gates.Admission')
 
 local eq = assert.are.same
 

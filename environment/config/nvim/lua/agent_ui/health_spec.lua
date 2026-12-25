@@ -1,4 +1,4 @@
-local agent = require('agent_ui.agent')
+local agent = require('agent_ui.agents')
 local health = require('agent_ui.health')
 
 local eq = assert.are.same

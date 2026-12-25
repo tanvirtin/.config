@@ -1,14 +1,14 @@
 local lazy = require('core.lazy')
 
-local agent = lazy('agent_ui.agent')
+local agent = lazy('agent_ui.agents')
 local follow = lazy('agent_ui.follow')
 local hub = lazy('agent_ui.session.hub')
 local store = lazy('agent_ui.session.store')
 local EditLog = lazy('agent_ui.edits.EditLog')
 local permissions = lazy('agent_ui.permissions')
-local TurnIndex = lazy('agent_ui.session.TurnIndex')
 local Subagents = lazy('agent_ui.session.Subagents')
-local permission_rules = lazy('agent_ui.permission_rules')
+local permission_rules = lazy('agent_ui.permissions.rules')
+local TurnIndex = lazy('agent_ui.session.history.TurnIndex')
 
 local client = {}
 
@@ -73,7 +73,7 @@ function client.agent(name)
 end
 
 function client.agents()
-  return agent.names()
+  return agent.get_names()
 end
 
 function client.follow(session, opts)
@@ -101,7 +101,7 @@ function client.format_policy(effective)
 end
 
 function client.rules_supported(agent_spec)
-  return permission_rules.supported(agent_spec)
+  return permission_rules.is_supported(agent_spec)
 end
 
 function client.rules(agent_spec, dir)

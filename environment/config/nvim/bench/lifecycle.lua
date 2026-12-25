@@ -11,7 +11,7 @@ local events = require('agent_ui.types.events')
 local display = require('agent_ui.ui.display')
 
 local Workspace = require('agent_ui.session.Workspace')
-local agent = require('agent_ui.agent')
+local agent = require('agent_ui.agents')
 local async = require('agent_ui.async')
 
 local metrics = {

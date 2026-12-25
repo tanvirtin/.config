@@ -2,9 +2,9 @@ local compact = require('compact')
 local Timer = require('core.Timer')
 local vgit = require('agent_ui.vgit')
 local str = require('core.utils.str')
-local diff = require('agent_ui.session.diff')
 local events = require('agent_ui.types.events')
 local clip_bytes = require('core.text').clip_bytes
+local diff = require('agent_ui.session.history.diff')
 
 local Summary = {}
 

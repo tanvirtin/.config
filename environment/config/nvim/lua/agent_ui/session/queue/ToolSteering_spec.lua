@@ -1,6 +1,6 @@
 local events = require('agent_ui.types.events')
 local fake = require('agent_ui.session.fake_session')
-local PromptQueue = require('agent_ui.session.PromptQueue')
+local PromptQueue = require('agent_ui.session.queue.PromptQueue')
 
 local eq = assert.are.same
 

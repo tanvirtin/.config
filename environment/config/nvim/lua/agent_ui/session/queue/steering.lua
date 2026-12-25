@@ -1,7 +1,7 @@
 local lazy = require('core.lazy')
 
-local ToolSteering = lazy('agent_ui.session.ToolSteering')
-local NativeSteering = lazy('agent_ui.session.NativeSteering')
+local ToolSteering = lazy('agent_ui.session.queue.ToolSteering')
+local NativeSteering = lazy('agent_ui.session.queue.NativeSteering')
 
 local steering = {}
 

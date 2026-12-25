@@ -2,7 +2,7 @@ local lazy = require('core.lazy')
 
 local agent_ui = lazy('agent_ui')
 local str = lazy('core.utils.str')
-local agent = lazy('agent_ui.agent')
+local agent = lazy('agent_ui.agents')
 local object = lazy('core.utils.object')
 local notice = lazy('agent_ui.ui.notice')
 local edits = lazy('agent_ui.transcript.view.edits')
@@ -32,7 +32,7 @@ command.SUBCOMMANDS = {
     name = 'new',
     desc = 'Open a new session, with an agent if you name one',
     arguments = function()
-      return agent.names()
+      return agent.get_names()
     end,
     run = function(rest)
       return agent_ui.new({ agent = rest ~= '' and rest or nil })

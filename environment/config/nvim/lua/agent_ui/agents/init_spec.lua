@@ -1,4 +1,4 @@
-local agent = require('agent_ui.agent')
+local agent = require('agent_ui.agents')
 
 local eq = assert.are.same
 
@@ -74,7 +74,7 @@ describe('agent_ui.agent:', function()
     eq('run `claude auth login` in a terminal', agent.get('claude').login)
     eq({ '--acp', '--stdio' }, agent.get('copilot').args)
     eq('run `copilot login` in a terminal', agent.get('copilot').login)
-    eq({ 'antigravity', 'claude', 'codex', 'copilot', 'gemini', 'native', 'opencode' }, agent.names())
+    eq({ 'antigravity', 'claude', 'codex', 'copilot', 'gemini', 'native', 'opencode' }, agent.get_names())
   end)
 
   it('loads the old tin profile under the native agent name', function()
@@ -137,17 +137,17 @@ describe('agent_ui.agent:', function()
       mcp = { { name = 'm', command = 'm', args = {}, env = { { name = 'KEY', value = '$AGENT_SPEC_TOKEN' } } } },
     })
 
-    eq({ TOKEN = 'secret', PLAIN = 'p' }, a:environment())
-    eq('secret', a:mcp_servers()[1].env[1].value)
+    eq({ TOKEN = 'secret', PLAIN = 'p' }, a:get_environment())
+    eq('secret', a:get_mcp_servers()[1].env[1].value)
     eq('$AGENT_SPEC_TOKEN', a.mcp[1].env[1].value)
-    eq(nil, agent.Agent('y', { command = 'y' }):environment())
+    eq(nil, agent.Agent('y', { command = 'y' }):get_environment())
   end)
 
   it('finds the command on PATH, else where tin installs it', function()
-    eq(vim.fn.exepath('sh'), agent.Agent('sh', { command = 'sh' }):executable())
+    eq(vim.fn.exepath('sh'), agent.Agent('sh', { command = 'sh' }):find_executable())
     eq(
       vim.fn.expand('~/.local/bin/not-installed-agent'),
-      agent.Agent('n', { command = 'not-installed-agent' }):executable()
+      agent.Agent('n', { command = 'not-installed-agent' }):find_executable()
     )
   end)
 
@@ -159,9 +159,9 @@ describe('agent_ui.agent:', function()
 
     local custom = agent.Agent('custom', { command = 'x', transcripts = dir .. '/*/{id}.jsonl' })
 
-    eq(dir .. '/project/abc.jsonl', custom:transcript('abc'))
-    eq(nil, custom:transcript('missing'))
-    eq(nil, agent.Agent('other', { command = 'gemini' }):transcript('abc'))
+    eq(dir .. '/project/abc.jsonl', custom:find_transcript('abc'))
+    eq(nil, custom:find_transcript('missing'))
+    eq(nil, agent.Agent('other', { command = 'gemini' }):find_transcript('abc'))
     eq(agent.TRANSCRIPTS['claude-agent-acp'], '~/.claude/projects/*/{id}.jsonl')
     vim.fn.delete(dir, 'rf')
   end)

@@ -204,7 +204,7 @@ describe('agent_ui.servers.native:', function()
 
   it('supports zero-config llama-cpp/auto through Workspace new_session without set_model rejection', function()
     local Workspace = require('agent_ui.session.Workspace')
-    local agent = require('agent_ui.agent')
+    local agent = require('agent_ui.agents')
     local a = agent.Agent('qwen', {
       server = 'native',
       per_session = true,

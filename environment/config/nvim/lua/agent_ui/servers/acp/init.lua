@@ -7,7 +7,10 @@ local AcpServer = {}
 AcpServer.NAME = 'acp'
 
 function AcpServer.spawn(agent, dir)
-  return transport.process(list.extend({ agent:executable() }, agent.args), { cwd = dir, env = agent:environment() })
+  return transport.process(
+    list.extend({ agent:find_executable() }, agent.args),
+    { cwd = dir, env = agent:get_environment() }
+  )
 end
 
 function AcpServer.connect(agent, dir, opts)

@@ -2,11 +2,11 @@ local lazy = require('core.lazy')
 
 local hl = lazy('ui.hl')
 local Timer = lazy('core.Timer')
-local tools = lazy('agent_ui.tools')
 local notifier = lazy('ui.notifier')
 local hub = lazy('agent_ui.session.hub')
 local object = lazy('core.utils.object')
 local Window = lazy('core.editor.Window')
+local tools = lazy('agent_ui.fleet.tools')
 local router = lazy('agent_ui.cli.router')
 local settings = lazy('agent_ui.settings')
 local composer = lazy('agent_ui.composer')
@@ -24,7 +24,7 @@ require('agent_ui.transcript.model.content.builtin')()
 
 local agent_ui = {}
 
-agent_ui.agent = require('agent_ui.agent')
+agent_ui.agent = require('agent_ui.agents')
 agent_ui.hub = hub
 
 agent_ui.start = hub.start

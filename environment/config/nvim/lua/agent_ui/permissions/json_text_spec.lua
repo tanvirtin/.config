@@ -1,4 +1,4 @@
-local json_text = require('agent_ui.permission_rules.json_text')
+local json_text = require('agent_ui.permissions.json_text')
 
 local eq = assert.are.same
 

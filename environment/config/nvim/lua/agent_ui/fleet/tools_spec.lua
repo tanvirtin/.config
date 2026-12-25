@@ -1,4 +1,4 @@
-local agent = require('agent_ui.agent')
+local agent = require('agent_ui.agents')
 local providers = require('agent.providers')
 local object = require('core.utils.object')
 local suspend = require('agent.suspend')
@@ -43,8 +43,8 @@ describe('agent_ui.tools:', function()
       fakes[#fakes + 1] = fake
       return fake
     end
-    require('agent_ui.tools').register()
-    require('agent_ui.tools').on_show(require('agent_ui.transcript.view').opener)
+    require('agent_ui.fleet.tools').register()
+    require('agent_ui.fleet.tools').on_show(require('agent_ui.transcript.view').opener)
     require('agent_ui.ui.actions')
     vim.cmd('silent! tabonly!')
   end)
@@ -608,7 +608,7 @@ describe('agent_ui.tools:', function()
     member:emit({ kind = 'stop', reason = 'end_turn' })
 
     eq(
-      'the review' .. require('agent_ui.tools').TURN_BREAK .. 'the steer answer',
+      'the review' .. require('agent_ui.fleet.tools').TURN_BREAK .. 'the steer answer',
       run('session_wait', { sessions = { member.key } }, me.key, 0).sessions[1].result
     )
     eq('the steer answer', run('session_wait', { sessions = { member.key } }, me.key, 0).sessions[1].result)

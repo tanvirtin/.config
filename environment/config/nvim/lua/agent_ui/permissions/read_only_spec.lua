@@ -1,4 +1,4 @@
-local read_only = require('agent_ui.permission_rules.read_only')
+local read_only = require('agent_ui.permissions.read_only')
 
 local eq = assert.are.same
 

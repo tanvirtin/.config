@@ -46,7 +46,7 @@ describe('agent_ui.session.Subagents:', function()
   end)
 
   it('wakes the parent when a child finishes after the turn ended', function()
-    local Watch = require('agent_ui.session.Watch')
+    local Watch = require('agent_ui.session.queue.Watch')
     local wake = require('agent_ui.settings.wake')
     local settle_ms = wake:get('settle_ms')
 
@@ -68,7 +68,7 @@ describe('agent_ui.session.Subagents:', function()
   end)
 
   it('stays quiet when the child finished inside the turn', function()
-    local Watch = require('agent_ui.session.Watch')
+    local Watch = require('agent_ui.session.queue.Watch')
     local wake = require('agent_ui.settings.wake')
     local settle_ms = wake:get('settle_ms')
 

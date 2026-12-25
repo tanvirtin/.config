@@ -1,9 +1,9 @@
-local PermissionGate = require('agent_ui.session.PermissionGate')
+local PermissionGate = require('agent_ui.session.gates.PermissionGate')
 local async = require('agent_ui.async')
 local events = require('agent_ui.types.events')
 local fake = require('agent_ui.session.fake_session')
 local permission = require('agent_ui.types.permission')
-local PermissionState = require('agent_ui.session.PermissionState')
+local PermissionState = require('agent_ui.session.gates.PermissionState')
 
 local eq = assert.are.same
 

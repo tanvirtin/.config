@@ -10,7 +10,7 @@ local json = lazy('core.utils.json')
 local policy = require('acp.policy')
 local object = lazy('core.utils.object')
 local permission = require('agent_ui.types.permission')
-local read_only = lazy('agent_ui.permission_rules.read_only')
+local read_only = lazy('agent_ui.permissions.read_only')
 
 local DECISION = permission.DECISION
 

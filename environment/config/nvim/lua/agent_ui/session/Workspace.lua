@@ -158,7 +158,7 @@ function Workspace:_restore_mode(session, connection, mode_id)
 end
 
 function Workspace:_tool_servers(agent, key)
-  return self._opts.servers and self._opts.servers(agent, key) or agent:mcp_servers()
+  return self._opts.servers and self._opts.servers(agent, key) or agent:get_mcp_servers()
 end
 
 function Workspace:_session_opts(agent, key, meta)

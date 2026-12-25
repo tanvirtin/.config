@@ -1,4 +1,4 @@
-local TurnIndex = require('agent_ui.session.TurnIndex')
+local TurnIndex = require('agent_ui.session.history.TurnIndex')
 
 local eq = assert.are.same
 

@@ -1,4 +1,4 @@
-local agent = require('agent_ui.agent')
+local agent = require('agent_ui.agents')
 local async = require('agent_ui.async')
 local content = require('agent_ui.types.content')
 local capabilities = require('agent_ui.types.capabilities')

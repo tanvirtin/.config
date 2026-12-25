@@ -1,4 +1,4 @@
-local PermissionState = require('agent_ui.session.PermissionState')
+local PermissionState = require('agent_ui.session.gates.PermissionState')
 
 local eq = assert.are.same
 

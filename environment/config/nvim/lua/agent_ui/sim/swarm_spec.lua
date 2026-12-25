@@ -119,7 +119,7 @@ describe('agent_ui.sim swarm:', function()
     hub.shutdown()
     hub.config = object.deep_copy(defaults)
     hub.config.agent = 'claude'
-    require('agent_ui.tools').register()
+    require('agent_ui.fleet.tools').register()
     require('agent_ui.ui.actions')
   end)
 

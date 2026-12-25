@@ -1,4 +1,4 @@
-local Watch = require('agent_ui.session.Watch')
+local Watch = require('agent_ui.session.queue.Watch')
 local fake = require('agent_ui.session.fake_session')
 local settings = require('agent_ui.settings.wake')
 

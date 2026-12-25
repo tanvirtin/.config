@@ -374,7 +374,7 @@ describe('agent_ui.session.BackgroundAgents:', function()
 
   describe('in the transcript', function()
     it('nests the agent\'s activity under the launching block, even after the turn moved on', function()
-      local History = require('agent_ui.session.History')
+      local History = require('agent_ui.session.history.History')
       local log = History()
 
       log:append(events.prompt('launch it'))

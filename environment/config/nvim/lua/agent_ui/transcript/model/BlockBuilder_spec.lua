@@ -790,7 +790,7 @@ describe('agent_ui.transcript.model.BlockBuilder:', function()
   end)
 
   describe('with a turn index', function()
-    local TurnIndex = require('agent_ui.session.TurnIndex')
+    local TurnIndex = require('agent_ui.session.history.TurnIndex')
 
     local function history()
       return {
@@ -1014,7 +1014,7 @@ describe('agent_ui.transcript.model.BlockBuilder:', function()
   end)
 
   describe('building from cached turns', function()
-    local TurnIndex = require('agent_ui.session.TurnIndex')
+    local TurnIndex = require('agent_ui.session.history.TurnIndex')
 
     local function stages()
       local tool = 0

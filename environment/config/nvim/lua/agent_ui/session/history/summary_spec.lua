@@ -1,4 +1,4 @@
-local Summary = require('agent_ui.session.summary')
+local Summary = require('agent_ui.session.history.summary')
 
 local eq = assert.are.same
 

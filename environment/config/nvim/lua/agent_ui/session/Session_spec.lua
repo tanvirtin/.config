@@ -1,6 +1,6 @@
 local object = require('core.utils.object')
 local Connection = require('agent_ui.servers.acp.Connection')
-local Admission = require('agent_ui.session.Admission')
+local Admission = require('agent_ui.session.gates.Admission')
 local Session = require('agent_ui.session.Session')
 local acp_config = require('agent_ui.servers.acp.config')
 local async = require('agent_ui.async')

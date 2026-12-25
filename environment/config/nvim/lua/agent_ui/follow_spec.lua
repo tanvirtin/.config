@@ -42,7 +42,7 @@ describe('agent_ui.follow:', function()
       dir = dir,
       connection = Connection(fake),
       agent = {
-        transcript = function()
+        find_transcript = function()
           return vim.fn.filereadable(path) == 1 and path or nil
         end,
       },

@@ -90,7 +90,7 @@ local function poll(session, follower)
   follower.poller = Timer():every(settings:get('poll_ms'), function()
     if followers[session] ~= follower or follower.loading then return end
 
-    local path = session.agent and session.agent.transcript and session.agent:transcript(session.id)
+    local path = session.agent and session.agent.find_transcript and session.agent:find_transcript(session.id)
 
     if path then
       follower.poller:close()
@@ -135,7 +135,7 @@ function follow.start(session, opts)
   end
 
   local follower = { grace = Timer(), visible = opts and opts.visible }
-  local path = session.agent and session.agent.transcript and session.agent:transcript(session.id)
+  local path = session.agent and session.agent.find_transcript and session.agent:find_transcript(session.id)
 
   followers[session] = follower
 

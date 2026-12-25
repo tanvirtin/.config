@@ -1,6 +1,6 @@
 local object = require('core.utils.object')
 local Workspace = require('agent_ui.session.Workspace')
-local agent = require('agent_ui.agent')
+local agent = require('agent_ui.agents')
 local async = require('agent_ui.async')
 local events = require('agent_ui.types.events')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')

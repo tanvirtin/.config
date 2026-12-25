@@ -3,7 +3,7 @@ local lazy = require('core.lazy')
 local async = lazy('core.async')
 local fs = lazy('core.system.fs')
 local report = lazy('core.health')
-local agent = lazy('agent_ui.agent')
+local agent = lazy('agent_ui.agents')
 local providers = lazy('agent.providers')
 local SessionHub = lazy('agent_ui.session.SessionHub')
 
@@ -14,7 +14,7 @@ function health._check_endpoint(endpoint, spec)
     return providers.check_endpoint({
       provider = endpoint.id,
       base_url = endpoint.base_url,
-      env = spec:environment(),
+      env = spec:get_environment(),
       connect_timeout = 1,
       max_time = 2,
     })
@@ -49,7 +49,7 @@ function health._check_native(name, spec, sink, probe)
 end
 
 function health._check_external(name, spec, sink)
-  local binary = spec:executable()
+  local binary = spec:find_executable()
   if fs.exepath(spec.command or '') ~= '' or fs.exists(binary) then
     return sink.mark_ok(string.format('%s: %s', name, binary))
   end
@@ -100,7 +100,7 @@ function health.check(options)
     sink.mark_info('stylua: not found (install via Mason or cargo install stylua)')
   end
 
-  for _, name in ipairs(agent.names()) do
+  for _, name in ipairs(agent.get_names()) do
     local spec = agent.get(name)
     if spec.server == 'native' then
       health._check_native(name, spec, sink, probe)

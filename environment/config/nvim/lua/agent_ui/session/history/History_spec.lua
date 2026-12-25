@@ -1,4 +1,4 @@
-local History = require('agent_ui.session.History')
+local History = require('agent_ui.session.history.History')
 local events = require('agent_ui.types.events')
 
 local eq = assert.are.same
@@ -193,7 +193,7 @@ describe('agent_ui.session.History:', function()
   end)
 
   it('keeps its turn index equal to a scan through appends, adoption and reindexing', function()
-    local TurnIndex = require('agent_ui.session.TurnIndex')
+    local TurnIndex = require('agent_ui.session.history.TurnIndex')
     local history = History()
 
     local function same()

@@ -2,7 +2,7 @@ local async = require('agent_ui.async')
 local events = require('agent_ui.types.events')
 local fake = require('agent_ui.session.fake_session')
 local elicitation = require('agent_ui.types.elicitation')
-local ElicitationGate = require('agent_ui.session.ElicitationGate')
+local ElicitationGate = require('agent_ui.session.gates.ElicitationGate')
 
 local eq = assert.are.same
 

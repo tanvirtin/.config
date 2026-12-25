@@ -1,4 +1,4 @@
-local permission_rules = require('agent_ui.permission_rules')
+local permission_rules = require('agent_ui.permissions.rules')
 
 local eq = assert.are.same
 
@@ -23,8 +23,8 @@ describe('agent_ui.permission_rules:', function()
 
   it('has nothing for an agent that declares no rules, or a format it does not know', function()
     eq({ {}, {} }, { permission_rules.load({}, dir) })
-    eq(false, permission_rules.supported({ permission_rules = { format = 'mystery', paths = { 'x' } } }))
-    eq(true, permission_rules.supported(agent))
+    eq(false, permission_rules.is_supported({ permission_rules = { format = 'mystery', paths = { 'x' } } }))
+    eq(true, permission_rules.is_supported(agent))
   end)
 
   it('reads each rule with its tool, scope and behaviour, from paths under the session directory', function()
@@ -53,7 +53,7 @@ describe('agent_ui.permission_rules:', function()
 
     eq(
       { vim.fs.normalize(vim.fn.expand('~/x.json')), '/etc/y.json', vim.fs.normalize(dir .. '/z.json') },
-      permission_rules.paths(agent, dir)
+      permission_rules.get_paths(agent, dir)
     )
   end)
 

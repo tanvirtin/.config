@@ -1,4 +1,4 @@
-local SessionConfig = require('agent_ui.session.SessionConfig')
+local SessionConfig = require('agent_ui.session.Config')
 local config = require('agent_ui.types.config')
 local events = require('agent_ui.types.events')
 local fake = require('agent_ui.session.fake_session')

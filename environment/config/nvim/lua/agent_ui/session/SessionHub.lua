@@ -3,9 +3,9 @@ local lazy = require('core.lazy')
 local fs = lazy('core.system.fs')
 local Object = lazy('core.Object')
 local env = lazy('core.system.env')
-local agent = lazy('agent_ui.agent')
 local async = lazy('agent_ui.async')
 local policy = require('acp.policy')
+local agent = lazy('agent_ui.agents')
 local object = lazy('core.utils.object')
 local servers = lazy('agent_ui.servers')
 local providers = lazy('agent.providers')
@@ -15,9 +15,9 @@ local Session = lazy('agent_ui.session.Session')
 local permissions = lazy('agent_ui.permissions')
 local session_types = lazy('agent_ui.types.session')
 local Workspace = lazy('agent_ui.session.Workspace')
-local Admission = lazy('agent_ui.session.Admission')
 local session_store = require('agent_ui.session.store')
-local PermissionState = lazy('agent_ui.session.PermissionState')
+local Admission = lazy('agent_ui.session.gates.Admission')
+local PermissionState = lazy('agent_ui.session.gates.PermissionState')
 
 local SessionHub = Object:extend()
 local MAX_FAILURES = 256
@@ -127,7 +127,7 @@ function SessionHub:workspace(dir)
         return self.config.spawn and self.config.spawn(a, d) or nil
       end,
       servers = function(a, key)
-        local configured = a:mcp_servers()
+        local configured = a:get_mcp_servers()
 
         if a.editor_mcp then table.insert(configured, 1, self:editor_server(key)) end
 

@@ -14,7 +14,7 @@ local function write(path, text)
 end
 
 local function first_rule(session)
-  return require('agent_ui.permission_rules').load(session.agent, session.dir)[1]
+  return require('agent_ui.permissions.rules').load(session.agent, session.dir)[1]
 end
 
 local function text(lines)
@@ -127,7 +127,7 @@ describe('agent_ui.ui.PermissionsView:', function()
     view:delete(first_rule(session))
     console.select = original
 
-    eq(2, #require('agent_ui.permission_rules').load(session.agent, dir))
+    eq(2, #require('agent_ui.permissions.rules').load(session.agent, dir))
   end)
 
   it('follows the session as decisions arrive', function()

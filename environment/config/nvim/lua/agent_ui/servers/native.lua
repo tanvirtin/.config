@@ -16,7 +16,7 @@ function native.build_model_options(agent, requested)
     provider = target,
     model = name or (not selected and model or nil),
     discover = true,
-    env = agent.environment and agent:environment() or agent.env,
+    env = agent.get_environment and agent:get_environment() or agent.env,
     base_url = target == base and meta.base_url or nil,
     extra_body = target == base and meta.extra_body or nil,
     connect_timeout = meta.connect_timeout,

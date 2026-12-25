@@ -1,4 +1,4 @@
-local agent = require('agent_ui.agent')
+local agent = require('agent_ui.agents')
 local SessionHub = require('agent_ui.session.SessionHub')
 local fake_agent = require('agent_ui.servers.acp.fake_agent')
 local jsonrpc = require('acp.jsonrpc')

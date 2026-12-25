@@ -2,7 +2,7 @@ local lazy = require('core.lazy')
 local str = lazy('core.utils.str')
 local core_list = lazy('core.utils.list')
 local object = require('core.utils.object')
-local TurnIndex = require('agent_ui.session.TurnIndex')
+local TurnIndex = require('agent_ui.session.history.TurnIndex')
 
 local Timer = lazy('core.Timer')
 local Object = lazy('core.Object')

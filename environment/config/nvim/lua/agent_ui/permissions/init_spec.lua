@@ -229,7 +229,7 @@ describe('agent_ui.permissions:', function()
       eq('reject_once', restricted({ tool = '', category = 'execute', session = session, choices = choices }).kind)
       eq('allow_once', restricted({ tool = 'mcp__nvim_h5__buffer_edit', session = session, choices = choices }).kind)
 
-      local shared = require('agent_ui.session.PermissionState')()
+      local shared = require('agent_ui.session.gates.PermissionState')()
       shared:grant('shell')
       current = { id = 'plan', name = 'Plan' }
       eq('allow_once', check('mcp__nvim_h5__buffer_read', { grants = shared }))
@@ -327,7 +327,7 @@ describe('agent_ui.permissions:', function()
     end)
 
     it('asks before tools that run code when exec is not allowed, and still allows the rest', function()
-      tools.register('session', require('agent_ui.tools').TOOLS)
+      tools.register('session', require('agent_ui.fleet.tools').TOOLS)
       local asked = {}
       local approve = permissions.new({
         auto_allow = true,
@@ -439,7 +439,7 @@ describe('agent_ui.permissions:', function()
     end)
 
     it('shares allow_always across a fleet whose sessions each have their own editor server', function()
-      local shared = require('agent_ui.session.PermissionState')()
+      local shared = require('agent_ui.session.gates.PermissionState')()
       local asks = 0
       local function approve(tool)
         local req = request(tool)

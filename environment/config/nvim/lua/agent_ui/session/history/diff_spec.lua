@@ -1,4 +1,4 @@
-local Diff = require('agent_ui.session.diff')
+local Diff = require('agent_ui.session.history.diff')
 local EditLog = require('agent_ui.edits.EditLog')
 
 local eq = assert.are.same

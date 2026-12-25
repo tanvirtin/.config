@@ -5,7 +5,7 @@ local console = lazy('core.console')
 local async = lazy('agent_ui.async')
 local events = lazy('agent_ui.types.events')
 local permission = require('agent_ui.types.permission')
-local PermissionState = require('agent_ui.session.PermissionState')
+local PermissionState = require('agent_ui.session.gates.PermissionState')
 
 local DECISION = permission.DECISION
 
