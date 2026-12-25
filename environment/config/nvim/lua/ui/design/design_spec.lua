@@ -47,7 +47,7 @@ describe('ui.design:', function()
   end)
 
   it('seeds transient static per frame and ambient static per step', function()
-    eq(3, design.static.seed(100))
+    eq(math.floor(100 / design.motion.FRAME_MS), design.static.seed(100))
     eq(1, design.static.seed(100, true))
   end)
 end)

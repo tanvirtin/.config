@@ -103,6 +103,8 @@ function preview:_apply_fold_options(element)
 
   if not window or not window:is_valid() then return end
 
+  if window:get_option('smoothscroll') ~= true then window:set_option('smoothscroll', true) end
+
   for _, option in ipairs(TranscriptView.FOLD_OPTIONS) do
     local value = TranscriptView.WINDOW_OPTIONS[option]
 
@@ -257,7 +259,6 @@ function preview:_draw_preview()
   list.extend(blocks, BlockBuilder.queued(state.queue))
 
   document:write(blocks, state)
-  document:tick(state)
 
   if self._preview_following then self:_preview_to_end(element) end
 

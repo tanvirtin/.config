@@ -31,9 +31,8 @@ local function pace()
   local ms = wanted()
 
   if timer and ms == interval then return end
-  if timer then timer:close() end
 
-  timer, interval = Timer(), ms
+  timer, interval = timer or Timer(), ms
   timer:every(ms, function()
     clock.step(Timer.now())
   end)

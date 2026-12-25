@@ -10,6 +10,7 @@ local theme = lazy('agent_ui.transcript.theme')
 local Block = require('agent_ui.transcript.model.Block')
 local Document = require('agent_ui.transcript.view.Document')
 local fold_summary = require('agent_ui.transcript.model.fold_summary')
+local Layout = require('agent_ui.transcript.model.calculators.Layout')
 
 local FoldText = Object:extend()
 
@@ -22,10 +23,16 @@ function FoldText:constructor(document)
 end
 
 function FoldText:_children_in(first, last)
+  local blocks = self.document.blocks
+  local start = blocks[1] and blocks[1].finish ~= nil and Layout.block_at(blocks, first) or nil
   local counts = {}
 
-  for _, block in ipairs(self.document.blocks) do
-    if block.start >= first and block.start < last then
+  for index = start and start.index or 1, #blocks do
+    local block = blocks[index]
+
+    if block.start >= last then break end
+
+    if block.start >= first then
       if not block.depth then return nil end
 
       local noun = FoldText.SUMMED[block.kind]
@@ -110,10 +117,18 @@ function FoldText:text(first, last)
 
   if fleet then return { { self:_rails(first - 1, last - 1), 'UiMuted' }, { fleet, 'UiMuted' } } end
 
+  local cache = self.document.fold_cache
+  local key = first .. ':' .. last
+
+  if cache and cache[key] then return cache[key] end
+
   local children = self:_children_in(first - 1, last)
   local text = glyph.STATUS.more .. ' ' .. (children or self:_line_summary(first, last))
+  local out = { { self:_rails(first - 1, last - 1), 'UiMuted' }, { text, 'UiMuted' } }
 
-  return { { self:_rails(first - 1, last - 1), 'UiMuted' }, { text, 'UiMuted' } }
+  if cache then cache[key] = out end
+
+  return out
 end
 
 function FoldText.get_level()

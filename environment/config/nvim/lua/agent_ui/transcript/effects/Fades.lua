@@ -17,8 +17,21 @@ function Fades:constructor(buffer, view)
   return { buffer = buffer, view = view, chunks = {}, high = -1, seen = {} }
 end
 
-function Fades._read_line(buffer, row)
-  return buffer:get_lines(row, row + 1)[1] or ''
+function Fades:_read_line(row)
+  local lines = self.view and self.view.document and self.view.document.lines
+  local line = lines and lines[row + 1]
+
+  if line ~= nil then return line end
+
+  return self.buffer:get_lines(row, row + 1)[1] or ''
+end
+
+function Fades:_clear_mark(chunk)
+  if chunk.mark_id then
+    self.buffer:del_extmark(Fades.NAMESPACE, chunk.mark_id)
+    chunk.mark_id = nil
+    chunk.last_step = nil
+  end
 end
 
 function Fades:observe()
@@ -44,13 +57,23 @@ function Fades:grown(row)
 
   if not previous or previous == '' then return nil end
 
-  local line = Fades._read_line(self.buffer, row)
+  local line = self:_read_line(row)
 
   if #line > #previous and line:sub(1, #previous) == previous then return #previous end
 end
 
 function Fades:remember(from, to)
   self.seen = {}
+
+  local lines = self.view and self.view.document and self.view.document.lines
+
+  if lines and lines[from + 1] ~= nil then
+    for row = from, to do
+      self.seen[row] = lines[row + 1]
+    end
+
+    return
+  end
 
   for index, line in ipairs(self.buffer:get_lines(from, to + 1)) do
     self.seen[from + index - 1] = line
@@ -90,6 +113,8 @@ function Fades:clip(row, cut)
     if chunk.to < row or chunk.from > row then
       keep(chunk)
     else
+      self:_clear_mark(chunk)
+
       if chunk.from < row then
         keep({ from = chunk.from, to = row - 1, col = chunk.col, group = chunk.group, started = chunk.started })
       end
@@ -140,7 +165,7 @@ function Fades:touch(from, to, now, any_size, col)
   self.high = math.max(self.high, to)
 
   while #self.chunks > Fades.MAX do
-    table.remove(self.chunks, 1)
+    self:_clear_mark(table.remove(self.chunks, 1))
   end
 
   return true
@@ -150,37 +175,46 @@ function Fades:step(now)
   local ms = settings.transcript:get('fade_ms')
   local alive = {}
 
-  self.buffer:clear_namespace(Fades.NAMESPACE)
-
   for _, chunk in ipairs(self.chunks) do
     local progress = (now - chunk.started) / ms
 
-    if progress < 1 then
+    if progress >= 1 then
+      self:_clear_mark(chunk)
+    else
       local index = motion.steps(hl.FADE_STEPS - 1, motion.ease.out_cubic(progress))
-      local line = Fades._read_line(self.buffer, chunk.from)
-      local col = chunk.col
-      local group = (chunk.group or 'UiFade') .. index
 
-      if col and col > 0 then col = math.min(col, #line) end
+      if chunk.last_step ~= index or chunk.mark_id == nil then
+        local line = self:_read_line(chunk.from)
+        local col = chunk.col
+        local group = (chunk.group or 'UiFade') .. index
 
-      if chunk.end_col and chunk.from == chunk.to then
-        local stop = math.min(chunk.end_col, #line)
+        if col and col > 0 then col = math.min(col, #line) end
 
-        if stop > (col or 0) then
-          self.buffer:set_extmark(Fades.NAMESPACE, chunk.from, col or 0, {
-            end_row = chunk.from,
-            end_col = stop,
+        if chunk.end_col and chunk.from == chunk.to then
+          local stop = math.min(chunk.end_col, #line)
+
+          if stop > (col or 0) then
+            chunk.mark_id = self.buffer:set_extmark(Fades.NAMESPACE, chunk.from, col or 0, {
+              id = chunk.mark_id,
+              end_row = chunk.from,
+              end_col = stop,
+              hl_group = group,
+              priority = Fades.EFFECT_PRIORITY,
+            })
+          else
+            self:_clear_mark(chunk)
+          end
+        else
+          chunk.mark_id = self.buffer:set_extmark(Fades.NAMESPACE, chunk.from, col or 0, {
+            id = chunk.mark_id,
+            end_row = chunk.to + 1,
+            end_col = 0,
             hl_group = group,
             priority = Fades.EFFECT_PRIORITY,
           })
         end
-      else
-        self.buffer:set_extmark(Fades.NAMESPACE, chunk.from, col or 0, {
-          end_row = chunk.to + 1,
-          end_col = 0,
-          hl_group = group,
-          priority = Fades.EFFECT_PRIORITY,
-        })
+
+        chunk.last_step = index
       end
 
       alive[#alive + 1] = chunk
@@ -188,6 +222,8 @@ function Fades:step(now)
   end
 
   self.chunks = alive
+
+  if #alive == 0 then self.buffer:clear_namespace(Fades.NAMESPACE) end
 
   return #alive > 0
 end

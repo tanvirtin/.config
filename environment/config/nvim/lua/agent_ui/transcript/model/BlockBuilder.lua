@@ -9,6 +9,7 @@ local theme = require('agent_ui.transcript.theme')
 local keymaps = require('agent_ui.settings.keymaps')
 local Block = require('agent_ui.transcript.model.Block')
 local fleet = require('agent_ui.transcript.model.fleet')
+local link_text = require('agent_ui.transcript.model.link_text')
 local block_text = require('agent_ui.transcript.model.block_text')
 local TurnBuilder = require('agent_ui.transcript.model.TurnBuilder')
 
@@ -335,6 +336,86 @@ function BlockBuilder.queued(texts, items)
   return out
 end
 
+function BlockBuilder.extend_stream(tail, event, n, opts)
+  local state = TurnBuilder.get_stream(tail)
+
+  if not state or opts.outputs == false or tail.depth then return nil end
+
+  local raw_text = event.text or ''
+
+  if #raw_text < state.len then return nil end
+
+  local prev_tail = state.tail or ''
+
+  if prev_tail ~= '' and raw_text:sub(state.len - #prev_tail + 1, state.len) ~= prev_tail then return nil end
+
+  local times = opts.times or {}
+  local is_thought = tail.kind == Block.KIND.thought
+  local live = is_thought and (opts.running and not (opts.waiting and #opts.waiting > 0) or false) or nil
+  local finished = is_thought and times[n + 1] or nil
+
+  if #raw_text == state.len then
+    if not is_thought or (tail.live == live and tail.finished == finished) then return tail end
+  end
+
+  local delta = raw_text:sub(state.len + 1)
+  local combined = (state.last_raw or '') .. delta
+  local raw_added = block_text.split(combined)
+  local styled_added = raw_added
+
+  if is_thought then
+    styled_added = {}
+
+    for index, line in ipairs(raw_added) do
+      styled_added[index] = line == '' and '>' or '> ' .. line
+    end
+  end
+
+  local base_row = #tail.lines
+  local stripped_added, new_links, fence_before_last = link_text.strip(styled_added, state.fence, base_row - 1)
+  local lines = core_list.slice(tail.lines, 1, base_row - 1)
+
+  for _, line in ipairs(stripped_added) do
+    lines[#lines + 1] = line
+  end
+
+  local links
+
+  if tail.links or #new_links > 0 then
+    links = {}
+
+    for _, link in ipairs(tail.links or {}) do
+      if link.row < base_row then links[#links + 1] = link end
+    end
+
+    for _, link in ipairs(new_links) do
+      links[#links + 1] = link
+    end
+
+    if #links == 0 then links = nil end
+  end
+
+  local updated = Block.make(tail.kind, lines, {
+    first_event = tail.first_event,
+    last_event = n,
+    parent = tail.parent,
+    message_id = event.message_id or tail.message_id,
+    started = is_thought and (times[tail.first_event] or tail.started) or nil,
+    finished = finished,
+    live = live,
+    links = links,
+  })
+
+  TurnBuilder.set_stream(updated, {
+    len = #raw_text,
+    tail = raw_text:sub(-32),
+    last_raw = raw_added[#raw_added] or '',
+    fence = fence_before_last,
+  })
+
+  return updated
+end
+
 function BlockBuilder.build(history, title, opts)
   local previous = opts and opts.previous
   local tail = previous and previous[#previous]
@@ -350,8 +431,15 @@ function BlockBuilder.build(history, title, opts)
     and tail.kind == event.kind
     and (tail.kind == Block.KIND.message or tail.kind == Block.KIND.thought)
   then
-    local range = { from = n, to = n, last_turn = true, updates = {} }
     local list = core_list.slice(previous, 1)
+    local updated = BlockBuilder.extend_stream(tail, event, n, opts)
+
+    if updated then
+      list[#list] = updated
+      return list
+    end
+
+    local range = { from = n, to = n, last_turn = true, updates = {} }
     list[#list] = TurnBuilder(history, range, opts):build()[1]
     return list
   end

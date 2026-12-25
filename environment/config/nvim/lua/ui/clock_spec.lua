@@ -226,11 +226,13 @@ describe('ui.clock:', function()
       return true
     end, { rate = clock.RATE.step })
 
+    local expected_frames = math.floor(299 / clock.FRAME_MS) + 1
+
     for now = 0, 299, clock.FRAME_MS do
       clock.step(now)
     end
 
-    eq(10, frames)
+    eq(expected_frames, frames)
     eq(3, steps)
   end)
 

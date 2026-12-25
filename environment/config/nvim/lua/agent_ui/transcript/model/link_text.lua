@@ -58,10 +58,13 @@ local function strip_line(line, row, links)
   return table.concat(out)
 end
 
-function link_text.strip(lines)
-  local out, links, fence = {}, {}, nil
+function link_text.strip(lines, initial_fence, row_offset)
+  local out, links, fence, before_last = {}, {}, initial_fence, initial_fence
+  local offset = row_offset or 0
 
   for row, line in ipairs(lines) do
+    before_last = fence
+
     local marker = line:match(FENCE)
 
     if marker and (not fence or marker:sub(1, 1) == fence) then
@@ -70,11 +73,11 @@ function link_text.strip(lines)
     elseif fence or not line:find('[', 1, true) then
       out[row] = line
     else
-      out[row] = strip_line(line, row, links)
+      out[row] = strip_line(line, row + offset, links)
     end
   end
 
-  return out, links
+  return out, links, before_last
 end
 
 function link_text.restore(lines, links)

@@ -204,14 +204,16 @@ function Following:_restore_top(state, window)
 
   if row > last then row = last end
 
-  window:set_view({
+  local wanted = {
     topline = row + 1,
     topfill = self:_clamp(state.anchor_fill, 0, math.max(window:get_text_height(row, row) - 1, 0)),
     skipcol = state.anchor_skip,
     lnum = view.lnum,
     col = view.col,
     curswant = view.curswant,
-  })
+  }
+
+  if not self:_same(view, wanted) then window:set_view(wanted) end
 end
 
 function Following:_pin(state, window)
@@ -235,9 +237,12 @@ end
 function Following:_pinned(state, window)
   if state.mode ~= 'follow' or not state.applied then return false end
   if state.lines ~= state.buffer:get_line_count() then return false end
-  if self:_moved(window:get_view(), state.applied) then return false end
 
-  return sticky_bottom.room(window) >= self.reserve(window)
+  local view = window:get_view()
+
+  if self:_moved(view, state.applied) then return false end
+
+  return sticky_bottom.room(window, view) >= self.reserve(window)
 end
 
 function Following:sync(window)

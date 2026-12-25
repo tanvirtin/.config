@@ -37,7 +37,7 @@ prune publish pull push put queue quote raise read reap rebuild receive reconcil
 refresh register reject release reload remove rename render reorder repair repeat replace replay reply
 request require reserve reset resolve restore resume retry return reveal reverse rewrite route run save
 scan schedule scroll search seek select send serialize set settle setup should show signal skip sleep
-slice snapshot sort spawn split start steer stop store stream strip submit subscribe substitute suspend
+slice snapshot sort spawn split start steer step stop store stream strip submit subscribe substitute suspend
 swap sync take teardown throw tick toggle touch trace track trim truncate try unbind uncover undo unfold
 unhide unload unmount unpack unpin unregister unsubscribe update upload use validate verify visit wait
 wake walk warn watch wrap write yank

@@ -4,6 +4,7 @@ local tokens = require('ui.design.motion')
 return Config({
   flash_ms = tokens.DURATION.slow,
   fade_ms = tokens.DURATION.fast,
+  scroll_ms = tokens.DURATION.fast,
   fade_rows = 40,
   frame_ms = 16,
   margin_screens = 2,

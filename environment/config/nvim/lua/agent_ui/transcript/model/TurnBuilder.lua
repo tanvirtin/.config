@@ -37,6 +37,16 @@ TurnBuilder.BODY = {
 
 TurnBuilder.SURFACE = { [Block.CATEGORY.execute] = output_style.TERMINAL }
 
+local stream_state = setmetatable({}, { __mode = 'k' })
+
+function TurnBuilder.get_stream(block)
+  return stream_state[block]
+end
+
+function TurnBuilder.set_stream(block, state)
+  stream_state[block] = state
+end
+
 function TurnBuilder:constructor(history, range, opts)
   opts = opts or {}
 
@@ -526,20 +536,29 @@ function TurnBuilder:_finish()
     end
 
     if block.text then
+      local raw_text = block.text
+      local raw_lines = block_text.split(raw_text)
+
       if block.kind == Block.KIND.thought then
-        block.lines = block_text.quoted(block.text, '> [!thought]')
+        local quoted = { '> [!thought]' }
+
+        for index, line in ipairs(raw_lines) do
+          quoted[index + 1] = line == '' and '>' or '> ' .. line
+        end
+
+        block.lines = quoted
         block.started = times[block.first_event]
         block.finished = times[block.last_event + 1]
         block.live = tail and opts.running and not (opts.waiting and #opts.waiting > 0) or false
       else
-        block.lines = block_text.split(block.text)
+        block.lines = raw_lines
 
         local open = not tail and fences.open(block.lines)
 
         if open then block.lines[#block.lines + 1] = open end
       end
 
-      local has_links = block.text:find('[', 1, true)
+      local has_links = raw_text:find('[', 1, true)
       block.text = nil
 
       if block.depth then
@@ -547,11 +566,26 @@ function TurnBuilder:_finish()
         block.indented = true
       end
 
+      local fence_before_last
+
       if not self.text and has_links then
         local links
 
-        block.lines, links = link_text.strip(block.lines)
+        block.lines, links, fence_before_last = link_text.strip(block.lines)
         block.links = #links > 0 and links or nil
+      elseif not self.text and tail and not block.depth and block.first_event == block.last_event then
+        local _, _, fence = link_text.strip(block.lines)
+
+        fence_before_last = fence
+      end
+
+      if not self.text and tail and not block.depth and block.first_event == block.last_event then
+        TurnBuilder.set_stream(block, {
+          len = #raw_text,
+          tail = raw_text:sub(-32),
+          last_raw = raw_lines[#raw_lines] or '',
+          fence = fence_before_last,
+        })
       end
     else
       block.lines = block_text.flatten(block.lines)

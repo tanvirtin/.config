@@ -320,6 +320,7 @@ function ComposerView:_ease_open()
 
   local element = self.element
   local tween = motion.Tween({ from = 1, to = target, ms = ms, started = Timer.now() })
+  local last_height = 1
 
   element:set_height(1)
 
@@ -327,10 +328,15 @@ function ComposerView:_ease_open()
   self.animator:add('open', function(now)
     if not self:is_open() or self.closing then return false end
 
-    element:set_height(math.max(1, math.floor(tween:at(now) + 0.5)))
+    local height = math.max(1, math.floor(tween:at(now) + 0.5))
 
-    local view = self.display and self.display.view_of(self.session)
-    if view then view:hold_end() end
+    if height ~= last_height then
+      last_height = height
+      element:set_height(height)
+
+      local view = self.display and self.display.view_of(self.session)
+      if view then view:hold_end() end
+    end
 
     return not tween:done(now)
   end)
@@ -747,7 +753,9 @@ function ComposerView:_listen()
     if self:is_open() then self:refresh() end
   end)
   self.group.on('WinScrolled', function()
-    if self:is_open() and #self:lines() > ComposerView.WINDOWED then self:_decorate() end
+    if self:is_open() and self.element:get_window():has_scrolled() and #self:lines() > ComposerView.WINDOWED then
+      self:_decorate()
+    end
   end)
   self.group.on('WinResized', function()
     Timer.defer(0, function()
@@ -798,6 +806,7 @@ function ComposerView:mount(insert, source, selection)
     winpinned = true,
     fillchars = 'eob: ',
     wrap = true,
+    smoothscroll = true,
     linebreak = true,
     conceallevel = 2,
     concealcursor = '',

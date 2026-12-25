@@ -264,8 +264,11 @@ describe('agent_ui.transcript.status_line:', function()
       }
       local pulsing = status_line.card_of(status_line.lines(state, 1020))
       local settled = status_line.card_of(status_line.lines(state, 1200))
+      local hl = require('ui.hl')
+      local step = tonumber(pulsing[1][1][2][2]:match('^UiFlashAccent(%d+)$'))
 
-      assert.is_truthy(pulsing[1][1][2][2]:match('^UiFlashAccent[4-8]$'))
+      assert.is_truthy(step)
+      assert.is_true(step >= math.ceil(hl.FLASH_STEPS * 0.5) and step <= hl.FLASH_STEPS)
       eq({ '', 'UiSurfaceWarn' }, settled[1][#settled[1]])
     end)
 

@@ -44,6 +44,7 @@ TranscriptView.FILETYPE = 'agent_ui'
 
 TranscriptView.WINDOW_OPTIONS = {
   wrap = true,
+  smoothscroll = true,
   linebreak = true,
   breakindent = true,
   breakindentopt = 'list:-1',
@@ -283,9 +284,12 @@ function TranscriptView.recently_failed(blocks, now)
   return false
 end
 
-function TranscriptView:state()
+function TranscriptView:state(active, snapshot)
   local session = self.session
-  local active, snapshot = self:active_now()
+
+  if active == nil then
+    active, snapshot = self:active_now()
+  end
 
   return {
     key = session.key,
@@ -435,7 +439,7 @@ function TranscriptView:write(history, state, stream)
 
   core_list.extend(list, BlockBuilder.queued(state.queue, self.session.queue))
 
-  self.document:write(list, state)
+  self.document:write(list, state, { defer_draw = true })
   self.stream_event = history[#history]
   self:fold_fleets(state)
   self:fold_subagents()
@@ -534,7 +538,7 @@ function TranscriptView:sync(windows)
     self.following:sync(window)
   end
 
-  self.document:decorate_visible()
+  if self.document:decorate_visible() then self.following:sync_all(windows) end
 end
 
 function TranscriptView:hold_end()
@@ -579,7 +583,7 @@ function TranscriptView:_step()
     return
   end
 
-  local active = self:active_now()
+  local active, snapshot = self:active_now()
 
   if
     not self.session:running()
@@ -597,7 +601,7 @@ function TranscriptView:_step()
     self:set_winbar(window)
   end
 
-  self.document:tick(self:state())
+  self.document:tick(self:state(active, snapshot))
   self:sync()
 end
 
@@ -620,8 +624,8 @@ function TranscriptView:adopt(windows)
   end
 end
 
-function TranscriptView:watch()
-  local windows = self:windows()
+function TranscriptView:watch(windows)
+  windows = windows or self:windows()
 
   for _, window in ipairs(windows) do
     self:set_winbar(window)
@@ -721,9 +725,19 @@ function TranscriptView:follow(window)
 end
 
 function TranscriptView:land(window)
+  motion.cancel_scroll(self)
   self.following:land(window, function()
     self.document:decorate_visible()
   end)
+end
+
+function TranscriptView:scroll(direction, page)
+  local window = Window.get_current()
+  local count = keymap.get_count()
+  local height = window:get_height()
+  local step = count > 0 and count or (page and math.max(1, height - 2) or math.max(1, math.floor(height / 2)))
+
+  motion.scroll(self, window, direction * step)
 end
 
 function TranscriptView:expand()
@@ -912,14 +926,30 @@ function TranscriptView:mount(callbacks)
     relayout()
   end)
   self.group.on('WinScrolled', function()
-    if not self.disposed and not self.following.applying then
-      if self.live then
-        self:sync()
-      else
-        self:watch()
-      end
+    if
+      self.disposed
+      or self.following.applying
+      or (self.effects and self.effects.scroll and self.effects.scroll.stepping)
+    then
+      return
+    end
 
-      if self.document:decorate_visible() then self:sync() end
+    local windows = self:windows()
+    local scrolled = false
+
+    for _, window in ipairs(windows) do
+      if window:has_scrolled() then
+        scrolled = true
+        break
+      end
+    end
+
+    if not scrolled then return end
+
+    if self.live then
+      self:sync(windows)
+    else
+      self:watch(windows)
     end
   end)
   self.group.on('CursorMoved', function()

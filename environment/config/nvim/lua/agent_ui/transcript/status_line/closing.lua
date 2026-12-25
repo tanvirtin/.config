@@ -64,7 +64,8 @@ end
 
 local function flash(shown, progress)
   local eased = motion.ease.out_cubic(progress / closing.FLASH)
-  local step = math.min(hl.FLASH_STEPS, math.max(3, motion.steps(hl.FLASH_STEPS, 0.3 + 0.7 * eased)))
+  local floor = math.ceil(hl.FLASH_STEPS * 0.3)
+  local step = math.min(hl.FLASH_STEPS, math.max(floor, motion.steps(hl.FLASH_STEPS, 0.3 + 0.7 * eased)))
   local surface = tone.flash(shown.tone, step)
   local rail = closing._resolve_glow(shown.tone, 0.2 * eased)
   local rows = {}
@@ -80,7 +81,8 @@ local function squash(shown, progress)
   local t = (progress - closing.FLASH) / (closing.SQUASH - closing.FLASH)
   local eased = motion.ease.in_out(t)
   local count = math.max(1, math.ceil(#shown.lines * (1 - eased)))
-  local step = math.min(hl.FLASH_STEPS, math.max(6, motion.steps(hl.FLASH_STEPS, 0.7 + 0.3 * eased)))
+  local floor = math.ceil(hl.FLASH_STEPS * 0.7)
+  local step = math.min(hl.FLASH_STEPS, math.max(floor, motion.steps(hl.FLASH_STEPS, 0.7 + 0.3 * eased)))
   local surface = tone.flash(shown.tone, step)
   local rail = closing._resolve_glow(shown.tone, 0.4 + 0.5 * eased)
   local rows = {}

@@ -31,6 +31,7 @@ function PlanPanel:constructor(animator)
     animator = animator,
     statuses = nil,
     flashes = {},
+    flash_marks = {},
     summary = nil,
     history = nil,
     scanned = 0,
@@ -120,6 +121,7 @@ function PlanPanel:_paint(summary)
 
   self.lines = summary.lines
   self.summary = summary
+  self.flash_marks = {}
 end
 
 function PlanPanel:_watch(entries)
@@ -147,6 +149,7 @@ end
 function PlanPanel:_step(now)
   if not self:is_shown() or not self.summary then
     self.flashes = {}
+    self.flash_marks = {}
 
     return false
   end
@@ -155,24 +158,38 @@ function PlanPanel:_step(now)
   local alive = {}
   local buffer = self.element:get_buffer()
 
-  buffer:clear_namespace(PlanPanel.PULSE)
-
   for index, started in pairs(self.flashes) do
     local progress = (now - started) / ms
+    local tracked = self.flash_marks[index]
 
-    if progress < 1 then
-      local line = self.summary.lines[index + 1] or ''
+    if progress >= 1 then
+      if tracked and tracked.id then buffer:del_extmark(PlanPanel.PULSE, tracked.id) end
+      self.flash_marks[index] = nil
+    else
+      local step = motion.steps(hl.FLASH_STEPS, motion.ease.out_cubic(progress))
 
-      buffer:set_extmark(PlanPanel.PULSE, index, 0, {
-        end_col = #line,
-        hl_group = tone.flash(tone.ACCENT, motion.steps(hl.FLASH_STEPS, motion.ease.out_cubic(progress))),
-        priority = layer.of('effect'),
-      })
+      if not tracked or tracked.step ~= step then
+        local line = self.summary.lines[index + 1] or ''
+        local id = buffer:set_extmark(PlanPanel.PULSE, index, 0, {
+          id = tracked and tracked.id,
+          end_col = #line,
+          hl_group = tone.flash(tone.ACCENT, step),
+          priority = layer.of('effect'),
+        })
+
+        self.flash_marks[index] = { id = id, step = step }
+      end
+
       alive[index] = started
     end
   end
 
   self.flashes = alive
+
+  if next(alive) == nil then
+    buffer:clear_namespace(PlanPanel.PULSE)
+    self.flash_marks = {}
+  end
 
   return next(alive) ~= nil
 end
@@ -209,7 +226,7 @@ function PlanPanel:hide()
   if self.element then self.element:unmount() end
 
   self.element, self.anchor, self.lines, self.painted, self.summary, self.plotted = nil, nil, nil, false, nil, nil
-  self.statuses, self.flashes = nil, {}
+  self.statuses, self.flashes, self.flash_marks = nil, {}, {}
 end
 
 function PlanPanel:toggle(history, window)

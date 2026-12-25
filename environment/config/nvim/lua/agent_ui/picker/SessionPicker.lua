@@ -136,6 +136,7 @@ function SessionPicker:close()
   if self._unsubscribe then self._unsubscribe() end
   self._unsubscribe = nil
   if self._beat then clock.remove(self._beat) end
+  clock.remove('agent_ui.picker.ease:' .. tostring(self))
   self:_stop_shimmer()
   self:_unwatch_preview()
   if self._pacer then self._pacer:close() end

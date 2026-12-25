@@ -93,8 +93,9 @@ once per colour scheme in `ui/hl.lua`.
 | --------- | ----- | --------------------- | ------------------------------------------------- |
 | `shimmer` | 9     | `UiShimmer<Tone>1..9` | `text.muted` to the tone and back, across a band  |
 | `breath`  | 8     | `UiBreath<Tone>1..8`  | a tone from full to 0.45 of itself and back       |
-| `pulse`   | 8     | `UiFlash<Tone>1..8`   | a tone tint on the background, fading to the rest |
-| `tint`    | 3     | `UiSelectedEase1..3`  | the background toward `element.selected`          |
+| `pulse`   | 16    | `UiFlash<Tone>1..16`  | a tone tint on the background, fading to the rest |
+| `tint`    | 8     | `UiSelectedEase1..8`  | the background toward `element.selected`          |
+| `fade`    | 10    | `UiFade1..10`         | faded text toward full foreground                 |
 
 Tones are `Accent`, `Warn`, `Error`, `Info`. `shimmer` and `breath` also have
 `Thought`. The running circle uses `UiBreathRunning1..8`, which blends
@@ -111,7 +112,7 @@ the base colour.
 | Token                 | Value     | Used for                                               |
 | --------------------- | --------- | ------------------------------------------------------ |
 | `STEP_MS`             | 100       | the step rate of `ui/clock.lua`: loaders, ramps, views |
-| `FRAME_MS`            | 33        | the frame rate of `ui/clock.lua`: transient effects    |
+| `FRAME_MS`            | 16        | the frame rate of `ui/clock.lua`: transient effects    |
 | `LOOP_STEPS`          | 24        | the steps a looping glyph animation repeats over       |
 | `PERIOD.load`         | 1200      | one turn of the loading ring (12 baked frames)         |
 | `PERIOD.breath`       | 2400      | one breath: running circle, rail, ramp                 |

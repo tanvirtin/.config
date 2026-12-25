@@ -333,10 +333,22 @@ function Window:get_height()
   return vim.api.nvim_win_get_height(self.win_id)
 end
 
-function Window:get_text_height(first, last)
-  local ok, height = pcall(vim.api.nvim_win_text_height, self.win_id, { start_row = first, end_row = last })
+function Window:get_text_height(first, last, start_vcol)
+  local opts = { start_row = first, end_row = last }
+
+  if start_vcol ~= nil then opts.start_vcol = start_vcol end
+
+  local ok, height = pcall(vim.api.nvim_win_text_height, self.win_id, opts)
 
   return ok and height.all or last - first + 1
+end
+
+function Window:has_scrolled()
+  local scrolled = vim.v.event
+
+  if type(scrolled) ~= 'table' or next(scrolled) == nil then return true end
+
+  return scrolled[tostring(self.win_id)] ~= nil
 end
 
 function Window:get_width()

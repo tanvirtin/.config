@@ -258,7 +258,7 @@ function Renderer._highlight_trees(out, parser, src, first, last)
         if name ~= 'conceal' then opts.hl_group = '@' .. name .. '.' .. lang end
         if Renderer._read_capture_option(metadata, id, 'conceal_lines') then opts.conceal_lines = '' end
 
-        local key = table.concat({ range[1], range[2], range[4], range[5], name, opts.priority }, ':')
+        local key = string.format('%d:%d:%d:%d:%s:%d', range[1], range[2], range[4], range[5], name, opts.priority)
 
         if not seen[key] then
           seen[key] = true

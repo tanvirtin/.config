@@ -111,7 +111,9 @@ return function(block, ctx)
   })
 
   if last > 1 and not revealed then
-    for index = 2, last do
+    local first_conceal = ctx.conceal_from and math.max(2, ctx.conceal_from) or 2
+
+    for index = first_conceal, last do
       MarkSpec.add(out, block.start + index - 1, 0, { conceal_lines = '' })
     end
 

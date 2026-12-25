@@ -2,6 +2,7 @@ local Timer = require('core.Timer')
 local list = require('core.utils.list')
 local Fades = require('agent_ui.transcript.effects.Fades')
 local Bursts = require('agent_ui.transcript.effects.Bursts')
+local Scroll = require('agent_ui.transcript.effects.Scroll')
 local Flashes = require('agent_ui.transcript.effects.Flashes')
 local Collapse = require('agent_ui.transcript.effects.Collapse')
 
@@ -67,6 +68,15 @@ function transcript_motion.reveal(view, row)
   if view.effects.fade:reveal(row) then run(view, 'fade') end
 end
 
+function transcript_motion.scroll(view, window, delta)
+  if view.effects.scroll and view.effects.scroll:scroll(window, delta) then run(view, 'scroll') end
+end
+
+function transcript_motion.cancel_scroll(view)
+  if view.effects and view.effects.scroll then view.effects.scroll:cancel() end
+  if view.animator then view.animator:cancel('scroll') end
+end
+
 for _, effect in ipairs({
   {
     id = 'collapse',
@@ -90,6 +100,12 @@ for _, effect in ipairs({
     id = 'burst',
     create = function(view)
       return Bursts(view)
+    end,
+  },
+  {
+    id = 'scroll',
+    create = function(view)
+      return Scroll(view)
     end,
   },
 }) do

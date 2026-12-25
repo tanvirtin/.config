@@ -28,8 +28,8 @@ describe('agent_ui.transcript.effects:', function()
     end, transcript_motion.effects())
   end
 
-  it('ships collapse, fade, flash and burst', function()
-    eq({ 'collapse', 'fade', 'flash', 'burst' }, ids())
+  it('ships collapse, fade, flash, burst and scroll', function()
+    eq({ 'collapse', 'fade', 'flash', 'burst', 'scroll' }, ids())
   end)
 
   it('gives each view its own instance of every effect', function()
@@ -42,7 +42,7 @@ describe('agent_ui.transcript.effects:', function()
     local keys = vim.tbl_keys(view.effects)
 
     table.sort(keys)
-    eq({ 'burst', 'collapse', 'fade', 'flash' }, keys)
+    eq({ 'burst', 'collapse', 'fade', 'flash', 'scroll' }, keys)
     other.animator:close()
   end)
 
@@ -120,6 +120,6 @@ describe('agent_ui.transcript.effects:', function()
     transcript_motion.register({ id = 'test', create = function() end })
     transcript_motion.register({ id = 'test', create = function() end })
 
-    eq(5, #ids())
+    eq(6, #ids())
   end)
 end)

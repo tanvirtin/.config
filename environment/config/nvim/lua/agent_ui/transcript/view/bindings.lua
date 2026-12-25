@@ -133,6 +133,34 @@ function bindings.bindings(view)
       'Go to the end, leaving room under the newest line',
     },
     {
+      '<C-d>',
+      function()
+        view:scroll(1, false)
+      end,
+      'Scroll down half a page smoothly',
+    },
+    {
+      '<C-u>',
+      function()
+        view:scroll(-1, false)
+      end,
+      'Scroll up half a page smoothly',
+    },
+    {
+      '<C-f>',
+      function()
+        view:scroll(1, true)
+      end,
+      'Scroll down a page smoothly',
+    },
+    {
+      '<C-b>',
+      function()
+        view:scroll(-1, true)
+      end,
+      'Scroll up a page smoothly',
+    },
+    {
       keys.open,
       function()
         local handled, ok = view:run_block_action('open')

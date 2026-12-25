@@ -27,10 +27,64 @@ end
 winbar.STICKY_WIDTH = 80
 winbar.QUIET_MS = 30000
 
-local function last_usage(session)
-  for i = #session.history, 1, -1 do
-    if session.history[i].kind == EVENT.usage then return session.history[i] end
+local history_cache = setmetatable({}, { __mode = 'k' })
+
+function winbar._get_history_meta(session)
+  local history = session.history
+  local count = #history
+  local entry = history_cache[session]
+
+  if
+    entry
+    and entry.history == history
+    and entry.count == count
+    and entry.last == history[count]
+    and entry.first == history[1]
+  then
+    return entry
   end
+
+  local prompts, usage = {}, nil
+
+  if
+    entry
+    and entry.history == history
+    and entry.count < count
+    and entry.first == history[1]
+    and entry.last == history[entry.count]
+  then
+    prompts, usage = entry.prompts, entry.usage
+
+    for i = entry.count + 1, count do
+      local event = history[i]
+
+      if event.kind == EVENT.prompt and not event.steered then
+        prompts[#prompts + 1] = i
+      elseif event.kind == EVENT.usage then
+        usage = event
+      end
+    end
+  else
+    for i = 1, count do
+      local event = history[i]
+
+      if event.kind == EVENT.prompt and not event.steered then
+        prompts[#prompts + 1] = i
+      elseif event.kind == EVENT.usage then
+        usage = event
+      end
+    end
+  end
+
+  entry =
+    { history = history, count = count, first = history[1], last = history[count], prompts = prompts, usage = usage }
+  history_cache[session] = entry
+
+  return entry
+end
+
+local function last_usage(session)
+  return winbar._get_history_meta(session).usage
 end
 
 local function escape(text)
@@ -50,16 +104,28 @@ function winbar.sticky(prompt, width)
 end
 
 function winbar.turns(session, prompt)
-  local total, at = 0, 0
-
-  for i, event in ipairs(session.history) do
-    if event.kind == EVENT.prompt and not event.steered then
-      total = total + 1
-      if prompt and prompt.first_event and i <= prompt.first_event then at = total end
-    end
-  end
+  local prompts = winbar._get_history_meta(session).prompts
+  local total = #prompts
 
   if total == 0 then return nil end
+
+  local at = 0
+  local target = prompt and prompt.first_event
+
+  if target then
+    local low, high = 1, total
+
+    while low <= high do
+      local mid = math.floor((low + high) / 2)
+
+      if prompts[mid] <= target then
+        at = mid
+        low = mid + 1
+      else
+        high = mid - 1
+      end
+    end
+  end
 
   return at > 0 and string.format('turn %d/%d', at, total)
     or string.format('%d turn%s', total, total == 1 and '' or 's')

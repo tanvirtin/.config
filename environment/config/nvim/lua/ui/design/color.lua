@@ -42,8 +42,9 @@ color.THOUGHT_FADE = { 0.65, 0.35 }
 color.RAMP = {
   shimmer = { from = 'text.muted', to = 'text.accent', steps = 9 },
   breath = { floor = 0.45, steps = 8 },
-  pulse = { steps = 8 },
-  tint = { steps = 3 },
+  pulse = { steps = 16 },
+  tint = { steps = 8 },
+  fade = { steps = 10 },
 }
 
 color.CONTRAST = 3

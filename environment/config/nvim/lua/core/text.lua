@@ -59,9 +59,46 @@ function text.chars(value)
   return vim.fn.split(value, '\\zs')
 end
 
+function text._wrap_tail_ascii(value, limit, count)
+  local rows, from = {}, #value
+
+  while #rows < count do
+    while from > 0 and value:byte(from) == 32 do
+      from = from - 1
+    end
+
+    if from == 0 then break end
+
+    local start = math.max(0, from - limit)
+
+    if start > 0 and value:byte(start) ~= 32 then
+      local space = start + 1
+
+      while space < from and value:byte(space) ~= 32 do
+        space = space + 1
+      end
+
+      if space < from then start = space end
+    end
+
+    while start < from and value:byte(start + 1) == 32 do
+      start = start + 1
+    end
+
+    table.insert(rows, 1, value:sub(start + 1, from))
+    from = start
+  end
+
+  return rows
+end
+
 function text.wrap_tail(value, width, count)
+  local limit = math.max(width, 1)
+
+  if not value:find('[^ -~]') then return text._wrap_tail_ascii(value, limit, count) end
+
   local chars = vim.fn.split(value, '\\zs')
-  local rows, limit, from = {}, math.max(width, 1), #chars
+  local rows, from = {}, #chars
 
   while #rows < count do
     while from > 0 and chars[from] == ' ' do

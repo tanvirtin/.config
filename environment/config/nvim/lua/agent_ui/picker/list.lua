@@ -242,6 +242,7 @@ function list:_ease_selection(window, row)
 
   local started = Timer.now()
   local ms = motion.DURATION.fast
+  local last_group
 
   local function paint(now)
     if not window:is_valid() then return false end
@@ -249,12 +250,20 @@ function list:_ease_selection(window, row)
     local progress = (now - started) / ms
 
     if progress >= 1 then
-      selected_as(window, 'UiSelected')
+      if last_group ~= 'UiSelected' then
+        last_group = 'UiSelected'
+        selected_as(window, 'UiSelected')
+      end
 
       return false
     end
 
-    selected_as(window, 'UiSelectedEase' .. motion.steps(hl.EASE_STEPS, progress))
+    local group = 'UiSelectedEase' .. motion.steps(hl.EASE_STEPS, progress)
+
+    if group ~= last_group then
+      last_group = group
+      selected_as(window, group)
+    end
 
     return true
   end

@@ -184,6 +184,39 @@ describe('agent_ui.transcript.view.sticky_bottom:', function()
     assert.is_true(room() >= 4)
   end)
 
+  it('advances smoothly row by row through a wrapped top line with smoothscroll enabled', function()
+    vim.wo[win].wrap = true
+    vim.wo[win].smoothscroll = true
+    fill(200)
+
+    local wide = string.rep('word ', 120)
+
+    vim.api.nvim_buf_set_lines(bufnr, 180, 195, false, {
+      wide,
+      wide,
+      wide,
+      wide,
+      wide,
+      wide,
+      wide,
+      wide,
+      wide,
+      wide,
+      wide,
+      wide,
+      wide,
+      wide,
+      wide,
+    })
+
+    sticky_bottom.pin(window(), 4)
+    eq(4, sticky_bottom.room(window()))
+
+    vim.api.nvim_buf_set_lines(bufnr, -1, -1, false, { 'one more line' })
+    sticky_bottom.pin(window(), 4)
+    eq(4, sticky_bottom.room(window()))
+  end)
+
   it('re-reserves when the composer height setting changes, on the next text', function()
     local composer = require('agent_ui.settings.composer')
     local saved = composer:get('height')

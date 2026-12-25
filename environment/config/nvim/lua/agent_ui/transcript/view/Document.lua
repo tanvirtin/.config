@@ -27,6 +27,7 @@ local Document = Object:extend()
 Document.NAMESPACE = Buffer.namespace('agent_ui.document')
 
 Document.SPLICE_LINES = 400
+Document.TRIM_EXTRA = 1
 Document.STATUS_NAMESPACE = Buffer.namespace('agent_ui.document.status')
 
 local documents = setmetatable({}, { __mode = 'v' })
@@ -57,6 +58,7 @@ function Document:constructor(bufnr)
     deferred = {},
     decorated = {},
     revealed = {},
+    fold_cache = {},
     scheduled = false,
     lines = {},
     blocks = {},
@@ -124,10 +126,16 @@ end
 
 Document.COMMAND_LANG = { [Block.CATEGORY.execute] = 'bash' }
 
-function Document:_decorate(block, ctx)
+function Document:_decorate(block, ctx, conceal_from)
   local decorate_ctx = ctx or self:_context()
+  local saved_conceal = decorate_ctx.conceal_from
+
+  decorate_ctx.conceal_from = conceal_from
+
   local marks = decorators.decorate(block, decorate_ctx)
   local extra = content.decorate(block, decorate_ctx)
+
+  decorate_ctx.conceal_from = saved_conceal
 
   if extra then core_list.extend(marks, extra) end
 
@@ -149,7 +157,15 @@ function Document:_decorate(block, ctx)
     Renderer.code(marks, block.argument, lang, block.start, #block.lines[1] - #block.argument)
   end
 
-  self.buffer:clear_namespace(Document.NAMESPACE, block.start, block.finish)
+  if conceal_from then
+    self.buffer:clear_namespace(Document.NAMESPACE, block.start, block.start + 1)
+    if block.start + conceal_from - 1 < block.finish then
+      self.buffer:clear_namespace(Document.NAMESPACE, block.start + conceal_from - 1, block.finish)
+    end
+  else
+    self.buffer:clear_namespace(Document.NAMESPACE, block.start, block.finish)
+  end
+
   MarkSpec.apply(self.buffer, Document.NAMESPACE, marks)
 
   if block.index then self.decorated[block.index] = true end
@@ -197,6 +213,7 @@ function Document:reset()
   self.partial = {}
   self.deferred = {}
   self.decorated = {}
+  self.fold_cache = {}
 end
 
 function Document:clear()
@@ -249,7 +266,7 @@ function Document:toggle_reveal(block)
   return open
 end
 
-function Document:_set_lines(lines, from, to)
+function Document:_set_lines(lines, from, to, old_lines)
   local buffer = self.buffer
   local modifiable = buffer:get_option('modifiable')
 
@@ -258,7 +275,9 @@ function Document:_set_lines(lines, from, to)
   if to then
     buffer:set_lines(lines, from, to)
   else
-    for _, edit in ipairs(Document.edits(self.buffer:get_lines(from, -1), lines, from, self:_watched_below(from))) do
+    local current = old_lines or self.buffer:get_lines(from, -1)
+
+    for _, edit in ipairs(Document.edits(current, lines, from, self:_watched_below(from))) do
       buffer:set_lines(edit.lines, edit.from, edit.to)
     end
 
@@ -299,7 +318,19 @@ function Document.edits(old, new, offset, splice)
   return out
 end
 
-function Document:write(list, state)
+function Document:folded(block)
+  if #block.lines < 2 then return false end
+
+  if block.kind == Block.KIND.thought then return not (block.first_event and self.revealed[block.first_event]) end
+
+  for _, window in ipairs(self.buffer:get_windows()) do
+    if not window:fold_closed(block.start + 2) then return false end
+  end
+
+  return true
+end
+
+function Document:write(list, state, opts)
   if not self.buffer:is_valid() then return end
 
   self:_merge(self.state, state)
@@ -340,43 +371,109 @@ function Document:write(list, state)
     block.index = i
   end
 
+  local thought_conceal
+
   if changed then
+    self.fold_cache = {}
+
     local from = keep > 0 and list[keep].finish or 0
     local tail = Layout.place(list, changed, from)
+    local old_len = #self.lines - from
+    local new_len = #tail
     local first
 
-    for j = 1, math.max(#tail, #self.lines - from) do
+    for j = 1, math.max(new_len, old_len) do
       if self.lines[from + j] ~= tail[j] then
         first = j
         break
       end
     end
-    if first then
-      local row = from + first - 1
-      local single = row == #self.lines - 1 and first == #tail
 
-      for j = first, math.max(#tail, #self.lines - from) do
+    if first then
+      local tail_same = 0
+      local max_same = math.min(old_len - first + 1, new_len - first + 1)
+
+      while tail_same < max_same and self.lines[from + old_len - tail_same] == tail[new_len - tail_same] do
+        tail_same = tail_same + 1
+      end
+
+      local had_lines = from + old_len > 0
+      local row = from + first - 1
+      local old_end = from + old_len - tail_same
+      local new_end = new_len - tail_same
+      local new_slice = first <= new_end and core_list.slice(tail, first, new_end) or {}
+      local direct = had_lines
+        and ((old_end - row <= 1 and #new_slice <= 1) or (tail_same == 0 and old_end == row and row == from + old_len))
+      local old_slice
+
+      if had_lines and not direct then old_slice = core_list.slice(self.lines, row + 1, old_end) end
+
+      for j = first, math.max(new_len, old_len) do
         self.lines[from + j] = tail[j]
       end
 
-      self:_set_lines(core_list.slice(tail, first), row, single and row + 1 or nil)
+      if not had_lines then
+        self:_set_lines(tail, 0, -1)
+      elseif direct then
+        self:_set_lines(new_slice, row, old_end)
+      elseif tail_same == 0 then
+        self:_set_lines(new_slice, row, nil, old_slice)
+      else
+        local buffer = self.buffer
+        local modifiable = buffer:get_option('modifiable')
+
+        buffer:set_option('modifiable', true)
+
+        for _, edit in ipairs(Document.edits(old_slice, new_slice, row, self:_watched_below(row))) do
+          buffer:set_lines(edit.lines, edit.from, edit.to)
+        end
+
+        if buffer:get_line_count() ~= #self.lines then buffer:set_lines(tail, from, -1) end
+
+        buffer:set_option('modifiable', modifiable)
+        buffer:set_option('modified', false)
+      end
     end
 
     self.touched = first and { from = from + first - 1, to = #self.lines - 1 } or nil
 
-    local settled = not resized and first and self:_settled(old, list, changed, first) or from
+    local growing_thought = not resized
+      and changed == #list
+      and old[changed] ~= nil
+      and list[changed].kind == Block.KIND.thought
+      and old[changed].kind == Block.KIND.thought
+      and old[changed].start == list[changed].start
+      and #list[changed].lines >= #old[changed].lines
+      and self.decorated[changed]
+      and not self.pending[changed]
+      and self:folded(list[changed])
 
-    self.buffer:clear_namespace(Document.NAMESPACE, from, -1)
-    self.renderer:clear(settled)
+    if growing_thought then
+      thought_conceal = #old[changed].lines + 1
+      deferred[changed] = true
 
-    for i in pairs(self.decorated) do
-      if i >= changed then self.decorated[i] = nil end
-    end
+      for i in pairs(self.decorated) do
+        if i > changed then self.decorated[i] = nil end
+      end
 
-    if settled > from then partial[changed] = settled end
+      if old[changed].finish < list[changed].finish then
+        self.buffer:clear_namespace(Document.NAMESPACE, old[changed].finish, -1)
+      end
+    else
+      local settled = not resized and first and self:_settled(old, list, changed, first) or from
 
-    for i = changed, #list do
-      pending[i] = true
+      self.buffer:clear_namespace(Document.NAMESPACE, from, -1)
+      self.renderer:clear(settled)
+
+      for i in pairs(self.decorated) do
+        if i >= changed then self.decorated[i] = nil end
+      end
+
+      if settled > from then partial[changed] = settled end
+
+      for i = changed, #list do
+        pending[i] = true
+      end
     end
   end
 
@@ -384,7 +481,10 @@ function Document:write(list, state)
   self.pending = pending
   self.partial = partial
   self.deferred = deferred
-  self:_draw(self:visible_ranges())
+
+  if thought_conceal then self:_decorate(list[changed], self:_context(), thought_conceal) end
+  if not (opts and opts.defer_draw) then self:_draw(self:visible_ranges()) end
+
   self:_restyle(restyle)
   self:refresh_status()
 end
@@ -423,12 +523,13 @@ function Document:_settled(old, list, changed, first)
   return row
 end
 
-function Document:visible_ranges()
+function Document:visible_ranges(extra)
   local ranges = {}
+  local screens = settings:get('margin_screens') + (extra or 0)
 
   for _, window in ipairs(self.buffer:get_windows()) do
     local top, bottom = window:get_visible_range()
-    local margin = window:get_height() * settings:get('margin_screens')
+    local margin = window:get_height() * screens
 
     ranges[#ranges + 1] = { math.max(top - margin, 0), bottom + margin }
   end
@@ -466,21 +567,15 @@ function Document:redecorate(index)
 end
 
 function Document:has_pending(top, bottom)
-  for _, set in ipairs({ self.pending, self.deferred }) do
-    for i in pairs(set) do
-      local block = self.blocks[i]
-
-      if block and block.finish > top and block.start <= bottom then return true end
-    end
-  end
-
   local first = Layout.block_at(self.blocks, top)
 
-  for i = first and first.index or 1, #self.blocks do
+  if not first then return false end
+
+  for i = first.index or 1, #self.blocks do
     local block = self.blocks[i]
 
     if block.start > bottom then break end
-    if not self.decorated[i] and block.finish > top then return true end
+    if block.finish > top and (self.pending[i] or self.deferred[i] or not self.decorated[i]) then return true end
   end
 
   return false
@@ -545,26 +640,12 @@ function Document:_undecorated(ranges)
   return false
 end
 
-function Document:folded(block)
-  if #block.lines < 2 then return false end
-
-  if block.kind == Block.KIND.thought then return not (block.first_event and self.revealed[block.first_event]) end
-
-  for _, window in ipairs(self.buffer:get_windows()) do
-    if not window:fold_closed(block.start + 2) then return false end
-  end
-
-  return true
-end
-
 function Document:decorate_visible()
   if not self.buffer:is_valid() then return end
 
-  local ranges = self:visible_ranges()
+  self:_trim(self:visible_ranges(Document.TRIM_EXTRA))
 
-  self:_trim(ranges)
-
-  return self:_draw(ranges)
+  return self:_draw(self:visible_ranges())
 end
 
 function Document:_draw(ranges)
@@ -649,7 +730,11 @@ function Document:tick(state)
 
   for i in pairs(self.decorated) do
     local block = self.blocks[i]
-    if block and self:_live(block) then self:_decorate(block, ctx) end
+    if block and self:_live(block) then
+      local conceal_from = block.kind == Block.KIND.thought and self:folded(block) and (#block.lines + 1) or nil
+
+      self:_decorate(block, ctx, conceal_from)
+    end
   end
 
   self:refresh_status()

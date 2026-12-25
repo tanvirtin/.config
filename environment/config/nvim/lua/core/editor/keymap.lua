@@ -95,6 +95,10 @@ function keymap.count()
   return vim.v.count1
 end
 
+function keymap.get_count()
+  return vim.v.count
+end
+
 function keymap.feed(keys, mode)
   vim.api.nvim_feedkeys(vim.keycode(keys), mode or 'n', false)
 end

@@ -11,7 +11,7 @@ MarkSpec.PRIORITY = layer.of('mark')
 
 function MarkSpec.add(out, row, col, opts, priority)
   opts.priority = opts.priority or priority or MarkSpec.PRIORITY
-  out[#out + 1] = MarkSpec({ row = row, col = col, opts = opts })
+  out[#out + 1] = setmetatable({ row = row, col = col, opts = opts }, MarkSpec)
 end
 
 function MarkSpec.apply(buffer, namespace, marks)

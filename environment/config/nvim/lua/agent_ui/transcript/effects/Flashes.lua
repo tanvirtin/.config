@@ -54,33 +54,59 @@ function Flashes:scan(blocks, now)
   return next(self.active) ~= nil
 end
 
+function Flashes:_read_line(row)
+  local lines = self.view and self.view.document and self.view.document.lines
+  local line = lines and lines[row + 1]
+
+  if line ~= nil then return line end
+
+  return self.buffer:get_lines(row, row + 1)[1] or ''
+end
+
 function Flashes:pulse(flash, progress)
-  local line = self.buffer:get_lines(flash.row, flash.row + 1)[1] or ''
   local step = motion.steps(hl.FLASH_STEPS, motion.ease.out_cubic(progress))
 
-  self.buffer:set_extmark(Flashes.PULSE, flash.row, 0, {
+  if
+    flash.mark_id ~= nil
+    and flash.last_step == step
+    and flash.last_row == flash.row
+    and flash.last_tone == flash.tone
+  then
+    return
+  end
+
+  local line = self:_read_line(flash.row)
+
+  flash.mark_id = self.buffer:set_extmark(Flashes.PULSE, flash.row, 0, {
+    id = flash.mark_id,
     end_col = #line,
     hl_group = tone.flash(flash.tone, step),
     priority = Flashes.PRIORITY,
   })
+  flash.last_step = step
+  flash.last_row = flash.row
+  flash.last_tone = flash.tone
 end
 
 function Flashes:step(now)
   local ms = settings.transcript:get('flash_ms')
 
-  self.buffer:clear_namespace(Flashes.PULSE)
-
   for id, flash in pairs(self.active) do
     local progress = ms > 0 and (now - flash.started) / ms or 1
 
     if progress >= 1 then
+      if flash.mark_id then self.buffer:del_extmark(Flashes.PULSE, flash.mark_id) end
       self.active[id] = nil
     else
       self:pulse(flash, progress)
     end
   end
 
-  return next(self.active) ~= nil
+  local active = next(self.active) ~= nil
+
+  if not active then self.buffer:clear_namespace(Flashes.PULSE) end
+
+  return active
 end
 
 return Flashes
