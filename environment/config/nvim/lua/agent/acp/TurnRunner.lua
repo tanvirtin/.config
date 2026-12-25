@@ -11,7 +11,10 @@ local errors = require('agent.errors')
 local outputs = require('agent.output')
 local pause = require('agent.run.pause')
 local store = require('agent.store')
+local ModelRequest = require('agent.messages.ModelRequest')
 local PromptBlock = require('agent.messages.PromptBlock')
+local RetryFeedbackBlock = require('agent.messages.RetryFeedbackBlock')
+local FeedbackRetryInfo = require('agent.messages.retry').FeedbackRetryInfo
 local SessionUpdateEncoder = require('agent.acp.SessionUpdateEncoder')
 local compaction = require('agent.acp.compaction')
 local tool_guard = require('agent.acp.tool_guard')
@@ -90,6 +93,7 @@ function TurnRunner:constructor(session_id, session, server)
     session = session,
     server = server,
     state = TurnRunner.STATE.running,
+    pending_pause_id = nil,
     pause_claim = nil,
     tools = tools,
     by_name = by_name,
@@ -197,24 +201,68 @@ function TurnRunner:_handle_stream_event(event)
   self:_drain_stream()
 end
 
+function TurnRunner._decode_args(raw)
+  if type(raw) == 'table' then return raw end
+  if type(raw) ~= 'string' or raw == '' then return nil end
+
+  local ok, decoded = pcall(json.decode, raw)
+  return ok and type(decoded) == 'table' and decoded or raw
+end
+
+function TurnRunner._normalize_target(args)
+  if type(args) ~= 'table' then return nil end
+
+  if type(args.path) == 'string' and args.path ~= '' then return 'path:' .. args.path end
+  if type(args.bufnr) == 'number' then return 'buf:' .. tostring(args.bufnr) end
+  if type(args.command) == 'string' and args.command ~= '' then
+    local normalized = args.command:gsub('%d+,%d+p', '<range>'):gsub('%-%d+', '-<n>'):gsub('%s+', ' '):sub(1, 64)
+    return 'cmd:' .. normalized
+  end
+
+  return nil
+end
+
+function TurnRunner._build_pattern(round)
+  local pattern = {}
+
+  for index, call in ipairs(round) do
+    local target = TurnRunner._normalize_target(call.args)
+    if not target then return nil end
+    pattern[index] = call.name .. ':' .. target
+  end
+
+  return table.concat(pattern, '|')
+end
+
+function TurnRunner._append_nudge(request, message)
+  request.blocks[#request.blocks + 1] = RetryFeedbackBlock({
+    content = message,
+    retry = FeedbackRetryInfo({ cause = 'model_retry' }),
+  })
+end
+
 function TurnRunner:_check_tool_loop(response, request)
   local round = {}
   if response and response.kind == 'response' then
     for _, block in ipairs(response.blocks) do
-      if block.block_kind == 'tool-call' then round[#round + 1] = { name = block.tool_name, args = block.args } end
+      if block.block_kind == 'tool-call' then
+        round[#round + 1] = { name = block.tool_name, args = TurnRunner._decode_args(block.raw_arguments) }
+      end
     end
   end
 
-  if #round == 0 or #round ~= #request.blocks then
+  local returns = {}
+  for _, block in ipairs(request.blocks) do
+    if block.block_kind == 'tool-return' then returns[#returns + 1] = block end
+  end
+
+  if #round == 0 or #round ~= #returns then
     self.last_round = nil
+    self.last_pattern = nil
     return
   end
 
-  for index, block in ipairs(request.blocks) do
-    if block.block_kind ~= 'tool-return' then
-      self.last_round = nil
-      return
-    end
+  for index, block in ipairs(returns) do
     round[index].content = block.content
     round[index].outcome = block.outcome
   end
@@ -225,6 +273,38 @@ function TurnRunner:_check_tool_loop(response, request)
     errors.raise(
       'LimitExceeded',
       'Stopped after four identical tool rounds with unchanged results (' .. round[1].name .. ').'
+    )
+  end
+  if self.repetitions == 2 then
+    TurnRunner._append_nudge(
+      request,
+      'You repeated the exact same '
+        .. round[1].name
+        .. ' call with unchanged output. Do not repeat it; act on the result, change approach, or answer the user.'
+    )
+    return
+  end
+
+  local pattern = TurnRunner._build_pattern(round)
+  if not pattern then
+    self.last_pattern = nil
+    return
+  end
+
+  self.pattern_repetitions = pattern == self.last_pattern and (self.pattern_repetitions or 0) + 1 or 1
+  self.last_pattern = pattern
+  if self.pattern_repetitions >= 8 then
+    errors.raise(
+      'LimitExceeded',
+      'Stopped after repeated ' .. round[1].name .. ' calls on the same target without progress.'
+    )
+  end
+  if self.pattern_repetitions == 4 then
+    TurnRunner._append_nudge(
+      request,
+      'You have called '
+        .. round[1].name
+        .. ' on the same target four times in a row. Stop re-reading small slices; read the needed range once, make the edit, or report your findings.'
     )
   end
 end
@@ -323,6 +403,7 @@ end
 
 function TurnRunner:_persist_pause(paused)
   self.history = nil
+  self.pending_pause_id = paused.resume_state and paused.resume_state.pause_id or nil
   self.pause_claim = nil
   self.state = TurnRunner.STATE.paused
 
@@ -331,6 +412,7 @@ function TurnRunner:_persist_pause(paused)
 end
 
 function TurnRunner:_resume_pause(paused, agent, options)
+  self.pending_pause_id = paused.resume_state and paused.resume_state.pause_id or nil
   self.state = TurnRunner.STATE.awaiting_approval
   local resolutions = self:_collect_tool_resolutions(paused)
   if not resolutions then return end
@@ -339,6 +421,7 @@ function TurnRunner:_resume_pause(paused, agent, options)
     consume_pause = function(pause_id)
       local claimed, problem = store.take_pause(self.session_id, pause_id)
       if not claimed then errors.raise('PausePersistenceFailed', problem) end
+      self.pending_pause_id = nil
       self.pause_claim = pause_id
       self.state = TurnRunner.STATE.resuming
     end,
@@ -394,12 +477,14 @@ function TurnRunner:_build_system_prompt()
   return table.concat(parts, '\n\n')
 end
 
-function TurnRunner:_build_settings()
+function TurnRunner:_build_settings(thinking_override)
   local settings = {}
+  local thinking = thinking_override
+  if thinking == nil then thinking = self.session.thinking end
 
-  if self.session.thinking ~= nil then
-    settings.enable_thinking = self.session.thinking
-    settings.chat_template_kwargs = { enable_thinking = self.session.thinking }
+  if thinking ~= nil then
+    settings.enable_thinking = thinking
+    settings.chat_template_kwargs = { enable_thinking = thinking }
   end
 
   if next(settings) == nil then return nil end
@@ -415,18 +500,67 @@ function TurnRunner:_build_output()
   return outputs.build_text({ allows_pause = true })
 end
 
-function TurnRunner:_drive(text, paused)
-  local system_prompt = self:_build_system_prompt()
-  local context_window = self.server:get_context_window(self.session)
-  local agent = Agent({
+function TurnRunner:_build_agent(system_prompt, context_window, thinking_override)
+  return Agent({
     model = compaction.wrap_model(self.session.model, system_prompt or self.session.system_prompt, context_window),
     system_prompt = system_prompt,
     tools = self.tools,
-    settings = self:_build_settings(),
+    settings = self:_build_settings(thinking_override),
     output = self:_build_output(),
     max_retries = self.session.output_schema and { output = 1 } or nil,
   })
+end
+
+function TurnRunner:_has_actionable_block(message)
+  for _, block in ipairs(message and message.blocks or {}) do
+    if block.block_kind ~= 'thinking' and not (block.block_kind == 'text' and block.content == '') then return true end
+  end
+
+  return false
+end
+
+function TurnRunner:_prepare_truncation_recovery(history)
+  local recovered = {}
+  for index, message in ipairs(history or self.history or {}) do
+    recovered[index] = message
+  end
+
+  local tail = recovered[#recovered]
+  if tail and tail.kind == 'response' and tail.finish_reason == 'length' and not self:_has_actionable_block(tail) then
+    recovered[#recovered] = nil
+  end
+
+  local feedback = RetryFeedbackBlock({
+    content = 'Your previous response hit the output token limit while reasoning. Respond concisely now with the required tool call or final answer.',
+    retry = FeedbackRetryInfo({ cause = 'no_output' }),
+  })
+  local last = recovered[#recovered]
+  if last and last.kind == 'request' then
+    local blocks = {}
+    for index, block in ipairs(last.blocks or {}) do
+      blocks[index] = block
+    end
+    blocks[#blocks + 1] = feedback
+    recovered[#recovered] = ModelRequest({
+      blocks = blocks,
+      run_id = last.run_id,
+      conversation_id = last.conversation_id,
+      metadata = last.metadata,
+    })
+  else
+    recovered[#recovered + 1] = ModelRequest({ blocks = { feedback } })
+  end
+
+  self.history = recovered
+  return recovered
+end
+
+function TurnRunner:_drive(text, paused)
+  local system_prompt = self:_build_system_prompt()
+  local context_window = self.server:get_context_window(self.session)
+  local agent = self:_build_agent(system_prompt, context_window)
   local options = self:build_run_options()
+  local recovered_truncation = false
   local result
 
   if paused then
@@ -436,11 +570,17 @@ function TurnRunner:_drive(text, paused)
     result = agent:run(text, options)
   end
 
-  while result and not result.error and not self:is_cancelled() do
-    if result.status == 'paused' then
+  while result and not self:is_cancelled() do
+    if not result.error and result.status == 'paused' then
       self:_persist_pause(result)
       result = self:_resume_pause(result, agent, options)
-    elseif #self.steering > 0 then
+    elseif result.error and result.error.kind == 'OutputTruncated' and not recovered_truncation then
+      recovered_truncation = true
+      self.initial_request = false
+      options.history = self:_prepare_truncation_recovery(result.history)
+      local recovery_agent = self:_build_agent(system_prompt, context_window, false)
+      result = recovery_agent:run(nil, options)
+    elseif not result.error and #self.steering > 0 then
       local prompt = table.concat(self.steering, '\n')
       self.steering = {}
       self.state = TurnRunner.STATE.running
@@ -530,6 +670,13 @@ function TurnRunner:_finish(id, err, result)
       if not saved then return self:_reply(id, nil, save_error) end
       self.pause_claim = nil
     end
+  end
+
+  if cancelled and not discarded and not failed_request and self.pending_pause_id and not self.pause_claim then
+    local pause_id = self.pending_pause_id
+    self.pending_pause_id = nil
+    local claimed = store.take_pause(self.session_id, pause_id)
+    if claimed then self.pause_claim = pause_id end
   end
 
   if self.pause_claim and not discarded and not awaiting and not failed_request then

@@ -95,7 +95,8 @@ describe('agent_ui.servers.native:', function()
 
     eq(nil, err)
     eq('end_turn', reason)
-    eq(13, #tools)
+    eq(#require('nvim_mcp.agent_tools').NATIVE_TOOLS, #tools)
+    assert.is_true(vim.tbl_contains(tools, 'buffer_write'))
     assert.is_true(vim.tbl_contains(tools, 'shell'))
     eq({ 'unsaved editor text' }, lines)
 

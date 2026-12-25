@@ -99,7 +99,6 @@ catalog.PROVIDERS = {
     keyless = true,
     supports_discovery = true,
     extra_body = { cache_prompt = true },
-    protocol_options = { include_usage = false },
   },
   vllm = {
     display_name = 'vLLM',

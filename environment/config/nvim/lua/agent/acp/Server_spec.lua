@@ -1326,4 +1326,145 @@ describe('agent.acp.Server sessions:', function()
     release()
     acp:close()
   end)
+
+  it('interrupts and clears a pending approval pause on session/cancel so later prompts succeed', function()
+    local Tool = require('agent.tools.Tool')
+    local function build_tools()
+      local tool = Tool({
+        name = 'probe',
+        run = function()
+          return 'ok'
+        end,
+      })
+      tool.build_permission_request = function()
+        return { title = 'Run probe' }
+      end
+      return { tool }
+    end
+
+    local turns = {
+      { blocks = { { tool_call = { name = 'probe', id = 'c1', args = {} } } } },
+      { blocks = { { text = 'recovered cleanly' } } },
+    }
+    local acp, sent, call = start_server(function()
+      return FakeModel({ turns = turns, script = { requests = 0 }, leader = true, env = env.freeze() })
+    end, build_tools)
+
+    local sid = call('session/new', { cwd = cwd }).result.sessionId
+    acp:receive({
+      jsonrpc = '2.0',
+      id = 'p1',
+      method = 'session/prompt',
+      params = { sessionId = sid, prompt = { { type = 'text', text = 'run it' } } },
+    })
+
+    assert.is_true(vim.wait(500, function()
+      for _, msg in ipairs(sent) do
+        if msg.method == 'session/request_permission' then return true end
+      end
+      return false
+    end, 5))
+    assert.is_true(store.has_pause(sid))
+
+    acp:receive({ jsonrpc = '2.0', method = 'session/cancel', params = { sessionId = sid } })
+    local cancelled_reply
+    assert.is_true(vim.wait(500, function()
+      for _, msg in ipairs(sent) do
+        if msg.id == 'p1' then
+          cancelled_reply = msg
+          return true
+        end
+      end
+      return false
+    end, 5))
+
+    eq('cancelled', cancelled_reply.result.stopReason)
+    assert.is_false(store.has_pause(sid))
+
+    local next_reply = call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'next' } } })
+    eq('end_turn', next_reply.result.stopReason)
+    acp:close()
+  end)
+
+  it('recovers once with thinking disabled when a model hits OutputTruncated while reasoning', function()
+    local seen_settings = {}
+    local attempt = 0
+    local model = build_fake_model()
+    function model:request(_, settings, options)
+      attempt = attempt + 1
+      seen_settings[attempt] = settings and settings.enable_thinking
+      if attempt == 1 then
+        options.stream:start(require('agent.messages.ThinkingBlock')({ content = 'long reasoning' }))
+        options.stream.response.finish_reason = 'length'
+        return options.stream.response
+      end
+      options.stream:start(require('agent.messages.TextBlock')({ content = 'concise answer' }))
+      options.stream.response.finish_reason = 'stop'
+      return options.stream.response
+    end
+
+    local acp, sent, call = start_server(function()
+      return model
+    end)
+    local sid = call('session/new', { cwd = cwd }).result.sessionId
+    local reply = call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'solve' } } })
+
+    eq('end_turn', reply.result.stopReason)
+    eq(2, attempt)
+    eq(false, seen_settings[2])
+    eq('concise answer', filter_updates(sent, 'agent_message_chunk')[1].content.text)
+    acp:close()
+  end)
+
+  it('nudges and stops repeated tool thrashing on the same target with varied line ranges', function()
+    local Tool = require('agent.tools.Tool')
+    local seen_nudge = false
+    local turns = {}
+    for i = 1, 10 do
+      turns[i] = {
+        blocks = {
+          {
+            tool_call = {
+              name = 'shell',
+              id = 's-' .. i,
+              args = { command = string.format('sed -n \'1,%dp\' foo.lua | head -%d', 30 - i, 20 - i) },
+            },
+          },
+        },
+      }
+    end
+    local model = FakeModel({ turns = turns, script = { requests = 0 }, leader = true, env = env.freeze() })
+    local original_request = model.request
+    function model:request(history, ...)
+      local last = history[#history]
+      for _, block in ipairs(last and last.blocks or {}) do
+        if block.block_kind == 'retry-feedback' and tostring(block.content):find('same target', 1, true) then
+          seen_nudge = true
+        end
+      end
+      return original_request(self, history, ...)
+    end
+
+    local count = 0
+    local acp, _, call = start_server(function()
+      return model
+    end, function()
+      local tool = Tool({
+        name = 'shell',
+        run = function()
+          count = count + 1
+          return 'slice ' .. count
+        end,
+      })
+      tool.requires_approval = false
+      return { tool }
+    end)
+    local sid = call('session/new', { cwd = cwd }).result.sessionId
+    local reply = call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'inspect' } } })
+
+    eq(true, seen_nudge)
+    eq(8, count)
+    assert.is_truthy(reply.error.message:find('repeated shell calls on the same target', 1, true))
+    acp:close()
+  end)
 end)

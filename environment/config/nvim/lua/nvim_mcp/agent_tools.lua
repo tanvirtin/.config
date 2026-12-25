@@ -29,6 +29,7 @@ agent_tools.READ_ONLY_TOOLS = {
 agent_tools.NATIVE_TOOLS = {
   'buffer_read',
   'buffer_edit',
+  'buffer_write',
   'buffer_save',
   'search',
   'outline',
@@ -43,11 +44,12 @@ agent_tools.NATIVE_TOOLS = {
 }
 
 agent_tools.SYSTEM = table.concat({
-  'You are running inside the user\'s Neovim.',
-  'Prefer structured buffer, search, LSP and git tools. Read live buffers before editing and save before running checks.',
-  'Use shell for commands in the session directory and Lua only for unsupported editor operations.',
-  'Keep answers short and concrete.',
-}, ' ')
+  'You are working inside the user\'s live Neovim.',
+  'Prefer structured tools over shell: use search (source="files" to locate files, source="grep" for text, source="lsp" for references), buffer_read (with symbol or full needed line ranges once instead of repeated small slices), outline, buffer_edit, buffer_write, buffer_save, git_status, git_diff, git_log, and diagnostics.',
+  'Batch independent reads and searches in parallel. Read live buffers before editing and save buffers before running shell commands that read disk.',
+  'Use shell only for tests, builds, linters, or commands without a structured tool; treat "Exit 0 (no output)" as a clean empty result rather than a failure.',
+  'Use lua only for unsupported editor operations. Keep reasoning concise, act once you have enough context, and keep replies short and concrete.',
+}, '\n')
 
 function agent_tools.clean_output(value)
   if type(value) == 'string' then return str.clean_utf8(value) end
@@ -163,11 +165,9 @@ function agent_tools.run_shell(command, cwd)
       Timer.schedule(function()
         delivered = true
         if on_close then return on_close() end
-        done(
-          agent_tools.format_output(
-            string.format('Exit %d (signal %d)\n', result.code, result.signal) .. table.concat(chunks)
-          )
-        )
+        local body = table.concat(chunks)
+        if body == '' then body = '(no output)' end
+        done(agent_tools.format_output(string.format('Exit %d (signal %d)\n', result.code, result.signal) .. body))
       end)
     end)
     return {
