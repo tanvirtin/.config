@@ -32,7 +32,7 @@ inputs:
     sha256: "760007b0efbe11b064776b8880db635fb6a2858b5cd6f4332c2e40e913f327cb"
   - path: "recipes/codex-acp.yml"
     origin: repo
-    sha256: "c634677e092b6a432e9415b0318a02690406bd5d42f9d7e1769ed2d9c6abc98e"
+    sha256: "bcfcd1be9d70b8a3b64d8743d3bd91787aedc15c60ba435270c23bf19e570efd"
   - path: "recipes/gh.yml"
     origin: repo
     sha256: "4b1909354808bf0beca69b2f0418bc652754b911ad669f9201258d79c526fb26"
