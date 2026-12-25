@@ -94,7 +94,6 @@ pub const PathRef = struct {
 
 pub const SublangSchema = struct {
     grammar: []const u8,
-    proxy: ?[]const u8 = null,
 };
 
 pub const StringConstraints = struct {

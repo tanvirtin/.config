@@ -97,7 +97,5 @@ pub fn compileSublang(allocator: std.mem.Allocator, value: yaml.Value) CompileEr
     const grammar = grammar_val.getString() orelse return error.InvalidSchema;
     const grammar_dup = try allocator.dupe(u8, grammar);
 
-    const proxy = if (value.get("proxy")) |pv| try allocator.dupe(u8, pv.getString() orelse return error.InvalidSchema) else null;
-
-    return SublangSchema{ .grammar = grammar_dup, .proxy = proxy };
+    return SublangSchema{ .grammar = grammar_dup };
 }

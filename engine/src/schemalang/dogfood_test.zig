@@ -98,10 +98,96 @@ test "shipped data files validate against their schemas" {
     }
 
     try validateOk(allocator, &engine, "tinrc.yaml", "../tinrc.yml");
-    try validateOk(allocator, &engine, "build_plan.yaml", "src/schemalang/fixtures/build_plan_ok.yml");
 }
 
-test "scoped references and expressions are rejected when broken" {
+const scoped_ref_schema =
+    \\type: object
+    \\push_scope: component_id
+    \\fields:
+    \\  - name: jobs
+    \\    type: sequence
+    \\    required: true
+    \\    items:
+    \\      type: object
+    \\      fields:
+    \\        - name: id
+    \\          type: string
+    \\          required: true
+    \\          decl_as: component_id
+    \\        - name: needs
+    \\          type: sequence
+    \\          required: false
+    \\          items:
+    \\            type: string
+    \\            ref_to:
+    \\              path: "#/jobs/**/id"
+    \\              kind: component_id
+    \\        - name: steps
+    \\          type: sequence
+    \\          required: true
+    \\          items:
+    \\            type: object
+    \\            fields:
+    \\              - name: id
+    \\                type: string
+    \\                required: false
+    \\                decl_as: step_id
+    \\              - name: run
+    \\                type: string
+    \\                required: false
+    \\              - name: if
+    \\                contexts:
+    \\                  steps:
+    \\                    type: mapping
+    \\                    keys: string
+    \\                    values:
+    \\                      type: object
+    \\                      fields:
+    \\                        - name: status
+    \\                          type: string
+    \\                          required: false
+    \\                        - name: output
+    \\                          type: string
+    \\                          required: false
+    \\                      additional: allow
+    \\                  job:
+    \\                    type: object
+    \\                    fields:
+    \\                      - name: status
+    \\                        type: string
+    \\                        required: false
+    \\                    additional: allow
+    \\                sublang:
+    \\                  grammar: expression
+    \\                required: false
+    \\              - name: needs
+    \\                type: string
+    \\                required: false
+    \\                ref_to:
+    \\                  path: "#/jobs/**/steps/**/id"
+    \\                  kind: step_id
+    \\additional: allow
+;
+
+fn validateInline(
+    allocator: std.mem.Allocator,
+    engine: *Engine,
+    schema_src: []const u8,
+    doc_src: []const u8,
+) ![]const @import("diagnostic.zig").Diagnostic {
+    var schema_doc = try yaml.parse(allocator, schema_src);
+    defer schema_doc.deinit();
+    var resolver = try validate_mod.Resolver.build(allocator, &schema_doc);
+    defer resolver.deinit();
+
+    const schema = try engine.loadSchema(schema_src);
+    var doc = try yaml.parse(allocator, doc_src);
+    defer doc.deinit();
+
+    return try validate_mod.validate(allocator, &schema, doc.value, &resolver, &engine.sublangs, null);
+}
+
+test "scoped references and expressions pass when valid and are rejected when broken" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
@@ -109,7 +195,43 @@ test "scoped references and expressions are rejected when broken" {
     var engine = try Engine.init(allocator);
     defer engine.deinit();
 
-    const diagnostics = try engine.validateFile(allocator, schemas_dir, "build_plan.yaml", "src/schemalang/fixtures/build_plan_bad.yml");
+    const valid_doc =
+        \\jobs:
+        \\  - id: build
+        \\    steps:
+        \\      - id: checkout
+        \\        run: git checkout
+        \\      - needs: checkout
+        \\        if: job.status == 'failed'
+        \\        run: echo skip
+        \\      - if: steps.checkout.status == 'success'
+        \\        run: cargo build
+        \\  - id: test
+        \\    needs: [build]
+        \\    steps:
+        \\      - id: run_tests
+        \\        run: cargo test
+        \\      - needs: run_tests
+        \\        run: cargo publish
+    ;
+    const ok_diags = try validateInline(allocator, &engine, scoped_ref_schema, valid_doc);
+    try std.testing.expectEqual(@as(usize, 0), ok_diags.len);
+
+    const broken_doc =
+        \\jobs:
+        \\  - id: build
+        \\    steps:
+        \\      - id: checkout
+        \\        run: git checkout
+        \\      - needs: missing_step
+        \\        run: echo hi
+        \\  - id: test
+        \\    needs: [build, nowhere]
+        \\    steps:
+        \\      - if: job.nope != 'x'
+        \\        run: echo
+    ;
+    const diagnostics = try validateInline(allocator, &engine, scoped_ref_schema, broken_doc);
 
     var saw_ref: bool = false;
     var saw_property: bool = false;

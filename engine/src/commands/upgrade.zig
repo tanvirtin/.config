@@ -17,6 +17,7 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) u8 {
 
     var check_only = false;
     var passthrough: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer passthrough.deinit(allocator);
 
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
@@ -137,6 +138,7 @@ fn applyInstaller(allocator: std.mem.Allocator, paths: Paths, extra: []const []c
     defer fs.deleteTempFile(script);
 
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer argv.deinit(allocator);
     argv.append(allocator, "/bin/sh") catch return 1;
     argv.append(allocator, script) catch return 1;
     for (extra) |arg| argv.append(allocator, arg) catch return 1;

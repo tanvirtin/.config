@@ -34,6 +34,7 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) u8 {
         output.err("unknown schema: {s} (run 'tin schema list' for built-ins)", .{schema_ref});
         return 2;
     };
+    defer allocator.free(resolved_schema_ref);
 
     const schema_path_abs = fs.realPathAlloc(allocator, std.Io.Dir.cwd(), resolved_schema_ref) catch {
         output.err("could not resolve schema file: {s}", .{resolved_schema_ref});

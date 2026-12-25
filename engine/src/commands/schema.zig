@@ -14,15 +14,18 @@ pub fn schemasDir(allocator: std.mem.Allocator) ?[]const u8 {
     return paths.schemasDir(allocator) catch null;
 }
 
-pub fn resolveSchemaRef(allocator: std.mem.Allocator, schemas_dir: []const u8, ref: []const u8) ?[]const u8 {
+pub fn resolveSchemaRef(allocator: std.mem.Allocator, schemas_dir: []const u8, ref: []const u8) ?[]u8 {
     if (std.mem.indexOfScalar(u8, ref, '/') != null or
         std.mem.endsWith(u8, ref, ".yaml") or
         std.mem.endsWith(u8, ref, ".yml"))
     {
-        return ref;
+        return allocator.dupe(u8, ref) catch return null;
     }
     const candidate = std.fmt.allocPrint(allocator, "{s}/{s}.yaml", .{ schemas_dir, ref }) catch return null;
-    std.Io.Dir.cwd().access(runtime.io(), candidate, .{}) catch return null;
+    std.Io.Dir.cwd().access(runtime.io(), candidate, .{}) catch {
+        allocator.free(candidate);
+        return null;
+    };
     return candidate;
 }
 
@@ -34,12 +37,19 @@ fn listSchemas(allocator: std.mem.Allocator, dir_path: []const u8) u8 {
     defer dir.close(runtime.io());
 
     var names: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer {
+        for (names.items) |n| allocator.free(n);
+        names.deinit(allocator);
+    }
     var it = dir.iterate();
     while (it.next(runtime.io()) catch null) |entry| {
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.name, ".yaml")) continue;
         const name = allocator.dupe(u8, entry.name[0 .. entry.name.len - 5]) catch continue;
-        names.append(allocator, name) catch continue;
+        names.append(allocator, name) catch {
+            allocator.free(name);
+            continue;
+        };
     }
     std.mem.sort([]const u8, names.items, {}, struct {
         fn less(_: void, a: []const u8, b: []const u8) bool {
@@ -58,6 +68,7 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) u8 {
         output.err("could not resolve schemas directory", .{});
         return 2;
     };
+    defer allocator.free(dir_path);
 
     if (std.mem.eql(u8, sub, "list")) {
         return listSchemas(allocator, dir_path);
@@ -73,12 +84,14 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) u8 {
         output.err("unknown schema: {s}", .{name});
         return 2;
     };
+    defer allocator.free(resolved);
 
     if (std.mem.eql(u8, sub, "path")) {
         const abs = fs.realPathAlloc(allocator, std.Io.Dir.cwd(), resolved) catch {
             output.err("could not resolve schema file: {s}", .{resolved});
             return 2;
         };
+        defer allocator.free(abs);
         output.plain("{s}", .{abs});
         return 0;
     }
@@ -88,11 +101,25 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) u8 {
             output.err("could not read schema file: {s}", .{resolved});
             return 2;
         };
-        output.plain("{s}", .{content});
         defer allocator.free(content);
+        output.plain("{s}", .{content});
         return 0;
     }
 
     output.err("unknown subcommand: {s} (expected list|show|path)", .{sub});
     return 2;
+}
+
+test "resolveSchemaRef always returns caller-owned paths without leaking" {
+    const allocator = std.testing.allocator;
+
+    const direct = resolveSchemaRef(allocator, "src/schemas", "custom/my.yaml").?;
+    defer allocator.free(direct);
+    try std.testing.expectEqualStrings("custom/my.yaml", direct);
+
+    const builtin = resolveSchemaRef(allocator, "src/schemas", "recipe").?;
+    defer allocator.free(builtin);
+    try std.testing.expectEqualStrings("src/schemas/recipe.yaml", builtin);
+
+    try std.testing.expect(resolveSchemaRef(allocator, "src/schemas", "nonexistent_schema_xyz") == null);
 }

@@ -224,3 +224,13 @@ test "parse rejects invalid inputs without leaking scanner allocations" {
         } else |_| {}
     }
 }
+
+test "parse handles flow mapping values containing braces" {
+    var doc = try parse(std.testing.allocator, "{\"a\":\"b{c}\"}");
+    defer doc.deinit();
+    try std.testing.expectEqualStrings("b{c}", doc.value.getMapping("a").?.getString().?);
+
+    var doc2 = try parse(std.testing.allocator, "{\"pattern\":\"^\\\\$\\\\{\\\\{\"}");
+    defer doc2.deinit();
+    try std.testing.expect(doc2.value.getMapping("pattern") != null);
+}

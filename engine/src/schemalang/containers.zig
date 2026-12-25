@@ -307,10 +307,7 @@ pub fn validateSwitchOn(v: *Validator, sw: *SwitchSchema, value: yaml.Value, spa
 pub fn validateSublang(v: *Validator, s: SublangSchema, value: yaml.Value, span: Span) !void {
     if (value.getString()) |str| {
         const sm = value.getSourceMap();
-        if (s.proxy) |p| {
-            const proxy_mod = @import("sublang/proxy.zig");
-            try proxy_mod.validate(v.allocator, str, span, v.context, &v.diagnostics, sm, .{ .command = p });
-        } else if (v.sublangs) |registry| {
+        if (v.sublangs) |registry| {
             if (registry.get(s.grammar)) |plugin| {
                 try plugin.validate(v.allocator, str, span, v.context, &v.diagnostics, sm);
             } else {

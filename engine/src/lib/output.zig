@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const runtime = @import("runtime.zig");
 
 const Color = enum {
@@ -41,6 +42,7 @@ fn colorFor(level: Level) ?Color {
 }
 
 fn streamFor(level: Level) std.Io.File {
+    if (builtin.is_test) return std.Io.File.stderr();
     return switch (level) {
         .success, .info, .plain => std.Io.File.stdout(),
         .warn, .err => std.Io.File.stderr(),
@@ -126,7 +128,8 @@ fn emitJson(level: Level, fields: anytype, comptime fmt: []const u8, args: anyty
     const message = std.fmt.bufPrint(&msg_buf, fmt, args) catch msg_buf[0..];
 
     var buf: [1024]u8 = undefined;
-    var file_writer = std.Io.File.stdout().writerStreaming(runtime.io(), &buf);
+    const json_stream = if (builtin.is_test) std.Io.File.stderr() else std.Io.File.stdout();
+    var file_writer = json_stream.writerStreaming(runtime.io(), &buf);
     const writer = &file_writer.interface;
 
     writer.writeAll("{\"command\":") catch return;

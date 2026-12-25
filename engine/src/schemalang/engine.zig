@@ -36,7 +36,6 @@ pub const Engine = struct {
 
         var sublangs = SublangRegistry.init(allocator);
         errdefer sublangs.deinit();
-        try sublangs.register(@import("sublang/glob.zig").glob_plugin);
         try sublangs.register(@import("sublang/expression/mod.zig").expression_plugin);
         const bootstrap_schema = try bootstrap.get(sa);
 
