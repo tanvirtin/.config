@@ -138,6 +138,25 @@ function Workspace:_configure(session, opened, options)
   return self
 end
 
+function Workspace:_restore_mode(session, connection, mode_id)
+  if type(mode_id) ~= 'string' or mode_id == '' then return end
+
+  local current = session:mode()
+  local option = session:option('mode')
+  if not option or (current and current.id == mode_id) then return end
+
+  local options, err = connection:set_option(session.id, option.id, mode_id)
+  if err then return end
+
+  if options then
+    session:configure(options)
+  else
+    option.current = mode_id
+    session:notify({ kind = events.NOTICE.config })
+    session.permissions:reconcile()
+  end
+end
+
 function Workspace:_tool_servers(agent, key)
   return self._opts.servers and self._opts.servers(agent, key) or agent:mcp_servers()
 end
@@ -153,6 +172,7 @@ end
 
 function Workspace:_restore(session, connection)
   local opened, err
+  local saved_mode = session:mode()
   local opts = self:_session_opts(session.agent, session.key, session.meta)
 
   if connection:can_resume() then
@@ -177,6 +197,8 @@ function Workspace:_restore(session, connection)
   local options = self:_use_model(connection, session.agent, session.id)
   if session.connection ~= connection or not session:loading() then return nil, 'recovery superseded' end
   self:_configure(session, opened, options)
+  self:_restore_mode(session, connection, saved_mode and saved_mode.id or nil)
+  if session.connection ~= connection or not session:loading() then return nil, 'recovery superseded' end
 
   if replay then
     session:end_replay(true)
@@ -332,6 +354,7 @@ function Workspace:load_session(agent, id, opts)
   end
 
   self:_configure(session, loaded, self:_use_model(connection, agent, id))
+  self:_restore_mode(session, connection, opts.mode)
   session.on_lost = self:_lost_hook(opts)
   session:end_load(loaded and loaded.has_paused_turn)
 
@@ -355,6 +378,7 @@ function Workspace:reload(session)
 
   local opened, err =
     session.connection:load_session(session.id, self:_session_opts(session.agent, session.key, session.meta))
+  if not err then self:_configure(session, opened) end
   local changed = session:end_replay(err == nil)
 
   if err then

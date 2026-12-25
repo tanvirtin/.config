@@ -31,6 +31,20 @@ describe('agent_ui.asks.Permission:', function()
     )
   end)
 
+  it('requires an explicit choice when options share a kind', function()
+    local prompt = Permission({
+      session = session,
+      tool = 'Edit',
+      choices = {
+        { kind = 'allow_always', option = 'file', label = 'Allow this file' },
+        { kind = 'allow_always', option = 'project', label = 'Allow this project' },
+      },
+    })
+    assert.is_false(prompt:answer('allow_always'))
+    assert.is_true(prompt:answer('1'))
+    eq('file', prompt.future.result.option)
+  end)
+
   it('answers nothing when nothing is asked', function()
     assert.is_false(asks.answer(session, Connection.DECISION.allow_once))
   end)

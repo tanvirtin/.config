@@ -789,9 +789,11 @@ function TranscriptView:bind(actions)
 
   for _, key in ipairs(keys) do
     self:map(key, function()
-      if not asks.choice(session, key) then return key end
+      local choice, current = asks.choice(session, key)
+      if not choice then return key end
 
       Timer.schedule(function()
+        if asks.first(session) ~= current then return end
         local action, prompt = asks.answer(session, key)
 
         if prompt and prompt.follow then prompt:follow(self, action) end

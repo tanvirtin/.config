@@ -5,6 +5,7 @@ local Object = lazy('core.Object')
 local env = lazy('core.system.env')
 local agent = lazy('agent_ui.agent')
 local async = lazy('agent_ui.async')
+local policy = require('acp.policy')
 local object = lazy('core.utils.object')
 local servers = lazy('agent_ui.servers')
 local providers = lazy('agent.providers')
@@ -25,6 +26,7 @@ SessionHub.DEFAULTS = {
   agent = nil,
   subagent = 'native',
   auto_allow = nil,
+  allow_read_only_shell = false,
   max_running = 4,
   local_max_running = 1,
   max_depth = 2,
@@ -149,6 +151,15 @@ function SessionHub:admit_waiting()
   self.admission:release()
 end
 
+function SessionHub:_resolve_ceiling(parent, restricted, allow_exec)
+  local ceiling = parent and parent.ceiling or policy.DEFAULT_CEILING
+
+  if restricted then ceiling = policy.clip(ceiling, policy.PRESETS.plan) end
+  if parent and not allow_exec then ceiling = policy.clip(ceiling, policy.PRESETS.accept_edits) end
+
+  return ceiling
+end
+
 function SessionHub:_approve_for(a, extra)
   local auto_allow = self.config.auto_allow
   local restricted = extra and extra.read_only
@@ -158,12 +169,11 @@ function SessionHub:_approve_for(a, extra)
 
   return permissions.new({
     ask = self.config.ask,
+    ceiling = extra and extra.ceiling,
+    read_only = restricted == true,
     auto_allow = not restricted and auto_allow,
-    auto_tools = not restricted
-        and a.server == 'native'
-        and { buffer_edit = true, buffer_save = true, lua = true, shell = true }
-      or nil,
-    allow_read_only_shell = not restricted and member,
+    auto_native = not restricted and a.server == 'native',
+    allow_read_only_shell = not restricted and member and self.config.allow_read_only_shell == true,
     allow_exec = not restricted and (not member or extra.allow_exec == true),
   })
 end
@@ -241,6 +251,8 @@ function SessionHub:_open(key, opts)
   end
 
   local workspace = self:workspace(dir)
+  local allow_exec = not restricted and self:_resolve_allow_exec(parent, opts.allow_exec)
+  local ceiling = self:_resolve_ceiling(parent, restricted, allow_exec)
   local session, start_err = workspace:new_session(
     a,
     self:_session_opts(a, {
@@ -248,11 +260,13 @@ function SessionHub:_open(key, opts)
       label = opts.label,
       parent = parent and parent.key,
       depth = depth,
-      allow_exec = not restricted and self:_resolve_allow_exec(parent, opts.allow_exec),
+      allow_exec = allow_exec,
       read_only = restricted == true,
+      ceiling = ceiling,
       allowed_tools = allowed,
       meta = {
         read_only = restricted or nil,
+        ceiling = (restricted or (parent ~= nil and not allow_exec)) and ceiling or nil,
         tools = allowed,
         thinking = opts.thinking,
         output_schema = opts.output_schema,
@@ -371,15 +385,20 @@ function SessionHub:load(opts)
 end
 
 function SessionHub:fork(session, message_id)
+  local mode = session:mode()
+
   return async.run(function()
     local forked, err = self:workspace(session.dir):fork(
       session,
       message_id,
       self:_session_opts(session.agent, {
         key = self:_new_key(),
+        allow_exec = session.allow_exec,
         read_only = session.read_only,
+        ceiling = session.ceiling,
         allowed_tools = session.allowed_tools,
         meta = session.meta,
+        mode = mode and mode.id or nil,
         title = (session.title or 'untitled') .. ' (fork)',
       })
     )

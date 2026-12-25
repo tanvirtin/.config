@@ -76,19 +76,43 @@ describe('agent_ui.permissions:', function()
       eq(permissions.CHOICES, permissions.choices(request('Bash')))
     end)
 
-    it('adds a session allow-always choice when the agent only offers allow once and reject', function()
-      local asked = request('run_command')
+    it(
+      'adds a session allow-always choice for named non-destructive tools when the agent only offers allow once and reject',
+      function()
+        local asked = request('run_command')
 
-      asked.choices = {
+        asked.choices = {
+          { kind = 'allow_once', label = 'Allow', option = 'allow' },
+          { kind = 'reject_once', label = 'Deny', option = 'deny' },
+        }
+
+        eq({
+          { key = '1', kind = 'allow_once', label = 'Allow', option = 'allow' },
+          { key = '2', kind = 'allow_always', label = 'Allow always (this session)' },
+          { key = '3', kind = 'reject_once', label = 'Deny', option = 'deny' },
+        }, permissions.choices(asked))
+      end
+    )
+
+    it('omits synthetic allow-always for unnamed, mode-switch, or plan-mode requests', function()
+      local options = {
         { kind = 'allow_once', label = 'Allow', option = 'allow' },
         { kind = 'reject_once', label = 'Deny', option = 'deny' },
       }
-
-      eq({
+      local expected = {
         { key = '1', kind = 'allow_once', label = 'Allow', option = 'allow' },
-        { key = '2', kind = 'allow_always', label = 'Allow always (this session)' },
-        { key = '3', kind = 'reject_once', label = 'Deny', option = 'deny' },
-      }, permissions.choices(asked))
+        { key = '2', kind = 'reject_once', label = 'Deny', option = 'deny' },
+      }
+      local plan_session = {
+        mode = function()
+          return { id = 'plan', name = 'Plan' }
+        end,
+      }
+
+      eq(expected, permissions.choices({ tool = '', choices = options }))
+      eq(expected, permissions.choices({ tool = 'ExitPlanMode', choices = options }))
+      eq(expected, permissions.choices({ tool = 'switch', category = 'switch_mode', choices = options }))
+      eq(expected, permissions.choices({ tool = 'shell', session = plan_session, choices = options }))
     end)
 
     it('does not synthesize allow always for always_ask tools', function()
@@ -133,6 +157,18 @@ describe('agent_ui.permissions:', function()
       eq(3, asked)
     end)
 
+    it('asks when automatic approval would require choosing a persistent scope', function()
+      local approve = permissions.new({
+        auto_allow = true,
+        ask = function()
+          return 'reject_once'
+        end,
+      })
+      local asked = request('mcp__nvim__buffer_read')
+      asked.choices = { { kind = 'allow_always', label = 'Always', option = 'always' } }
+      eq('reject_once', approve(asked).kind)
+    end)
+
     it('keeps the option the user picked, so the agent gets that one', function()
       local approve = permissions.new({
         ask = function()
@@ -147,6 +183,73 @@ describe('agent_ui.permissions:', function()
       }
 
       eq('acceptEdits', approve(plan).option)
+    end)
+
+    it('respects accept-edits, auto, and plan session modes while preserving guardrails', function()
+      tools.register('git', require('nvim_mcp.tools.git'))
+      local current = { id = 'default', name = 'Default' }
+      local session = {
+        mode = function()
+          return current
+        end,
+      }
+      local asked = {}
+      local approve = permissions.new({
+        ask = function(req)
+          asked[#asked + 1] = req.tool
+          return 'reject_once'
+        end,
+      })
+      local choices = {
+        { kind = 'allow_once', label = 'Allow', option = 'allow' },
+        { kind = 'reject_once', label = 'Reject', option = 'reject' },
+      }
+      local object = require('core.utils.object')
+      local function check(tool, extra)
+        local req = object.extend({ tool = tool, session = session, choices = choices }, extra or {})
+        return approve(req).kind
+      end
+
+      current = { id = 'accept-edits', name = 'Accept edits' }
+      eq('allow_once', check('mcp__nvim_h5__buffer_edit'))
+      eq('allow_once', check('buffer_save'))
+      eq('allow_once', check('', { category = 'edit' }))
+      eq('reject_once', check('shell'))
+      eq('reject_once', check('mcp__nvim_h5__lua'))
+      eq('reject_once', check('mcp__nvim_h5__git_discard'))
+      eq('reject_once', check('ExitPlanMode'))
+
+      current = { id = 'auto', name = 'Auto' }
+      eq('allow_once', check('shell'))
+      eq('allow_once', check('mcp__nvim_h5__lua'))
+      eq('allow_once', check('', { category = 'execute' }))
+      eq('reject_once', check('mcp__nvim_h5__git_discard'))
+      eq('reject_once', check('ExitPlanMode'))
+      eq('reject_once', check('switch', { category = 'switch_mode' }))
+
+      local restricted = permissions.new({ allow_exec = false })
+      eq('reject_once', restricted({ tool = 'shell', session = session, choices = choices }).kind)
+      eq('reject_once', restricted({ tool = 'Bash', session = session, choices = choices }).kind)
+      eq('reject_once', restricted({ tool = '', category = 'execute', session = session, choices = choices }).kind)
+      eq('allow_once', restricted({ tool = 'mcp__nvim_h5__buffer_edit', session = session, choices = choices }).kind)
+
+      local shared = require('agent_ui.session.PermissionState')()
+      shared:grant('shell')
+      current = { id = 'plan', name = 'Plan' }
+      eq('allow_once', check('mcp__nvim_h5__buffer_read', { grants = shared }))
+      eq('reject_once', check('shell', { grants = shared }))
+      eq('reject_once', check('mcp__nvim_h5__buffer_edit', { grants = shared }))
+
+      tools.unregister('git')
+      eq({
+        'shell',
+        'mcp__nvim_h5__lua',
+        'mcp__nvim_h5__git_discard',
+        'ExitPlanMode',
+        'mcp__nvim_h5__git_discard',
+        'ExitPlanMode',
+        'switch',
+      }, asked)
     end)
 
     it('allows reads and requests confirmation for editor writes and native execution by default', function()
@@ -227,22 +330,22 @@ describe('agent_ui.permissions:', function()
       end)
     end)
 
-    it('only auto-approves explicitly enabled native tool names', function()
-      local auto_tools = { lua = true, run_shell = true }
-      local approve = permissions.new({ auto_allow = true, auto_tools = auto_tools })
+    it('only auto-approves known native tool names when auto_native is enabled', function()
+      local approve = permissions.new({ auto_allow = true, auto_native = true })
 
       eq('allow_once', approve({ tool = 'lua' }).kind)
-      eq('allow_once', approve({ tool = 'run_shell' }).kind)
+      eq('allow_once', approve({ tool = 'shell' }).kind)
       eq('reject_once', approve({ tool = 'unrelated' }).kind)
-      eq('reject_once', permissions.new({ auto_allow = false, auto_tools = auto_tools })({ tool = 'lua' }).kind)
+      eq('reject_once', permissions.new({ auto_allow = false, auto_native = true })({ tool = 'lua' }).kind)
     end)
 
     it('asks before tools that run code when exec is not allowed, and still allows the rest', function()
+      tools.register('session', require('agent_ui.tools').TOOLS)
       local asked = {}
       local approve = permissions.new({
         auto_allow = true,
         allow_exec = false,
-        auto_tools = { lua = true },
+        auto_native = true,
         ask = function(req)
           asked[#asked + 1] = req.tool
           return 'reject_once'
@@ -255,6 +358,7 @@ describe('agent_ui.permissions:', function()
       eq('reject_once', approve({ tool = 'lua' }).kind)
       eq('allow_once', approve(request('mcp__nvim__session_message')).kind)
       eq('allow_once', approve(request('mcp__nvim__session_new')).kind)
+      tools.unregister('session')
       eq({ 'mcp__nvim__lua', 'mcp__nvim_h3__ex', 'mcp__nvim__ui_keys', 'lua' }, asked)
     end)
 
@@ -264,7 +368,7 @@ describe('agent_ui.permissions:', function()
         auto_allow = true,
         allow_exec = false,
         allow_read_only_shell = true,
-        auto_tools = { buffer_edit = true, buffer_save = true, lua = true, shell = true },
+        auto_native = true,
         ask = function(req)
           asked[#asked + 1] = req.tool
           return 'reject_once'

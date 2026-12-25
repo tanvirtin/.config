@@ -96,6 +96,10 @@ function client.permission_choices(request)
   return permissions.choices(request)
 end
 
+function client.format_policy(effective)
+  return permissions.format_policy(effective)
+end
+
 function client.rules_supported(agent_spec)
   return permission_rules.supported(agent_spec)
 end

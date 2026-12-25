@@ -43,6 +43,7 @@ permission.Request = dataclass.define('PermissionRequest', {
   tool = { type = 'string', required = true },
   id = { type = 'string' },
   title = { type = 'string' },
+  category = { type = 'string' },
   input = { type = 'table' },
   choices = {
     type = 'table',

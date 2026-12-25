@@ -102,28 +102,47 @@ function translate.prompt(prompt, prompt_capabilities)
   return blocks
 end
 
-function translate.permission_request(params, fallback_input)
+function translate.permission_request(params, fallback_input, fallback_meta)
   local call = type(params) == 'table' and type(params.toolCall) == 'table' and params.toolCall or {}
-  local choices = {}
+  local choices, seen = {}, {}
 
   for _, option in ipairs(type(params) == 'table' and type(params.options) == 'table' and params.options or {}) do
-    if type(option) == 'table' and dataclass.is_member(permission.DECISION, option.kind) then
+    if type(option) == 'table' and type(option.optionId) == 'string' then
+      if seen[option.optionId] then
+        choices = {}
+        break
+      end
+      seen[option.optionId] = true
+    end
+    if
+      type(option) == 'table'
+      and type(option.optionId) == 'string'
+      and option.kind ~= permission.DECISION.cancelled
+      and dataclass.is_member(permission.DECISION, option.kind)
+    then
       local label = type(option.name) == 'string' and option.name ~= '' and option.name or option.kind
 
       choices[#choices + 1] = permission.Choice({
         kind = option.kind,
         label = label,
-        option = type(option.optionId) == 'string' and option.optionId or nil,
+        option = option.optionId,
       })
     end
   end
 
   local name, tool_input = updates.resolve_tool(call, fallback_input)
+  local fallback_name = type(fallback_meta) == 'table' and type(fallback_meta.name) == 'string' and fallback_meta.name
+    or nil
+  if not name and fallback_name and type(fallback_meta.input) == 'table' then tool_input = fallback_meta.input end
+  local category = type(call.kind) == 'string' and call.kind
+    or (type(fallback_meta) == 'table' and type(fallback_meta.kind) == 'string' and fallback_meta.kind)
+    or nil
 
   return permission.Request({
-    tool = name or (type(call.title) == 'string' and call.title) or '',
+    tool = name or fallback_name or '',
     id = type(call.toolCallId) == 'string' and call.toolCallId or nil,
     title = type(call.title) == 'string' and call.title or nil,
+    category = category,
     input = tool_input,
     choices = choices,
   })

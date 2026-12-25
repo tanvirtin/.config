@@ -9,6 +9,17 @@ local NOTICE = require('agent_ui.types.events').NOTICE
 
 local ask_presenter = {}
 
+function ask_presenter._build_refresh(prompt, holders)
+  return function()
+    if not prompt.refresh then return end
+
+    prompt:refresh()
+    for _, holder in ipairs(holders) do
+      asks.changed(holder)
+    end
+  end
+end
+
 function ask_presenter.present(session, prompt)
   local future = prompt.future
   local holders = asks.get_holders(session)
@@ -20,6 +31,8 @@ function ask_presenter.present(session, prompt)
   function future.dismiss()
     prompt:dismiss()
   end
+
+  future.refresh = ask_presenter._build_refresh(prompt, holders)
 
   async.detach(function()
     async.await(future)

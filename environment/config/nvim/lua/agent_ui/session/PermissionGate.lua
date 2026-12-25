@@ -12,7 +12,24 @@ local DECISION = permission.DECISION
 local PermissionGate = Object:extend()
 
 function PermissionGate:constructor(session, grants)
-  return { session = session, pending = {}, state = grants or PermissionState() }
+  local state = grants or PermissionState()
+  local gate
+
+  gate = {
+    session = session,
+    pending = {},
+    state = state,
+    _unsubscribe = state:subscribe(function(kind)
+      if gate then gate:handle_state_change(kind) end
+    end),
+  }
+
+  return gate
+end
+
+function PermissionGate:close()
+  if self._unsubscribe then self._unsubscribe() end
+  self._unsubscribe = nil
 end
 
 function PermissionGate:_label_of(choices, decision)
@@ -31,7 +48,12 @@ function PermissionGate:_answer(pending)
   local allowed = permission.allows(decision)
 
   self.pending[pending] = nil
-  if pending.grant and allowed then self.state:grant(pending.grant) end
+  if pending.grant and allowed then
+    self._answering = true
+    local ok, err = pcall(self.state.grant, self.state, pending.grant)
+    self._answering = nil
+    if not ok then error(err, 0) end
+  end
   if pending.notified then session:notify({ kind = events.NOTICE.waiting }) end
   local recorded_kind = pending.grant and allowed and DECISION.allow_always or decision.kind
   local label = not (pending.grant and allowed) and self:_label_of(pending.choices, decision) or nil
@@ -57,14 +79,40 @@ function PermissionGate:resume()
   end
 end
 
+function PermissionGate:_cancel(pending)
+  if not self.pending[pending] then return end
+
+  self.pending[pending] = nil
+  pending.dismissed = true
+  if pending.dismiss then pcall(pending.dismiss) end
+  self.state:record({ tool = pending.tool, kind = DECISION.cancelled, title = pending.title })
+  self.session:emit(events.permission(pending.tool, false, { id = pending.id, cancelled = true }))
+  pending.answer:set_result(permission.decision(DECISION.cancelled))
+end
+
+function PermissionGate:_build_cancel(pending)
+  return function()
+    self:_cancel(pending)
+    async.drain()
+  end
+end
+
 function PermissionGate:request(request)
   local session = self.session
   local tool = request.tool
   local answer = async.Future.new()
-  local pending = { tool = tool, answer = answer, id = request.id, title = request.title, choices = request.choices }
+  local pending = {
+    tool = tool,
+    answer = answer,
+    id = request.id,
+    title = request.title,
+    category = request.category,
+    input = request.input,
+    choices = request.choices,
+  }
 
   local function decide(value)
-    if answer.done or pending.dismissed then return end
+    if answer.done or pending.dismissed or pending.decision then return end
 
     pending.decision = permission.decision(value)
     pending.dismiss = nil
@@ -73,11 +121,13 @@ function PermissionGate:request(request)
   end
 
   self.pending[pending] = true
+  answer.cancel = self:_build_cancel(pending)
 
   local ok, decision = pcall(session.approve, {
     tool = tool,
     id = request.id,
     title = request.title,
+    category = request.category,
     input = request.input,
     choices = request.choices,
     session = session,
@@ -93,6 +143,7 @@ function PermissionGate:request(request)
   elseif async.is_awaitable(decision) and not decision.done then
     pending.notified = true
     pending.dismiss = decision.dismiss
+    pending.refresh = decision.refresh
     session:notify({ kind = events.NOTICE.waiting })
     async.detach(function()
       local value, err = async.await(decision)
@@ -109,6 +160,54 @@ function PermissionGate:request(request)
   end
 
   return answer
+end
+
+function PermissionGate:reconcile()
+  local session = self.session
+  local approve = session.approve
+
+  if type(approve) ~= 'table' or type(approve.check_auto) ~= 'function' then return end
+
+  local waiting = {}
+  for pending in pairs(self.pending) do
+    if not pending.decision and not pending.dismissed then waiting[#waiting + 1] = pending end
+  end
+
+  local resolved = false
+  for _, pending in ipairs(waiting) do
+    if self.pending[pending] and not pending.decision and not pending.dismissed then
+      local ok, decision = pcall(approve.check_auto, approve, {
+        tool = pending.tool,
+        id = pending.id,
+        title = pending.title,
+        category = pending.category,
+        input = pending.input,
+        choices = pending.choices,
+        session = session,
+        grants = self.state,
+      })
+
+      if ok and decision ~= nil then
+        resolved = true
+        pending.decision = permission.decision(decision)
+        local dismiss = pending.dismiss
+        pending.dismiss = nil
+        pending.refresh = nil
+        if dismiss then pcall(dismiss) end
+        self:resume()
+        if not pending.answer.done then session:notify({ kind = events.NOTICE.waiting }) end
+      elseif pending.refresh then
+        pcall(pending.refresh)
+      end
+    end
+  end
+
+  if resolved then async.drain() end
+end
+
+function PermissionGate:handle_state_change(kind)
+  if kind == 'grant' then self:reconcile() end
+  if not self._answering then self.session:notify({ kind = events.NOTICE.permissions }) end
 end
 
 function PermissionGate:waiting()
@@ -140,12 +239,7 @@ end
 
 function PermissionGate:cancel_all()
   for pending in pairs(self.pending) do
-    self.pending[pending] = nil
-    pending.dismissed = true
-    if pending.dismiss then pcall(pending.dismiss) end
-    self.state:record({ tool = pending.tool, kind = DECISION.cancelled, title = pending.title })
-    self.session:emit(events.permission(pending.tool, false, { id = pending.id, cancelled = true }))
-    pending.answer:set_result(permission.decision(DECISION.cancelled))
+    self:_cancel(pending)
   end
 
   async.drain()
@@ -156,11 +250,7 @@ function PermissionGate:grants()
 end
 
 function PermissionGate:revoke(tool)
-  local revoked = self.state:revoke(tool)
-
-  if revoked then self.session:notify({ kind = events.NOTICE.permissions }) end
-
-  return revoked
+  return self.state:revoke(tool)
 end
 
 function PermissionGate:decisions()

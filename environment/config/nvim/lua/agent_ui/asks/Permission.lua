@@ -32,6 +32,7 @@ end
 function Permission:constructor(request)
   return {
     kind = ASK.permission,
+    request = request,
     session = request.session,
     future = async.Future(),
     text = client.describe_permission(request),
@@ -44,10 +45,25 @@ function Permission:is_open()
   return not self.future.done
 end
 
+function Permission:refresh()
+  if not self:is_open() then return self end
+
+  self.choices = Permission.choices_for(self.request)
+
+  return self
+end
+
 function Permission:choice(key)
+  local selected
   for _, choice in ipairs(self.choices) do
-    if choice.key == key or choice.kind == key then return choice end
+    if choice.key == key then return choice end
+    if choice.kind == key then
+      if selected then return nil end
+      selected = choice
+    end
   end
+
+  return selected
 end
 
 function Permission:answer(key)

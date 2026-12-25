@@ -37,6 +37,7 @@ agent.BUILTIN = {
     args = { 'acp' },
     login = 'run `agy login` in a terminal',
     system = SYSTEM,
+    modes = { default = 'ask', ['accept-edits'] = 'accept_edits', plan = 'plan', auto = 'auto' },
     policy = { auto_allow = false },
   },
   claude = {
@@ -50,6 +51,14 @@ agent.BUILTIN = {
       paths = { '~/.claude/settings.json', '.claude/settings.json', '.claude/settings.local.json' },
     },
     system = SYSTEM,
+    modes = {
+      default = 'ask',
+      acceptEdits = 'accept_edits',
+      plan = 'plan',
+      dontAsk = 'auto',
+      bypassPermissions = 'auto',
+      auto = 'auto',
+    },
     policy = { auto_allow = false },
   },
   codex = {
@@ -57,6 +66,7 @@ agent.BUILTIN = {
     command = 'codex-acp',
     login = 'run `codex login` in a terminal',
     system = SYSTEM,
+    modes = { ['read-only'] = 'plan', auto = 'auto', ['full-access'] = 'auto' },
     policy = { auto_allow = false },
   },
   native = {
@@ -70,6 +80,7 @@ agent.BUILTIN = {
     meta = {
       context_window = 65536,
     },
+    modes = { ask = 'ask', accept_edits = 'accept_edits', plan = 'plan', auto = 'auto' },
     policy = { auto_allow = false },
   },
   opencode = {
@@ -116,6 +127,7 @@ function Agent:constructor(name, spec)
     meta = spec.meta or {},
     mcp = spec.mcp or {},
     editor_mcp = editor_mcp ~= false,
+    modes = spec.modes or {},
     policy = spec.policy or {},
     transcripts = spec.transcripts,
     permission_rules = spec.permission_rules,
@@ -224,6 +236,7 @@ function agent.load(path)
     local builtin = agent.BUILTIN[name] or {}
     local merged = object.extend(builtin, spec)
     if builtin.meta or spec.meta then merged.meta = object.extend(builtin.meta or {}, spec.meta or {}) end
+    if builtin.modes or spec.modes then merged.modes = object.extend(builtin.modes or {}, spec.modes or {}) end
     loaded[name] = Agent(name, merged)
   end
 

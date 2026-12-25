@@ -192,7 +192,13 @@ function events.resolve_tool(call, fallback_input)
   if type(raw_input) == 'table' then
     local server = str(raw_input.ServerName)
     local tool = str(raw_input.ToolName)
-    local wrapped = raw_name == 'call_mcp_tool' or (raw_name == nil and tool ~= nil and title == 'MCP Tool ' .. tool)
+    local wrapped = raw_name == 'call_mcp_tool'
+      or (
+        raw_name == nil
+        and server ~= nil
+        and tool ~= nil
+        and (title == 'MCP Tool ' .. tool or raw_input.Arguments ~= nil)
+      )
 
     if wrapped and server and server ~= '' and tool and tool ~= '' and not server:find('__', 1, true) then
       local args = type(raw_input.Arguments) == 'table' and next(raw_input.Arguments) ~= nil and raw_input.Arguments

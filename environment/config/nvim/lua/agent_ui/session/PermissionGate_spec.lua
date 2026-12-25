@@ -50,6 +50,23 @@ describe('agent_ui.session.PermissionGate:', function()
     eq({ events.NOTICE.waiting, events.NOTICE.waiting, events.NOTICE.permissions }, session.notified)
   end)
 
+  it('cancels just the requested approval and ignores its late answer', function()
+    local replies = {}
+    local gate = PermissionGate(fake.session({
+      approve = function()
+        replies[#replies + 1] = async.Future.new()
+        return replies[#replies]
+      end,
+    }))
+    local first, second = gate:request(PARAMS), gate:request(PARAMS)
+    first.cancel()
+    replies[1]:set_result('allow_once')
+    async.drain()
+    eq('cancelled', first.result.kind)
+    assert.is_false(second.done)
+    gate:cancel_all()
+  end)
+
   it('answers everything open with cancelled, dismissing each prompt', function()
     local dismissed = 0
     local session = fake.session({
@@ -173,6 +190,90 @@ describe('agent_ui.session.PermissionGate:', function()
     eq('allow_always', gate:decisions()[1].kind)
     eq(nil, gate:decisions()[1].label)
     assert.is_true(gate.state:granted('mcp__nvim__lua'))
+  end)
+
+  it('reconciles waiting prompts when session mode becomes permissive', function()
+    local object = require('core.utils.object')
+    local permissions = require('agent_ui.permissions')
+    local current = { id = 'ask', name = 'Ask' }
+    local dismissed = {}
+    local session = object.extend(fake.session(), {
+      mode = function()
+        return current
+      end,
+    })
+    session.approve = permissions.new({
+      ask = function(req)
+        local later = async.Future.new()
+        later.dismiss = function()
+          dismissed[#dismissed + 1] = req.tool
+          later:set_result('cancelled')
+        end
+        return later
+      end,
+    })
+    local gate = PermissionGate(session)
+    local choices = {
+      permission.Choice({ kind = 'allow_once', label = 'Allow', option = 'allow' }),
+      permission.Choice({ kind = 'reject_once', label = 'Reject', option = 'reject' }),
+    }
+    local edit = gate:request(permission.Request({ tool = 'buffer_edit', id = 't1', choices = choices }))
+    local shell = gate:request(permission.Request({ tool = 'shell', id = 't2', choices = choices }))
+
+    eq(2, #gate:waiting())
+
+    current = { id = 'accept_edits', name = 'Accept edits' }
+    gate:reconcile()
+
+    eq('allow_once', edit.result.kind)
+    assert.is_false(shell.done)
+    eq({ 'buffer_edit' }, dismissed)
+    eq(1, #gate:waiting())
+
+    current = { id = 'auto', name = 'Auto' }
+    gate:reconcile()
+
+    eq('allow_once', shell.result.kind)
+    eq({ 'buffer_edit', 'shell' }, dismissed)
+    eq({}, gate:waiting())
+  end)
+
+  it('reconciles sibling prompts automatically when a fleet grant is recorded', function()
+    local permissions = require('agent_ui.permissions')
+    local shared = PermissionState()
+    local first_prompt = async.Future.new()
+    local second_prompt = async.Future.new()
+    local first_session = fake.session({
+      approve = permissions.new({
+        ask = function()
+          return first_prompt
+        end,
+      }),
+    })
+    local second_session = fake.session({
+      approve = permissions.new({
+        ask = function()
+          return second_prompt
+        end,
+      }),
+    })
+    local first_gate = PermissionGate(first_session, shared)
+    local second_gate = PermissionGate(second_session, shared)
+    local choices = {
+      permission.Choice({ kind = 'allow_once', label = 'Allow', option = 'allow' }),
+      permission.Choice({ kind = 'reject_once', label = 'Reject', option = 'reject' }),
+    }
+    local first = first_gate:request(permission.Request({ tool = 'buffer_edit', id = 't1', choices = choices }))
+    local second = second_gate:request(permission.Request({ tool = 'buffer_edit', id = 't2', choices = choices }))
+
+    first_prompt:set_result('allow_always')
+    async.drain()
+
+    eq('allow_once', first.result.kind)
+    eq('allow_once', second.result.kind)
+    eq({}, second_gate:waiting())
+    first_gate:close()
+    second_gate:close()
   end)
 
   it('rejects when approve fails', function()

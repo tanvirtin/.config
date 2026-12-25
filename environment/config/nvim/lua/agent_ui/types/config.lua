@@ -17,6 +17,7 @@ config.Option = dataclass.define('ConfigOption', {
   category = { type = 'string' },
   kind = { type = 'string' },
   current = { type = { 'string', 'boolean', 'number' } },
+  preserved = { type = 'boolean' },
   choices = {
     type = 'table',
     default = function()

@@ -246,17 +246,19 @@ describe('agent_ui.servers.acp.Connection:', function()
     agent:push(fake_agent.update('s1', {
       sessionUpdate = 'tool_call',
       toolCallId = 't1',
+      kind = 'read',
       status = 'in_progress',
       title = 'MCP Tool buffer_read',
       rawInput = { ServerName = 'nvim_h2', ToolName = 'buffer_read', Arguments = { path = 'a.lua' } },
     }))
     agent:push(jsonrpc.request('perm-1', 'session/request_permission', {
       sessionId = 's1',
-      toolCall = { toolCallId = 't1', name = 'call_mcp_tool', title = 'MCP Tool buffer_read' },
+      toolCall = { toolCallId = 't1', title = 'Read a.lua' },
       options = { { optionId = 'allow', kind = 'allow_once', name = 'Allow' } },
     }))
 
     eq('mcp__nvim_h2__buffer_read', asked.tool)
+    eq('read', asked.category)
     eq({ path = 'a.lua' }, asked.input)
     eq('allow', agent:selected())
 
@@ -620,10 +622,11 @@ describe('agent_ui.servers.acp.Connection:', function()
       { optionId = 'reject', kind = 'reject_once' },
     }
 
-    it('picks the option of the exact kind, then of the same family', function()
+    it('requires a unique exact kind when no option ID was selected', function()
       eq({ outcome = 'selected', optionId = 'always' }, Connection.permission_outcome(options, 'allow_always'))
       eq({ outcome = 'selected', optionId = 'allow' }, Connection.permission_outcome(options, true))
-      eq({ outcome = 'selected', optionId = 'reject' }, Connection.permission_outcome(options, 'reject_always'))
+      eq({ outcome = 'cancelled' }, Connection.permission_outcome(options, 'reject_always'))
+      eq({ outcome = 'cancelled' }, Connection.permission_outcome({ options[2] }, 'allow_once'))
     end)
 
     it('sends the exact option chosen among several of one kind', function()
@@ -633,19 +636,20 @@ describe('agent_ui.servers.acp.Connection:', function()
         { optionId = 'default', kind = 'allow_once' },
       }
 
+      eq({ outcome = 'cancelled' }, Connection.permission_outcome(plan, 'allow_always'))
       eq(
         { outcome = 'selected', optionId = 'acceptEdits' },
         Connection.permission_outcome(plan, permission.Decision({ kind = 'allow_always', option = 'acceptEdits' }))
       )
     end)
 
-    it('falls back to the kind when the chosen option is not offered, or is of another kind', function()
+    it('cancels stale or mismatched option IDs', function()
       eq(
-        { outcome = 'selected', optionId = 'always' },
+        { outcome = 'cancelled' },
         Connection.permission_outcome(options, permission.Decision({ kind = 'allow_always', option = 'gone' }))
       )
       eq(
-        { outcome = 'selected', optionId = 'reject' },
+        { outcome = 'cancelled' },
         Connection.permission_outcome(options, permission.Decision({ kind = 'reject_once', option = 'allow' }))
       )
     end)

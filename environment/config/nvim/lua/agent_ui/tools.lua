@@ -489,7 +489,7 @@ session_tools.TOOLS = {
   },
   {
     name = 'session_new',
-    risk = 'exec',
+    risk = 'write',
     summary = 'Start a child and return its key, or pass a prompt with wait=true to return session_wait results. Native workers support read_only, a narrower tools list, thinking and output_schema for validated data.',
     params = list.concat({
       { name = 'prompt', type = schema.str(), optional = true },
@@ -499,7 +499,7 @@ session_tools.TOOLS = {
   },
   {
     name = 'session_map',
-    risk = 'exec',
+    risk = 'write',
     summary = 'Run one native worker per item (1 to 64). Each {item} in the prompt is replaced literally, or the target is appended. Defaults to read-only, thinking off, waiting and closing settled workers. Use wait=false for keys, or close=false to keep workers.',
     params = list.concat({
       { name = 'items', type = schema.list(schema.str()) },
@@ -516,14 +516,14 @@ session_tools.TOOLS = {
   },
   {
     name = 'session_prompt',
-    risk = 'exec',
+    risk = 'write',
     summary = 'Send a follow-up prompt to an idle session in this directory. Returns at once; follow it with session_read.',
     params = { KEY, { name = 'text', type = schema.str() } },
     fn = session_prompt,
   },
   {
     name = 'session_message',
-    risk = 'exec',
+    risk = 'write',
     summary = 'Message another session in this directory, busy or idle, to work as a swarm: split a task, hand off work, share what you found, ask or answer. A busy session gets it mid-turn, at its next step; an idle one starts a turn on it. It arrives as <mail from="your key">, and replies come back to you the same way.',
     params = { KEY, { name = 'text', type = schema.str() } },
     fn = session_message,

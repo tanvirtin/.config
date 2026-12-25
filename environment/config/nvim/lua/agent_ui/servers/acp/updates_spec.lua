@@ -216,6 +216,17 @@ describe('agent_ui.servers.acp.updates:', function()
 
       eq('mcp__nvim_h2__buffer_read', event.name)
       eq({ path = 'a.lua' }, event.input)
+
+      local renamed = events.from_update({
+        sessionUpdate = 'tool_call',
+        toolCallId = 't2',
+        title = 'Read a.lua',
+        status = 'in_progress',
+        rawInput = { ServerName = 'nvim_h2', ToolName = 'buffer_read', Arguments = { path = 'a.lua' } },
+      })
+
+      eq('mcp__nvim_h2__buffer_read', renamed.name)
+      eq({ path = 'a.lua' }, renamed.input)
     end)
 
     it('reads config options, the current mode and the agent\'s slash commands', function()

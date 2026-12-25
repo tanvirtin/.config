@@ -7,11 +7,13 @@ local Agent = require('agent.Agent')
 local errors = require('agent.errors')
 local outputs = require('agent.output')
 local pause = require('agent.run.pause')
+local deferral = require('agent.tools.deferral')
 local store = require('agent.store')
 local Object = require('core.Object')
 local TextBatch = require('core.TextBatch')
 local suspend = require('agent.suspend')
 local jsonrpc = require('acp.jsonrpc')
+local policy = require('acp.policy')
 local list = require('core.utils.list')
 local paused_turn = require('acp.paused_turn')
 local SessionUpdateEncoder = require('agent.acp.SessionUpdateEncoder')
@@ -50,20 +52,14 @@ Acp.MODES = {
 }
 
 function Acp:_is_valid_mode(mode)
-  if type(mode) ~= 'string' then return false end
-
-  for _, entry in ipairs(Acp.MODES) do
-    if entry.value == mode then return true end
-  end
-
-  return false
+  return policy.is_valid_mode(mode)
 end
 
 function Acp:_get_mode_options(session)
   local options = {}
 
   for _, entry in ipairs(Acp.MODES) do
-    if not session.locked_read_only or entry.value == 'plan' then
+    if policy.can_use_mode(entry.value, session.ceiling) then
       options[#options + 1] = {
         value = entry.value,
         name = entry.name,
@@ -267,18 +263,18 @@ function Acp:_capture_message(session_id, turn, message, history)
   end
 end
 
-function Acp:_request_permission(session_id, tool_call_id, tool)
-  tool.toolCallId = tool_call_id
-  tool.status = 'pending'
+function Acp:_request_permission(session_id, tool_call_id, request, tool)
+  request.toolCallId = tool_call_id
+  request.status = 'pending'
 
   return suspend.wait(function(done)
     self.next_permission = self.next_permission + 1
     local id = 'permission-' .. self.next_permission
 
-    self.permissions[id] = done
+    self.permissions[id] = { done = done, session_id = session_id, tool = tool }
     self.send(jsonrpc.request(id, 'session/request_permission', {
       sessionId = session_id,
-      toolCall = tool,
+      toolCall = request,
       options = {
         { optionId = 'allow', name = 'Allow once', kind = 'allow_once' },
         { optionId = 'reject', name = 'Reject', kind = 'reject_once' },
@@ -442,11 +438,40 @@ function Acp:_set_model(id, params)
   end)
 end
 
-function Acp:_should_approve(tool, mode)
-  if tool.always_ask == true then return true end
-  if mode == 'auto' then return false end
-  if mode == 'accept_edits' and tool.risk == 'write' then return false end
-  return tool.requires_approval ~= false or tool.risk == 'write' or tool.risk == 'exec'
+function Acp:_resolve_tool_risk(tool)
+  if tool.always_ask == true then return policy.RISK.destructive end
+  if tool.risk == policy.RISK.read or tool.requires_approval == false then return policy.RISK.read end
+  if tool.risk == policy.RISK.write then return policy.RISK.write end
+
+  return policy.RISK.exec
+end
+
+function Acp:_evaluate_tool(tool, session)
+  local effective = policy.get_effective(session.mode, session.ceiling)
+
+  return policy.evaluate(effective, { risk = self:_resolve_tool_risk(tool) }).action
+end
+
+function Acp:_reconcile_permissions(session_id, session)
+  local pending = {}
+  for id, entry in pairs(self.permissions) do
+    if entry.session_id == session_id then pending[#pending + 1] = { id = id, entry = entry } end
+  end
+
+  for _, item in ipairs(pending) do
+    if self.permissions[item.id] == item.entry then
+      local action = self:_evaluate_tool(item.entry.tool, session)
+      if action == policy.ACTION.deny then
+        self.permissions[item.id] = nil
+        self.send(jsonrpc.notification('$/cancel_request', { requestId = item.id }))
+        item.entry.done('plan_denied')
+      elseif action == policy.ACTION.allow then
+        self.permissions[item.id] = nil
+        self.send(jsonrpc.notification('$/cancel_request', { requestId = item.id }))
+        item.entry.done('allow')
+      end
+    end
+  end
 end
 
 function Acp:_set_mode(id, params)
@@ -455,17 +480,18 @@ function Acp:_set_mode(id, params)
 
   local mode = params.modeId
   if not self:_is_valid_mode(mode) then return self.send(jsonrpc.error(id, -32602, 'Invalid mode')) end
-  if session.locked_read_only and mode ~= 'plan' then
+  if not policy.can_use_mode(mode, session.ceiling) then
     return self.send(jsonrpc.error(id, -32602, 'Read-only session is locked to plan mode'))
   end
 
   session.mode = mode
   if session.turn then
     for _, tool in ipairs(session.turn.tools) do
-      tool.requirement_kind = self:_should_approve(tool, mode) and 'approval' or nil
+      tool.requirement_kind = self:_evaluate_tool(tool, session) == policy.ACTION.ask and 'approval' or nil
     end
   end
   self:_update(params.sessionId, { sessionUpdate = 'current_mode_update', currentModeId = mode })
+  self:_reconcile_permissions(params.sessionId, session)
   self.send(jsonrpc.result(id, { configOptions = self:_build_config(session) }))
 end
 
@@ -485,6 +511,12 @@ function Acp:_parse_session_meta(meta)
 
   local read_only = meta.read_only
   if read_only ~= nil and type(read_only) ~= 'boolean' then return nil, 'Invalid _meta.read_only' end
+
+  local allow_exec = meta.allow_exec
+  if allow_exec ~= nil and type(allow_exec) ~= 'boolean' then return nil, 'Invalid _meta.allow_exec' end
+
+  local ceiling = meta.ceiling
+  if ceiling ~= nil and not policy.is_valid_policy(ceiling) then return nil, 'Invalid _meta.ceiling' end
 
   local mode = meta.mode
   if mode ~= nil and not self:_is_valid_mode(mode) then return nil, 'Invalid _meta.mode' end
@@ -506,6 +538,8 @@ function Acp:_parse_session_meta(meta)
 
   return {
     read_only = read_only == true,
+    allow_exec = allow_exec,
+    ceiling = ceiling and object.deep_copy(ceiling) or nil,
     mode = mode,
     thinking = thinking,
     allowed_tools = allowed_tools and object.deep_copy(allowed_tools) or nil,
@@ -561,8 +595,12 @@ function Acp:_open(id, params)
     end
   end
 
-  local locked_read_only = parsed_meta.read_only == true
-  local mode = locked_read_only and 'plan' or parsed_meta.mode or self.default_mode
+  local ceiling = parsed_meta.ceiling and policy.clip(policy.DEFAULT_CEILING, parsed_meta.ceiling)
+    or policy.DEFAULT_CEILING
+  if parsed_meta.read_only == true then ceiling = policy.clip(ceiling, policy.PRESETS.plan) end
+  if parsed_meta.allow_exec == false then ceiling = policy.clip(ceiling, policy.PRESETS.accept_edits) end
+  local locked_read_only = policy.is_read_only(ceiling)
+  local mode = locked_read_only and policy.MODE.plan or parsed_meta.mode or self.default_mode
 
   return {
     model = model,
@@ -571,6 +609,7 @@ function Acp:_open(id, params)
     system_prompt = system,
     read_only = locked_read_only,
     locked_read_only = locked_read_only,
+    ceiling = ceiling,
     mode = mode,
     thinking = parsed_meta.thinking,
     allowed_tools = parsed_meta.allowed_tools,
@@ -682,13 +721,18 @@ function Acp:_delete(id, params)
   self.send(jsonrpc.result(id, {}))
 end
 
-function Acp:_guard(tool, mode)
+function Acp:_guard(tool, session)
   local run = tool.run
 
   assert(tool.requirement_kind ~= 'external_result', 'Native ACP tools cannot require an external result')
   tool.sequential = true
-  tool.requirement_kind = self:_should_approve(tool, mode) and 'approval' or nil
+  tool.requirement_kind = self:_evaluate_tool(tool, session) == policy.ACTION.ask and 'approval' or nil
   tool.run = function(arguments, call, context)
+    local action = self:_evaluate_tool(tool, session)
+    if action == policy.ACTION.deny then errors.raise('ToolDenied', tool.name .. ' is not allowed in plan mode') end
+    local approved = session.turn and call and session.turn.approved_calls[call.tool_call_id] == true
+    if not approved and action == policy.ACTION.ask then deferral.request_approval() end
+
     local ok, result = pcall(run, arguments, call, context)
     if not ok then
       if errors.is(result) then error(result, 0) end
@@ -710,7 +754,7 @@ function Acp:_build_tools(session_id)
   }
 
   for _, tool in ipairs(self.tools and self.tools(session_id, session.cwd, tool_opts) or {}) do
-    local guarded = self:_guard(object.deep_copy(tool), session.mode)
+    local guarded = self:_guard(object.deep_copy(tool), session)
     tools[#tools + 1] = guarded
     by_name[guarded.name] = guarded
   end
@@ -735,6 +779,7 @@ function Acp:_build_permission_details(tool, pending, call)
 end
 
 function Acp:_collect_tool_resolutions(session_id, paused, tools)
+  local session = self.sessions[session_id]
   local _, response = pause.find_last_response(paused.history)
   local calls = pause.collect_tool_calls(response)
   local resolutions = {}
@@ -748,22 +793,33 @@ function Acp:_collect_tool_resolutions(session_id, paused, tools)
     end
 
     local request, problem = self:_build_permission_details(tool, pending, call)
-    if not request then
+    local action = self:_evaluate_tool(tool, session)
+    if action == policy.ACTION.deny then
+      resolutions[call_id] = {
+        kind = 'approval',
+        approved = false,
+        reason = tool.name .. ' is not allowed in plan mode',
+      }
+    elseif not request then
       resolutions[call_id] = { kind = 'approval', approved = false, reason = problem }
-    elseif tool.requirement_kind == nil then
+    elseif action == policy.ACTION.allow then
+      if session.turn then session.turn.approved_calls[call_id] = true end
       resolutions[call_id] = { kind = 'approval', approved = true }
     else
       local decision
       repeat
-        decision = self:_request_permission(session_id, call_id, request)
+        decision = self:_request_permission(session_id, call_id, request, tool)
       until decision ~= 'invalid'
 
       if decision == 'cancelled' then return end
 
+      if decision == 'allow' and session.turn then session.turn.approved_calls[call_id] = true end
       resolutions[call_id] = {
         kind = 'approval',
         approved = decision == 'allow',
-        reason = decision == 'reject' and (tool.declined or (tool.name .. ' declined')) or nil,
+        reason = decision == 'plan_denied' and (tool.name .. ' is not allowed in plan mode')
+          or decision == 'reject' and (tool.declined or (tool.name .. ' declined'))
+          or nil,
       }
     end
   end
@@ -776,6 +832,7 @@ function Acp:_create_turn(session_id)
   local turn = {
     tools = tools,
     by_name = by_name,
+    approved_calls = {},
     steering = {},
     cancelled = false,
     initial_request = true,
@@ -1284,10 +1341,11 @@ function Acp:_cancel(session, discard)
 end
 
 function Acp:_resolve_permission_response(id, result)
-  local resolve = self.permissions[id]
-  if not resolve then return end
+  local entry = self.permissions[id]
+  if not entry then return end
 
   self.permissions[id] = nil
+  local resolve = entry.done
 
   if type(result) ~= 'table' then return resolve('cancelled') end
 

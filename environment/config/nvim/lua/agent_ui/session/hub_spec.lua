@@ -234,6 +234,18 @@ describe('agent_ui.session.hub:', function()
     eq('allow', spawned[2].fake:selected())
   end)
 
+  it('only classifies member shell commands as read-only when explicitly enabled', function()
+    local lead = hub.start({ dir = '/w' }):wait()
+    local member = hub.start({ parent = lead.key }):wait()
+    local request = { tool = 'shell', input = { command = 'pwd' } }
+
+    eq('reject_once', member.approve(request).kind)
+    hub.config.allow_read_only_shell = true
+    local opted = hub.start({ parent = lead.key }):wait()
+    eq('allow_once', opted.approve(request).kind)
+    eq('reject_once', lead.approve(request).kind)
+  end)
+
   it('requires explicit auto approval and an unbroken exec grant to run member code without asking', function()
     use_fakes({
       ['session/prompt'] = function(message, fake)

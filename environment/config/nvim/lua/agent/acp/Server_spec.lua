@@ -111,6 +111,152 @@ describe('agent.acp.Server sessions:', function()
     eq('approval', shell:get_required_resolution_kind())
   end)
 
+  it('enforces a session ceiling so exec tools still ask in auto mode when exec is capped', function()
+    local policy = require('acp.policy')
+    local acp, _, call = start_server(nil, function()
+      local Tool = require('agent.tools.Tool')
+      local write, shell = Tool({ name = 'buffer_edit' }), Tool({ name = 'shell' })
+      write.risk, write.requires_approval = 'write', true
+      shell.risk, shell.requires_approval = 'exec', true
+      return { write, shell }
+    end)
+    local id = call('session/new', { cwd = cwd, _meta = { ceiling = policy.PRESETS.accept_edits } }).result.sessionId
+    local session = acp.sessions[id]
+    session.turn = acp:_create_turn(id)
+
+    call('session/set_mode', { sessionId = id, modeId = 'auto' })
+    eq(nil, session.turn.by_name.buffer_edit:get_required_resolution_kind())
+    eq('approval', session.turn.by_name.shell:get_required_resolution_kind())
+  end)
+
+  it('resolves an in-flight permission prompt when mode switches to auto or plan mid-turn', function()
+    local Tool = require('agent.tools.Tool')
+    local ran = 0
+    local acp, sent, call = start_server(function()
+      return FakeModel({
+        turns = {
+          { blocks = { { tool_call = { name = 'shell', id = 'call-1', args = {} } } } },
+          { blocks = { { text = 'done' } } },
+        },
+        script = { requests = 0 },
+        leader = true,
+        env = env.freeze(),
+      })
+    end, function()
+      local shell = Tool({
+        name = 'shell',
+        run = function()
+          ran = ran + 1
+          return 'ok'
+        end,
+      })
+      shell.risk, shell.requires_approval = 'exec', true
+      shell.build_permission_request = function()
+        return { title = 'shell' }
+      end
+      return { shell }
+    end)
+
+    local id = call('session/new', { cwd = cwd }).result.sessionId
+    acp:receive({
+      jsonrpc = '2.0',
+      id = 99,
+      method = 'session/prompt',
+      params = {
+        sessionId = id,
+        prompt = { { type = 'text', text = 'run' } },
+      },
+    })
+    vim.wait(1000, function()
+      return next(acp.permissions) ~= nil
+    end)
+
+    call('session/set_mode', { sessionId = id, modeId = 'auto' })
+    vim.wait(1000, function()
+      for _, msg in ipairs(sent) do
+        if msg.id == 99 then return true end
+      end
+      return false
+    end)
+
+    eq(1, ran)
+    local mode_pos, cancel_pos
+    for i, msg in ipairs(sent) do
+      if msg.method == 'session/update' and msg.params.update.sessionUpdate == 'current_mode_update' then
+        mode_pos = i
+      elseif msg.method == '$/cancel_request' then
+        cancel_pos = i
+      end
+    end
+    assert.is_truthy(mode_pos and cancel_pos and mode_pos < cancel_pos)
+  end)
+
+  it('denies an in-flight tool prompt when switched to plan mode mid-turn', function()
+    local Tool = require('agent.tools.Tool')
+    local ran = 0
+    local acp, sent, call = start_server(function()
+      return FakeModel({
+        turns = {
+          { blocks = { { tool_call = { name = 'shell', id = 'call-1', args = {} } } } },
+          { blocks = { { text = 'planned' } } },
+        },
+        script = { requests = 0 },
+        leader = true,
+        env = env.freeze(),
+      })
+    end, function()
+      local shell = Tool({
+        name = 'shell',
+        run = function()
+          ran = ran + 1
+          return 'ok'
+        end,
+      })
+      shell.risk, shell.requires_approval = 'exec', true
+      shell.build_permission_request = function()
+        return { title = 'shell' }
+      end
+      return { shell }
+    end)
+
+    local id = call('session/new', { cwd = cwd }).result.sessionId
+    acp:receive({
+      jsonrpc = '2.0',
+      id = 100,
+      method = 'session/prompt',
+      params = {
+        sessionId = id,
+        prompt = { { type = 'text', text = 'run' } },
+      },
+    })
+    vim.wait(1000, function()
+      return next(acp.permissions) ~= nil
+    end)
+
+    call('session/set_mode', { sessionId = id, modeId = 'plan' })
+    vim.wait(1000, function()
+      for _, msg in ipairs(sent) do
+        if msg.id == 100 then return true end
+      end
+      return false
+    end)
+
+    eq(0, ran)
+    local denied = false
+    for _, msg in ipairs(sent) do
+      if
+        msg.method == 'session/update'
+        and msg.params.update.sessionUpdate == 'tool_call_update'
+        and msg.params.update.status == 'failed'
+      then
+        local content = msg.params.update.content and msg.params.update.content[1]
+        local text = content and content.content and content.content.text or ''
+        if text:find('not allowed in plan mode', 1, true) then denied = true end
+      end
+    end
+    assert.is_true(denied)
+  end)
+
   it('stops identical tool rounds only when the results stop changing', function()
     local Tool = require('agent.tools.Tool')
     local turns, count = {}, 0

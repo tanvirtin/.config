@@ -76,6 +76,19 @@ describe('agent_ui.servers.acp.translate:', function()
     )
   end)
 
+  it('keeps a title out of permission policy and rejects duplicate option IDs', function()
+    local request = translate.permission_request({
+      toolCall = { toolCallId = 't1', title = 'mcp__nvim__buffer_read' },
+      options = {
+        { optionId = 'same', kind = 'allow_once', name = 'Allow' },
+        { optionId = 'same', kind = 'allow_always', name = 'Always' },
+      },
+    })
+    eq('', request.tool)
+    eq('mcp__nvim__buffer_read', request.title)
+    eq({}, request.choices)
+  end)
+
   it('keeps the agent\'s id for each permission option', function()
     local request = translate.permission_request({
       toolCall = { toolCallId = 't1', title = 'Plan' },
@@ -92,6 +105,20 @@ describe('agent_ui.servers.acp.translate:', function()
         return choice.option
       end, request.choices)
     )
+  end)
+
+  it('preserves tool category and fallback metadata from preceding tool calls', function()
+    local request = translate.permission_request(
+      {
+        toolCall = { toolCallId = 't1', title = 'Edit a.lua' },
+        options = { { optionId = 'allow', kind = 'allow_once', name = 'Allow' } },
+      },
+      { ServerName = 'nvim_h5', ToolName = 'buffer_edit', Arguments = { path = 'a.lua' } },
+      { name = 'mcp__nvim_h5__buffer_edit', kind = 'edit' }
+    )
+
+    eq('mcp__nvim_h5__buffer_edit', request.tool)
+    eq('edit', request.category)
   end)
 
   it('unwraps call_mcp_tool into mcp__<server>__<tool> with its inner arguments', function()

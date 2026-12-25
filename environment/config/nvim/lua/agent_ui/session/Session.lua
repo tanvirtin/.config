@@ -70,6 +70,7 @@ function Session:constructor(opts)
     depth = opts.depth or 0,
     allow_exec = opts.allow_exec == true,
     read_only = opts.read_only == true,
+    ceiling = opts.ceiling,
     allowed_tools = opts.allowed_tools,
     meta = opts.meta,
     endpoint_pool = opts.endpoint_pool,
@@ -246,6 +247,7 @@ function Session:_on_close(reason)
   end
 
   self:transition(Session.STATE.closed)
+  self.permissions:close()
   self.permissions:dismiss_all()
   self.elicitations:cancel_all()
   self.subagents:detach_all()
@@ -435,6 +437,7 @@ function Session:close_lost(note)
 
   if self.log:replaying() then self.log:end_replay(false) end
   self:transition(Session.STATE.closed)
+  self.permissions:close()
   self.permissions:dismiss_all()
   self.elicitations:cancel_all()
   self.subagents:detach_all()
@@ -597,6 +600,14 @@ function Session:choice(key)
   return self.config:choice(key)
 end
 
+function Session:get_policy()
+  if type(self.approve) == 'table' and type(self.approve.get_effective) == 'function' then
+    return self.approve:get_effective(self)
+  end
+
+  return permissions.get_effective(self)
+end
+
 function Session:mode()
   return self.config:mode()
 end
@@ -674,6 +685,7 @@ function Session:shutdown()
   if self.background then self.background:stop() end
   self.watch:clear()
   self:cancel()
+  self.permissions:close()
   self:transition(Session.STATE.closed)
 
   return self

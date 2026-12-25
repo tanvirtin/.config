@@ -57,6 +57,7 @@ describe('agent_ui.ui.PermissionsView:', function()
     local shown = text(lines)
 
     assert.truthy(shown:find('Mode: the agent has none', 1, true))
+    assert.truthy(shown:find('Policy: read: allow · write: ask · exec: ask · destructive: ask', 1, true))
     assert.truthy(shown:find('Allowed for this session (1)\n  ✓ mcp__nvim__lua', 1, true))
     assert.truthy(shown:find('Saved by the agent (2)\n  allow Bash(npm test:*)', 1, true))
     assert.truthy(shown:find('  deny  Read(./.env)', 1, true))

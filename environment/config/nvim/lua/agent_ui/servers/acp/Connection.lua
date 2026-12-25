@@ -209,9 +209,23 @@ function Connection:_track_tool_input(session_id, update)
     return
   end
 
-  if type(update.rawInput) == 'table' and next(update.rawInput) ~= nil then
+  local existing = self._tool_inputs[session_id] and self._tool_inputs[session_id][update.toolCallId]
+  local raw_input = type(update.rawInput) == 'table' and next(update.rawInput) ~= nil and update.rawInput
+    or (existing and existing.raw_input)
+    or nil
+  local resolved_name, resolved_input = updates.resolve_tool(update, raw_input)
+  local name = resolved_name or (existing and existing.name) or nil
+  local input = (resolved_name and resolved_input) or (existing and existing.input) or resolved_input
+  local category = type(update.kind) == 'string' and update.kind or (existing and existing.kind) or nil
+
+  if raw_input or name or category then
     self._tool_inputs[session_id] = self._tool_inputs[session_id] or {}
-    self._tool_inputs[session_id][update.toolCallId] = update.rawInput
+    self._tool_inputs[session_id][update.toolCallId] = {
+      raw_input = raw_input,
+      input = input,
+      name = name,
+      kind = category,
+    }
   end
 end
 
@@ -275,6 +289,10 @@ function Connection:detach(session_id)
   for terminal_id in pairs(owned or {}) do
     self._terminals[terminal_id] = nil
     pcall(self._terminal_manager.release, self._terminal_manager, terminal_id)
+  end
+
+  for id, entry in pairs(self._incoming) do
+    if entry.session_id == session_id then self._incoming[id] = nil end
   end
 
   for id, request in pairs(self._pending) do
@@ -349,9 +367,9 @@ function Connection:_refuse(message)
   )
 end
 
-function Connection:_settle(message, ok, value, shape)
+function Connection:_settle(message, ok, value, shape, session_id)
   if ok and async.is_awaitable(value) then
-    self._incoming[message.id] = value
+    self._incoming[message.id] = { future = value, session_id = session_id }
     async.detach(function()
       local result, err = async.await(value)
       self:_reply(message, not err, err or shape(result))
@@ -430,22 +448,26 @@ function Connection:_on_request(message)
 
     return self:_settle(message, ok, result, function(value)
       return value
-    end)
+    end, session_id)
   end
 
   if message.method == Connection.ELICIT_METHOD then return self:_elicit(message, params, session_id, listener) end
 
-  if message.method ~= Connection.PERMISSION_METHOD or not (listener and listener.permission) then
-    return self:_refuse(message)
+  if message.method ~= Connection.PERMISSION_METHOD then return self:_refuse(message) end
+  if not (listener and listener.permission) then
+    return self:_reply(message, true, { outcome = { outcome = 'cancelled' } })
   end
 
   local tool_id = type(params.toolCall) == 'table' and params.toolCall.toolCallId or nil
   local fallback = session_id and tool_id and self._tool_inputs[session_id] and self._tool_inputs[session_id][tool_id]
-  local ok, result = pcall(listener.permission, translate.permission_request(params, fallback))
+  local prompt = translate.permission_request(params, fallback and fallback.raw_input, fallback)
+  if #prompt.choices == 0 then return self:_reply(message, true, { outcome = { outcome = 'cancelled' } }) end
+
+  local ok, result = pcall(listener.permission, prompt)
 
   self:_settle(message, ok, result, function(kind)
     return { outcome = Connection.permission_outcome(params.options, kind) }
-  end)
+  end, session_id)
 end
 
 function Connection:_elicit(message, params, session_id, listener)
@@ -472,7 +494,7 @@ function Connection:_elicit(message, params, session_id, listener)
 
   self:_settle(message, ok, result, function(value)
     return self:_elicitation_reply(value)
-  end)
+  end, session_id)
 end
 
 function Connection:_on_elicitation_complete(params)
@@ -491,7 +513,7 @@ function Connection:_on_cancel(params)
   local pending = id ~= nil and self._incoming[id]
 
   if pending then
-    if pending.cancel then pending.cancel() end
+    if pending.future and pending.future.cancel then pending.future.cancel() end
     return
   end
 
@@ -518,28 +540,21 @@ function Connection.permission_outcome(options, value)
 
   if kind == Connection.DECISION.cancelled then return { outcome = 'cancelled' } end
 
-  local family = kind:match('^(%a+)_') or kind
-
-  local function find(matches)
-    for _, option in ipairs(options or {}) do
-      if type(option.kind) == 'string' and matches(option) then return option end
+  local chosen
+  for _, option in ipairs(options or {}) do
+    if
+      type(option) == 'table'
+      and option.kind == kind
+      and (not decision.option or option.optionId == decision.option)
+    then
+      if chosen or type(option.optionId) ~= 'string' then return { outcome = 'cancelled' } end
+      chosen = option.optionId
     end
   end
 
-  local chosen = decision.option
-      and find(function(option)
-        return option.optionId == decision.option and option.kind == kind
-      end)
-    or find(function(option)
-      return option.kind == kind
-    end)
-    or find(function(option)
-      return option.kind:sub(1, #family) == family
-    end)
-
   if not chosen then return { outcome = 'cancelled' } end
 
-  return { outcome = 'selected', optionId = chosen.optionId }
+  return { outcome = 'selected', optionId = chosen }
 end
 
 function Connection:_failure(err)
@@ -727,9 +742,16 @@ function Connection:fork_session(session_id, opts)
   return acp_config.opened(result)
 end
 
+function Connection:_clear_incoming(session_id)
+  for id, entry in pairs(self._incoming) do
+    if entry.session_id == session_id and not entry.future.done then self._incoming[id] = nil end
+  end
+end
+
 function Connection:prompt(session_id, prompt)
   local blocks = translate.prompt(prompt, self:prompt_capabilities())
   local result, err = async.await(self:request('session/prompt', { sessionId = session_id, prompt = blocks }))
+  self:_clear_incoming(session_id)
 
   if err then return nil, err end
 
@@ -740,6 +762,7 @@ function Connection:continue_paused_turn(session_id)
   if not self:can_continue_paused_turn() then return nil, 'this agent cannot continue paused turns' end
 
   local result, err = async.await(self:request(paused_turn.METHOD, { sessionId = session_id }))
+  self:_clear_incoming(session_id)
 
   if err then return nil, err end
 
@@ -792,6 +815,10 @@ end
 
 function Connection:cancel(session_id)
   local pending, started = false, false
+  for id, entry in pairs(self._incoming) do
+    if entry.session_id == session_id then self._incoming[id] = nil end
+  end
+
   for id, request in pairs(self._pending) do
     if Connection.TURN_METHODS[request.method] and request.session_id == session_id then
       pending = true

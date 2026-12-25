@@ -58,6 +58,7 @@ function acp_config.options(config_options, modes)
       category = config.MODE,
       kind = 'select',
       current = str(modes.currentModeId),
+      preserved = true,
       choices = object.map(
         function(mode)
           return config.Choice({ value = mode.id, name = str(mode.name), description = str(mode.description) })

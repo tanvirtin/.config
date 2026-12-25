@@ -11,11 +11,30 @@ local PermissionState = Object:extend()
 PermissionState.MAX_DECISIONS = 200
 
 function PermissionState:constructor()
-  return { _grants = {}, _decisions = {} }
+  return { _grants = {}, _decisions = {}, _listeners = {} }
+end
+
+function PermissionState:subscribe(fn)
+  local listener = { fn = fn }
+
+  self._listeners[#self._listeners + 1] = listener
+
+  return function()
+    for i, candidate in ipairs(self._listeners) do
+      if candidate == listener then table.remove(self._listeners, i) end
+    end
+  end
+end
+
+function PermissionState:_notify(kind, tool)
+  for _, listener in ipairs(core_list.slice(self._listeners)) do
+    pcall(listener.fn, kind, tool)
+  end
 end
 
 function PermissionState:grant(tool)
   self._grants[tool] = permission.Grant({ tool = tool, time = Timer.now() })
+  self:_notify('grant', tool)
 
   return self
 end
@@ -28,6 +47,7 @@ function PermissionState:revoke(tool)
   if not self._grants[tool] then return false end
 
   self._grants[tool] = nil
+  self:_notify('revoke', tool)
 
   return true
 end

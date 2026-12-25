@@ -55,6 +55,7 @@ function PermissionsView.model(session)
 
   return {
     mode = mode and (mode.name or mode.id) or nil,
+    policy = session.get_policy and client.format_policy(session:get_policy()) or nil,
     waiting = session:waiting(),
     grants = session.permissions:grants(),
     supported = client.rules_supported(session.agent),
@@ -88,6 +89,7 @@ function PermissionsView.render(model)
   end
 
   add('Mode: ' .. (model.mode or 'the agent has none'), 'UiAccent')
+  if model.policy then add('Policy: ' .. model.policy, 'UiMuted') end
 
   heading('Waiting for you', #model.waiting)
   for _, ask in ipairs(model.waiting) do
