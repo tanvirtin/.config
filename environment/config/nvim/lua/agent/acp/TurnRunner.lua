@@ -84,7 +84,7 @@ end
 
 function TurnRunner:constructor(session_id, session, server)
   local tools, by_name = tool_guard.build_tools(server.tools, session_id, session)
-  local encoder = SessionUpdateEncoder(by_name)
+  local encoder = SessionUpdateEncoder(by_name, server:get_context_window(session))
   local instance = {
     session_id = session_id,
     session = session,
@@ -484,6 +484,28 @@ function TurnRunner:_finalize_interrupted_history(history, persisted_history_len
   end
 end
 
+function TurnRunner:_has_tool_return(message)
+  for _, block in ipairs(type(message) == 'table' and message.blocks or {}) do
+    if block.block_kind == 'tool-return' then return true end
+  end
+
+  return false
+end
+
+function TurnRunner:_trim_failed_request(history, persisted_history_length)
+  while #history > persisted_history_length do
+    local last = history[#history]
+    if last.kind == 'response' and #(last.blocks or {}) == 0 then
+      history[#history] = nil
+    elseif last.kind == 'request' and not self:_has_tool_return(last) then
+      history[#history] = nil
+      break
+    else
+      break
+    end
+  end
+end
+
 function TurnRunner:_finish(id, err, result)
   local discarded = self:is_discarded()
   local cancelled = self:is_cancelled()
@@ -498,8 +520,9 @@ function TurnRunner:_finish(id, err, result)
 
   local failed_request = not cancelled and result and TurnRunner.is_client_request_error(result.error)
   local history = self.history
-  if not discarded and not awaiting and not failed_request and history then
+  if not discarded and not awaiting and history then
     local persisted = self.session.persisted_history_length
+    if failed_request then self:_trim_failed_request(history, persisted) end
     if cancelled then self:_finalize_interrupted_history(history, persisted) end
     if #history > persisted then
       self.session.history = history

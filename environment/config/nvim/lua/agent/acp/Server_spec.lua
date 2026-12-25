@@ -526,7 +526,9 @@ describe('agent.acp.Server sessions:', function()
     end
 
     local live = collect_updates(sent)
-    local transcript = { { sessionUpdate = 'user_message_chunk', content = { type = 'text', text = 'check' } } }
+    local transcript = {
+      { sessionUpdate = 'user_message_chunk', messageId = 'prompt-1-1', content = { type = 'text', text = 'check' } },
+    }
     vim.list_extend(transcript, live)
     eq(collect_updates(hydrated), transcript)
     eq(

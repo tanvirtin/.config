@@ -153,9 +153,19 @@ describe('agent_ui.transcript.model.BlockBuilder:', function()
       events.prompt('go'),
       { kind = 'tool_call', id = 'a', name = 'Bash', status = 'in_progress', diffs = {} },
     })
+    local idle_hydrated = blocks.build({
+      events.new({ kind = 'user', text = 'go' }),
+      { kind = 'tool_call', id = 'a', name = 'Bash', status = 'in_progress', diffs = {} },
+    }, nil, { running = false, loading = false })
+    local still_loading = blocks.build({
+      events.new({ kind = 'user', text = 'go' }),
+      { kind = 'tool_call', id = 'a', name = 'Bash', status = 'in_progress', diffs = {} },
+    }, nil, { running = false, loading = true })
 
     eq(true, ended[3].interrupted)
     assert.is_nil(running[3].interrupted)
+    eq(true, idle_hydrated[3].interrupted)
+    assert.is_nil(still_loading[3].interrupted)
   end)
 
   it('treats a stop without a reason as done, and keeps a failed turn\'s stop', function()

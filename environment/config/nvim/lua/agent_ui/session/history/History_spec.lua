@@ -24,6 +24,17 @@ describe('agent_ui.session.History:', function()
     eq('number', type(history.times[1]))
   end)
 
+  it('keeps consecutive user prompts with distinct message_ids separate on hydration', function()
+    local history = History()
+
+    history:append({ kind = events.KIND.user, text = 'first', message_id = 'prompt-1-1' })
+    history:append({ kind = events.KIND.user, text = 'second', message_id = 'prompt-3-1' })
+
+    eq(2, #history.events)
+    eq('first', history.events[1].text)
+    eq('second', history.events[2].text)
+  end)
+
   it('collects a replay apart, then adopts only what is new, keeping its tables', function()
     local history = History()
     local list, times = history.events, history.times

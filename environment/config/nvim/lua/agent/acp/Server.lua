@@ -491,7 +491,7 @@ function Acp:_load(id, params)
       encoder = turn.encoder
     else
       local _, by_name = tool_guard.build_tools(self.tools, session_id, session)
-      encoder = SessionUpdateEncoder(by_name)
+      encoder = SessionUpdateEncoder(by_name, self:get_context_window(session))
     end
 
     for _, update in ipairs(encoder:encode_history(session.history)) do

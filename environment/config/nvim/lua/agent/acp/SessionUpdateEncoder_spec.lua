@@ -114,6 +114,29 @@ describe('agent.acp.SessionUpdateEncoder:', function()
     }, updates)
   end)
 
+  it('assigns distinct messageIds to back-to-back prompts and replays usage when context_window is known', function()
+    local updates = SessionUpdateEncoder(nil, 100000):encode_history(load_history({
+      { kind = 'request', blocks = { { block_kind = 'prompt', content = 'first' } } },
+      { kind = 'response', state = 'interrupted', blocks = {} },
+      { kind = 'request', blocks = { { block_kind = 'prompt', content = 'second' } } },
+      {
+        kind = 'response',
+        usage = { input_tokens = 120, output_tokens = 30 },
+        blocks = { { block_kind = 'text', content = 'answer' } },
+      },
+    }))
+
+    eq('user_message_chunk', updates[1].sessionUpdate)
+    eq('first', updates[1].content.text)
+    eq('user_message_chunk', updates[2].sessionUpdate)
+    eq('second', updates[2].content.text)
+    assert.is_string(updates[1].messageId)
+    assert.is_string(updates[2].messageId)
+    assert.is_not.equal(updates[1].messageId, updates[2].messageId)
+    eq('agent_message_chunk', updates[3].sessionUpdate)
+    eq({ sessionUpdate = 'usage_update', used = 150, size = 100000 }, updates[4])
+  end)
+
   it('has nothing to replay for an empty history', function()
     eq({}, SessionUpdateEncoder():encode_history(nil))
     eq({}, SessionUpdateEncoder():encode_history({}))

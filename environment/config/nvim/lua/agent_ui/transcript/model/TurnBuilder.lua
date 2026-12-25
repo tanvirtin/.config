@@ -534,7 +534,7 @@ TurnBuilder.HANDLERS = {
 
 function TurnBuilder:_finish()
   local times, opts, list = self.times, self.opts, self.list
-  local ended = self.turn.stopped or not self.last_turn
+  local ended = self.turn.stopped or not self.last_turn or (opts.running == false and not opts.loading)
 
   for i, block in ipairs(list) do
     local tail = self.last_turn and i == #list

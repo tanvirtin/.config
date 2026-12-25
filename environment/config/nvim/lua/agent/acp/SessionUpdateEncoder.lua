@@ -7,16 +7,20 @@ local Object = require('core.Object')
 local SessionUpdateEncoder = Object:extend()
 local TEXT_CHUNK_KINDS = { text = 'agent_message_chunk', thinking = 'agent_thought_chunk' }
 
-function SessionUpdateEncoder:constructor(tools)
-  return { tools = tools or {}, tool_call_visibilities = {} }
+function SessionUpdateEncoder:constructor(tools, context_window)
+  return { tools = tools or {}, context_window = context_window, tool_call_visibilities = {} }
 end
 
 function SessionUpdateEncoder:get_text_chunk_kind(block_kind)
   return TEXT_CHUNK_KINDS[block_kind]
 end
 
-function SessionUpdateEncoder:build_text_chunk(kind, text)
-  return { sessionUpdate = kind, content = { type = 'text', text = text } }
+function SessionUpdateEncoder:build_text_chunk(kind, text, message_id)
+  local chunk = { sessionUpdate = kind, content = { type = 'text', text = text } }
+
+  if message_id then chunk.messageId = message_id end
+
+  return chunk
 end
 
 function SessionUpdateEncoder:_extract_prompt_text(content)
@@ -45,10 +49,10 @@ function SessionUpdateEncoder:_decode_tool_arguments(args)
   return ok and decoded or nil
 end
 
-function SessionUpdateEncoder:_encode_prompt(block)
+function SessionUpdateEncoder:_encode_prompt(block, message_id)
   local text = self:_extract_prompt_text(block.content)
 
-  return text and self:build_text_chunk('user_message_chunk', text)
+  return text and self:build_text_chunk('user_message_chunk', text, message_id)
 end
 
 function SessionUpdateEncoder:_encode_response_text(block)
@@ -97,10 +101,10 @@ function SessionUpdateEncoder:_encode_tool_return(block)
   }
 end
 
-function SessionUpdateEncoder:encode_block(block)
+function SessionUpdateEncoder:encode_block(block, message_id)
   local kind = block.block_kind
 
-  if kind == 'prompt' then return self:_encode_prompt(block) end
+  if kind == 'prompt' then return self:_encode_prompt(block, message_id) end
 
   if kind == 'text' or kind == 'thinking' then return self:_encode_response_text(block) end
 
@@ -111,15 +115,33 @@ function SessionUpdateEncoder:encode_block(block)
   return nil
 end
 
+function SessionUpdateEncoder:_encode_usage(message)
+  local usage = message and message.kind == 'response' and message.usage
+  if not usage or not self.context_window then return nil end
+
+  local total = (usage.input_tokens or 0) + (usage.output_tokens or 0)
+  if total <= 0 then return nil end
+
+  return {
+    sessionUpdate = 'usage_update',
+    used = total,
+    size = self.context_window,
+  }
+end
+
 function SessionUpdateEncoder:encode_history(history)
   local updates = {}
 
-  for _, message in ipairs(history or {}) do
-    for _, block in ipairs(message.blocks or {}) do
-      local update = self:encode_block(block)
+  for msg_index, message in ipairs(history or {}) do
+    for block_index, block in ipairs(message.blocks or {}) do
+      local message_id = block.block_kind == 'prompt' and string.format('prompt-%d-%d', msg_index, block_index) or nil
+      local update = self:encode_block(block, message_id)
 
       if update then updates[#updates + 1] = update end
     end
+
+    local usage_update = self:_encode_usage(message)
+    if usage_update then updates[#updates + 1] = usage_update end
   end
 
   return updates

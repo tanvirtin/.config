@@ -418,6 +418,7 @@ function TranscriptView:write(history, state, stream)
     times = session.times,
     dir = session.dir,
     running = state.running,
+    loading = state.loading,
     waiting = state.waiting,
     cache = self.cache,
     index = session.log and session.log.turns,
@@ -426,7 +427,7 @@ function TranscriptView:write(history, state, stream)
     is_steer_waiting = function(event)
       return session.is_steer_waiting ~= nil and session:is_steer_waiting(event)
     end,
-    live_turns = self:_is_hydrating() and 2 or not self.expanded and settings.transcript:get('live_turns') or nil,
+    live_turns = not self.expanded and settings.transcript:get('live_turns') or nil,
     width = state.width,
     previous = stream
         and stream == history[#history]
@@ -668,12 +669,17 @@ function TranscriptView:on_event(update)
   if kind == NOTICE.reset then self:reset_projections() end
 
   if kind == NOTICE.loaded then
+    local was_previewed = self._previewed == true
     self._previewed = nil
     self.scheduled = false
     self.pending_frame = nil
     self.pacer:stop()
     self.landing = true
-    self:reset_projections({ reset_edits = true, reset_plan = true })
+    if was_previewed then
+      self.stream_event = nil
+    else
+      self:reset_projections({ reset_edits = true, reset_plan = true })
+    end
   end
   if kind == NOTICE.waiting then self:announce_waiting() end
 

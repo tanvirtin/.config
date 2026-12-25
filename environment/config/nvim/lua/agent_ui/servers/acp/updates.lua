@@ -274,7 +274,13 @@ local FROM_UPDATE = {
 
   agent_thought_chunk = function(update)
     local text = text_of(update)
-    return text and events.new({ kind = K.thought, text = text, parent = events.parent_of(update) })
+    return text
+      and events.new({
+        kind = K.thought,
+        text = text,
+        parent = events.parent_of(update),
+        message_id = str(update.messageId),
+      })
   end,
 
   subagent_update = function(update)
@@ -297,12 +303,15 @@ local FROM_UPDATE = {
   end,
 
   user_message_chunk = function(update)
+    local message_id = str(update.messageId)
     local selection = events.selection_of(update.content)
 
-    if selection then return events.new({ kind = K.user, text = '', selections = { selection } }) end
+    if selection then
+      return events.new({ kind = K.user, text = '', selections = { selection }, message_id = message_id })
+    end
 
     local text = text_of(update)
-    return text and events.new({ kind = K.user, text = text })
+    return text and events.new({ kind = K.user, text = text, message_id = message_id })
   end,
 
   tool_call = function(update)

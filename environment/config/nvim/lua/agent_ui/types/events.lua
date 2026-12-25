@@ -211,8 +211,10 @@ function events.append(history, event)
   event = events.new(event)
 
   local last = history[#history]
+  local same_message = last ~= nil
+    and (event.message_id == nil or last.message_id == nil or event.message_id == last.message_id)
 
-  if events.TEXT[event.kind] and last and last.kind == event.kind and last.parent == event.parent then
+  if events.TEXT[event.kind] and last and last.kind == event.kind and last.parent == event.parent and same_message then
     last.text = last.text .. event.text
     last.message_id = event.message_id or last.message_id
 
