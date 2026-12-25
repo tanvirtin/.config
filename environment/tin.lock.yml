@@ -5,7 +5,7 @@ inputs:
     sha256: "b98e5bb1c3ab13c6ffcf6635ad08d5b9fe086a1368b4de19b3f0cf84fdfbc683"
   - path: "config/.zshrc"
     origin: repo
-    sha256: "7ee7dbb1984692ba98b299aec73fc80608097b161d41af8906e93e2199b2fb54"
+    sha256: "f9db0ac2fbfe16288bf367aac5472673774697cacfaf7053876db854d92f5ddb"
   - path: "config/nvim/lazy-lock.json"
     origin: repo
     sha256: "f5dc2e89cbc3b034e9d922dc54e3a8c90bab2fe6954dbd2cd52e635d10a8a9ed"
@@ -54,6 +54,9 @@ inputs:
   - path: "recipes/macos-mouse.yml"
     origin: repo
     sha256: "24ee2e1867dad45ac245bceb7fca78d4c1ff4c51509946af9358ee4423f04ed7"
+  - path: "recipes/mise.yml"
+    origin: repo
+    sha256: "40abe3d30a2e6da70a2fd917225db95f9f1df3842c262366e708b7f5ee7ad1f3"
   - path: "recipes/neovim.yml"
     origin: repo
     sha256: "661ae1d948a8a9feeec63afce3a0838728012a19ec0e89154044528895375168"

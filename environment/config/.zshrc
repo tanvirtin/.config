@@ -27,6 +27,16 @@ function configure_starship {
   done
 }
 
+function configure_mise {
+  local binary
+  for binary in /opt/homebrew/bin/mise /usr/local/bin/mise; do
+    if [[ -x "$binary" ]]; then
+      eval "$("$binary" activate zsh)"
+      return
+    fi
+  done
+}
+
 function configure_zsh_autosuggestions {
   local plugin="$HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
   if [[ -f "$plugin" && "$(/usr/bin/git hash-object --no-filters -- "$plugin")" == b19cac73a554880196e17249b3dcc8dc07eee7dd ]]; then
@@ -43,6 +53,7 @@ function configure_settings {
 function main {
   configure_homebrew
   export PATH="$HOME/.local/bin:$HOME/.tin/bin:$PATH"
+  configure_mise
   configure_starship
   configure_settings
   configure_zsh_autosuggestions

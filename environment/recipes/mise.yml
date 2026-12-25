@@ -1,0 +1,6 @@
+name: mise
+description: Install mise (polyglot tool and runtime version manager)
+
+steps:
+  - name: Install mise
+    install: mise
