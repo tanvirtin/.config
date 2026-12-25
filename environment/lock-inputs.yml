@@ -1,5 +1,4 @@
 files:
-  - bin/check-mason.mjs
   - bin/llama-local
   - config/.zshrc
   - config/nvim/lazy-lock.json

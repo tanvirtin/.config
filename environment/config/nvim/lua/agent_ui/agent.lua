@@ -42,7 +42,6 @@ agent.BUILTIN = {
   claude = {
     description = 'Claude Code over ACP, on the Claude subscription',
     command = 'claude-agent-acp',
-    model = 'claude-sonnet-5-5',
     login = 'run `claude auth login` in a terminal',
     fork_at_message = true,
     background_agents = true,

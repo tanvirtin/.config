@@ -15,14 +15,16 @@ usage() {
 Usage: bootstrap.sh [options]
 
 Options:
-  --with-native          Install local native agent stack (llama-cpp + Qwen4 + LaunchAgent)
+  --with-native          Install local native agent stack (llama-cpp + model recipe + LaunchAgent)
   -h, --help             Show this help
 
 Environment:
-  TIN_WITH_NATIVE=1      Same as --with-native
-  TIN_QWEN4_SYNC=1       Wait for Qwen4 download instead of running in background
-  TIN_FORCE_QWEN4=1      Allow Qwen4 download on Macs with <40 GB RAM
-  TIN_NO_LAUNCHAGENT=1   Skip installing/starting the macOS llama-local LaunchAgent
+  TIN_WITH_NATIVE=1             Same as --with-native
+  TIN_NATIVE_MODEL_RECIPE=name  Model recipe to install with --with-native (default: qwen4)
+  TIN_NATIVE_MODEL_SYNC=1       Wait for model download instead of running in background
+  TIN_NATIVE_MODEL_MIN_RAM_GB   Minimum RAM in GB before downloading model (default: 40)
+  TIN_FORCE_NATIVE_MODEL=1      Bypass the RAM guard for model download
+  TIN_NO_LAUNCHAGENT=1          Skip installing/starting the macOS llama-local LaunchAgent
 EOF
 }
 
@@ -197,11 +199,13 @@ seed_skills() {
   info "Seeded tracked skills into $dst_root"
 }
 
-has_qwen4_shards() {
+has_local_model() {
   models_dir="$1"
-  s1="$models_dir/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
-  s2="$models_dir/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
-  [ -f "$s1" ] && [ -f "$s1.sha256" ] && [ -f "$s2" ] && [ -f "$s2.sha256" ]
+  [ -d "$models_dir" ] || return 1
+  for file in "$models_dir"/*.gguf; do
+    [ -f "$file" ] && [ -f "${file}.sha256" ] && return 0
+  done
+  return 1
 }
 
 ensure_llama_launchagent() {
@@ -222,7 +226,7 @@ ensure_llama_launchagent() {
   [ -x "$launcher" ] || return 0
 
   models_dir="${LLAMA_MODELS_DIR:-$HOME/models}"
-  has_qwen4_shards "$models_dir" || return 0
+  has_local_model "$models_dir" || return 0
 
   case "$HOME$models_dir" in
   *[[:cntrl:]]* | *'&'* | *'<'* | *'>'* | *'"'* | *"'"*)
@@ -303,61 +307,67 @@ setup_native_agent() {
   [ "$(uname -s)" = "Darwin" ] || return 0
 
   models_dir="${LLAMA_MODELS_DIR:-$HOME/models}"
-  has_qwen4=0
-  if has_qwen4_shards "$models_dir"; then
-    has_qwen4=1
+  model_recipe="${TIN_NATIVE_MODEL_RECIPE:-qwen4}"
+  min_ram_gb="${TIN_NATIVE_MODEL_MIN_RAM_GB:-40}"
+  force_model="${TIN_FORCE_NATIVE_MODEL:-${TIN_FORCE_QWEN4:-}}"
+  sync_model="${TIN_NATIVE_MODEL_SYNC:-${TIN_QWEN4_SYNC:-}}"
+
+  has_model=0
+  if has_local_model "$models_dir"; then
+    has_model=1
   fi
 
   if [ "$with_native" -ne 1 ]; then
-    if [ "$has_qwen4" -eq 1 ]; then
-      info "Qwen4-35B-A3B-UD-Q4_K_M already present in $models_dir"
+    if [ "$has_model" -eq 1 ]; then
+      info "Verified local model already present in $models_dir"
       ensure_llama_launchagent
     else
-      info "Skipping optional local native agent (pass --with-native to install llama-cpp + Qwen4)"
+      info "Skipping optional local native agent (pass --with-native to install llama-cpp + $model_recipe)"
     fi
     return 0
   fi
 
-  info "Installing optional local native agent stack (llama-cpp + Qwen4)..."
+  info "Installing optional local native agent stack (llama-cpp + $model_recipe)..."
   "$TIN_DIR/bin/tin" recipe llama-cpp --locked
 
   mem_bytes="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
-  if [ "$mem_bytes" -lt 42949672960 ] 2>/dev/null && [ -z "${TIN_FORCE_QWEN4:-}" ]; then
-    info "Skipping Qwen4-35B-A3B-UD-Q4_K_M (~35.18 GB): requires >=40 GB RAM (set TIN_FORCE_QWEN4=1 to override)"
+  min_bytes=$((min_ram_gb * 1073741824))
+  if [ "$mem_bytes" -lt "$min_bytes" ] 2>/dev/null && [ -z "$force_model" ]; then
+    info "Skipping model recipe '$model_recipe': requires >=${min_ram_gb} GB RAM (set TIN_FORCE_NATIVE_MODEL=1 to override)"
     return 0
   fi
 
   mkdir -p "$models_dir"
-  if [ "$has_qwen4" -eq 1 ]; then
-    info "Qwen4-35B-A3B-UD-Q4_K_M already present in $models_dir"
+  if [ "$has_model" -eq 1 ]; then
+    info "Verified local model already present in $models_dir"
     ensure_llama_launchagent
     return 0
   fi
 
-  if [ -n "${TIN_QWEN4_SYNC:-}" ]; then
-    "$TIN_DIR/bin/tin" recipe qwen4 --locked
+  if [ -n "$sync_model" ]; then
+    "$TIN_DIR/bin/tin" recipe "$model_recipe" --locked
     ensure_llama_launchagent
     return 0
   fi
 
-  log="$models_dir/.qwen4-download.log"
-  pid_file="$models_dir/.qwen4-download.pid"
+  log="$models_dir/.model-download.log"
+  pid_file="$models_dir/.model-download.pid"
   if [ -f "$pid_file" ]; then
     old_pid="$(cat "$pid_file" 2>/dev/null || true)"
     if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
-      info "Qwen4 download already running (pid $old_pid) -> tail -f $log"
+      info "Model download ($model_recipe) already running (pid $old_pid) -> tail -f $log"
       return 0
     fi
   fi
 
   if command -v caffeinate >/dev/null 2>&1; then
-    nohup caffeinate -i sh -c '"$1/bin/tin" recipe qwen4 --locked && "$1/bootstrap.sh" --ensure-llama-service' _ "$TIN_DIR" >"$log" 2>&1 </dev/null &
+    nohup caffeinate -i sh -c '"$1/bin/tin" recipe "$2" --locked && "$1/bootstrap.sh" --ensure-llama-service' _ "$TIN_DIR" "$model_recipe" >"$log" 2>&1 </dev/null &
   else
-    nohup sh -c '"$1/bin/tin" recipe qwen4 --locked && "$1/bootstrap.sh" --ensure-llama-service' _ "$TIN_DIR" >"$log" 2>&1 </dev/null &
+    nohup sh -c '"$1/bin/tin" recipe "$2" --locked && "$1/bootstrap.sh" --ensure-llama-service' _ "$TIN_DIR" "$model_recipe" >"$log" 2>&1 </dev/null &
   fi
   pid=$!
   printf '%s\n' "$pid" >"$pid_file"
-  info "Started background Qwen4 download (pid $pid) -> tail -f $log"
+  info "Started background model download ($model_recipe, pid $pid) -> tail -f $log"
 }
 
 main() {

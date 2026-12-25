@@ -1,8 +1,5 @@
 version: 1
 inputs:
-  - path: "bin/check-mason.mjs"
-    origin: repo
-    sha256: "297b2a2afab6c07920a9141820b741441ba425df4ee4d7c9f61a37a2312e5543"
   - path: "bin/llama-local"
     origin: repo
     sha256: "b98e5bb1c3ab13c6ffcf6635ad08d5b9fe086a1368b4de19b3f0cf84fdfbc683"

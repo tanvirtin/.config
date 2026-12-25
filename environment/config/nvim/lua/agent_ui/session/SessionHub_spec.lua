@@ -266,9 +266,13 @@ describe('agent_ui.session.SessionHub:', function()
   it('starts a session with a warning when the default model is rejected', function()
     local backing = store()
     local hub = SessionHub(backing)
+    local claude = agent.get('claude')
+    local previous_model = claude.model
     local spawned = {}
     local warned = {}
     local notify = vim.notify
+
+    claude.model = 'test-model'
 
     hub:configure({
       agent = 'claude',
@@ -299,11 +303,12 @@ describe('agent_ui.session.SessionHub:', function()
       return #warned > 0
     end)
     vim.notify = notify
+    claude.model = previous_model
 
     assert.is_truthy(session)
     eq({ session }, backing.list())
     eq(nil, hub:starting(task.key))
-    assert.is_truthy(table.concat(warned, '\n'):find('could not use model claude-sonnet-5-5', 1, true))
+    assert.is_truthy(table.concat(warned, '\n'):find('could not use model test-model', 1, true))
 
     hub:shutdown()
   end)
