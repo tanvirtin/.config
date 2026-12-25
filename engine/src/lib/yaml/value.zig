@@ -106,6 +106,13 @@ pub const Value = struct {
         return self.tree.getString(self.idx);
     }
 
+    pub fn getBool(self: Value) ?bool {
+        const s = self.getString() orelse return null;
+        if (std.mem.eql(u8, s, "true") or std.mem.eql(u8, s, "yes") or std.mem.eql(u8, s, "on")) return true;
+        if (std.mem.eql(u8, s, "false") or std.mem.eql(u8, s, "no") or std.mem.eql(u8, s, "off")) return false;
+        return null;
+    }
+
     pub fn getSourceMap(self: Value) ?SourceMap {
         if (self.idx >= self.tree.nodes.items.len) return null;
         return self.tree.nodes.items[self.idx].source_map;

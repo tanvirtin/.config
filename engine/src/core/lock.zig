@@ -193,9 +193,15 @@ fn captureVersions(self: *const Lock, allocator: std.mem.Allocator, writer: *std
         const recipe = self.catalog.get(name) orelse continue;
         for (recipe.steps, 1..) |step, index| {
             if (!step.hasVersion() or !try Recipe.enabled(allocator, step)) continue;
-            const value = step.version(allocator) catch |err| {
-                output.err("cannot capture {s} step {d}: {s}", .{ name, index, @errorName(err) });
-                return err;
+            const value = step.version(allocator) catch |err| switch (err) {
+                error.PackageNotInstalled => {
+                    output.warn("skipping {s} step {d}: package not installed", .{ name, index });
+                    continue;
+                },
+                else => {
+                    output.err("cannot capture {s} step {d}: {s}", .{ name, index, @errorName(err) });
+                    return err;
+                },
             };
             if (count == 0) try writer.writeAll("packages:\n");
             try writer.print("  - recipe: \"{s}\"\n    step: {d}\n    version: \"{s}\"\n", .{ name, index, value });
@@ -218,12 +224,6 @@ fn loadVersions(self: *const Lock, allocator: std.mem.Allocator, doc: yaml.DocNo
         const step = &recipe.steps[pin.step - 1];
         if (!step.hasVersion() or step.expected != null) return error.InvalidPackagePin;
         step.expected = pin.version;
-    }
-    var recipes = self.catalog.valueIterator();
-    while (recipes.next()) |recipe| {
-        for (recipe.steps) |step| {
-            if (step.hasVersion() and step.expected == null and try Recipe.enabled(allocator, step)) return error.MissingPackageVersions;
-        }
     }
 }
 

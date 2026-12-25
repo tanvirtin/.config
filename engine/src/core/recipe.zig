@@ -110,13 +110,6 @@ pub fn parse(allocator: std.mem.Allocator, content: []const u8) !Recipe {
     };
 }
 
-fn parseYamlBool(v: yaml.Value) ?bool {
-    const s = v.getString() orelse return null;
-    if (std.mem.eql(u8, s, "true") or std.mem.eql(u8, s, "yes") or std.mem.eql(u8, s, "on")) return true;
-    if (std.mem.eql(u8, s, "false") or std.mem.eql(u8, s, "no") or std.mem.eql(u8, s, "off")) return false;
-    return null;
-}
-
 fn parseAction(step_val: yaml.Value, allocator: std.mem.Allocator) !Action {
     if (step_val.getMapping("run")) |v| {
         if (v.getString()) |s| return .{ .run = try allocator.dupe(u8, s) };
@@ -128,11 +121,11 @@ fn parseAction(step_val: yaml.Value, allocator: std.mem.Allocator) !Action {
         if (v.getString()) |s| return .{ .recipe = try allocator.dupe(u8, s) };
     }
     if (step_val.getMapping("link")) |v| {
-        const active = parseYamlBool(v) orelse return RecipeError.InvalidStep;
+        const active = v.getBool() orelse return RecipeError.InvalidStep;
         return if (active) .link else .noop;
     }
     if (step_val.getMapping("fonts")) |v| {
-        const active = parseYamlBool(v) orelse return RecipeError.InvalidStep;
+        const active = v.getBool() orelse return RecipeError.InvalidStep;
         return if (active) .fonts else .noop;
     }
     if (step_val.getMapping("mkdir")) |v| {

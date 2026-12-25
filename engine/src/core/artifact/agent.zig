@@ -37,10 +37,6 @@ include: []const []const u8 = &.{},
 mcp: []const []const u8 = &.{},
 policy: Policy = .{},
 
-fn isYamlTrue(flag: []const u8) bool {
-    return std.mem.eql(u8, flag, "true") or std.mem.eql(u8, flag, "yes") or std.mem.eql(u8, flag, "on");
-}
-
 pub fn parse(allocator: std.mem.Allocator, val: yaml.Value) !Agent {
     var agent = Agent{
         .description = (try mcp_mod.optStringDup(allocator, val, "description")) orelse return Error.MissingDescription,
@@ -52,7 +48,9 @@ pub fn parse(allocator: std.mem.Allocator, val: yaml.Value) !Agent {
     agent.model = try mcp_mod.optStringDup(allocator, val, "model");
     agent.server = try mcp_mod.optStringDup(allocator, val, "server");
     agent.login = try mcp_mod.optStringDup(allocator, val, "login");
-    if (mcp_mod.optString(val, "fork_at_message")) |flag| agent.fork_at_message = isYamlTrue(flag);
+    if (val.getMapping("fork_at_message")) |flag| {
+        if (flag.getBool()) |b| agent.fork_at_message = b;
+    }
     agent.transcripts = try mcp_mod.optStringDup(allocator, val, "transcripts");
     if (val.getMapping("permission_rules")) |rules| {
         if (try mcp_mod.optStringDup(allocator, rules, "format")) |format| {
@@ -65,7 +63,9 @@ pub fn parse(allocator: std.mem.Allocator, val: yaml.Value) !Agent {
     agent.mcp = try mcp_mod.stringSeq(allocator, val, "mcp");
 
     if (val.getMapping("policy")) |policy| {
-        if (mcp_mod.optString(policy, "auto_allow")) |flag| agent.policy.auto_allow = isYamlTrue(flag);
+        if (policy.getMapping("auto_allow")) |flag| {
+            if (flag.getBool()) |b| agent.policy.auto_allow = b;
+        }
     }
 
     return agent;

@@ -71,11 +71,19 @@ steps:
   - run: touch "$work/executed"
     probe: [cat, "$work/version"]
 EOF
+cat >"$envdir/recipes/optional.yml" <<EOF
+name: optional
+steps:
+  - run: touch "$work/optional"
+    probe: [cat, "$work/missing-optional-version"]
+EOF
 printf '1.2.3' >"$work/version"
 "$tin" lock --capture
 "$tin" lock --check
 "$tin" install
 test ! -e "$work/executed"
+rm "$envdir/recipes/optional.yml"
+"$tin" lock --capture
 printf '2.0.0' >"$work/version"
 reject recipe parent
 test ! -e "$work/executed"

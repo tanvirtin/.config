@@ -234,3 +234,16 @@ test "parse handles flow mapping values containing braces" {
     defer doc2.deinit();
     try std.testing.expect(doc2.value.getMapping("pattern") != null);
 }
+
+test "Value.getBool parses YAML booleans consistently" {
+    var doc = try parse(std.testing.allocator, "a: true\nb: yes\nc: on\nd: false\ne: no\nf: off\ng: maybe\n");
+    defer doc.deinit();
+
+    try std.testing.expectEqual(@as(?bool, true), doc.value.get("a").?.getBool());
+    try std.testing.expectEqual(@as(?bool, true), doc.value.get("b").?.getBool());
+    try std.testing.expectEqual(@as(?bool, true), doc.value.get("c").?.getBool());
+    try std.testing.expectEqual(@as(?bool, false), doc.value.get("d").?.getBool());
+    try std.testing.expectEqual(@as(?bool, false), doc.value.get("e").?.getBool());
+    try std.testing.expectEqual(@as(?bool, false), doc.value.get("f").?.getBool());
+    try std.testing.expectEqual(@as(?bool, null), doc.value.get("g").?.getBool());
+}
