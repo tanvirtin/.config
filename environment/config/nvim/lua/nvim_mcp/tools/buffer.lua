@@ -5,6 +5,7 @@ local compact = require('compact')
 local fs = require('core.system.fs')
 local outline = require('nvim_mcp.outline')
 local schema = require('core.schema')
+local edit_feedback = require('nvim_mcp.tools.edit_feedback')
 local util = require('nvim_mcp.tools.util')
 local core_list = require('core.utils.list')
 
@@ -128,17 +129,15 @@ local function report(ctx, diff)
   if ctx and ctx.edited and diff.path then ctx.edited(diff) end
 end
 
-local function substitute(text, edit, label)
+local function substitute(text, lines, edit, label)
   if edit.old_string == '' then util.fail('old_string is empty; use buffer_write to replace a whole buffer') end
   if edit.old_string == edit.new_string then util.fail('old_string and new_string are identical') end
 
   local found = occurrences(text, edit.old_string)
 
-  if #found == 0 then util.fail('old_string not found in ' .. label) end
+  if #found == 0 then util.fail(edit_feedback.format_not_found(lines, edit.old_string, label)) end
 
-  if #found > 1 and not edit.replace_all then
-    util.fail(string.format('old_string matches %d times; add surrounding context or set replace_all', #found))
-  end
+  if #found > 1 and not edit.replace_all then util.fail(edit_feedback.format_ambiguous(text, found)) end
 
   local out, from = {}, 1
 
@@ -195,7 +194,7 @@ local function buffer_edit(args, ctx)
   local current_lines = lines
 
   for index, item in ipairs(list) do
-    local ok, result, count = pcall(substitute, text, item, label)
+    local ok, result, count = pcall(substitute, text, current_lines, item, label)
 
     if not ok then util.fail(batch and string.format('edit %d: %s', index, result) or result) end
 
@@ -230,13 +229,16 @@ local function buffer_edit(args, ctx)
 
   if batch then counts[#counts + 1] = #list .. (#list == 1 and ' edit' or ' edits') end
 
-  return string.format(
+  local summary = string.format(
     'edited %s lines %d-%d (%s), unsaved',
     shown(buf),
     top + 1,
     math.max(top + #middle, top + 1),
     table.concat(counts, ', ')
   )
+  local syntax_note = edit_feedback.format_syntax_errors(Buffer(buf))
+
+  return syntax_note and (summary .. '\n' .. syntax_note) or summary
 end
 
 local function buffer_write(args, ctx)
@@ -261,7 +263,10 @@ local function buffer_write(args, ctx)
     op = existed and 'write' or 'create',
   })
 
-  return string.format('wrote %s (bufnr %d, %d lines), unsaved', shown(buf), buf, #new_lines)
+  local summary = string.format('wrote %s (bufnr %d, %d lines), unsaved', shown(buf), buf, #new_lines)
+  local syntax_note = edit_feedback.format_syntax_errors(Buffer(buf))
+
+  return syntax_note and (summary .. '\n' .. syntax_note) or summary
 end
 
 local function buffer_save(args)

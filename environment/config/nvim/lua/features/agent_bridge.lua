@@ -1,6 +1,7 @@
 local Acp = require('agent.acp.Server')
 local providers = require('agent.providers')
 local agent_tools = require('nvim_mcp.agent_tools')
+local workspace_context = require('agent.acp.workspace_context')
 
 local bridge = {}
 local connections = {}
@@ -24,6 +25,7 @@ function bridge.open(channel, options)
       return { agent_tools.lua() }
     end,
     system_prompt = agent_tools.SYSTEM,
+    context_provider = workspace_context.build,
     model = function()
       return providers.build_model(options)
     end,

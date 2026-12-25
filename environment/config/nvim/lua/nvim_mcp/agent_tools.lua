@@ -10,9 +10,12 @@ local schema = require('core.schema')
 local process = require('core.system.process')
 local suspend = require('agent.suspend')
 local Timer = require('core.Timer')
+local OutputBuffer = require('nvim_mcp.OutputBuffer')
 
 local agent_tools = {}
-local OUTPUT_LIMIT = 16384
+local OUTPUT_LIMIT = OutputBuffer.DEFAULT_LIMIT
+local DEFAULT_SHELL_TIMEOUT_MS = 30000
+local MAX_SHELL_TIMEOUT_MS = 300000
 
 agent_tools.READ_ONLY_TOOLS = {
   'buffer_read',
@@ -23,6 +26,7 @@ agent_tools.READ_ONLY_TOOLS = {
   'git_status',
   'git_diff',
   'git_log',
+  'git_blame',
   'editor_state',
 }
 
@@ -38,6 +42,7 @@ agent_tools.NATIVE_TOOLS = {
   'git_status',
   'git_diff',
   'git_log',
+  'git_blame',
   'editor_state',
   'lua',
   'shell',
@@ -138,26 +143,21 @@ function agent_tools.build_shell_request(args)
   return { title = args.command }
 end
 
-function agent_tools.build_collector(chunks)
-  local size = 0
-  return function(err, data)
-    if err or not data then return end
-    if size <= OUTPUT_LIMIT then
-      chunks[#chunks + 1] = data:sub(1, OUTPUT_LIMIT + 1 - size)
-      size = size + #data
-    end
-  end
+function agent_tools._resolve_timeout(timeout_ms)
+  if type(timeout_ms) ~= 'number' then return DEFAULT_SHELL_TIMEOUT_MS end
+  return math.max(1000, math.min(MAX_SHELL_TIMEOUT_MS, math.floor(timeout_ms)))
 end
 
-function agent_tools.run_shell(command, cwd)
+function agent_tools.run_shell(command, cwd, timeout_ms)
   assert(type(command) == 'string' and command:find('%S') and not command:find('%z'), 'Expected a shell command')
+  local timeout = agent_tools._resolve_timeout(timeout_ms)
   return suspend.wait(function(done)
-    local chunks = {}
-    local collect = agent_tools.build_collector(chunks)
+    local output = OutputBuffer()
+    local collect = output:build_writer()
     local exited, on_close, delivered
     local job = process.system({ '/bin/sh', '-c', command }, {
       cwd = cwd,
-      timeout = 30000,
+      timeout = timeout,
       stdout = collect,
       stderr = collect,
     }, function(result)
@@ -165,9 +165,7 @@ function agent_tools.run_shell(command, cwd)
       Timer.schedule(function()
         delivered = true
         if on_close then return on_close() end
-        local body = table.concat(chunks)
-        if body == '' then body = '(no output)' end
-        done(agent_tools.format_output(string.format('Exit %d (signal %d)\n', result.code, result.signal) .. body))
+        done(string.format('Exit %d (signal %d)\n%s', result.code, result.signal, output:finish()))
       end)
     end)
     return {
@@ -210,11 +208,18 @@ function agent_tools.build_native(options)
       name = 'shell',
       declaration = Declaration.build({
         name = 'shell',
-        description = 'Run a shell command in the session directory (30 seconds, 16 KiB output).',
-        params = { { name = 'command', type = schema.str() } },
+        description = 'Run a shell command in the session directory (default 30s timeout, up to 300s via timeout_ms; keeps head and tail up to 16 KiB).',
+        params = {
+          { name = 'command', type = schema.str() },
+          {
+            name = 'timeout_ms',
+            type = schema.int({ description = 'Optional timeout in milliseconds (1000-300000, default 30000).' }),
+            optional = true,
+          },
+        },
       }),
       run = function(args)
-        return agent_tools.run_shell(args.command, options.cwd)
+        return agent_tools.run_shell(args.command, options.cwd, args.timeout_ms)
       end,
     })
     tool.kind, tool.risk, tool.requires_approval = 'execute', 'exec', true

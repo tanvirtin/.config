@@ -116,4 +116,22 @@ describe('nvim_mcp.agent_tools lua:', function()
     end, 5))
     eq('Exit 0 (signal 0)\n(no output)', result)
   end)
+
+  it('clamps custom timeout_ms on shell calls', function()
+    local original = process.system
+    local seen_timeout
+    process.system = function(_, opts, on_exit)
+      seen_timeout = opts.timeout
+      on_exit({ code = 0, signal = 0 })
+      return { kill = function() end }
+    end
+    local task = async.task(function()
+      return agent_tools.run_shell('echo ok', vim.fn.getcwd(), 999999)
+    end)
+    process.system = original
+    assert.is_true(vim.wait(500, function()
+      return task:completed()
+    end, 5))
+    eq(300000, seen_timeout)
+  end)
 end)

@@ -15,6 +15,7 @@ local ModelRequest = require('agent.messages.ModelRequest')
 local PromptBlock = require('agent.messages.PromptBlock')
 local RetryFeedbackBlock = require('agent.messages.RetryFeedbackBlock')
 local FeedbackRetryInfo = require('agent.messages.retry').FeedbackRetryInfo
+local LoopGuard = require('agent.acp.LoopGuard')
 local SessionUpdateEncoder = require('agent.acp.SessionUpdateEncoder')
 local compaction = require('agent.acp.compaction')
 local tool_guard = require('agent.acp.tool_guard')
@@ -103,6 +104,7 @@ function TurnRunner:constructor(session_id, session, server)
     blocks = {},
     next_block = 0,
     encoder = encoder,
+    loop_guard = LoopGuard(),
   }
   instance.text = TextBatch(function(chunk)
     server:send_update(session_id, encoder:build_text_chunk(instance.chunk_kind, chunk))
@@ -201,39 +203,6 @@ function TurnRunner:_handle_stream_event(event)
   self:_drain_stream()
 end
 
-function TurnRunner._decode_args(raw)
-  if type(raw) == 'table' then return raw end
-  if type(raw) ~= 'string' or raw == '' then return nil end
-
-  local ok, decoded = pcall(json.decode, raw)
-  return ok and type(decoded) == 'table' and decoded or raw
-end
-
-function TurnRunner._normalize_target(args)
-  if type(args) ~= 'table' then return nil end
-
-  if type(args.path) == 'string' and args.path ~= '' then return 'path:' .. args.path end
-  if type(args.bufnr) == 'number' then return 'buf:' .. tostring(args.bufnr) end
-  if type(args.command) == 'string' and args.command ~= '' then
-    local normalized = args.command:gsub('%d+,%d+p', '<range>'):gsub('%-%d+', '-<n>'):gsub('%s+', ' '):sub(1, 64)
-    return 'cmd:' .. normalized
-  end
-
-  return nil
-end
-
-function TurnRunner._build_pattern(round)
-  local pattern = {}
-
-  for index, call in ipairs(round) do
-    local target = TurnRunner._normalize_target(call.args)
-    if not target then return nil end
-    pattern[index] = call.name .. ':' .. target
-  end
-
-  return table.concat(pattern, '|')
-end
-
 function TurnRunner._append_nudge(request, message)
   request.blocks[#request.blocks + 1] = RetryFeedbackBlock({
     content = message,
@@ -242,71 +211,11 @@ function TurnRunner._append_nudge(request, message)
 end
 
 function TurnRunner:_check_tool_loop(response, request)
-  local round = {}
-  if response and response.kind == 'response' then
-    for _, block in ipairs(response.blocks) do
-      if block.block_kind == 'tool-call' then
-        round[#round + 1] = { name = block.tool_name, args = TurnRunner._decode_args(block.raw_arguments) }
-      end
-    end
-  end
+  local verdict = self.loop_guard:inspect(response, request)
+  if not verdict then return end
 
-  local returns = {}
-  for _, block in ipairs(request.blocks) do
-    if block.block_kind == 'tool-return' then returns[#returns + 1] = block end
-  end
-
-  if #round == 0 or #round ~= #returns then
-    self.last_round = nil
-    self.last_pattern = nil
-    return
-  end
-
-  for index, block in ipairs(returns) do
-    round[index].content = block.content
-    round[index].outcome = block.outcome
-  end
-
-  self.repetitions = object.deep_equal(round, self.last_round) and self.repetitions + 1 or 1
-  self.last_round = round
-  if self.repetitions >= 4 then
-    errors.raise(
-      'LimitExceeded',
-      'Stopped after four identical tool rounds with unchanged results (' .. round[1].name .. ').'
-    )
-  end
-  if self.repetitions == 2 then
-    TurnRunner._append_nudge(
-      request,
-      'You repeated the exact same '
-        .. round[1].name
-        .. ' call with unchanged output. Do not repeat it; act on the result, change approach, or answer the user.'
-    )
-    return
-  end
-
-  local pattern = TurnRunner._build_pattern(round)
-  if not pattern then
-    self.last_pattern = nil
-    return
-  end
-
-  self.pattern_repetitions = pattern == self.last_pattern and (self.pattern_repetitions or 0) + 1 or 1
-  self.last_pattern = pattern
-  if self.pattern_repetitions >= 8 then
-    errors.raise(
-      'LimitExceeded',
-      'Stopped after repeated ' .. round[1].name .. ' calls on the same target without progress.'
-    )
-  end
-  if self.pattern_repetitions == 4 then
-    TurnRunner._append_nudge(
-      request,
-      'You have called '
-        .. round[1].name
-        .. ' on the same target four times in a row. Stop re-reading small slices; read the needed range once, make the edit, or report your findings.'
-    )
-  end
+  if verdict.action == 'stop' then errors.raise('LimitExceeded', verdict.message) end
+  if verdict.action == 'nudge' then TurnRunner._append_nudge(request, verdict.message) end
 end
 
 function TurnRunner:_capture_message(message, history)
@@ -460,6 +369,10 @@ function TurnRunner:_build_system_prompt()
   if not self.session.output_schema then
     local identity = self:_build_runtime_identity()
     if identity then parts[#parts + 1] = identity end
+
+    if type(self.session.workspace_context) == 'string' and self.session.workspace_context ~= '' then
+      parts[#parts + 1] = self.session.workspace_context
+    end
 
     if self.session.mode == policy.MODE.plan then
       parts[#parts + 1] =

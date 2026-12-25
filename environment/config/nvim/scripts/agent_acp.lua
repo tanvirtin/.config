@@ -5,6 +5,7 @@ vim.opt.runtimepath:prepend(root)
 local Acp = require('agent.acp.Server')
 local providers = require('agent.providers')
 local AgentFeature = require('features.Agent')
+local workspace_context = require('agent.acp.workspace_context')
 local jsonrpc = require('acp.jsonrpc')
 
 local eof = false
@@ -66,6 +67,7 @@ if address and address ~= '' then
 else
   server = Acp({
     send = send,
+    context_provider = workspace_context.build,
     model = function()
       return providers.build_model(options)
     end,

@@ -3,6 +3,7 @@ local Acp = require('agent.acp.Server')
 local providers = require('agent.providers')
 local AcpServer = require('agent_ui.servers.acp')
 local agent_tools = require('nvim_mcp.agent_tools')
+local workspace_context = require('agent.acp.workspace_context')
 
 local native = { NAME = 'native' }
 
@@ -42,6 +43,7 @@ function native.spawn(agent, dir, options)
     end,
     system_prompt = agent_tools.SYSTEM,
     default_prompt = agent.system,
+    context_provider = workspace_context.build,
     thinking = meta.thinking,
     mode = meta.mode,
     request_limit = meta.request_limit,
