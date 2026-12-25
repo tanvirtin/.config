@@ -1,0 +1,19 @@
+name: acp-runtime
+description: Provision the pinned Node runtime shared by ACP adapters
+
+steps:
+  - recipe: mise
+  - mkdir: ~/.local/bin
+  - mkdir: ~/.local/share/tin/acp
+
+  - name: Install and verify Node for ACP
+    run: |
+      set -eu
+      version="$(cat "${TIN_DIR:-$HOME/.tin}/environment/node-version")"
+      cd "$HOME/.local/share/tin/acp"
+      runtime="node@$version"
+      mise where "$runtime" >/dev/null 2>&1 || mise install "$runtime"
+      node_bin="$(mise where "$runtime")/bin"
+      test "$("$node_bin/node" --version)" = "v$version"
+      test -x "$node_bin/npm"
+      ln -sfn "$node_bin" runtime

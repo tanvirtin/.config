@@ -1,5 +1,20 @@
 version: 1
 inputs:
+  - path: "acp/claude-agent-acp/package-lock.json"
+    origin: repo
+    sha256: "872f66a6698b0d9b261ad987da3ec4c27e42f837b5757163af8dc69d0a3a074b"
+  - path: "acp/claude-agent-acp/package.json"
+    origin: repo
+    sha256: "75679ef600fe78ec41d6903268ae736319a501da83f99e3298461885d284e5ed"
+  - path: "acp/codex-acp/package-lock.json"
+    origin: repo
+    sha256: "3c4978e81226e64ab648d8a850c1570d2b9fa4966fbddc896ef12462dd73a1d0"
+  - path: "acp/codex-acp/package.json"
+    origin: repo
+    sha256: "646742d8d541726d12484969eeec4de158f080c24da2a5d15c7e0421c8254989"
+  - path: "acp/install.sh"
+    origin: repo
+    sha256: "dd27663a7eccaa32cc44026eb9d6fe38373c514f3301bb6676ec289792b92b99"
   - path: "bin/llama-local"
     origin: repo
     sha256: "b98e5bb1c3ab13c6ffcf6635ad08d5b9fe086a1368b4de19b3f0cf84fdfbc683"
@@ -20,19 +35,28 @@ inputs:
     sha256: "3852675eae7a04b0a0c329f556f83f27787df32774def7fcc3644bf5657e5f22"
   - path: "config/nvim/lua/plugins/lsp/mason.lua"
     origin: repo
-    sha256: "373ea75158e9a6fc0c77a8d4a183cbf94273dba20c442aba6ed9aef37a6c0804"
+    sha256: "eb8ff4574f71b5dc009e553faef2300548b4850113562b1ab7590cb1597736d1"
   - path: "config/nvim/lua/plugins/treesitter.lua"
     origin: repo
     sha256: "9dbf71aecf396065049724b34b06e12640b98c02f34fd9cb6b9a7721dfb37dfb"
+  - path: "node-version"
+    origin: repo
+    sha256: "c4ade2e66069e99fbaf073fd79df2ce24302e5f5965423bcf5ed04e1022f91d4"
+  - path: "recipes/acp-runtime.yml"
+    origin: repo
+    sha256: "8e832662a52a8e5388ad2521eea4251918702f0c1e8f7fb6d07b441ee9f004c4"
   - path: "recipes/antigravity-cli.yml"
     origin: repo
-    sha256: "6addf4a574b0bef3799e71d8424aebf615c354cb1081bf6ae3b7e3bfeed99908"
+    sha256: "e4de40e72e88ec2f05a4c0cb639d97e982aa76c45ff96782c99e0b0185ee23c5"
   - path: "recipes/claude-code-acp.yml"
     origin: repo
-    sha256: "760007b0efbe11b064776b8880db635fb6a2858b5cd6f4332c2e40e913f327cb"
+    sha256: "a34c9ef4952f01e9d5d79a993dfc1e80c23ea20ee819352eb2c35c9000fe0533"
   - path: "recipes/codex-acp.yml"
     origin: repo
-    sha256: "bcfcd1be9d70b8a3b64d8743d3bd91787aedc15c60ba435270c23bf19e570efd"
+    sha256: "43662edf9765d5a6675c8841afe5eb026cff35611c8d65b5e8dfebc4f7f885c9"
+  - path: "recipes/editor-runtimes.yml"
+    origin: repo
+    sha256: "0e9037bf426f1f9380e035591f9613b692968caec670fa76173ddbc7f61c7294"
   - path: "recipes/gh.yml"
     origin: repo
     sha256: "4b1909354808bf0beca69b2f0418bc652754b911ad669f9201258d79c526fb26"

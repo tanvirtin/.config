@@ -6,15 +6,6 @@ steps:
     run: |
       set -eu
       BIN="$HOME/.local/bin/agy"
-      if [ -x "$BIN" ]; then
-        if [ -n "${TIN_AGY_SHA256:-}" ]; then
-          actual="$(shasum -a 256 "$BIN" | awk '{print $1}')"
-          [ "$actual" = "$TIN_AGY_SHA256" ] || { echo "agy SHA-256 mismatch" >&2; exit 1; }
-        fi
-        "$BIN" --version
-        exit 0
-      fi
-
       OS="$(uname -s)"
       ARCH="$(uname -m)"
       BASE="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.3-6436761342181376"
@@ -53,6 +44,14 @@ steps:
       [ "$actual" = "$SHA512" ] || { echo "Antigravity CLI SHA-512 mismatch (expected $SHA512, got $actual)" >&2; exit 1; }
 
       tar -xzf "$TMP/agy.tar.gz" -C "$TMP" antigravity
+      if [ -n "${TIN_AGY_SHA256:-}" ]; then
+        actual="$(shasum -a 256 "$TMP/antigravity" | awk '{print $1}')"
+        [ "$actual" = "$TIN_AGY_SHA256" ] || { echo "agy SHA-256 mismatch" >&2; exit 1; }
+      fi
+      if [ -x "$BIN" ] && cmp -s "$TMP/antigravity" "$BIN"; then
+        "$BIN" --version
+        exit 0
+      fi
       mkdir -p "$HOME/.local/bin"
       mv -f "$TMP/antigravity" "$BIN"
       chmod +x "$BIN"

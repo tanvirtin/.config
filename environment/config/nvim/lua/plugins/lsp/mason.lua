@@ -21,15 +21,19 @@ runtime.REQUIREMENTS = {
   basedpyright = 'python310',
 }
 
-function runtime.has_python310()
-  if fs.exepath('python3') == '' then return false end
+function runtime.get_version(command, flag)
+  if fs.exepath(command) == '' then return nil end
 
   local ok, result = pcall(function()
-    return process.system({ 'python3', '--version' }, { text = true }):wait()
+    return process.system({ command, flag }, { text = true }):wait(3000)
   end)
-  if not ok or result.code ~= 0 then return false end
+  if not ok or result.code ~= 0 then return nil end
 
-  local output = (result.stdout or '') .. (result.stderr or '')
+  return (result.stdout or '') .. (result.stderr or '')
+end
+
+function runtime.has_python310()
+  local output = runtime.get_version('python3', '--version') or ''
   local major, minor = output:match('(%d+)%.(%d+)')
 
   major, minor = tonumber(major), tonumber(minor)
@@ -43,7 +47,7 @@ function runtime.is_available(requirement)
   if requirement == 'python310' then
     available = runtime.has_python310()
   else
-    available = fs.exepath(requirement) ~= ''
+    available = runtime.get_version(requirement, requirement == 'go' and 'version' or '--version') ~= nil
   end
 
   cache[requirement] = available

@@ -1,4 +1,10 @@
 files:
+  - node-version
+  - acp/install.sh
+  - acp/claude-agent-acp/package.json
+  - acp/claude-agent-acp/package-lock.json
+  - acp/codex-acp/package.json
+  - acp/codex-acp/package-lock.json
   - bin/llama-local
   - config/.zshrc
   - config/nvim/lazy-lock.json

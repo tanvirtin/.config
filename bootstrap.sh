@@ -84,9 +84,9 @@ seed_tinrc() {
   cfg_dir="$HOME/.config/tin"
   cfg="$cfg_dir/tinrc.yml"
   shell_recipes="zsh starship zsh-autosuggestions"
-  editor_recipes="neovim libghostty-vt"
+  editor_recipes="editor-runtimes neovim libghostty-vt"
   dev_recipes="git gh ripgrep vusted"
-  agent_recipes="antigravity-cli"
+  agent_recipes="antigravity-cli codex-acp claude-code-acp"
   macos_recipes=""
   if [ "$(uname -s)" = "Darwin" ]; then
     macos_recipes="macos-input macos-mouse"
