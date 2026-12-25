@@ -9,6 +9,8 @@ pub fn postFontInstall(allocator: std.mem.Allocator) !void {
     try process.run(allocator, &.{ "fc-cache", "-f" });
 }
 
+pub fn appendRunEnv(_: std.mem.Allocator, _: *std.ArrayListUnmanaged(process.EnvVar)) !void {}
+
 pub fn installPackage(allocator: std.mem.Allocator, name: []const u8) !void {
     const status = try process.capture(allocator, &.{ "dpkg-query", "-W", "-f=${Status}", name });
     defer status.deinit(allocator);

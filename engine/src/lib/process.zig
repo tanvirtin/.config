@@ -56,14 +56,14 @@ pub const EnvVar = struct {
     value: []const u8,
 };
 
-pub fn runShellWithEnv(allocator: std.mem.Allocator, cmd: []const u8, extra: []const EnvVar) !void {
+pub fn runWithEnv(allocator: std.mem.Allocator, argv: []const []const u8, extra: []const EnvVar) !void {
     var env_map = try runtime.cloneEnvMap(allocator);
     defer env_map.deinit();
     for (extra) |entry| {
         try env_map.put(entry.key, entry.value);
     }
     var child = try std.process.spawn(runtime.io(), .{
-        .argv = &.{ "sh", "-c", cmd },
+        .argv = argv,
         .environ_map = &env_map,
     });
     errdefer child.kill(runtime.io());
@@ -73,6 +73,10 @@ pub fn runShellWithEnv(allocator: std.mem.Allocator, cmd: []const u8, extra: []c
         else => 255,
     };
     if (code != 0) return ProcessError.CommandFailed;
+}
+
+pub fn runShellWithEnv(allocator: std.mem.Allocator, cmd: []const u8, extra: []const EnvVar) !void {
+    try runWithEnv(allocator, &.{ "sh", "-c", cmd }, extra);
 }
 
 test "runShell succeeds for true" {
@@ -105,4 +109,12 @@ test "capture reports a non-zero exit code" {
     const result = try capture(std.testing.allocator, &.{ "sh", "-c", "exit 3" });
     defer result.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(u8, 3), result.code);
+}
+
+test "runWithEnv passes extra environment variables to child process" {
+    try runWithEnv(
+        std.testing.allocator,
+        &.{ "sh", "-c", "test \"$TIN_TEST_ENV_VAR\" = 'ok'" },
+        &.{.{ .key = "TIN_TEST_ENV_VAR", .value = "ok" }},
+    );
 }

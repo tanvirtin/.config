@@ -9,3 +9,4 @@ pub const getFontDir = impl.getFontDir;
 pub const packageVersion = impl.packageVersion;
 pub const installPackage = impl.installPackage;
 pub const postFontInstall = impl.postFontInstall;
+pub const appendRunEnv = impl.appendRunEnv;
