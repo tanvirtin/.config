@@ -281,6 +281,17 @@ describe('agent_ui.transcript.view.Document:', function()
       for i = 1, #text, 5 do
         events.append(history, { kind = 'thought', text = text:sub(i, i + 4) })
         document:write(blocks.build(history, nil, running))
+
+        local thought = document.blocks[#document.blocks]
+        local hidden = {}
+
+        for _, mark in ipairs(marks(buf, Document.NAMESPACE)) do
+          if mark[4].conceal_lines then hidden[mark[2]] = true end
+        end
+
+        for row = thought.start + 1, thought.start + #thought.lines - 1 do
+          assert.is_true(hidden[row], 'Visible thought row ' .. row .. ' at chunk ' .. i)
+        end
       end
 
       assert.is_true(#annotated > 0)

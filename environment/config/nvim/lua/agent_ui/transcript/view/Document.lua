@@ -449,7 +449,7 @@ function Document:write(list, state, opts)
       and self:folded(list[changed])
 
     if growing_thought then
-      thought_conceal = #old[changed].lines + 1
+      thought_conceal = math.max(2, first or (#old[changed].lines + 1))
       deferred[changed] = true
 
       for i in pairs(self.decorated) do
