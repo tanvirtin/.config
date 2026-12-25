@@ -191,16 +191,21 @@ local function buffer_edit(args, ctx)
   local text = table.concat(lines, '\n')
   local label = util.buf_label(buf)
   local replacements = 0
+  local snapshots = {}
+  local current_lines = lines
 
   for index, item in ipairs(list) do
     local ok, result, count = pcall(substitute, text, item, label)
 
     if not ok then util.fail(batch and string.format('edit %d: %s', index, result) or result) end
 
+    local next_lines = str.split(result, '\n', { plain = true })
+    snapshots[index] = { before = current_lines, after = next_lines }
+    current_lines = next_lines
     text, replacements = result, replacements + count
   end
 
-  local new_lines = str.split(text, '\n', { plain = true })
+  local new_lines = current_lines
   local top, bottom, middle = changed_span(lines, new_lines)
 
   if bottom > top or #middle > 0 then
@@ -208,8 +213,17 @@ local function buffer_edit(args, ctx)
     Buffer(buf):replace_lines(top, bottom, middle)
   end
 
-  for _, item in ipairs(list) do
-    report(ctx, { path = util.buf_path(buf), old = item.old_string, new = item.new_string })
+  local path = util.buf_path(buf)
+
+  for index, item in ipairs(list) do
+    report(ctx, {
+      path = path,
+      old = item.old_string,
+      new = item.new_string,
+      before = snapshots[index].before,
+      after = snapshots[index].after,
+      op = 'write',
+    })
   end
 
   local counts = { replacements .. (replacements == 1 and ' replacement' or ' replacements') }
@@ -227,15 +241,25 @@ end
 
 local function buffer_write(args, ctx)
   local buf = util.resolve(args, true)
+  local path = util.buf_path(buf)
+  local existed = path ~= nil and fs.exists(path)
   local new_lines = str.split(args.content, '\n', { plain = true })
 
   if #new_lines > 1 and new_lines[#new_lines] == '' then new_lines[#new_lines] = nil end
 
-  local old = table.concat(Buffer(buf):get_lines(), '\n')
+  local old_lines = Buffer(buf):get_lines()
+  local old = table.concat(old_lines, '\n')
 
   util.break_undo(buf)
   Buffer(buf):replace_lines(0, -1, new_lines)
-  report(ctx, { path = util.buf_path(buf), old = old, new = table.concat(new_lines, '\n') })
+  report(ctx, {
+    path = path,
+    old = old,
+    new = table.concat(new_lines, '\n'),
+    before = existed and old_lines or {},
+    after = new_lines,
+    op = existed and 'write' or 'create',
+  })
 
   return string.format('wrote %s (bufnr %d, %d lines), unsaved', shown(buf), buf, #new_lines)
 end

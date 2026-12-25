@@ -1,5 +1,6 @@
 local lazy = require('core.lazy')
 
+local fs = lazy('core.system.fs')
 local vgit = lazy('agent_ui.vgit')
 local core_text = lazy('core.text')
 local console = lazy('core.console')
@@ -102,20 +103,33 @@ function edits.scope_at(view)
   return edits.at(view) and edits.SCOPE.edit or edits.SCOPE.turn
 end
 
-function edits.apply(files)
+function edits.apply(files, ops)
   local kept = 0
 
   for _, file in ipairs(files) do
-    local buffer = buffers.load(file.filename)
-    local unsaved = buffer:is_modified()
+    local op = ops and ops[file.filename]
 
-    buffer:break_undo()
-    buffer:set_lines(file.new_lines)
+    if op == 'delete' then
+      local existing = buffers.find(file.filename)
 
-    if unsaved then
-      kept = kept + 1
+      if existing and existing:is_loaded() and existing:is_modified() then
+        kept = kept + 1
+      else
+        if existing then pcall(existing.delete, existing, { force = true }) end
+        if fs.exists(file.filename) then pcall(fs.remove_file, file.filename) end
+      end
     else
-      buffer:save()
+      local buffer = buffers.load(file.filename)
+      local unsaved = buffer:is_modified()
+
+      buffer:break_undo()
+      buffer:set_lines(file.new_lines)
+
+      if unsaved then
+        kept = kept + 1
+      else
+        buffer:save()
+      end
     end
   end
 
@@ -152,7 +166,7 @@ function edits.revert(view, scope)
         mode = 'n',
         key = confirm,
         handler = function(diff_view)
-          local kept = edits.apply(plan.files)
+          local kept = edits.apply(plan.files, plan.ops)
 
           diff_view:destroy()
           console.notify_now(

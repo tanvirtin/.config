@@ -59,4 +59,19 @@ describe('agent_ui.edits.EditLog changes:', function()
 
     eq({}, edits:changes(history))
   end)
+
+  it('does not let an earlier unplaceable snippet edit poison later whole-file edits to the same path', function()
+    files = { a = { 'line 1', 'line 2b' } }
+
+    local history = {
+      edit('1', 'a', 'nonexistent', 'still missing'),
+      edit('2', 'a', 'line 2', 'line 2b'),
+    }
+
+    local edits = EditLog(file_lines)
+
+    eq({
+      { filename = 'a', old_lines = { 'line 1', 'line 2' }, new_lines = { 'line 1', 'line 2b' } },
+    }, edits:changes(history))
+  end)
 end)

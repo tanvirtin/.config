@@ -135,6 +135,18 @@ describe('agent_ui.transcript.view.edits:', function()
     eq({ false, 'no turn edits to revert here' }, { edits.revert(transcript.view()) })
   end)
 
+  it('deletes a newly created file on disk when reverting its creation', function()
+    local created = vim.fn.tempname() .. '.lua'
+    vim.fn.writefile({ 'return 1' }, created)
+
+    local kept = edits.apply({ { filename = created, old_lines = { 'return 1' }, new_lines = {} } }, {
+      [created] = 'delete',
+    })
+
+    eq(0, kept)
+    eq(0, vim.fn.filereadable(created))
+  end)
+
   describe('quickfix', function()
     after_each(function()
       vim.cmd('silent! cclose')

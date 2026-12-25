@@ -74,10 +74,28 @@ describe('agent_ui.edits.EditLog revert_plan:', function()
     eq({ a = { 'if x then', '  local y = 1' }, b = { 'z = 1' } }, by_name)
   end)
 
-  it('empties a file the agent created', function()
+  it('marks a file the agent created for deletion on revert', function()
     local plan =
       EditLog(files({ n = { 'one', 'two' } })):revert_plan({ edit('1', { path = 'n', old = '', new = 'one\ntwo\n' }) })
 
     eq({}, plan.files[1].new_lines)
+    eq(Edit.OP.delete, plan.ops.n)
+  end)
+
+  it('reverts a pure deletion using captured before/after snapshots', function()
+    local plan = EditLog(files({ a = { 'keep', 'tail' } })):revert_plan({
+      edit('1', {
+        path = 'a',
+        old = 'gone',
+        new = '',
+        before = { 'keep', 'gone', 'tail' },
+        after = { 'keep', 'tail' },
+        op = Edit.OP.write,
+      }),
+    })
+
+    eq({ 'keep', 'gone', 'tail' }, plan.files[1].new_lines)
+    eq(Edit.OP.write, plan.ops.a)
+    eq(1, plan.undone)
   end)
 end)

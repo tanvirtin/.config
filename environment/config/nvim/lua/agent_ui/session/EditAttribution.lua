@@ -45,7 +45,16 @@ function EditAttribution:_attach(id, diffs, incoming)
   local merged = object.deep_copy(diffs)
 
   for _, diff in ipairs(incoming) do
-    if not self:_known(merged, diff) then merged[#merged + 1] = { path = diff.path, old = diff.old, new = diff.new } end
+    if not self:_known(merged, diff) then
+      merged[#merged + 1] = {
+        path = diff.path,
+        old = diff.old,
+        new = diff.new,
+        before = diff.before,
+        after = diff.after,
+        op = diff.op,
+      }
+    end
   end
 
   if #merged == #diffs then return false end

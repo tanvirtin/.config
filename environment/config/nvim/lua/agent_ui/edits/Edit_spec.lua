@@ -46,4 +46,42 @@ describe('agent_ui.edits.Edit resolve:', function()
     eq({ 'snippet', { 'x', 'y' }, { 'z' } }, { resolved.kind, resolved.old_lines, resolved.new_lines })
     assert.is_false(resolved.kind ~= Edit.KIND.snippet)
   end)
+
+  it('prefers captured before/after snapshots over substring heuristics', function()
+    local resolved = Edit.resolve({
+      old = 'x',
+      new = '',
+      before = { 'keep', 'x', 'tail' },
+      after = { 'keep', 'tail' },
+      op = Edit.OP.write,
+    }, { 'completely different' })
+
+    eq(Edit.KIND.applied, resolved.kind)
+    eq({ 'keep', 'x', 'tail' }, resolved.old_lines)
+    eq({ 'keep', 'tail' }, resolved.new_lines)
+  end)
+
+  it('invalidates cached patches and text when diff_context changes', function()
+    local settings = require('agent_ui.settings.transcript')
+    local saved = settings:get('diff_context')
+    local lines = {}
+    for i = 1, 10 do
+      lines[i] = 'line ' .. i
+    end
+    local after = require('core.utils.object').deep_copy(lines)
+    after[5] = 'changed 5'
+
+    local edit = Edit({ path = '/a.lua', old = 'line 5', new = 'changed 5', before = lines, after = after }, after)
+    settings:assign({ diff_context = 1 })
+    local narrow_patch = edit:patch()
+    local narrow_text = edit:text()
+
+    settings:assign({ diff_context = 3 })
+    local wide_patch = edit:patch()
+    local wide_text = edit:text()
+    settings:assign({ diff_context = saved })
+
+    assert.is_true(#wide_patch.lines > #narrow_patch.lines)
+    assert.is_true(#wide_text > #narrow_text)
+  end)
 end)

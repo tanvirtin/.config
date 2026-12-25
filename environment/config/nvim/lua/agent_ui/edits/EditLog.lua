@@ -63,21 +63,45 @@ function EditLog.tools(history, from, to)
   return out
 end
 
+function EditLog:_has_same_diff(entry, diff)
+  return entry.old == diff.old
+    and entry.new == diff.new
+    and entry.before == diff.before
+    and entry.after == diff.after
+    and entry.op == diff.op
+end
+
 function EditLog:get(diff, key, final, failed)
   local entry = self.entries[key]
 
-  if entry and entry.final then return entry.edit end
+  if entry and entry.final and self:_has_same_diff(entry, diff) then return entry.edit end
+
+  if type(diff.before) == 'table' and type(diff.after) == 'table' and not failed then
+    if entry and self:_has_same_diff(entry, diff) and entry.failed == failed then
+      entry.final = final
+      return entry.edit
+    end
+
+    local edit = Edit(diff, diff.after, { failed = failed })
+
+    self.entries[key] = {
+      edit = edit,
+      final = final,
+      failed = failed,
+      old = diff.old,
+      new = diff.new,
+      before = diff.before,
+      after = diff.after,
+      op = diff.op,
+    }
+
+    return edit
+  end
 
   local file = self.file_lines(diff.path) or {}
   local fingerprint = table.concat(file, '\n')
 
-  if
-    entry
-    and entry.fingerprint == fingerprint
-    and entry.failed == failed
-    and entry.old == diff.old
-    and entry.new == diff.new
-  then
+  if entry and entry.fingerprint == fingerprint and entry.failed == failed and self:_has_same_diff(entry, diff) then
     entry.final = final
     return entry.edit
   end
@@ -91,6 +115,9 @@ function EditLog:get(diff, key, final, failed)
     fingerprint = fingerprint,
     old = diff.old,
     new = diff.new,
+    before = diff.before,
+    after = diff.after,
+    op = diff.op,
   }
 
   return edit
@@ -153,10 +180,22 @@ function EditLog:prime(history)
         local key = tool.id .. ':' .. index
         local entry = self.entries[key]
 
-        if not (entry and entry.final) then
-          local file = files[path] or self.file_lines(path) or {}
+        if not (entry and entry.final and self:_has_same_diff(entry, diff)) then
+          local file = type(diff.before) == 'table' and type(diff.after) == 'table' and diff.after
+            or files[path]
+            or self.file_lines(path)
+            or {}
 
-          entry = { edit = Edit(diff, file), final = true, failed = false }
+          entry = {
+            edit = Edit(diff, file),
+            final = true,
+            failed = false,
+            old = diff.old,
+            new = diff.new,
+            before = diff.before,
+            after = diff.after,
+            op = diff.op,
+          }
           self.entries[key] = entry
         end
 
@@ -190,8 +229,10 @@ function EditLog:changes(history)
       if path and before[path] == nil then
         local edit = self:get(diff, tool.id .. ':' .. index, true)
 
-        before[path] = edit.whole and edit.resolved.old_lines or false
-        paths[#paths + 1] = path
+        if edit.whole then
+          before[path] = edit.resolved.old_lines
+          paths[#paths + 1] = path
+        end
       end
     end
   end
@@ -275,29 +316,30 @@ function EditLog:locations(history, tools)
   return items
 end
 
-function EditLog:revert_plan(tools)
-  local current, original, order = {}, {}, {}
-  local skipped, undone = {}, 0
-
-  local function text_of(path)
-    if current[path] == nil then
-      original[path] = self.file_lines(path) or {}
-      current[path] = table.concat(original[path], '\n')
-      order[#order + 1] = path
-    end
-
-    return current[path]
+function EditLog:_load_revert_target(path, current, original, order)
+  if current[path] == nil then
+    original[path] = self.file_lines(path) or {}
+    current[path] = table.concat(original[path], '\n')
+    order[#order + 1] = path
   end
+
+  return current[path]
+end
+
+function EditLog:revert_plan(tools)
+  local current, original, order, ops = {}, {}, {}, {}
+  local skipped, undone = {}, 0
 
   for t = #tools, 1, -1 do
     local diffs = tools[t].diffs or {}
 
     for d = #diffs, 1, -1 do
       local diff = diffs[d]
-      local reverted, reason = Edit.undo(text_of(diff.path), diff)
+      local reverted, reason, op = Edit.undo(self:_load_revert_target(diff.path, current, original, order), diff)
 
       if reverted then
         current[diff.path] = reverted
+        ops[diff.path] = op or Edit.OP.write
         undone = undone + 1
       else
         skipped[#skipped + 1] = { path = diff.path, id = tools[t].id, reason = reason }
@@ -309,13 +351,14 @@ function EditLog:revert_plan(tools)
 
   for _, path in ipairs(order) do
     local lines = edit_text.lines_of(current[path])
+    local op = ops[path]
 
-    if table.concat(lines, '\n') ~= table.concat(original[path], '\n') then
+    if op == Edit.OP.delete or table.concat(lines, '\n') ~= table.concat(original[path], '\n') then
       files[#files + 1] = { filename = path, old_lines = original[path], new_lines = lines }
     end
   end
 
-  return { files = files, skipped = skipped, undone = undone }
+  return { files = files, ops = ops, skipped = skipped, undone = undone }
 end
 
 return EditLog
