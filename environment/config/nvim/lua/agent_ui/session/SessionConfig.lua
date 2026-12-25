@@ -33,47 +33,6 @@ function SessionConfig:_reconcile_permissions()
   if type(gate) == 'table' and type(gate.reconcile) == 'function' then gate:reconcile() end
 end
 
-function SessionConfig:_replace_options(options)
-  local next_options = options
-  if not config.find(options, SessionConfig.MODE) then
-    local existing = config.find(self.session.options, SessionConfig.MODE)
-    if existing and existing.preserved == true then
-      next_options = {}
-      for i, option in ipairs(options) do
-        next_options[i] = option
-      end
-      next_options[#next_options + 1] = existing
-    end
-  end
-
-  self.session.options = next_options
-end
-
-function SessionConfig:apply(event)
-  local session = self.session
-  local K = events.KIND
-
-  if event.kind == K.config then
-    self:_replace_options(event.options)
-    self:_reconcile_permissions()
-  elseif event.kind == K.mode then
-    local option = self:option(SessionConfig.MODE)
-
-    if option then option.current = event.id end
-    self:_reconcile_permissions()
-  elseif event.kind == K.commands then
-    session.commands = event.commands
-  end
-end
-
-function SessionConfig:configure(options)
-  if type(options) ~= 'table' or #options == 0 then return end
-
-  self:_replace_options(options)
-  self:_changed()
-  self:_reconcile_permissions()
-end
-
 function SessionConfig:option(key)
   return config.find(self.session.options, key)
 end
@@ -94,6 +53,31 @@ function SessionConfig:mode_choices()
   return object.map(function(choice)
     return { id = choice.value, name = choice.name, description = choice.description }
   end, option and option.choices or {})
+end
+
+function SessionConfig:apply(event)
+  local session = self.session
+  local K = events.KIND
+
+  if event.kind == K.config then
+    session.options = event.options
+    self:_reconcile_permissions()
+  elseif event.kind == K.mode then
+    local option = self:option(SessionConfig.MODE)
+
+    if option then option.current = event.id end
+    self:_reconcile_permissions()
+  elseif event.kind == K.commands then
+    session.commands = event.commands
+  end
+end
+
+function SessionConfig:configure(options)
+  if type(options) ~= 'table' or #options == 0 then return end
+
+  self.session.options = options
+  self:_changed()
+  self:_reconcile_permissions()
 end
 
 function SessionConfig:set_option(id, value)
@@ -120,7 +104,7 @@ function SessionConfig:set_option(id, value)
     if self._option_seq[id] ~= seq then return options end
 
     if options then
-      self:_replace_options(options)
+      session.options = options
     else
       local option = config.find(session.options, id)
 

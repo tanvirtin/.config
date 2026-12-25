@@ -2,6 +2,7 @@ local fs = require('core.system.fs')
 local fences = require('core.fences')
 local wire = require('acp.terminal.wire')
 local core_str = require('core.utils.str')
+local object = require('core.utils.object')
 local core_json = require('core.utils.json')
 local types = require('agent_ui.types.events')
 local acp_config = require('agent_ui.servers.acp.config')
@@ -101,21 +102,27 @@ local function raw_output(raw)
   end
 end
 
-local function terminals(update, links)
+local function terminals(update)
   local out = wire.from_meta(update._meta)
-  local tool = str(update.toolCallId)
-
-  if links and tool then
-    for _, id in ipairs(wire.references(update.content)) do
-      links[id] = tool
-    end
-
-    for _, terminal in ipairs(out) do
-      links[terminal.id] = tool
-    end
-  end
 
   return #out > 0 and out or nil
+end
+
+function events.collect_terminal_links(update)
+  if type(update) ~= 'table' then return {} end
+
+  local tool = str(update.toolCallId)
+  if not tool then return {} end
+
+  local found = {}
+  for _, id in ipairs(wire.references(update.content)) do
+    found[id] = tool
+  end
+  for _, terminal in ipairs(wire.from_meta(update._meta)) do
+    found[terminal.id] = tool
+  end
+
+  return found
 end
 
 local function terminal_text(list)
@@ -162,24 +169,26 @@ local function input(update)
   return type(update.rawInput) == 'table' and next(update.rawInput) ~= nil and update.rawInput or nil
 end
 
-function events.parent_of(update)
-  local meta = type(update) == 'table' and update._meta or nil
+function events._find_vendor_field(tbl, field)
+  local meta = type(tbl) == 'table' and tbl._meta or nil
 
   if type(meta) ~= 'table' then return nil end
 
-  for _, vendor in pairs(meta) do
-    if type(vendor) == 'table' and str(vendor.parentToolUseId) then return vendor.parentToolUseId end
+  local keys = object.keys(meta)
+  table.sort(keys)
+
+  for _, key in ipairs(keys) do
+    local vendor = meta[key]
+    if type(vendor) == 'table' and str(vendor[field]) then return vendor[field] end
   end
 end
 
+function events.parent_of(update)
+  return events._find_vendor_field(update, 'parentToolUseId')
+end
+
 function events.tool_name(call)
-  local meta = type(call) == 'table' and call._meta or nil
-
-  if type(meta) ~= 'table' then return nil end
-
-  for _, vendor in pairs(meta) do
-    if type(vendor) == 'table' and str(vendor.toolName) then return vendor.toolName end
-  end
+  return events._find_vendor_field(call, 'toolName')
 end
 
 function events.resolve_tool(call, fallback_input)
@@ -231,8 +240,8 @@ function events.terminal_event(terminal, links)
   return events.new({ kind = K.tool_update, id = links and links[terminal.id] or terminal.id, terminals = { terminal } })
 end
 
-local function tool_event(kind, update, links)
-  local list = terminals(update, links)
+local function tool_event(kind, update)
+  local list = terminals(update)
   local name, tool_input = events.resolve_tool(update)
 
   return events.new({
@@ -296,12 +305,12 @@ local FROM_UPDATE = {
     return text and events.new({ kind = K.user, text = text })
   end,
 
-  tool_call = function(update, links)
-    return tool_event(K.tool_call, update, links)
+  tool_call = function(update)
+    return tool_event(K.tool_call, update)
   end,
 
-  tool_call_update = function(update, links)
-    return tool_event(K.tool_update, update, links)
+  tool_call_update = function(update)
+    return tool_event(K.tool_update, update)
   end,
 
   terminal_update = function(update, links)

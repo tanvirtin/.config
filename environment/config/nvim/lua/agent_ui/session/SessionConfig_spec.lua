@@ -63,34 +63,6 @@ describe('agent_ui.session.SessionConfig:', function()
     eq('review', session.commands[1].name)
   end)
 
-  it('preserves acp:modes across config updates that omit mode', function()
-    local acp_config = require('agent_ui.servers.acp.config')
-    local session = fake.session()
-    local settings = SessionConfig(session)
-
-    settings:configure(acp_config.options({
-      { id = 'model', category = 'model', currentValue = 'a', options = { { value = 'a', name = 'A' } } },
-    }, {
-      currentModeId = 'default',
-      availableModes = {
-        { id = 'default', name = 'Default' },
-        { id = 'auto', name = 'Auto' },
-      },
-    }))
-
-    settings:configure({
-      config.Option({
-        id = 'model',
-        category = 'model',
-        current = 'b',
-        choices = { config.Choice({ value = 'b', name = 'B' }) },
-      }),
-    })
-
-    eq('B', settings:choice('model').name)
-    eq({ id = 'default', name = 'Default' }, settings:mode())
-  end)
-
   it('reconciles permissions on mode updates and advances rapid cycle_mode presses', function()
     local async = require('agent_ui.async')
     local object = require('core.utils.object')

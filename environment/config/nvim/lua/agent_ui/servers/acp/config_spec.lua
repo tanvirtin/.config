@@ -25,7 +25,9 @@ describe('agent_ui.servers.acp.config:', function()
     local modes = { currentModeId = 'ask', availableModes = { { id = 'ask', name = 'Ask' } } }
     local options = acp_config.options(nil, modes)
 
-    eq({ acp_config.MODES, 'mode', 'ask' }, { options[1].id, options[1].category, options[1].current })
+    eq({ 'mode', 'mode', 'ask' }, { options[1].id, options[1].category, options[1].current })
+    eq(true, acp_config.has_legacy_modes({ modes = modes }))
+    eq(false, acp_config.has_legacy_modes({ configOptions = { { id = 'mode', category = 'mode' } }, modes = modes }))
     eq(1, #acp_config.options({ { id = 'mode', category = 'mode', currentValue = 'x' } }, modes))
   end)
 

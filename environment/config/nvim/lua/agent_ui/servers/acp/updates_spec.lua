@@ -32,8 +32,7 @@ describe('agent_ui.servers.acp.updates:', function()
     end)
 
     it('carries the terminal of a tool call, and takes its output when there is no text', function()
-      local links = {}
-      local event = events.from_update({
+      local update = {
         sessionUpdate = 'tool_call_update',
         toolCallId = 't1',
         status = 'completed',
@@ -43,11 +42,12 @@ describe('agent_ui.servers.acp.updates:', function()
           terminal_output_delta = { terminal_id = 'term', data = 'out\n' },
           terminal_exit = { terminal_id = 'term', exit_code = 0, signal = vim.NIL },
         },
-      }, links)
+      }
+      local event = events.from_update(update)
 
       eq({ { id = 'term', chunk = 'out\n' }, { id = 'term', exit = { code = 0 } } }, event.terminals)
       eq('out\n', event.output)
-      eq({ term = 't1' }, links)
+      eq({ term = 't1' }, events.collect_terminal_links(update))
     end)
 
     it('routes a v2 terminal update to the tool call it belongs to', function()

@@ -1193,12 +1193,26 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('uses session/set_mode for agents that only have modes', function()
-      local session, agent = session_with()
-
-      session:configure(acp_config.options(nil, {
-        currentModeId = 'ask',
-        availableModes = { { id = 'ask', name = 'Ask' }, { id = 'code', name = 'Code' } },
-      }))
+      local session, agent = session_with({
+        ['session/new'] = function(message)
+          return {
+            jsonrpc.result(message.id, {
+              sessionId = 's-modes',
+              modes = {
+                currentModeId = 'ask',
+                availableModes = { { id = 'ask', name = 'Ask' }, { id = 'code', name = 'Code' } },
+              },
+            }),
+          }
+        end,
+      })
+      local opened = async
+        .run(function()
+          return session.connection:new_session({ cwd = '/w' })
+        end)
+        :wait()
+      session.id = opened.id
+      session:configure(opened.options)
       session:cycle_mode():wait()
 
       eq('code', agent:sent_method('session/set_mode').params.modeId)

@@ -8,8 +8,16 @@ local Terminal = Object:extend()
 
 Terminal.SLACK_BYTES = 8 * 1024
 
-function Terminal:constructor(id, limit)
-  return { id = id, output = '', limit = limit, truncated = false, waiters = {} }
+function Terminal:constructor(id, limit, session_id)
+  return {
+    id = id,
+    session_id = session_id,
+    tool_call_id = nil,
+    output = '',
+    limit = limit,
+    truncated = false,
+    waiters = {},
+  }
 end
 
 function Terminal:_find_boundary(text, drop)
@@ -80,13 +88,13 @@ function Terminals:_get(id)
   return terminal
 end
 
-function Terminals:create(params, notify)
+function Terminals:create(params, notify, session_id)
   if type(params.command) ~= 'string' or params.command == '' then error('a command is required', 0) end
 
   self.next_id = self.next_id + 1
 
   local id = 'term-' .. self.next_id
-  local terminal = Terminal(id, params.outputByteLimit)
+  local terminal = Terminal(id, params.outputByteLimit, session_id)
   local env = {}
 
   terminal.command = Terminals._join_command(params)
@@ -130,6 +138,16 @@ function Terminals:create(params, notify)
   terminal.job = job
 
   return id
+end
+
+function Terminals:bind_tool(id, tool_call_id)
+  local terminal = self.by_id[id]
+  if terminal then terminal.tool_call_id = tool_call_id end
+end
+
+function Terminals:get_tool_call_id(id)
+  local terminal = self.by_id[id]
+  return terminal and terminal.tool_call_id or nil
 end
 
 function Terminals:info(id)
@@ -200,10 +218,24 @@ function Terminals:release(id)
   return json.empty_object()
 end
 
+function Terminals:release_for_session(session_id)
+  if not session_id then return end
+
+  local ids = {}
+  for id, terminal in pairs(self.by_id) do
+    if terminal.session_id == session_id then ids[#ids + 1] = id end
+  end
+
+  for _, id in ipairs(ids) do
+    pcall(self.release, self, id)
+  end
+end
+
 function Terminals:close()
   for _, terminal in pairs(self.by_id) do
     terminal.notify = nil
-    if terminal.job and not terminal.exit then pty.kill(terminal.job) end
+    if not terminal.exit then terminal:finish(nil) end
+    if terminal.job then pty.kill(terminal.job) end
   end
 
   self.by_id = {}

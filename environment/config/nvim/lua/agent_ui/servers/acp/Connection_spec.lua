@@ -73,7 +73,7 @@ describe('agent_ui.servers.acp.Connection:', function()
     conn:detach('s9')
     agent:push(fake_agent.chunk('s9', 'late'))
 
-    eq(nil, conn._early['s9'])
+    eq({}, conn._channels['s9'].early_updates)
 
     conn:attach('s9', listener(seen))
 
@@ -267,7 +267,7 @@ describe('agent_ui.servers.acp.Connection:', function()
       toolCallId = 't1',
       status = 'completed',
     }))
-    eq(nil, conn._tool_inputs['s1'])
+    eq({}, conn._channels['s1'].tool_calls)
   end)
 
   it('answers requests it does not implement with method-not-found', function()
@@ -1216,5 +1216,103 @@ describe('agent_ui.servers.acp.Connection:', function()
     eq(nil, err)
     eq('llm_model', seen_config_id)
     eq('haiku', options[1].current)
+  end)
+
+  it('cancels and replies to in-flight incoming requests on detach and evicts closed session channels', function()
+    local conn, agent = connected()
+    local perm_future = async.Future.new()
+    local elicit_future = async.Future.new()
+    local cancelled = 0
+    perm_future.cancel = function()
+      cancelled = cancelled + 1
+    end
+
+    conn:attach('s1', {
+      permission = function()
+        return perm_future
+      end,
+      elicitation = function()
+        return elicit_future
+      end,
+    })
+    agent:push(fake_agent.permission('s1', 'Bash', 'perm-detach'))
+    agent:push(fake_agent.elicitation('s1', nil, 'elicit-detach'))
+
+    conn:detach('s1')
+
+    eq(1, cancelled)
+    eq({ outcome = { outcome = 'cancelled' } }, agent:reply_to('perm-detach').result)
+    eq({ action = 'decline' }, agent:reply_to('elicit-detach').result)
+
+    run(function()
+      conn:close_session('s1')
+    end)
+    eq(nil, conn._channels['s1'])
+  end)
+
+  it('preserves legacy modes transparently across config_option_update and dispatches via session/set_mode', function()
+    local mode_calls = {}
+    local conn, agent = connected({
+      ['session/new'] = function(message)
+        return {
+          jsonrpc.result(message.id, {
+            sessionId = 's-legacy',
+            configOptions = {
+              {
+                id = 'model',
+                category = 'model',
+                type = 'select',
+                currentValue = 'a',
+                options = { { value = 'a', name = 'A' } },
+              },
+            },
+            modes = {
+              currentModeId = 'default',
+              availableModes = {
+                { id = 'default', name = 'Default' },
+                { id = 'auto', name = 'Auto' },
+              },
+            },
+          }),
+        }
+      end,
+      ['session/set_mode'] = function(message)
+        mode_calls[#mode_calls + 1] = message.params.modeId
+        return { jsonrpc.result(message.id, {}) }
+      end,
+    })
+
+    local opened = run(function()
+      return conn:new_session({ cwd = '/w' })
+    end)
+    eq('mode', opened.options[2].id)
+    eq('default', opened.options[2].current)
+
+    local seen_config
+    conn:attach('s-legacy', {
+      event = function(event)
+        if event.kind == 'config' then seen_config = event.options end
+      end,
+    })
+    agent:push(fake_agent.update('s-legacy', {
+      sessionUpdate = 'config_option_update',
+      configOptions = {
+        {
+          id = 'model',
+          category = 'model',
+          type = 'select',
+          currentValue = 'b',
+          options = { { value = 'b', name = 'B' } },
+        },
+      },
+    }))
+    eq(2, #seen_config)
+    eq('mode', seen_config[2].id)
+    eq('default', seen_config[2].current)
+
+    run(function()
+      conn:set_option('s-legacy', 'mode', 'auto')
+    end)
+    eq({ 'auto' }, mode_calls)
   end)
 end)

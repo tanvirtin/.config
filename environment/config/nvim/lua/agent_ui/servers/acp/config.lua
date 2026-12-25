@@ -6,8 +6,6 @@ local session = require('agent_ui.types.session')
 
 local acp_config = {}
 
-acp_config.MODES = 'acp:modes'
-
 local function str(value)
   return type(value) == 'string' and value or nil
 end
@@ -53,12 +51,11 @@ function acp_config.options(config_options, modes)
 
   if type(modes) == 'table' and type(modes.availableModes) == 'table' and not has_mode(out) then
     out[#out + 1] = config.Option({
-      id = acp_config.MODES,
+      id = config.MODE,
       name = 'Mode',
       category = config.MODE,
       kind = 'select',
       current = str(modes.currentModeId),
-      preserved = true,
       choices = object.map(
         function(mode)
           return config.Choice({ value = mode.id, name = str(mode.name), description = str(mode.description) })
@@ -71,6 +68,14 @@ function acp_config.options(config_options, modes)
   end
 
   return out
+end
+
+function acp_config.has_legacy_modes(result)
+  if type(result) ~= 'table' or type(result.modes) ~= 'table' or type(result.modes.availableModes) ~= 'table' then
+    return false
+  end
+
+  return not has_mode(acp_config.options(result.configOptions))
 end
 
 function acp_config.opened(result)
