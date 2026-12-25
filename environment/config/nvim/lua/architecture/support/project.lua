@@ -4,7 +4,7 @@ local project = {}
 
 local cache = {}
 
-function project.name(path)
+function project.get_name(path)
   return path:gsub('^lua/', ''):gsub('%.lua$', ''):gsub('/init$', ''):gsub('/', '.')
 end
 
@@ -14,7 +14,7 @@ function project.load(path)
 
   return {
     path = path,
-    name = project.name(path),
+    name = project.get_name(path),
     source = text,
     root = tree,
     requires = source.requires(tree, text),
@@ -40,7 +40,7 @@ function project.scan(root, include_specs)
   return out
 end
 
-function project.agent_ui()
+function project.collect_agent_ui()
   if cache.agent_ui then return cache.agent_ui end
 
   local out = {}
@@ -54,7 +54,7 @@ function project.agent_ui()
   return out
 end
 
-function project.names(modules)
+function project.collect_names(modules)
   local out = {}
 
   for _, module in ipairs(modules) do
@@ -64,7 +64,7 @@ function project.names(modules)
   return out
 end
 
-function project.class_modules(modules)
+function project.collect_class_modules(modules)
   local out = {}
 
   for _, module in ipairs(modules) do
@@ -74,7 +74,27 @@ function project.class_modules(modules)
   return out
 end
 
-function project.cycles(modules, edges)
+function project._visit_cycle(name, path, graph, state)
+  if state.done[name] then return end
+
+  if state.visiting[name] then
+    state.found[#state.found + 1] = table.concat(path, ' -> ') .. ' -> ' .. name
+    return
+  end
+
+  state.visiting[name] = true
+  path[#path + 1] = name
+
+  for _, target in ipairs(graph[name]) do
+    project._visit_cycle(target, path, graph, state)
+  end
+
+  path[#path] = nil
+  state.visiting[name] = nil
+  state.done[name] = true
+end
+
+function project.find_cycles(modules, edges)
   local graph, names = {}, {}
 
   for _, module in ipairs(modules) do
@@ -88,35 +108,21 @@ function project.cycles(modules, edges)
     end
   end
 
-  local visiting, done, found = {}, {}, {}
-
-  local function visit(name, path)
-    if done[name] then return end
-
-    if visiting[name] then
-      found[#found + 1] = table.concat(path, ' -> ') .. ' -> ' .. name
-      return
-    end
-
-    visiting[name] = true
-    path[#path + 1] = name
-
-    for _, target in ipairs(graph[name]) do
-      visit(target, path)
-    end
-
-    path[#path] = nil
-    visiting[name] = nil
-    done[name] = true
-  end
+  local state = { visiting = {}, done = {}, found = {} }
 
   for name in pairs(graph) do
-    visit(name, {})
+    project._visit_cycle(name, {}, graph, state)
   end
 
-  table.sort(found)
+  table.sort(state.found)
 
-  return found
+  return state.found
 end
+
+project.name = project.get_name
+project.agent_ui = project.collect_agent_ui
+project.names = project.collect_names
+project.class_modules = project.collect_class_modules
+project.cycles = project.find_cycles
 
 return project

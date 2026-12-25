@@ -11,16 +11,12 @@ describe('modules:', function()
     vim.list_extend(modules, project.scan('lua'))
     eq(
       {},
-      check.modules(modules, function(module, report)
+      check.check_budgets(modules, function(module, report)
         if module.path:match('^lua/architecture/') then return end
         for _, helper in ipairs(source.find_nested_helpers(module.root, module.source)) do
-          report(
-            helper.line,
-            'move ' .. helper.name .. ' onto the owning module or class',
-            module.path .. ':' .. helper.name
-          )
+          report(helper.line, 'move ' .. helper.name .. ' onto the owning module or class')
         end
-      end, { allow = rules.NESTED_HELPERS, allowlist_name = 'NESTED_HELPERS' })
+      end, { budgets = rules.BUDGETS.NESTED_HELPERS, budget_name = 'budgets.NESTED_HELPERS' })
     )
   end)
 
@@ -42,13 +38,13 @@ local top = function() end
     }, source.find_nested_helpers(source.tree(text), text))
   end)
 
-  it('keeps module-scope helpers on the module table and removes unused exceptions', function()
+  it('keeps module-scope helpers on the module table and ratchets legacy budgets down', function()
     local modules = project.scan('lua')
     local classes = project.names(project.class_modules(modules))
 
     eq(
       {},
-      check.modules(modules, function(module, report)
+      check.check_budgets(modules, function(module, report)
         if classes[module.name] then return end
 
         local owner = source.find_returned_name(module.root, module.source) or 'the module'
@@ -56,11 +52,10 @@ local top = function() end
         for _, helper in ipairs(source.find_unowned_module_functions(module.root, module.source)) do
           report(
             helper.line,
-            helper.name .. ' should be a private function on the module table, such as ' .. owner .. '._' .. helper.name,
-            module.path .. ':' .. helper.name
+            helper.name .. ' should be a private function on the module table, such as ' .. owner .. '._' .. helper.name
           )
         end
-      end, { allow = rules.MODULE_HELPERS, allowlist_name = 'MODULE_HELPERS' })
+      end, { budgets = rules.BUDGETS.MODULE_HELPERS, budget_name = 'budgets.MODULE_HELPERS' })
     )
   end)
 

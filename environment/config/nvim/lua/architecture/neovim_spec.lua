@@ -6,19 +6,19 @@ local rules = require('architecture.support.rules')
 local source = require('architecture.support.source')
 
 describe('Neovim access:', function()
-  it('routes runtime vim access through core and locks in each removed exception', function()
+  it('routes runtime vim access through core and ratchets legacy budgets down', function()
     local modules = { project.load('init.lua') }
     vim.list_extend(modules, project.scan('lua'))
 
     eq(
       {},
-      check.modules(modules, function(module, report)
+      check.check_budgets(modules, function(module, report)
         if module.path:match('^lua/core/') or module.path:match('^lua/architecture/') then return end
 
         for _, access in ipairs(source.vim_accesses(module.root, module.source)) do
-          report(access.line, 'use a core wrapper for ' .. access.path, module.path .. ':' .. access.path)
+          report(access.line, 'use a core wrapper for ' .. access.path)
         end
-      end, { allow = rules.VIM_ACCESSES, allowlist_name = 'VIM_ACCESSES' })
+      end, { budgets = rules.BUDGETS.VIM_ACCESSES, budget_name = 'budgets.VIM_ACCESSES' })
     )
   end)
 

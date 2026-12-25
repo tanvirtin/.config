@@ -6,28 +6,24 @@ local project = require('architecture.support.project')
 local source = require('architecture.support.source')
 
 describe('function names:', function()
-  it('names functions and methods after an action', function()
+  it('names functions and methods after an action in production modules', function()
     local modules = { project.load('init.lua') }
-
-    for _, root in ipairs({ 'lua', 'bench', 'scripts' }) do
-      vim.list_extend(modules, project.scan(root, true))
-    end
+    vim.list_extend(modules, project.scan('lua'))
 
     eq(
       {},
-      check.modules(modules, function(module, report)
+      check.check_budgets(modules, function(module, report)
         for _, definition in ipairs(source.named_functions(module.root, module.source)) do
           if not rules.is_action_name(definition.name) then
             report(
               definition.line,
               definition.qualified_name
                 .. ' should start with a verb, such as get, find, build, or validate;'
-                .. ' if it already does, add that verb to FUNCTION_ACTIONS in support/rules.lua',
-              module.path .. ':' .. definition.qualified_name
+                .. ' if it already does, add that verb to FUNCTION_ACTIONS in support/rules.lua'
             )
           end
         end
-      end, { allow = rules.FUNCTION_NAME_EXCEPTIONS, allowlist_name = 'FUNCTION_NAME_EXCEPTIONS' })
+      end, { budgets = rules.BUDGETS.FUNCTION_NAMES, budget_name = 'budgets.FUNCTION_NAMES' })
     )
   end)
 

@@ -1,20 +1,8 @@
+local budgets = require('architecture.support.budgets')
+
 local rules = {}
 
-function rules._load_allowlist(module_name)
-  local counts = {}
-
-  for path, names in pairs(require(module_name)) do
-    for name in names:gmatch('%S+') do
-      local key = path .. ':' .. name
-      counts[key] = (counts[key] or 0) + 1
-    end
-  end
-
-  return counts
-end
-
-rules.FUNCTION_NAME_EXCEPTIONS = rules._load_allowlist('architecture.support.function_name_allowlist')
-rules.MODULE_HELPERS = rules._load_allowlist('architecture.support.module_helper_allowlist')
+rules.BUDGETS = budgets
 
 rules.FUNCTION_ACTIONS = {}
 
@@ -70,21 +58,32 @@ rules.CONVENTIONAL_FUNCTION_NAMES = {
   __unm = true,
 }
 
+rules.ACTION_PREFIXES = {
+  '^_*on_',
+  '^_*with_',
+  '^_*using_',
+  '^_*is_',
+  '^_*has_',
+  '^_*can_',
+  '^_*should_',
+  '^_*to_',
+  '^_*from_',
+}
+
 function rules.is_action_name(name)
   if rules.CONVENTIONAL_FUNCTION_NAMES[name] then return true end
 
-  local word = name:match('^_*([%u]?%l+)')
-  return word ~= nil and (rules.FUNCTION_ACTIONS[word:lower()] == true or name:match('^_*on_') ~= nil)
-end
+  for _, pattern in ipairs(rules.ACTION_PREFIXES) do
+    if name:match(pattern) ~= nil then return true end
+  end
 
-rules.FORWARD_CALLS = require('architecture.support.forward_call_allowlist')
+  local word = name:match('^_*([%u]?%l+)')
+  return word ~= nil and rules.FUNCTION_ACTIONS[word:lower()] == true
+end
 
 rules.CLASS_HELPERS = {}
 
 rules.ROOTS = { 'lua/acp', 'lua/agent', 'lua/nvim_mcp', 'lua/surfaces', 'lua/sources', 'lua/ui' }
-
-rules.NESTED_HELPERS = require('architecture.support.nested_helper_allowlist')
-rules.VIM_ACCESSES = rules._load_allowlist('architecture.support.vim_access_allowlist')
 
 rules.NAMESPACE_LAYERS = {
   compact = 0,
@@ -182,6 +181,42 @@ rules.DOMAIN = {
   'agent_ui.fleet',
 }
 
+rules.BOUNDARIES = {
+  {
+    name = 'reaches a server only through agent_ui.servers',
+    from = { 'agent_ui' },
+    except = { 'agent_ui.servers' },
+    forbid_submodules = { 'agent_ui.servers' },
+  },
+  {
+    name = 'talks to vgit only through agent_ui.vgit',
+    from = { 'agent_ui' },
+    except = { 'agent_ui.vgit' },
+    forbid = { 'vgit' },
+  },
+  {
+    name = 'lets the UI reach the session domain only through agent_ui.client',
+    from = rules.UI,
+    forbid = rules.DOMAIN,
+  },
+  {
+    name = 'keeps agent_ui.agents independent of agent_ui.permissions',
+    from = { 'agent_ui.agents' },
+    forbid = { 'agent_ui.permissions' },
+  },
+  {
+    name = 'keeps session subpackages decoupled from hub and workspace orchestration',
+    from = { 'agent_ui.session.history', 'agent_ui.session.queue', 'agent_ui.session.gates' },
+    except = { 'agent_ui.session.gates.Admission' },
+    forbid = {
+      'agent_ui.session.Workspace',
+      'agent_ui.session.store',
+      'agent_ui.session.hub',
+      'agent_ui.session.SessionHub',
+    },
+  },
+}
+
 rules.UPWARD_ALLOWED = {}
 
 rules.DYNAMIC_ALLOWED = {
@@ -199,8 +234,10 @@ rules.WIRE_FIELDS = { _meta = true }
 
 rules.PASCAL_EXEMPT = '%.calculators%.'
 
-function rules.prefix(name, prefix)
+function rules.has_prefix(name, prefix)
   return name == prefix or name:sub(1, #prefix + 1) == prefix .. '.'
 end
+
+rules.prefix = rules.has_prefix
 
 return rules

@@ -9,15 +9,14 @@ describe('function definition order:', function()
   it('defines functions and methods before calling them in the same module', function()
     eq(
       {},
-      check.modules(project.scan('lua'), function(module, report)
+      check.check_budgets(project.scan('lua'), function(module, report)
         for _, call in ipairs(source.forward_calls(module.root, module.source)) do
-          local edge = call.caller .. ' -> ' .. call.callee
           local message =
             string.format('%s calls %s before its definition on line %d', call.caller, call.callee, call.declared)
 
-          report(call.line, message, module.path .. ':' .. edge)
+          report(call.line, message)
         end
-      end, { allow = rules.FORWARD_CALLS, allowlist_name = 'FORWARD_CALLS' })
+      end, { budgets = rules.BUDGETS.FORWARD_CALLS, budget_name = 'budgets.FORWARD_CALLS' })
     )
   end)
 
