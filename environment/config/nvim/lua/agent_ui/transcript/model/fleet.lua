@@ -3,7 +3,17 @@ local Block = require('agent_ui.transcript.model.Block')
 
 local fleet = {}
 
-fleet.VERBS = { new = true, prompt = true, message = true, read = true, list = true, cancel = true, close = true }
+fleet.VERBS = {
+  new = true,
+  map = true,
+  wait = true,
+  prompt = true,
+  message = true,
+  read = true,
+  list = true,
+  cancel = true,
+  close = true,
+}
 
 fleet.SETTLED = { [Block.STATUS.completed] = true, [Block.STATUS.failed] = true }
 
@@ -19,7 +29,7 @@ function fleet.verb(block)
   end
 end
 
-local function decoded(output)
+function fleet._decode_output(output)
   if type(output) ~= 'string' or output == '' then return nil end
 
   local ok, value = pcall(json.decode, output)
@@ -27,20 +37,58 @@ local function decoded(output)
   return ok and type(value) == 'table' and value or nil
 end
 
-local function text_of(value)
+function fleet._extract_text(value)
   return type(value) == 'string' and value ~= '' and value or nil
 end
 
-local function key_of(verb, block)
+function fleet._extract_entries(verb, block)
   local input = block.input or {}
 
   if verb == 'new' then
-    local result = decoded(block.output)
+    local result = fleet._decode_output(block.output)
+    local key = result and fleet._extract_text(result.session)
 
-    return result and text_of(result.session)
+    if not key then return {} end
+
+    return {
+      {
+        key = key,
+        spawned = true,
+        agent = fleet._extract_text(input.agent),
+        prompt = fleet._extract_text(input.prompt),
+      },
+    }
   end
 
-  return text_of(input.session)
+  if verb == 'map' or verb == 'wait' then
+    local entries = {}
+    local result = fleet._decode_output(block.output)
+    local spawned = verb == 'map' or nil
+    local agent = spawned and fleet._extract_text(input.agent) or nil
+    local prompt = spawned and fleet._extract_text(input.prompt) or nil
+
+    for _, item in ipairs(result and type(result.sessions) == 'table' and result.sessions or {}) do
+      local key = type(item) == 'table' and fleet._extract_text(item.session) or fleet._extract_text(item)
+
+      if key then entries[#entries + 1] = { key = key, spawned = spawned, agent = agent, prompt = prompt } end
+    end
+
+    for _, key in ipairs(result and type(result.running) == 'table' and result.running or {}) do
+      if fleet._extract_text(key) then entries[#entries + 1] = { key = key, spawned = spawned } end
+    end
+
+    if #entries == 0 and type(input.sessions) == 'table' then
+      for _, key in ipairs(input.sessions) do
+        if fleet._extract_text(key) then entries[#entries + 1] = { key = key } end
+      end
+    end
+
+    return entries
+  end
+
+  local key = fleet._extract_text(input.session)
+
+  return key and { { key = key } } or {}
 end
 
 function fleet.members(run)
@@ -48,26 +96,25 @@ function fleet.members(run)
 
   for _, block in ipairs(run) do
     local verb = fleet.verb(block)
-    local key = verb and key_of(verb, block)
 
-    if key and not seen[key] then
-      local input = block.input or {}
-      local member = { key = key, spawned = verb == 'new' or nil }
+    for _, entry in ipairs(verb and fleet._extract_entries(verb, block) or {}) do
+      local existing = seen[entry.key]
 
-      if verb == 'new' then
-        member.agent = text_of(input.agent)
-        member.prompt = text_of(input.prompt)
+      if not existing then
+        local member = {
+          key = entry.key,
+          spawned = entry.spawned,
+          agent = entry.agent,
+          prompt = entry.prompt,
+        }
+
+        seen[entry.key] = member
+        members[#members + 1] = member
+      elseif entry.spawned then
+        existing.spawned = true
+        existing.agent = existing.agent or entry.agent
+        existing.prompt = existing.prompt or entry.prompt
       end
-
-      seen[key] = member
-      members[#members + 1] = member
-    elseif key and verb == 'new' then
-      local input = block.input or {}
-      local member = seen[key]
-
-      member.spawned = true
-      member.agent = member.agent or text_of(input.agent)
-      member.prompt = member.prompt or text_of(input.prompt)
     end
   end
 
@@ -106,7 +153,7 @@ function fleet.gather(list)
   for i, block in ipairs(list) do
     local verb = fleet.verb(block)
 
-    if verb and key_of(verb, block) then
+    if verb and #fleet._extract_entries(verb, block) > 0 then
       run[#run + 1] = block
       first = first or i
     end

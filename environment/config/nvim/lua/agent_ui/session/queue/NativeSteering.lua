@@ -26,6 +26,10 @@ function NativeSteering:steer(text, context, event)
   end)
 end
 
+function NativeSteering:is_waiting()
+  return false
+end
+
 function NativeSteering:take()
   return {}
 end

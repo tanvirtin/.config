@@ -17,6 +17,16 @@ function Fades:constructor(buffer, view)
   return { buffer = buffer, view = view, chunks = {}, high = -1, seen = {} }
 end
 
+function Fades:reset()
+  if self.buffer and self.buffer:is_valid() then self.buffer:clear_namespace(Fades.NAMESPACE) end
+
+  self.chunks = {}
+  self.high = -1
+  self.seen = {}
+
+  return self
+end
+
 function Fades:_read_line(row)
   local lines = self.view and self.view.document and self.view.document.lines
   local line = lines and lines[row + 1]
@@ -105,35 +115,34 @@ end
 function Fades:clip(row, cut)
   local kept = {}
 
-  local function keep(chunk)
-    kept[#kept + 1] = chunk
-  end
-
   for _, chunk in ipairs(self.chunks) do
     if chunk.to < row or chunk.from > row then
-      keep(chunk)
+      kept[#kept + 1] = chunk
     else
       self:_clear_mark(chunk)
 
       if chunk.from < row then
-        keep({ from = chunk.from, to = row - 1, col = chunk.col, group = chunk.group, started = chunk.started })
+        kept[#kept + 1] =
+          { from = chunk.from, to = row - 1, col = chunk.col, group = chunk.group, started = chunk.started }
       end
 
       local start_col = chunk.from == row and chunk.col or 0
       local prefix_end = chunk.to == row and chunk.end_col and math.min(chunk.end_col, cut) or cut
 
       if start_col < prefix_end then
-        keep({
+        kept[#kept + 1] = {
           from = row,
           to = row,
           col = start_col > 0 and start_col or nil,
           end_col = prefix_end,
           group = chunk.group,
           started = chunk.started,
-        })
+        }
       end
 
-      if chunk.to > row then keep({ from = row + 1, to = chunk.to, group = chunk.group, started = chunk.started }) end
+      if chunk.to > row then
+        kept[#kept + 1] = { from = row + 1, to = chunk.to, group = chunk.group, started = chunk.started }
+      end
     end
   end
 

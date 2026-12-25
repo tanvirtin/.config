@@ -148,5 +148,24 @@ describe('agent_ui.transcript.view.PlanPanel:', function()
       rewritten[2] = { kind = 'message' }
       eq(nil, panel:_latest(rewritten))
     end)
+
+    it('clears prior dismissal when a new turn emits a new plan', function()
+      local History = require('agent_ui.session.history.History')
+      local log = History()
+
+      log:append({ kind = 'prompt', text = 'turn 1' })
+      log:append({ kind = 'plan', entries = { { content = 'a', status = 'pending' } } })
+
+      panel:update(log, window)
+      eq(1, #floats())
+
+      panel:toggle(log, window)
+      eq(0, #floats())
+
+      log:append({ kind = 'prompt', text = 'turn 2' })
+      log:append({ kind = 'plan', entries = { { content = 'b', status = 'pending' } } })
+      panel:update(log, window)
+      eq(1, #floats())
+    end)
   end)
 end)

@@ -2,6 +2,7 @@ local lazy = require('core.lazy')
 local str = lazy('core.utils.str')
 local core_list = lazy('core.utils.list')
 local object = require('core.utils.object')
+local Terminal = lazy('acp.terminal.Terminal')
 local TurnIndex = require('agent_ui.session.history.TurnIndex')
 
 local Timer = lazy('core.Timer')
@@ -14,7 +15,7 @@ local History = Object:extend()
 History.RELATION = { behind = 'behind', extends = 'extends', diverged = 'diverged' }
 
 function History:constructor()
-  return { events = {}, times = {}, turns = TurnIndex(), _shadow = nil }
+  return { events = {}, times = {}, turns = TurnIndex(), revision = 0, _terminals = {}, _shadow = nil }
 end
 
 function History:_stamp(events_list, times)
@@ -34,6 +35,7 @@ function History:append(event)
 
   events.append(self.events, event)
   self:_stamp(self.events, self.times)
+  self.revision = self.revision + 1
 
   if #self.events > before then self.turns:add(self.events, #self.events) end
 
@@ -42,6 +44,7 @@ end
 
 function History:reindex()
   self.turns:rebuild(self.events)
+  self.revision = self.revision + 1
 
   return self
 end
@@ -51,11 +54,48 @@ function History:last()
 end
 
 function History:turn_start()
-  for i = #self.events, 1, -1 do
-    if self.events[i].kind == events.KIND.prompt then return i end
+  return self.turns:get_turn_start()
+end
+
+function History:get_prompts()
+  return self.turns.prompts
+end
+
+function History:get_usage()
+  return self.turns.usage
+end
+
+function History:get_plan()
+  return self.turns.plan
+end
+
+function History:get_terminal(id, updates)
+  local entry = self._terminals[id]
+
+  if not entry or entry.applied > #updates then
+    if entry then entry.terminal:close() end
+
+    entry = { terminal = Terminal(id), applied = 0 }
+    self._terminals[id] = entry
   end
 
-  return 1
+  for i = entry.applied + 1, #updates do
+    entry.terminal:apply(updates[i])
+  end
+
+  entry.applied = #updates
+
+  return entry.terminal
+end
+
+function History:close_terminals()
+  for _, entry in pairs(self._terminals) do
+    entry.terminal:close()
+  end
+
+  self._terminals = {}
+
+  return self
 end
 
 function History:turn_tools()
@@ -281,6 +321,7 @@ function History:end_replay(ok)
 
   local notice = self:_adopt(shadow)
 
+  if notice == events.NOTICE.reset then self:close_terminals() end
   if notice then self:reindex() end
 
   return notice

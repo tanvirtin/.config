@@ -65,6 +65,14 @@ describe('agent_ui.transcript.model.calculators.Layout:', function()
       Layout.signature(a),
       Layout.signature({ kind = 'tool', status = 'pending', sibling = 1, siblings = 2 })
     )
+    assert.are_not.equal(
+      Layout.signature({ kind = 'plan', statuses = { 'pending' } }),
+      Layout.signature({ kind = 'plan', statuses = { 'completed' } })
+    )
+    assert.are_not.equal(
+      Layout.signature({ kind = 'prompt', steered = true, steer_waiting = true }),
+      Layout.signature({ kind = 'prompt', steered = true })
+    )
   end)
 
   it('finds the prompt of the turn a row is in, once that prompt starts above the row', function()

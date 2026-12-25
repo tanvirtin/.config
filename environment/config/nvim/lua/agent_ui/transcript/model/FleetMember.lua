@@ -41,14 +41,14 @@ FleetMember.RESULT_WIDTH = 60
 
 local FAILED = { refusal = true, error = true, max_tokens = true, max_turn_requests = true }
 
-function FleetMember._scan_history(history)
+function FleetMember._scan_history(history, start_index)
   local found = { tools = {}, order = {} }
 
-  for i = #history, 1, -1 do
+  for i = #history, start_index or 1, -1 do
     local event = history[i]
 
     if not event.parent then
-      if event.kind == K.prompt or event.kind == K.user then
+      if (event.kind == K.prompt or event.kind == K.user) and not event.steered then
         found.prompt = found.prompt or i
         break
       elseif event.kind == K.stop and not found.stop then
@@ -167,7 +167,8 @@ end
 function FleetMember.of(session)
   local history = session.history or {}
   local times = session.times or {}
-  local found = FleetMember._scan_history(history)
+  local start_index = session.log and session.log:turn_start() or 1
+  local found = FleetMember._scan_history(history, start_index)
   local state = FleetMember._resolve_state(session, found)
   local settled = FleetMember.SETTLED[state]
   local waiting = state == STATE.waiting and session:waiting()[1] or nil
@@ -176,7 +177,7 @@ function FleetMember.of(session)
   local tool, preview
 
   if not settled then
-    tool, preview = FleetMember._find_open_tool(found, history, session.dir)
+    tool, preview = FleetMember._find_open_tool(found, session.log or history, session.dir)
 
     if not tool and state == STATE.working then
       preview = FleetMember._format_result(FleetMember._extract_reply(session, found))

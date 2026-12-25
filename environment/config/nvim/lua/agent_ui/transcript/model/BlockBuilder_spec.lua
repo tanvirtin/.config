@@ -851,6 +851,28 @@ describe('agent_ui.transcript.model.BlockBuilder:', function()
 
       eq(Block.STATUS.completed, blocks.build(list, nil, { cache = cache, index = index })[3].status)
     end)
+
+    it('clears cached turns when epoch or width changes and never mutates cached turn blocks', function()
+      local list, cache = history(), {}
+      local index = TurnIndex():rebuild(list)
+
+      local first = blocks.build(list, nil, { cache = cache, index = index, width = 80 })
+      local cached_block = cache[1].blocks[1]
+
+      first[2].start = 99
+      first[2].tight = true
+      assert.is_nil(cached_block.start)
+      assert.is_nil(cached_block.tight)
+
+      list[1] = events.prompt('rewritten')
+      index:rebuild(list)
+      local rebuilt = blocks.build(list, nil, { cache = cache, index = index, width = 80 })
+      eq('> rewritten', rebuilt[2].lines[1])
+
+      local before = cache[1]
+      blocks.build(list, nil, { cache = cache, index = index, width = 40 })
+      assert.are_not.equal(before, cache[1])
+    end)
   end)
 
   describe('fenced output', function()

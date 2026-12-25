@@ -10,8 +10,6 @@ local status_line = require('agent_ui.transcript.status_line')
 
 local Collapse = Object:extend()
 
-Collapse.REFUSAL_WINDOW_MS = 2000
-
 function Collapse:constructor(view)
   return {
     view = view,
@@ -23,25 +21,16 @@ function Collapse:constructor(view)
   }
 end
 
-function Collapse:_refused(now, prompt)
-  if prompt and prompt.kind == ASK.elicitation then
-    local result = prompt.future and prompt.future.done and prompt.future.result
-    return result ~= nil and result.action ~= elicitation.ACTION.accept
-  end
+function Collapse:_refused(prompt)
+  if not (prompt and prompt.future and prompt.future.done) then return false end
 
-  if prompt and prompt.future and prompt.future.done and type(prompt.future.result) == 'table' then
-    local decision = prompt.future.result
-    if decision.kind ~= nil then return not permission.allows(decision.kind) end
-  end
+  local result = prompt.future.result
 
-  local permissions = self.view.session.permissions
-  local decisions = permissions and permissions:decisions() or {}
-  local last = decisions[#decisions]
+  if prompt.kind == ASK.elicitation then return result ~= nil and result.action ~= elicitation.ACTION.accept end
 
-  return last ~= nil
-    and last.time ~= nil
-    and now - last.time < Collapse.REFUSAL_WINDOW_MS
-    and not permission.allows(last.kind)
+  if type(result) == 'table' and result.kind ~= nil then return not permission.allows(result.kind) end
+
+  return false
 end
 
 function Collapse:_capture_card(document, previous, now)
@@ -116,7 +105,7 @@ function Collapse:before(state)
 
   if #card == 0 then return false end
 
-  self.closing = { lines = card, started = now, tone = self:_refused(now, prev_asks[1]) and tone.ERROR or tone.ACCENT }
+  self.closing = { lines = card, started = now, tone = self:_refused(prev_asks[1]) and tone.ERROR or tone.ACCENT }
   document.state.closing = self.closing
 
   return true

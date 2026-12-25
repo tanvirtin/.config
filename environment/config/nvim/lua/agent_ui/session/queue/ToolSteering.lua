@@ -16,13 +16,17 @@ ToolSteering.NOTE = table.concat({
 }, '\n')
 
 function ToolSteering:constructor(session)
-  return { session = session, connection = session.connection, pending = {} }
+  return { session = session, connection = session.connection, pending = {}, waiting = {} }
+end
+
+function ToolSteering:is_waiting(event)
+  return event ~= nil and self.waiting[event] == true
 end
 
 function ToolSteering:steer(text, context, event)
   local delivered = async.Future.new()
 
-  event.steer_waiting = true
+  if event then self.waiting[event] = true end
   self.pending[#self.pending + 1] = { text = text, context = context, event = event, delivered = delivered }
 
   return delivered
@@ -43,7 +47,7 @@ function ToolSteering:take()
 
   for _, item in ipairs(items) do
     notes[#notes + 1] = string.format(ToolSteering.NOTE, item.text)
-    item.event.steer_waiting = nil
+    if item.event then self.waiting[item.event] = nil end
     item.delivered:set_result(true)
   end
 
@@ -58,7 +62,7 @@ function ToolSteering:settle()
   self.pending = {}
 
   for _, item in ipairs(items) do
-    item.event.steer_waiting = nil
+    if item.event then self.waiting[item.event] = nil end
     self.session.prompts:unsteer(item.event, item.text, item.context)
     item.delivered:set_result(false)
   end

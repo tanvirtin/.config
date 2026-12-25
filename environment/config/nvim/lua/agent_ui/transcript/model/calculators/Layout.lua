@@ -22,7 +22,7 @@ function Layout.block_at(list, row)
   return list[#list]
 end
 
-local function same_lines(a, b)
+function Layout._has_same_lines(a, b)
   if #a ~= #b then return false end
 
   for i = 1, #a do
@@ -41,7 +41,7 @@ function Layout.first_changed(old, new)
     local a, b = old[i], new[i]
 
     if not a or not b then return i end
-    if a ~= b and (a.kind ~= b.kind or not same_lines(a.lines, b.lines)) then return i end
+    if a ~= b and (a.kind ~= b.kind or not Layout._has_same_lines(a.lines, b.lines)) then return i end
     if Layout.streaming(old, i) ~= Layout.streaming(new, i) then return i end
   end
 end
@@ -76,7 +76,7 @@ function Layout.place(list, from, row)
   return lines
 end
 
-local function fenced(spans, index)
+function Layout._is_fenced(spans, index)
   for _, span in ipairs(spans) do
     if index > span[1] and index <= span[2] then return true end
   end
@@ -84,7 +84,7 @@ local function fenced(spans, index)
   return false
 end
 
-local function unquoted(lines)
+function Layout._strip_quotes(lines)
   local out = {}
 
   for i, line in ipairs(lines) do
@@ -110,7 +110,7 @@ function Layout.settled(lines, limit, previous)
   then
     first = previous + 1
   end
-  lines = unquoted(lines)
+  lines = Layout._strip_quotes(lines)
 
   local spans, unclosed = fences.fences(lines, first)
 
@@ -119,7 +119,9 @@ function Layout.settled(lines, limit, previous)
   for j = math.min(limit, #lines), math.max(2, first), -1 do
     local line = lines[j]
 
-    if lines[j - 1] == '' and line ~= '' and not line:find('^[%s|]') and not fenced(spans, j) then return j - 1 end
+    if lines[j - 1] == '' and line ~= '' and not line:find('^[%s|]') and not Layout._is_fenced(spans, j) then
+      return j - 1
+    end
   end
 
   return 0
@@ -146,7 +148,9 @@ function Layout.signature(block)
     tostring(block.finished),
     tostring(block.live),
     tostring(block.added),
+    tostring(block.removed),
     tostring(block.nested),
+    tostring(block.first_child),
     tostring(block.last_child),
     tostring(block.tight),
     tostring(block.frame_top),
@@ -157,6 +161,21 @@ function Layout.signature(block)
     tostring(block.sibling),
     tostring(block.siblings),
     tostring(block.digest),
+    tostring(block.steered),
+    tostring(block.steer_waiting),
+    tostring(block.from),
+    tostring(block.lead),
+    tostring(block.selections),
+    tostring(block.label),
+    tostring(block.reason),
+    tostring(block.duration),
+    tostring(block.tools),
+    tostring(block.files),
+    tostring(block.grouped),
+    tostring(block.attached),
+    tostring(block.whole),
+    block.statuses and table.concat(block.statuses, ',') or '',
+    block.links and tostring(#block.links) or '',
   }, ':')
 end
 

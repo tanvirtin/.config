@@ -122,12 +122,7 @@ function PromptQueue:unsteer(event, text, context)
   if session.log then session.log:reindex() end
   session:notify({ kind = events.NOTICE.reset })
 
-  if session:running() then
-    self.items[#self.items + 1] = self:_item(text, context, { shown = true })
-    self:_changed()
-  else
-    session:prompt(text, context, { shown = true })
-  end
+  self:enqueue(text, context, { shown = true })
 end
 
 return PromptQueue

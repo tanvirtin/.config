@@ -245,6 +245,12 @@ function Session:steering()
   return self._steering
 end
 
+function Session:is_steer_waiting(event)
+  local current = self._steering
+
+  return current ~= nil and type(current.is_waiting) == 'function' and current:is_waiting(event) == true
+end
+
 function Session:_on_event(event)
   if self.state == Session.STATE.closed then return end
   if
@@ -375,6 +381,7 @@ function Session:_cancel_active_turn()
 
   self.connection:cancel(self.id)
   self.permissions:cancel_all()
+  self.log:close_terminals()
 
   return returned
 end
@@ -402,6 +409,7 @@ function Session:dispose(opts)
   end
 
   self.permissions:close()
+  self.log:close_terminals()
   self:transition(Session.STATE.closed)
 
   if opts.detach and self.id and self.connection and self.connection.detach then self.connection:detach(self.id) end
@@ -634,13 +642,7 @@ function Session:queued()
 end
 
 function Session:usage()
-  local history = self.history
-
-  for i = #history, 1, -1 do
-    local event = history[i]
-
-    if event.kind == K.usage and not event.parent then return event end
-  end
+  return self.log:get_usage()
 end
 
 function Session:begin_load()

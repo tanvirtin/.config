@@ -161,4 +161,20 @@ describe('agent_ui.transcript.model.fleet:', function()
     eq('h3=-;h4=-', fleet.digest(block, nil))
     eq('h3=x;h4=y', fleet.digest(block, { h3 = { digest = 'x' }, h4 = { digest = 'y' } }))
   end)
+
+  it('gathers multiple workers from session_map and session_wait calls', function()
+    local mapped = call('map', 't1', {
+      input = { agent = 'native', prompt = 'check {item}' },
+      output = vim.json.encode({
+        sessions = { { session = 'h5', item = 'a.lua' }, { session = 'h6', item = 'b.lua' } },
+      }),
+    })
+    local waited = call('wait', 't2', { input = { sessions = { 'h6', 'h7' } } })
+    local block = fleet.gather({ mapped, waited })[1]
+
+    eq(Block.KIND.fleet, block.kind)
+    eq({ '-> fleet', '   h5', '   h6', '   h7' }, block.lines)
+    eq(true, block.members[1].spawned)
+    eq('native', block.members[1].agent)
+  end)
 end)

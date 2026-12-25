@@ -245,6 +245,16 @@ function Following:_pinned(state, window)
   return sticky_bottom.room(window, view) >= self.reserve(window)
 end
 
+function Following:_with_applying(fn)
+  self.applying = true
+
+  local ok, err = pcall(fn)
+
+  self.applying = false
+
+  if not ok then error(err, 0) end
+end
+
 function Following:sync(window)
   if not window:is_valid() then return end
 
@@ -256,22 +266,21 @@ function Following:sync(window)
 
   if state.mode == 'hold' then wanted = self:_desired_hold(state, window, resized) end
 
-  self.applying = true
+  self:_with_applying(function()
+    if wanted then
+      if not self:_same(window:get_view(), wanted) then window:set_view(wanted) end
+    else
+      state.mode = 'follow'
 
-  if wanted then
-    if not self:_same(window:get_view(), wanted) then window:set_view(wanted) end
-  else
-    state.mode = 'follow'
+      if resized then self:_restore(state, window) end
 
-    if resized then self:_restore(state, window) end
+      self:_pin(state, window)
+    end
 
-    self:_pin(state, window)
-  end
-
-  state.applied = window:get_view()
-  state.lines = state.buffer:get_line_count()
-  state.height, state.width = window:get_height(), window:get_width()
-  self.applying = false
+    state.applied = window:get_view()
+    state.lines = state.buffer:get_line_count()
+    state.height, state.width = window:get_height(), window:get_width()
+  end)
 end
 
 function Following:sync_all(windows)
@@ -295,17 +304,17 @@ function Following:land(window, decorate)
   state.mode = 'follow'
   self:_unanchor(state)
 
-  self.applying = true
-  sticky_bottom.pin(window, reserve)
+  self:_with_applying(function()
+    sticky_bottom.pin(window, reserve)
 
-  if decorate then decorate() end
+    if decorate then decorate() end
 
-  sticky_bottom.pin(window, reserve)
-  state.applied = window:get_view()
-  state.lines = state.buffer:get_line_count()
-  state.height, state.width = window:get_height(), window:get_width()
-  self:_anchor(state, state.applied)
-  self.applying = false
+    sticky_bottom.pin(window, reserve)
+    state.applied = window:get_view()
+    state.lines = state.buffer:get_line_count()
+    state.height, state.width = window:get_height(), window:get_width()
+    self:_anchor(state, state.applied)
+  end)
 end
 
 function Following:forget(win_id)

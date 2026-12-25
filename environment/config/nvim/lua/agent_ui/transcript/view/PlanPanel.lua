@@ -37,10 +37,21 @@ function PlanPanel:constructor(animator)
     scanned = 0,
     tail = nil,
     entries = nil,
+    plan_turn = nil,
   }
 end
 
-function PlanPanel:_latest(history)
+function PlanPanel:_latest(source)
+  if type(source) == 'table' and type(source.get_plan) == 'function' then
+    local plan = source:get_plan()
+
+    if not plan then return nil, nil end
+
+    return plan.entries, plan.turn
+  end
+
+  local history = source
+
   if history ~= self.history or #history < self.scanned or history[self.scanned] ~= self.tail then
     self.history, self.scanned, self.entries, self.tail = history, 0, nil, nil
   end
@@ -54,7 +65,7 @@ function PlanPanel:_latest(history)
 
   self.scanned, self.tail = #history, history[#history]
 
-  return self.entries
+  return self.entries, nil
 end
 
 function PlanPanel:is_shown()
@@ -195,7 +206,13 @@ function PlanPanel:_step(now)
 end
 
 function PlanPanel:update(history, window)
-  local entries = self:_latest(history)
+  local entries, turn = self:_latest(history)
+
+  if turn ~= nil and self.plan_turn ~= nil and turn ~= self.plan_turn then
+    self.dismissed = false
+    self.pinned = false
+  end
+  if turn ~= nil then self.plan_turn = turn end
 
   if not window or not window:is_valid() or not self:wanted(entries) then return self:hide() end
 
@@ -227,6 +244,14 @@ function PlanPanel:hide()
 
   self.element, self.anchor, self.lines, self.painted, self.summary, self.plotted = nil, nil, nil, false, nil, nil
   self.statuses, self.flashes, self.flash_marks = nil, {}, {}
+end
+
+function PlanPanel:reset()
+  self.pinned = false
+  self.dismissed = false
+  self.plan_turn = nil
+  self.history, self.scanned, self.tail, self.entries = nil, 0, nil, nil
+  self:hide()
 end
 
 function PlanPanel:toggle(history, window)

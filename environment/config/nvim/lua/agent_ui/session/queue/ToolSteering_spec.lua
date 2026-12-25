@@ -15,21 +15,24 @@ describe('agent_ui.session.ToolSteering:', function()
     return session, session.emitted[1]
   end
 
-  it('marks a steer as waiting until the agent takes it on a tool call', function()
+  it('tracks waiting state out-of-band without mutating the history event', function()
     local session, event = steered()
 
-    eq(true, event.steer_waiting)
+    eq(nil, event.steer_waiting)
+    eq(true, session:steering():is_waiting(event))
 
     eq(1, #session:steering():take())
+    eq(false, session:steering():is_waiting(event))
     eq(nil, event.steer_waiting)
     eq(true, vim.tbl_contains(session.notified, events.NOTICE.reset))
   end)
 
-  it('clears the waiting mark when the turn ends first and the steer is queued instead', function()
+  it('clears the waiting state when the turn ends first and queues the steer instead', function()
     local session, event = steered()
 
     session:steering():settle()
 
+    eq(false, session:steering():is_waiting(event))
     eq(nil, event.steer_waiting)
     eq({ 'turn left' }, session.prompts:queued())
   end)

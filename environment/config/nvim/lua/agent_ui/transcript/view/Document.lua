@@ -58,6 +58,7 @@ function Document:constructor(bufnr)
     deferred = {},
     decorated = {},
     revealed = {},
+    settled_lines = {},
     fold_cache = {},
     scheduled = false,
     lines = {},
@@ -213,6 +214,7 @@ function Document:reset()
   self.partial = {}
   self.deferred = {}
   self.decorated = {}
+  self.settled_lines = {}
   self.fold_cache = {}
 end
 
@@ -469,6 +471,10 @@ function Document:write(list, state, opts)
         if i >= changed then self.decorated[i] = nil end
       end
 
+      for i in pairs(self.settled_lines) do
+        if i > changed then self.settled_lines[i] = nil end
+      end
+
       if settled > from then partial[changed] = settled end
 
       for i = changed, #list do
@@ -512,11 +518,18 @@ function Document:_settled(old, list, changed, first)
   local block, previous = list[changed], old[changed]
 
   if not block then return nil end
-  if not previous or previous.start ~= block.start or previous.kind ~= block.kind then return block.start end
-  if not Document.growing(list, changed) or not Document.growing(old, changed) then return block.start end
+  if not previous or previous.start ~= block.start or previous.kind ~= block.kind then
+    self.settled_lines[changed] = nil
+    return block.start
+  end
+  if not Document.growing(list, changed) or not Document.growing(old, changed) then
+    self.settled_lines[changed] = nil
+    return block.start
+  end
 
-  block.settled = Layout.settled(block.lines, first, previous.settled)
-  local row = block.start + block.settled
+  local settled = Layout.settled(block.lines, first, self.settled_lines[changed])
+  self.settled_lines[changed] = settled
+  local row = block.start + settled
 
   if self.pending[changed] or self.deferred[changed] then row = math.min(row, self.partial[changed] or block.start) end
 

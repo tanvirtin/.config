@@ -110,30 +110,32 @@ end
 function TurnBuilder:_tool_indices()
   local history, indices, own, seen = self.history, {}, {}, {}
 
-  local function take(i)
-    if not seen[i] then
-      seen[i] = true
-      indices[#indices + 1] = i
-    end
-  end
-
   for i = self.from, self.to do
     local event = history[i]
 
-    if TurnBuilder.TOOL[event.kind] and not self:_foreign(event) then take(i) end
+    if TurnBuilder.TOOL[event.kind] and not self:_foreign(event) and not seen[i] then
+      seen[i] = true
+      indices[#indices + 1] = i
+    end
     if event.kind == EVENT.tool_call and not self:_foreign(event) then own[event.id] = true end
   end
 
   for _, i in ipairs(self.late) do
     local event = history[i]
 
-    if TurnBuilder.TOOL[event.kind] then take(i) end
+    if TurnBuilder.TOOL[event.kind] and not seen[i] then
+      seen[i] = true
+      indices[#indices + 1] = i
+    end
     if event.kind == EVENT.tool_call then own[event.id] = true end
   end
 
   for id in pairs(own) do
     for _, i in ipairs(self.updates and self.updates[id] or {}) do
-      if i > self.to then take(i) end
+      if i > self.to and not seen[i] then
+        seen[i] = true
+        indices[#indices + 1] = i
+      end
     end
   end
 
@@ -310,12 +312,16 @@ function TurnBuilder:on_prompt(event, i)
     lines[#lines + 1] = '> + ' .. label
   end
 
+  local steer_waiting = (self.opts.is_steer_waiting and self.opts.is_steer_waiting(event)) or event.steer_waiting or nil
+
   self:_add(Block.KIND.prompt, lines, {
     steered = event.steered,
-    steer_waiting = event.steer_waiting,
+    steer_waiting = steer_waiting,
     from = from,
     lead = goal and true or nil,
     selections = #selections > 0 and #selections or nil,
+    first_event = i,
+    last_event = i,
     event = i,
   })
 end
@@ -361,7 +367,7 @@ function TurnBuilder:on_tool_call(event)
   local category = state.category or Block.CATEGORY.other
   local folds = {}
   local lang, ansi
-  local terminal = state.terminals and terminals.of(self.history, event.id, state.terminals)
+  local terminal = state.terminals and terminals.of(opts.log or self.history, event.id, state.terminals)
   local output = terminal and terminal:output() or state.output
 
   if opts.outputs ~= false and output and output ~= '' then
@@ -440,7 +446,7 @@ function TurnBuilder:on_plan(event, i)
 
   local lines, statuses = block_text.plan(event.entries)
 
-  self:_add(Block.KIND.plan, lines, { statuses = statuses })
+  self:_add(Block.KIND.plan, lines, { statuses = statuses, first_event = i, last_event = i })
 end
 
 function TurnBuilder:on_permission(event)
@@ -498,6 +504,8 @@ function TurnBuilder:on_stop(event, i)
     removed = turn.removed,
     files = turn.files,
     finished = times[i],
+    first_event = i,
+    last_event = i,
   })
 end
 

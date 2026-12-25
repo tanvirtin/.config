@@ -154,26 +154,26 @@ function BlockBuilder.make_group(run)
   return header
 end
 
+function BlockBuilder._flush_group_run(out, run, live, at_end)
+  if #run >= 2 and not (at_end and live) then out[#out + 1] = BlockBuilder.make_group(run) end
+
+  core_list.extend(out, run)
+end
+
 function BlockBuilder.group(list, live)
   local out, run = {}, {}
-
-  local function flush(at_end)
-    if #run >= 2 and not (at_end and live) then out[#out + 1] = BlockBuilder.make_group(run) end
-
-    core_list.extend(out, run)
-    run = {}
-  end
 
   for _, block in ipairs(list) do
     if BlockBuilder.groupable(block) then
       run[#run + 1] = block
     else
-      flush(false)
+      BlockBuilder._flush_group_run(out, run, live, false)
+      run = {}
       out[#out + 1] = block
     end
   end
 
-  flush(true)
+  BlockBuilder._flush_group_run(out, run, live, true)
 
   return out
 end
@@ -251,11 +251,27 @@ function BlockBuilder.lines(list)
   return out
 end
 
+function BlockBuilder._clone_blocks(blocks)
+  local out = {}
+
+  for i, block in ipairs(blocks) do
+    out[i] = Block.clone(block)
+  end
+
+  return out
+end
+
 function BlockBuilder:_invalidate(index)
   local cache = self.opts.cache
+  local outputs = self.opts.outputs ~= false
 
-  if cache.epoch ~= index.epoch then
+  if cache.epoch ~= index.epoch or cache.width ~= self.opts.width or cache.outputs ~= outputs then
+    for key in pairs(cache) do
+      if type(key) == 'number' then cache[key] = nil end
+    end
+
     cache.epoch, cache.late = index.epoch, 0
+    cache.width, cache.outputs = self.opts.width, outputs
   end
 
   for k = cache.late + 1, #index.late do
@@ -303,7 +319,7 @@ function BlockBuilder:run(history, title)
     local turn
 
     if cached and cached.to == to and not last_turn then
-      turn = cached.blocks
+      turn = BlockBuilder._clone_blocks(cached.blocks)
     else
       local range =
         { from = from, to = to, last_turn = last_turn, updates = updates, kids = index.kids, homes = index.homes }
@@ -312,7 +328,10 @@ function BlockBuilder:run(history, title)
       turn = fleet.gather(turn)
 
       if opts.groups then turn = BlockBuilder.group(turn, last_turn and opts.running) end
-      if cache and not last_turn then cache[from] = { to = to, blocks = turn } end
+      if cache and not last_turn then
+        cache[from] = { to = to, blocks = turn }
+        turn = BlockBuilder._clone_blocks(turn)
+      end
     end
 
     core_list.extend(list, turn)

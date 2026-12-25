@@ -35,6 +35,10 @@ Block = dataclass.define('Block', {
   attached = BOOLEAN,
   first_child = BOOLEAN,
   last_child = BOOLEAN,
+  open_parent = BOOLEAN,
+  settled = BOOLEAN,
+  sibling = NUMBER,
+  siblings = NUMBER,
   indented = BOOLEAN,
   tight = BOOLEAN,
   frame_top = BOOLEAN,
@@ -114,6 +118,20 @@ function Block.make(kind, lines, fields)
   end
 
   return Block(all)
+end
+
+function Block.clone(block, extra)
+  local copy = {}
+
+  for key, value in pairs(block) do
+    copy[key] = value
+  end
+
+  for key, value in pairs(extra or {}) do
+    copy[key] = value
+  end
+
+  return Block(copy)
 end
 
 return Block

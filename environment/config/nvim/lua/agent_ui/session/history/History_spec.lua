@@ -277,5 +277,31 @@ describe('agent_ui.session.History:', function()
 
       eq({ t2 = true }, history:turn_asked())
     end)
+
+    it('bumps revision on coalesced appends, tracks top-level usage/plan, and closes owned terminals', function()
+      local history = History()
+
+      eq(0, history.revision)
+      history:append(user('first'))
+      history:append(reply('a'))
+      local after_first = history.revision
+      history:append(reply('b'))
+      assert.is_true(history.revision > after_first)
+
+      history:append({ kind = K.usage, used = 10, size = 100 })
+      history:append({ kind = K.plan, entries = { { content = 'step 1', status = 'pending' } } })
+      eq(10, history:get_usage().used)
+      eq(1, history:get_plan().turn)
+      eq(1, #history:get_plan().entries)
+
+      local terminal = history:get_terminal('t1', { { chunk = 'hello\n' } })
+      local closed = 0
+      terminal.close = function()
+        closed = closed + 1
+      end
+
+      history:close_terminals()
+      eq(1, closed)
+    end)
   end)
 end)

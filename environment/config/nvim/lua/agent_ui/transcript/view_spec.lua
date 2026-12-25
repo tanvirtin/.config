@@ -153,9 +153,11 @@ describe('agent_ui.transcript.view:', function()
 
   describe('open', function()
     local session
+    local seq = 0
 
     local function new_session()
-      return Session({ key = 'h' .. math.random(1e6), id = 's1', connection = Connection(fake_agent.new()) })
+      seq = seq + 1
+      return Session({ key = 'h' .. seq, id = 's1', connection = Connection(fake_agent.new()) })
     end
 
     before_each(function()
@@ -554,9 +556,16 @@ describe('agent_ui.transcript.view:', function()
         shown[#shown + 1] = { message = message, level = level, opts = opts }
       end
 
+      local async = require('agent_ui.async')
+      local gate = async.Future.new()
+      local saved_approve = session.approve
+      session.approve = function()
+        return gate
+      end
+
       local buf = transcript.open(session)
 
-      session.pending[{ tool = 'Edit', id = 't1', title = 'Edit a.lua' }] = true
+      session.permissions:request({ tool = 'Edit', id = 't1', title = 'Edit a.lua' })
       transcript.announce_waiting(session, buf)
       eq({}, shown)
 
@@ -564,11 +573,12 @@ describe('agent_ui.transcript.view:', function()
       transcript.announce_waiting(session, buf)
 
       notifier.notify = original
+      session.approve = saved_approve
+      session.permissions:dismiss_all()
       eq(1, #shown)
       eq('warn', shown[1].level)
       eq('Agent', shown[1].opts.title)
       eq(session.key .. ': waiting for permission: Edit a.lua', shown[1].message)
-      session.pending = {}
     end)
 
     it('shows the mode and model in the winbar, and cycles the mode with <S-Tab>', function()

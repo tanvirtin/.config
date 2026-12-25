@@ -8,13 +8,43 @@ local client = lazy('agent_ui.client')
 local theme = lazy('agent_ui.transcript.theme')
 local keymaps = lazy('agent_ui.settings.keymaps')
 local global_keys = lazy('agent_ui.ui.global_keys')
-local EVENT = require('agent_ui.types.events').KIND
 
 local winbar = {}
 
+winbar.STICKY_WIDTH = 80
+winbar.QUIET_MS = 30000
+winbar.CONTEXT_WARN = 70
+winbar.CONTEXT_FULL = 90
+
+function winbar._escape_statusline(text)
+  return (text:gsub('%%', '%%%%'))
+end
+
+function winbar._render_chunks(chunks)
+  local out = {}
+
+  for _, chunk in ipairs(chunks) do
+    out[#out + 1] = '%#' .. chunk[2] .. '#' .. winbar._escape_statusline(chunk[1])
+  end
+
+  return table.concat(out)
+end
+
+function winbar._get_prompts(session)
+  if session.log then return session.log:get_prompts() end
+
+  return client.turns(session.history or {}).prompts
+end
+
+function winbar._get_usage(session)
+  if session.log then return session.log:get_usage() end
+  if type(session.usage) == 'function' then return session:usage() end
+
+  return client.turns(session.history or {}).usage
+end
+
 function winbar.hints()
   local write = keymaps:get('transcript').write
-
   local help = keymaps:get('transcript').help
 
   return string.format(
@@ -23,72 +53,6 @@ function winbar.hints()
     (global_keys.sessions():gsub('%%', '%%%%')),
     help
   )
-end
-winbar.STICKY_WIDTH = 80
-winbar.QUIET_MS = 30000
-
-local history_cache = setmetatable({}, { __mode = 'k' })
-
-function winbar._get_history_meta(session)
-  local history = session.history
-  local count = #history
-  local entry = history_cache[session]
-
-  if
-    entry
-    and entry.history == history
-    and entry.count == count
-    and entry.last == history[count]
-    and entry.first == history[1]
-  then
-    return entry
-  end
-
-  local prompts, usage = {}, nil
-
-  if
-    entry
-    and entry.history == history
-    and entry.count < count
-    and entry.first == history[1]
-    and entry.last == history[entry.count]
-  then
-    prompts, usage = entry.prompts, entry.usage
-
-    for i = entry.count + 1, count do
-      local event = history[i]
-
-      if event.kind == EVENT.prompt and not event.steered then
-        prompts[#prompts + 1] = i
-      elseif event.kind == EVENT.usage then
-        usage = event
-      end
-    end
-  else
-    for i = 1, count do
-      local event = history[i]
-
-      if event.kind == EVENT.prompt and not event.steered then
-        prompts[#prompts + 1] = i
-      elseif event.kind == EVENT.usage then
-        usage = event
-      end
-    end
-  end
-
-  entry =
-    { history = history, count = count, first = history[1], last = history[count], prompts = prompts, usage = usage }
-  history_cache[session] = entry
-
-  return entry
-end
-
-local function last_usage(session)
-  return winbar._get_history_meta(session).usage
-end
-
-local function escape(text)
-  return (text:gsub('%%', '%%%%'))
 end
 
 function winbar.visible_width(text)
@@ -100,17 +64,17 @@ function winbar.sticky(prompt, width)
   local head = '%#UiPromptBar# ' .. theme.PROMPT_ICON .. ' %#UiMuted#'
   local room = math.max(math.min(width or winbar.STICKY_WIDTH, winbar.STICKY_WIDTH) - winbar.visible_width(head), 8)
 
-  return head .. escape(compact.line(first, room))
+  return head .. winbar._escape_statusline(compact.line(first, room))
 end
 
 function winbar.turns(session, prompt)
-  local prompts = winbar._get_history_meta(session).prompts
+  local prompts = winbar._get_prompts(session)
   local total = #prompts
 
   if total == 0 then return nil end
 
   local at = 0
-  local target = prompt and prompt.first_event
+  local target = prompt and (prompt.first_event or prompt.event)
 
   if target then
     local low, high = 1, total
@@ -131,17 +95,18 @@ function winbar.turns(session, prompt)
     or string.format('%d turn%s', total, total == 1 and '' or 's')
 end
 
-local function render(chunks)
-  local out = {}
+function winbar.context(usage)
+  local share = usage.used / usage.size
+  local percent = math.floor(share * 100 + 0.5)
+  local full, warn = percent >= winbar.CONTEXT_FULL, percent >= winbar.CONTEXT_WARN
+  local group = full and 'UiError' or warn and 'UiWarn' or 'UiMuted'
+  local ring = theme.context_ring(share, full and 'UiError' or warn and 'UiWarn' or 'UiAccent')
+  local label = ring and '%#' .. ring[2] .. '#' .. ring[1] .. '%#' .. group .. '# ' or 'ctx '
 
-  for _, chunk in ipairs(chunks) do
-    out[#out + 1] = '%#' .. chunk[2] .. '#' .. escape(chunk[1])
-  end
-
-  return table.concat(out)
+  return '%#' .. group .. '#  ' .. label .. percent .. '%%'
 end
 
-local function status(session, prompt, target)
+function winbar._format_status(session, prompt, target)
   local parts = {}
 
   if target then parts[#parts + 1] = '%#UiAccent#' .. glyph.STATUS.current .. ' selections go here  ' end
@@ -151,7 +116,8 @@ local function status(session, prompt, target)
   if session:running() then
     local now = Timer.now()
 
-    parts[#parts + 1] = render({ { theme.working_text() .. ' ', theme.working_group(now) } }) .. '%#UiAccent#running'
+    parts[#parts + 1] = winbar._render_chunks({ { theme.working_text() .. ' ', theme.working_group(now) } })
+      .. '%#UiAccent#running'
   elseif session.state == 'closed' then
     parts[#parts + 1] = '%#' .. theme.IDLE_ICON[2] .. '#' .. theme.IDLE_ICON[1] .. 'closed'
   else
@@ -181,10 +147,12 @@ local function status(session, prompt, target)
   local model = session:choice('model')
 
   if session.auto_edits then parts[#parts + 1] = '%#UiMuted#  edits unasked' end
-  if mode then parts[#parts + 1] = '%#UiAccent#  ' .. escape(theme.MODE_FORMAT:format(mode.name or mode.id)) end
-  if model then parts[#parts + 1] = '%#UiMuted#  ' .. escape(model.name or model.value) end
+  if mode then
+    parts[#parts + 1] = '%#UiAccent#  ' .. winbar._escape_statusline(theme.MODE_FORMAT:format(mode.name or mode.id))
+  end
+  if model then parts[#parts + 1] = '%#UiMuted#  ' .. winbar._escape_statusline(model.name or model.value) end
 
-  local usage = last_usage(session)
+  local usage = winbar._get_usage(session)
 
   if usage and usage.used and usage.size and usage.size > 0 then parts[#parts + 1] = winbar.context(usage) end
 
@@ -193,22 +161,8 @@ local function status(session, prompt, target)
   return table.concat(parts, '') .. ' '
 end
 
-winbar.CONTEXT_WARN = 70
-winbar.CONTEXT_FULL = 90
-
-function winbar.context(usage)
-  local share = usage.used / usage.size
-  local percent = math.floor(share * 100 + 0.5)
-  local full, warn = percent >= winbar.CONTEXT_FULL, percent >= winbar.CONTEXT_WARN
-  local group = full and 'UiError' or warn and 'UiWarn' or 'UiMuted'
-  local ring = theme.context_ring(share, full and 'UiError' or warn and 'UiWarn' or 'UiAccent')
-  local label = ring and '%#' .. ring[2] .. '#' .. ring[1] .. '%#' .. group .. '# ' or 'ctx '
-
-  return '%#' .. group .. '#  ' .. label .. percent .. '%%'
-end
-
 function winbar.transcript(session, prompt, width, target)
-  local right = status(session, prompt, target)
+  local right = winbar._format_status(session, prompt, target)
   local left = winbar.hints()
 
   if prompt then left = winbar.sticky(prompt, width and width - winbar.visible_width(right) - 2) end

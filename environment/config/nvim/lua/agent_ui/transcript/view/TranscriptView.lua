@@ -70,11 +70,10 @@ function TranscriptView.buffer_name(session)
 end
 
 function TranscriptView.turn_started(session)
-  for i = #session.history, 1, -1 do
-    local kind = session.history[i].kind
+  local prompts = session.log and session.log:get_prompts() or client.turns(session.history or {}).prompts
+  local last = prompts[#prompts]
 
-    if kind == EVENT.prompt or kind == EVENT.user then return session.times[i] end
-  end
+  return last and session.times and session.times[last] or nil
 end
 
 function TranscriptView:constructor(session, opts)
@@ -98,7 +97,6 @@ function TranscriptView:constructor(session, opts)
 
   view = {
     session = session,
-    hydrating = session.state == 'loading',
     buffer = buffer,
     bufnr = buffer.bufnr,
     document = document,
@@ -115,6 +113,7 @@ function TranscriptView:constructor(session, opts)
     cache = {},
     fleet_folds = {},
     subagent_folds = {},
+    _fleet_keys = {},
     layout = nil,
     edits = session.edits,
     dirty = true,
@@ -167,9 +166,11 @@ function TranscriptView:plan_window()
   end
 end
 
-function TranscriptView:update_plan()
-  self.plan:update(self.session.history, self:plan_window())
+function TranscriptView:_is_hydrating()
+  return self.session.state == 'loading' and (#self.document.blocks == 0 or self._previewed == true)
+end
 
+function TranscriptView:_sync_plan_open()
   local open = self.plan:is_shown()
 
   if self.document.state.plan_open ~= open then
@@ -178,8 +179,14 @@ function TranscriptView:update_plan()
   end
 end
 
+function TranscriptView:update_plan()
+  self.plan:update(self.session.log or self.session.history, self:plan_window())
+  self:_sync_plan_open()
+end
+
 function TranscriptView:toggle_plan()
-  self.plan:toggle(self.session.history, self:plan_window())
+  self.plan:toggle(self.session.log or self.session.history, self:plan_window())
+  self:_sync_plan_open()
 end
 
 function TranscriptView:set_winbar(window)
@@ -336,10 +343,11 @@ function TranscriptView:render()
 
   motion.before(self, state)
 
-  if not loading then self.hydrating = false end
-
-  local replay = loading and not self.hydrating
+  local hydrating = self:_is_hydrating()
+  if not loading then self._previewed = nil end
+  local replay = loading and not hydrating
   if not replay or #self.document.blocks == 0 then
+    if hydrating then self._previewed = true end
     self:write(replay and {} or session.history, state, stream)
   else
     self.document:tick(state)
@@ -351,7 +359,7 @@ function TranscriptView:render()
 
   local landing = self.landing
 
-  local preview = self.hydrating and #session.history > 0
+  local preview = hydrating and #session.history > 0
   if preview or (landing ~= nil and not loading) then
     if preview then
       landing = true
@@ -406,6 +414,7 @@ function TranscriptView:write(history, state, stream)
   end
 
   local list = BlockBuilder.build(history, session.title, {
+    log = session.log,
     times = session.times,
     dir = session.dir,
     running = state.running,
@@ -414,7 +423,10 @@ function TranscriptView:write(history, state, stream)
     index = session.log and session.log.turns,
     edits = self.edits,
     groups = true,
-    live_turns = self.hydrating and 2 or not self.expanded and settings.transcript:get('live_turns') or nil,
+    is_steer_waiting = function(event)
+      return session.is_steer_waiting ~= nil and session:is_steer_waiting(event)
+    end,
+    live_turns = self:_is_hydrating() and 2 or not self.expanded and settings.transcript:get('live_turns') or nil,
     width = state.width,
     previous = stream
         and stream == history[#history]
@@ -424,18 +436,19 @@ function TranscriptView:write(history, state, stream)
       or nil,
   })
 
+  local fleet_keys = {}
+
   for i, block in ipairs(list) do
     if block.kind == Block.KIND.fleet then
-      local copy = Block.make(block.kind, block.lines, {})
-
-      for key, value in pairs(block) do
-        copy[key] = value
+      for _, member in ipairs(block.members or {}) do
+        fleet_keys[member.key] = true
       end
 
-      copy.digest = fleet.digest(block, state.fleet)
-      list[i] = copy
+      list[i] = Block.clone(block, { digest = fleet.digest(block, state.fleet) })
     end
   end
+
+  self._fleet_keys = fleet_keys
 
   core_list.extend(list, BlockBuilder.queued(state.queue, self.session.queue))
 
@@ -634,20 +647,33 @@ function TranscriptView:watch(windows)
   self:sync(windows)
 end
 
+function TranscriptView:reset_projections(opts)
+  self.cache = {}
+  self.fleet_folds = {}
+  self.subagent_folds = {}
+  self._fleet_keys = {}
+  self.stream_event = nil
+  self.document.revealed = {}
+  if self.effects and self.effects.fade then self.effects.fade:reset() end
+  if opts and opts.reset_edits and self.edits then self.edits:reset() end
+  if opts and opts.reset_plan then self.plan:reset() end
+
+  return self
+end
+
 function TranscriptView:on_event(update)
   local kind = update.kind
 
   if kind == EVENT.title then pcall(self.buffer.set_name, self.buffer, TranscriptView.buffer_name(self.session)) end
-  if kind == NOTICE.reset then self.cache = {} end
+  if kind == NOTICE.reset then self:reset_projections() end
 
   if kind == NOTICE.loaded then
-    self.hydrating = false
+    self._previewed = nil
     self.scheduled = false
     self.pending_frame = nil
     self.pacer:stop()
     self.landing = true
-    self.cache = {}
-    self.edits:reset()
+    self:reset_projections({ reset_edits = true, reset_plan = true })
   end
   if kind == NOTICE.waiting then self:announce_waiting() end
 
@@ -669,7 +695,7 @@ function TranscriptView:schedule(update)
   self.pending_frame = render
 
   local frame = math.max(settings.transcript:get('frame_ms'), (self.cost or 0) * 2)
-  if self.hydrating then frame = math.max(frame, 100) end
+  if self:_is_hydrating() then frame = math.max(frame, 100) end
   local wait = self.rendered and frame - (Timer.now() - self.rendered) or 0
 
   if wait > 0 then
@@ -898,7 +924,12 @@ function TranscriptView:mount(callbacks)
     self:on_event(update)
   end)
   self.unfleet = client.on({ 'start', 'event', 'close' }, function(session)
-    if not self.disposed and session and session ~= self.session and session.parent == self.session.key then
+    if
+      not self.disposed
+      and session
+      and session ~= self.session
+      and (session.parent == self.session.key or self._fleet_keys[session.key])
+    then
       self:schedule()
     end
   end)
@@ -1001,6 +1032,7 @@ function TranscriptView:dispose()
 
   client.unfollow(self.session)
   self.plan:hide()
+  if self.notice then self.notice:dismiss() end
   self:pause()
   self.pacer:close()
   self.animator:close()

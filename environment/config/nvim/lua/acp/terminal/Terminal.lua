@@ -15,6 +15,12 @@ function Terminal:_drop_screen()
   self.screen = nil
 end
 
+function Terminal:close()
+  self:_drop_screen()
+
+  return self
+end
+
 function Terminal:apply(update)
   for _, key in ipairs(Terminal.FIELDS) do
     local value = update[key]

@@ -292,7 +292,7 @@ function orchestrator._collect_replies(session, caller)
 
     if not event.parent then
       if event.kind == 'message' and event.text and str.trim(event.text) ~= '' then last = str.trim(event.text) end
-      if event.kind == 'prompt' then
+      if (event.kind == 'prompt' or event.kind == 'user') and not event.steered then
         last, data = nil, nil
       end
       if event.kind == 'structured_output' then data = event.data end
