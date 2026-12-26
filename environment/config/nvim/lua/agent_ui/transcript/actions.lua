@@ -35,13 +35,14 @@ end
 function actions.run(view, block, key, ctx)
   local action = actions.find(block, key, ctx)
 
-  if not action then return false end
+  if not action then return { handled = false } end
 
   local handler = action.handler or handlers[action.key]
 
-  if not handler then return false end
+  if not handler then return { handled = false } end
 
-  return true, handler(view, block, ctx)
+  local result, err = handler(view, block, ctx)
+  return { handled = true, result = result }, err
 end
 
 return actions

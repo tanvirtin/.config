@@ -33,11 +33,11 @@ local NO_OPTIONS = {}
 ---@field fields agent.schema.Field[]
 ---@field defaulted agent.schema.Field[]
 ---@field by_name table<string, agent.schema.Field>
----@field check? fun(instance: table): boolean, integer?
+---@field check? fun(instance: table): boolean|{ valid: boolean, up: integer }
 
 ---@class agent.schema.Model : core.Object
 ---@field fields table<string, agent.schema.FieldSpec>
----@field check? fun(self: table): boolean, integer?
+---@field check? fun(self: table): boolean|{ valid: boolean, up: integer }
 local Model = Object:extend()
 
 Model.fields = {}
@@ -171,18 +171,18 @@ function Model:_load_field(field, doc, path, errs)
   local raw = doc[name]
 
   if raw == nil then
-    if field.has_default then return true end
+    if field.has_default then return { valid = true } end
 
     errors.add(errs, errors.build_child_path(path, name))
 
-    return false
+    return { valid = false }
   end
 
-  if field.accepts and field.accepts(raw) then return true, raw end
+  if field.accepts and field.accepts(raw) then return { valid = true, value = raw } end
 
   if field.nullable_accepts then
-    if raw == NIL then return true end
-    if field.nullable_accepts(raw) then return true, raw end
+    if raw == NIL then return { valid = true } end
+    if field.nullable_accepts(raw) then return { valid = true, value = raw } end
   end
 
   return field.type:load(raw, errors.build_child_path(path, name), errs)
@@ -192,7 +192,8 @@ function Model:_load_fields(fields, doc, path, errs)
   local instance, valid = {}, true
 
   for _, field in ipairs(fields) do
-    local ok, value = self:_load_field(field, doc, path, errs)
+    local validation = self:_load_field(field, doc, path, errs)
+    local ok, value = validation and validation.valid, validation and validation.value
     if ok then
       instance[field.name] = value
     else
@@ -214,12 +215,12 @@ function Model:load(doc, path, errs)
   if not types.is_object(doc) then
     errors.add(errs, path)
 
-    return false
+    return { valid = false }
   end
 
   local layout = self:get_layout()
   local instance = self:_load_fields(layout.fields, doc, path, errs)
-  if not instance then return false end
+  if not instance then return { valid = false } end
 
   self:_apply_defaults(instance, layout.defaulted, errs.env)
   setmetatable(instance, self)
@@ -227,16 +228,21 @@ function Model:load(doc, path, errs)
   local passed, up = true, 0
 
   if layout.check then
-    passed, up = layout.check(instance)
+    local validation = layout.check(instance)
+    if type(validation) == 'table' then
+      passed, up = validation.valid, validation.up
+    else
+      passed = validation
+    end
   end
 
   if not passed then
     errors.add(errs, errors.build_ancestor_path(path, up))
 
-    return false
+    return { valid = false }
   end
 
-  return true, instance
+  return { valid = true, value = instance }
 end
 
 function Model:dump(value)

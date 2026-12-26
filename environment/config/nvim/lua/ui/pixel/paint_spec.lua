@@ -7,7 +7,7 @@ local RED = { 255, 0, 0 }
 local BLUE = { 0, 0, 255 }
 
 local function alpha_at(bitmap, x, y)
-  return select(4, bitmap:pixel(x, y))
+  return bitmap:pixel(x, y).alpha
 end
 
 describe('ui.pixel.paint:', function()
@@ -23,7 +23,7 @@ describe('ui.pixel.paint:', function()
       { kind = 'rectangle', x = 8, y = 8, w = 4, h = 4, color = RED, opacity = 0.5 },
     })
 
-    eq({ 255, 0, 0, 255 }, { bitmap:pixel(3, 3) })
+    eq({ red = 255, green = 0, blue = 0, alpha = 255 }, bitmap:pixel(3, 3))
     assert.is_true(alpha_at(bitmap, 9, 9) > 120 and alpha_at(bitmap, 9, 9) < 135)
   end)
 
@@ -120,8 +120,8 @@ describe('ui.pixel.paint:', function()
       { kind = 'rectangle', x = 2, y = 2, w = 4, h = 4, color = BLUE },
     })
 
-    eq({ 0, 0, 255, 255 }, { bitmap:pixel(3, 3) })
-    eq({ 255, 0, 0, 255 }, { bitmap:pixel(0, 0) })
+    eq({ red = 0, green = 0, blue = 255, alpha = 255 }, bitmap:pixel(3, 3))
+    eq({ red = 255, green = 0, blue = 0, alpha = 255 }, bitmap:pixel(0, 0))
   end)
 
   it('paints commands shifted left and up by the offset', function()

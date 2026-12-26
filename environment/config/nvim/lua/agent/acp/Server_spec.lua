@@ -49,7 +49,7 @@ local function start_server(model, tools)
 
   acp:receive({ jsonrpc = '2.0', id = 0, method = 'initialize', params = { protocolVersion = 1 } })
 
-  return acp, sent, call
+  return { server = acp, sent = sent, call = call }
 end
 
 local function filter_updates(sent, kind)
@@ -93,12 +93,13 @@ describe('agent.acp.Server sessions:', function()
   end)
 
   it('uses the active mode for tools already built for a running turn', function()
-    local acp, _, call = start_server(nil, function()
+    local server_fixture = start_server(nil, function()
       local Tool = require('agent.tools.Tool')
       local shell, protected = Tool({ name = 'shell' }), Tool({ name = 'protected' })
       shell.risk, shell.requires_approval, protected.always_ask = 'exec', true, true
       return { shell, protected }
     end)
+    local acp, call = server_fixture.server, server_fixture.call
     local id = call('session/new', { cwd = cwd }).result.sessionId
     local session = acp.sessions[id]
     session.turn = acp:_create_turn(id)
@@ -114,13 +115,14 @@ describe('agent.acp.Server sessions:', function()
 
   it('enforces a session ceiling so exec tools still ask in auto mode when exec is capped', function()
     local policy = require('acp.policy')
-    local acp, _, call = start_server(nil, function()
+    local server_fixture = start_server(nil, function()
       local Tool = require('agent.tools.Tool')
       local write, shell = Tool({ name = 'buffer_edit' }), Tool({ name = 'shell' })
       write.risk, write.requires_approval = 'write', true
       shell.risk, shell.requires_approval = 'exec', true
       return { write, shell }
     end)
+    local acp, call = server_fixture.server, server_fixture.call
     local id = call('session/new', { cwd = cwd, _meta = { ceiling = policy.PRESETS.accept_edits } }).result.sessionId
     local session = acp.sessions[id]
     session.turn = acp:_create_turn(id)
@@ -133,7 +135,7 @@ describe('agent.acp.Server sessions:', function()
   it('resolves an in-flight permission prompt when mode switches to auto or plan mid-turn', function()
     local Tool = require('agent.tools.Tool')
     local ran = 0
-    local acp, sent, call = start_server(function()
+    local server_fixture = start_server(function()
       return FakeModel({
         turns = {
           { blocks = { { tool_call = { name = 'shell', id = 'call-1', args = {} } } } },
@@ -157,6 +159,7 @@ describe('agent.acp.Server sessions:', function()
       end
       return { shell }
     end)
+    local acp, sent, call = server_fixture.server, server_fixture.sent, server_fixture.call
 
     local id = call('session/new', { cwd = cwd }).result.sessionId
     acp:receive({
@@ -195,7 +198,7 @@ describe('agent.acp.Server sessions:', function()
   it('denies an in-flight tool prompt when switched to plan mode mid-turn', function()
     local Tool = require('agent.tools.Tool')
     local ran = 0
-    local acp, sent, call = start_server(function()
+    local server_fixture = start_server(function()
       return FakeModel({
         turns = {
           { blocks = { { tool_call = { name = 'shell', id = 'call-1', args = {} } } } },
@@ -219,6 +222,7 @@ describe('agent.acp.Server sessions:', function()
       end
       return { shell }
     end)
+    local acp, sent, call = server_fixture.server, server_fixture.sent, server_fixture.call
 
     local id = call('session/new', { cwd = cwd }).result.sessionId
     acp:receive({
@@ -265,7 +269,7 @@ describe('agent.acp.Server sessions:', function()
       turns[i] = { blocks = { { tool_call = { name = 'probe', id = 'call-' .. i, args = {} } } } }
     end
 
-    local acp, _, call = start_server(function()
+    local server_fixture = start_server(function()
       return FakeModel({ turns = turns, script = { requests = 0 }, leader = true, env = env.freeze() })
     end, function()
       local tool = Tool({
@@ -278,6 +282,7 @@ describe('agent.acp.Server sessions:', function()
       tool.requires_approval = false
       return { tool }
     end)
+    local acp, call = server_fixture.server, server_fixture.call
     local id = call('session/new', { cwd = cwd }).result.sessionId
     local reply = call('session/prompt', { sessionId = id, prompt = { { type = 'text', text = 'poll' } } })
 
@@ -287,7 +292,8 @@ describe('agent.acp.Server sessions:', function()
   end)
 
   it('advertises loading, listing, closing and deleting sessions', function()
-    local _, sent = start_server()
+    local server_fixture = start_server()
+    local sent = server_fixture.sent
     local capabilities = sent[1].result.agentCapabilities
 
     assert.is_true(capabilities.loadSession)
@@ -300,10 +306,11 @@ describe('agent.acp.Server sessions:', function()
 
   it('selects a model per session and falls back to a prompt when idle', function()
     local selected
-    local server, sent, call = start_server(function(name)
+    local server_fixture = start_server(function(name)
       selected = name
       return build_fake_model()
     end)
+    local server, sent, call = server_fixture.server, server_fixture.sent, server_fixture.call
     server.models = { 'first', 'second' }
     server.system_prompt = 'base'
     server.context_window = 4096
@@ -340,9 +347,10 @@ describe('agent.acp.Server sessions:', function()
       options.stream:start(require('agent.messages.TextBlock')({ content = 'answer' }))
       return options.stream.response
     end
-    local server, sent, call = start_server(function()
+    local server_fixture = start_server(function()
       return model
     end)
+    local server, sent, call = server_fixture.server, server_fixture.sent, server_fixture.call
     server.context_window = 128
     server.system_prompt = 'base'
     local id = call('session/new', { cwd = cwd }).result.sessionId
@@ -361,13 +369,13 @@ describe('agent.acp.Server sessions:', function()
     eq('base', latest[1].blocks[1].content)
     eq('compaction', latest[1].blocks[2].block_kind)
     eq('new', latest[2].blocks[1].content)
-    local history = store.read_history(id)
+    local history = (store.read_history(id) or {}).history
     eq(4, #history)
     eq(string.rep('old ', 150), history[1].blocks[2].content)
   end)
 
   it('keeps the prompt and latest call with its return during long tool loops', function()
-    local server = start_server()
+    local server = start_server().server
     server.context_window = 256
     local history = { { kind = 'request', blocks = { { block_kind = 'prompt', content = 'task' } } } }
     for i = 1, 20 do
@@ -409,9 +417,10 @@ describe('agent.acp.Server sessions:', function()
       return stream.response
     end
 
-    local acp, sent, call = start_server(function()
+    local server_fixture = start_server(function()
       return model
     end)
+    local acp, sent, call = server_fixture.server, server_fixture.sent, server_fixture.call
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
     acp:receive({
       jsonrpc = '2.0',
@@ -440,7 +449,7 @@ describe('agent.acp.Server sessions:', function()
   it('reopens with the same ordered reasoning, tool updates and text the client received live', function()
     local Tool = require('agent.tools.Tool')
     local executed = {}
-    local acp, sent, call = start_server(function()
+    local server_fixture = start_server(function()
       return FakeModel({
         name = 'fake',
         turns = {
@@ -472,6 +481,7 @@ describe('agent.acp.Server sessions:', function()
       end
       return { tool }
     end)
+    local acp, sent, call = server_fixture.server, server_fixture.sent, server_fixture.call
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
     acp:receive({
       jsonrpc = '2.0',
@@ -505,7 +515,8 @@ describe('agent.acp.Server sessions:', function()
     eq('end_turn', sent[#sent].result.stopReason)
     eq({ 'first' }, executed)
 
-    local _, hydrated, load = start_server()
+    local restored = start_server()
+    local hydrated, load = restored.sent, restored.call
     assert.is_table(load('session/load', { sessionId = session, cwd = cwd }).result)
     local function collect_updates(frames)
       local updates = {}
@@ -546,7 +557,7 @@ describe('agent.acp.Server sessions:', function()
     )
     eq('completed', live[4].status)
     eq('failed', live[5].status)
-    local history = assert(store.read_history(session))
+    local history = assert((store.read_history(session) or {}).history)
     eq('denied', history[3].blocks[2].outcome)
   end)
 
@@ -563,9 +574,10 @@ describe('agent.acp.Server sessions:', function()
       return stream.response
     end
 
-    local acp, sent, call = start_server(function()
+    local server_fixture = start_server(function()
       return model
     end)
+    local acp, sent, call = server_fixture.server, server_fixture.sent, server_fixture.call
     local session = call('session/new', { cwd = cwd }).result.sessionId
     acp:receive({
       jsonrpc = '2.0',
@@ -583,18 +595,20 @@ describe('agent.acp.Server sessions:', function()
     end, 5))
     eq('cancelled', sent[#sent].result.stopReason)
 
-    local _, hydrated, load = start_server()
+    local restored = start_server()
+    local hydrated, load = restored.sent, restored.call
     assert.is_table(load('session/load', { sessionId = session, cwd = cwd }).result)
     local live = filter_updates(sent, 'agent_message_chunk')
     eq({ { sessionUpdate = 'agent_message_chunk', content = { type = 'text', text = 'partial answer' } } }, live)
     eq(live, filter_updates(hydrated, 'agent_message_chunk'))
-    local history = assert(store.read_history(session))
+    local history = assert((store.read_history(session) or {}).history)
     eq(2, #history)
     eq('interrupted', history[2].state)
   end)
 
   it('keeps pagination stable when a session is inserted after the first page', function()
-    local _, _, call = start_server()
+    local server_fixture = start_server()
+    local call = server_fixture.call
     for index = 1, store.PAGE + 1 do
       assert.is_true(store.create_session('session-' .. index, { cwd = cwd, updated_at = index }))
     end
@@ -615,25 +629,27 @@ describe('agent.acp.Server sessions:', function()
   end)
 
   it('stores a session once it has a turn, titled by its first prompt', function()
-    local _, _, call = start_server()
+    local server_fixture = start_server()
+    local call = server_fixture.call
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
 
-    eq({}, store.find_sessions(cwd))
+    eq({}, store.find_sessions(cwd).entries)
     eq(
       'end_turn',
       call('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'hello agent' } } }).result.stopReason
     )
 
-    local entries = store.find_sessions(cwd)
+    local entries = store.find_sessions(cwd).entries
 
     eq(1, #entries)
     eq(session, entries[1].id)
     eq('hello agent', entries[1].title)
-    eq(2, #store.read_history(session))
+    eq(2, #(store.read_history(session) or {}).history)
   end)
 
   it('lists stored sessions for a directory', function()
-    local _, _, call = start_server()
+    local server_fixture = start_server()
+    local call = server_fixture.call
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
 
     call('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'hello agent' } } })
@@ -648,12 +664,14 @@ describe('agent.acp.Server sessions:', function()
   end)
 
   it('loads a stored session in a fresh server, replaying it and continuing it', function()
-    local _, _, call = start_server()
+    local server_fixture = start_server()
+    local call = server_fixture.call
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
 
     call('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'hello agent' } } })
 
-    local _, sent, again = start_server()
+    local reopened = start_server()
+    local sent, again = reopened.sent, reopened.call
 
     eq('mode', call('session/load', { sessionId = session, cwd = cwd, mcpServers = {} }).result.configOptions[1].id)
     eq('mode', again('session/load', { sessionId = session, cwd = cwd, mcpServers = {} }).result.configOptions[1].id)
@@ -661,36 +679,40 @@ describe('agent.acp.Server sessions:', function()
     eq('hi there', filter_updates(sent, 'agent_message_chunk')[1].content.text)
 
     again('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'more' } } })
-    eq(4, #store.read_history(session))
+    eq(4, #(store.read_history(session) or {}).history)
   end)
 
   it('refuses to load an unknown session or one from another directory', function()
-    local _, _, call = start_server()
+    local server_fixture = start_server()
+    local call = server_fixture.call
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
 
     call('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'hi' } } })
 
     assert.truthy(call('session/load', { sessionId = 'tin-nope', cwd = cwd, mcpServers = {} }).error)
 
-    local _, _, other = start_server()
+    local alternate = start_server()
+    local other = alternate.call
 
     assert.truthy(other('session/load', { sessionId = session, cwd = '/tmp', mcpServers = {} }).error)
   end)
 
   it('deletes a stored session, and a session that was never stored', function()
-    local _, _, call = start_server()
+    local server_fixture = start_server()
+    local call = server_fixture.call
     local session = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
     local unused = call('session/new', { cwd = cwd, mcpServers = {} }).result.sessionId
 
     call('session/prompt', { sessionId = session, prompt = { { type = 'text', text = 'hi' } } })
     eq({}, call('session/delete', { sessionId = session }).result)
     eq({}, call('session/delete', { sessionId = unused }).result)
-    eq({}, store.find_sessions(cwd))
+    eq({}, store.find_sessions(cwd).entries)
     assert.truthy(call('session/delete', { sessionId = 'tin-nope' }).error)
   end)
 
   it('never reuses a session id', function()
-    local _, _, call = start_server()
+    local server_fixture = start_server()
+    local call = server_fixture.call
     local seen = {}
 
     for _ = 1, 20 do
@@ -760,7 +782,8 @@ describe('agent.acp.Server sessions:', function()
       })
     end
 
-    local first, sent, call = start_server(build_model, build_tools)
+    local server_fixture = start_server(build_model, build_tools)
+    local first, sent, call = server_fixture.server, server_fixture.sent, server_fixture.call
     assert.is_true(sent[1].result.agentCapabilities._meta[paused_turn.CAPABILITY])
     local session_id = call('session/new', { cwd = cwd }).result.sessionId
     first:receive({
@@ -786,13 +809,16 @@ describe('agent.acp.Server sessions:', function()
     first:close()
     eq(paused.resume_state.pause_id, assert(store.read_pause(session_id)).resume_state.pause_id)
 
-    local fallback, fallback_frames, fallback_load = start_server(build_fake_model, build_tools)
+    local fallback_fixture = start_server(build_fake_model, build_tools)
+    local fallback, fallback_frames, fallback_load =
+      fallback_fixture.server, fallback_fixture.sent, fallback_fixture.call
     eq('mode', fallback_load('session/load', { sessionId = session_id, cwd = cwd }).result.configOptions[1].id)
     wait_for_permission(fallback_frames, 'second')
     fallback:close()
     assert.is_true(store.has_pause(session_id))
 
-    local second, replayed, load = start_server(build_fake_model, build_tools)
+    local second_fixture = start_server(build_fake_model, build_tools)
+    local second, replayed, load = second_fixture.server, second_fixture.sent, second_fixture.call
     local loaded = load('session/load', {
       sessionId = session_id,
       cwd = cwd,
@@ -813,7 +839,9 @@ describe('agent.acp.Server sessions:', function()
     assert.is_true(store.has_pause(session_id))
     eq({ 'first' }, executed)
 
-    local competing, competing_frames, competing_load = start_server(build_fake_model, build_tools)
+    local competing_fixture = start_server(build_fake_model, build_tools)
+    local competing, competing_frames, competing_load =
+      competing_fixture.server, competing_fixture.sent, competing_fixture.call
     assert.is_table(competing_load('session/load', {
       sessionId = session_id,
       cwd = cwd,
@@ -841,14 +869,15 @@ describe('agent.acp.Server sessions:', function()
     eq('continuation', replayed[#replayed].id)
     eq('end_turn', replayed[#replayed].result.stopReason)
 
-    local history = assert(store.read_history(session_id))
+    local history = assert((store.read_history(session_id) or {}).history)
     eq('hi there', history[#history].blocks[1].content)
     eq(session_id, history[#history].conversation_id)
     eq('hi there', filter_updates(replayed, 'agent_message_chunk')[1].content.text)
   end)
 
   it('releases in-memory session state on session/close without deleting stored history', function()
-    local server, _, send = start_server()
+    local server_fixture = start_server()
+    local server, send = server_fixture.server, server_fixture.call
     local session_id = send('session/new', { cwd = cwd }).result.sessionId
 
     assert.is_table(server.sessions[session_id])
@@ -875,9 +904,10 @@ describe('agent.acp.Server sessions:', function()
       return original_request(self, history, settings, options)
     end
 
-    local _, sent, call = start_server(function()
+    local server_fixture = start_server(function()
       return model
     end)
+    local sent, call = server_fixture.sent, server_fixture.call
     local session_id = call('session/new', {
       cwd = cwd,
       _meta = {
@@ -910,9 +940,10 @@ describe('agent.acp.Server sessions:', function()
       leader = true,
       env = env.freeze(),
     })
-    local _, sent, call = start_server(function()
+    local server_fixture = start_server(function()
       return model
     end)
+    local sent, call = server_fixture.sent, server_fixture.call
     local session_id = call('session/new', {
       cwd = cwd,
       _meta = {
@@ -927,16 +958,17 @@ describe('agent.acp.Server sessions:', function()
     local reply = call('session/prompt', { sessionId = session_id, prompt = { { type = 'text', text = 'count' } } })
 
     assert.is_table(reply.error)
-    eq('ModelMisbehaved', reply.error.message)
+    assert.matches('^ModelMisbehaved: .+', reply.error.message)
     eq({}, filter_updates(sent, 'structured_output'))
   end)
 
   it('rejects malformed session _meta options and forwards read_only tool filters', function()
     local received_opts
-    local _, _, call = start_server(nil, function(_, _, tool_opts)
+    local server_fixture = start_server(nil, function(_, _, tool_opts)
       received_opts = tool_opts
       return {}
     end)
+    local call = server_fixture.call
 
     assert.is_table(call('session/new', { cwd = cwd, _meta = { read_only = 'yes' } }).error)
     assert.is_table(call('session/new', { cwd = cwd, _meta = { tools = 'buffer_read' } }).error)
@@ -959,18 +991,20 @@ describe('agent.acp.Server sessions:', function()
 
   it('exposes discovered local models in configOptions and allows switching between them', function()
     local chosen
-    local _, _, call = start_server(function(name)
+    local server_fixture = start_server(function(name)
       chosen = name or 'qwen4-a'
-      return FakeModel({
-        name = chosen,
-        turns = { { blocks = { { text = 'ok' } } } },
-        script = { requests = 0 },
-        leader = true,
-        env = env.freeze(),
-      }),
-        nil,
-        { 'qwen4-a', 'qwen4-b' }
+      return {
+        model = FakeModel({
+          name = chosen,
+          turns = { { blocks = { { text = 'ok' } } } },
+          script = { requests = 0 },
+          leader = true,
+          env = env.freeze(),
+        }),
+        discovered = { 'qwen4-a', 'qwen4-b' },
+      }
     end)
+    local call = server_fixture.call
 
     local opened = call('session/new', { cwd = cwd }).result
     eq('qwen4-a', opened.configOptions[1].currentValue)
@@ -992,7 +1026,7 @@ describe('agent.acp.Server sessions:', function()
     end
     local resume_first, resume_second
     local calls = 0
-    local server, sent = start_server(function(name)
+    local server_fixture = start_server(function(name)
       calls = calls + 1
       local slot = calls
       suspend.wait(function(done)
@@ -1002,16 +1036,18 @@ describe('agent.acp.Server sessions:', function()
           resume_second = done
         end
       end)
-      return FakeModel({
-        name = name or 'qwen4-async',
-        turns = { { blocks = { { text = 'ok' } } } },
-        script = { requests = 0 },
-        leader = true,
-        env = env.freeze(),
-      }),
-        nil,
-        { 'qwen4-async' }
+      return {
+        model = FakeModel({
+          name = name or 'qwen4-async',
+          turns = { { blocks = { { text = 'ok' } } } },
+          script = { requests = 0 },
+          leader = true,
+          env = env.freeze(),
+        }),
+        discovered = { 'qwen4-async' },
+      }
     end)
+    local server, sent = server_fixture.server, server_fixture.sent
 
     server:receive({ jsonrpc = '2.0', id = 10, method = 'session/new', params = { cwd = cwd } })
     assert.is_function(resume_first)
@@ -1064,18 +1100,20 @@ describe('agent.acp.Server sessions:', function()
     eq(original_request, history[1])
     eq('ORIGINAL PROMPT', history[1].blocks[1].content)
 
-    local seed_server, _, seed_call = start_server()
+    local server_fixture = start_server()
+    local seed_server, seed_call = server_fixture.server, server_fixture.call
     local sid = seed_call('session/new', { cwd = cwd }).result.sessionId
     seed_call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'seed' } } })
     seed_server:close()
 
     local resumes = {}
-    local server, sent = start_server(function()
+    local concurrent_fixture = start_server(function()
       suspend.wait(function(done)
         resumes[#resumes + 1] = done
       end)
       return build_fake_model()
     end)
+    local server, sent = concurrent_fixture.server, concurrent_fixture.sent
     server:receive({ jsonrpc = '2.0', id = 20, method = 'session/load', params = { sessionId = sid, cwd = cwd } })
     server:receive({ jsonrpc = '2.0', id = 21, method = 'session/load', params = { sessionId = sid, cwd = cwd } })
     eq(2, #resumes)
@@ -1120,9 +1158,9 @@ describe('agent.acp.Server sessions:', function()
           fake.get_provider_name = function()
             return 'ollama'
           end
-          return fake, nil, { 'llama3', 'org/mistral' }
+          return { model = fake, discovered = { 'llama3', 'org/mistral' } }
         end
-        return fake, nil, name == nil and { 'qwen4-local' } or nil
+        return { model = fake, discovered = name == nil and { 'qwen4-local' } or nil }
       end,
     })
     acp:receive({ jsonrpc = '2.0', id = 0, method = 'initialize', params = { protocolVersion = 1 } })
@@ -1171,28 +1209,29 @@ describe('agent.acp.Server sessions:', function()
       env = env.freeze(),
     })
 
-    local acp, _, call = start_server(function()
+    local server_fixture = start_server(function()
       return model
     end)
+    local acp, call = server_fixture.server, server_fixture.call
     local sid = call('session/new', { cwd = cwd }).result.sessionId
 
     eq(
       'end_turn',
       call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'first' } } }).result.stopReason
     )
-    eq(2, #store.read_history(sid))
+    eq(2, #(store.read_history(sid) or {}).history)
 
     local failed = call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'bad turn' } } })
     assert.is_table(failed.error)
     assert.truthy(failed.error.message:find('status_code: 400', 1, true))
     assert.truthy(failed.error.message:find('invalid UTF-8 byte in JSON', 1, true))
-    eq(2, #store.read_history(sid))
+    eq(2, #(store.read_history(sid) or {}).history)
 
     eq(
       'end_turn',
       call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'second' } } }).result.stopReason
     )
-    eq(4, #store.read_history(sid))
+    eq(4, #(store.read_history(sid) or {}).history)
     acp:close()
   end)
 
@@ -1239,9 +1278,10 @@ describe('agent.acp.Server sessions:', function()
   end)
 
   it('emits MODEL_UNAVAILABLE (-32001) instead of AUTH_REQUIRED when a model fails to load', function()
-    local acp, _, call = start_server(function()
+    local server_fixture = start_server(function()
       return nil, 'llama.cpp has no loaded models'
     end)
+    local acp, call = server_fixture.server, server_fixture.call
 
     local reply = call('session/new', { cwd = cwd })
     eq(Acp.MODEL_UNAVAILABLE, reply.error.code)
@@ -1259,9 +1299,11 @@ describe('agent.acp.Server sessions:', function()
       env = env.freeze(),
     })
 
-    local acp, _, call = start_server(function()
+    local server_fixture = start_server(function()
       return model
     end)
+    local acp, call = server_fixture.server, server_fixture.call
+    acp.model_id = 'local-qwen'
     local sid = call('session/new', { cwd = cwd, _meta = { read_only = true } }).result.sessionId
     eq(
       'end_turn',
@@ -1269,11 +1311,13 @@ describe('agent.acp.Server sessions:', function()
     )
     acp:close()
 
-    local reloaded, _, call_reload = start_server(function()
+    local reloaded_fixture = start_server(function()
       return model
     end)
+    local reloaded, call_reload = reloaded_fixture.server, reloaded_fixture.call
     local loaded = call_reload('session/load', { sessionId = sid, cwd = cwd })
     assert.is_table(loaded.result)
+    eq('local-qwen', reloaded.sessions[sid].model_id)
     assert.is_true(policy.is_read_only(reloaded.sessions[sid].ceiling))
     eq('plan', reloaded.sessions[sid].mode)
     assert.is_table(call_reload('session/set_mode', { sessionId = sid, modeId = 'auto' }).error)
@@ -1297,9 +1341,10 @@ describe('agent.acp.Server sessions:', function()
       return original_request(self, ...)
     end
 
-    local acp, sent, call = start_server(function()
+    local server_fixture = start_server(function()
       return model
     end)
+    local acp, sent, call = server_fixture.server, server_fixture.sent, server_fixture.call
     local sid = call('session/new', { cwd = cwd }).result.sessionId
     acp:receive({
       jsonrpc = '2.0',
@@ -1346,9 +1391,10 @@ describe('agent.acp.Server sessions:', function()
       { blocks = { { tool_call = { name = 'probe', id = 'c1', args = {} } } } },
       { blocks = { { text = 'recovered cleanly' } } },
     }
-    local acp, sent, call = start_server(function()
+    local server_fixture = start_server(function()
       return FakeModel({ turns = turns, script = { requests = 0 }, leader = true, env = env.freeze() })
     end, build_tools)
+    local acp, sent, call = server_fixture.server, server_fixture.sent, server_fixture.call
 
     local sid = call('session/new', { cwd = cwd }).result.sessionId
     acp:receive({
@@ -1403,15 +1449,17 @@ describe('agent.acp.Server sessions:', function()
       return options.stream.response
     end
 
-    local acp, sent, call = start_server(function()
+    local server_fixture = start_server(function()
       return model
     end)
+    local acp, sent, call = server_fixture.server, server_fixture.sent, server_fixture.call
     local sid = call('session/new', { cwd = cwd }).result.sessionId
     local reply = call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'solve' } } })
 
     eq('end_turn', reply.result.stopReason)
     eq(2, attempt)
     eq(false, seen_settings[2])
+    eq(0, #filter_updates(sent, 'user_message_chunk'))
     eq('concise answer', filter_updates(sent, 'agent_message_chunk')[1].content.text)
     acp:close()
   end)
@@ -1446,7 +1494,7 @@ describe('agent.acp.Server sessions:', function()
     end
 
     local count = 0
-    local acp, _, call = start_server(function()
+    local server_fixture = start_server(function()
       return model
     end, function()
       local tool = Tool({
@@ -1459,6 +1507,7 @@ describe('agent.acp.Server sessions:', function()
       tool.requires_approval = false
       return { tool }
     end)
+    local acp, call = server_fixture.server, server_fixture.call
     local sid = call('session/new', { cwd = cwd }).result.sessionId
     local reply = call('session/prompt', { sessionId = sid, prompt = { { type = 'text', text = 'inspect' } } })
 

@@ -29,10 +29,10 @@ local function home(dir)
 end
 
 local function state_of(session)
-  if #session:waiting() > 0 then return 'waiting', 'UiWarn' end
-  if session:running() then return 'running', 'UiAccent' end
+  if #session:waiting() > 0 then return { state = 'waiting', highlight = 'UiWarn' } end
+  if session:running() then return { state = 'running', highlight = 'UiAccent' } end
 
-  return 'idle', 'UiMuted'
+  return { state = 'idle', highlight = 'UiMuted' }
 end
 
 format.one_line = one_line

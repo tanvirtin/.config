@@ -51,13 +51,13 @@ local function wrap(module, name, label)
 
   tbl[name] = function(...)
     local start = now()
-    local a, b, c = fn(...)
+    local value, err = fn(...)
     local entry = spent[label] or { 0, 0 }
 
     entry[1], entry[2] = entry[1] + now() - start, entry[2] + 1
     spent[label] = entry
 
-    return a, b, c
+    return value, err
   end
 end
 
@@ -212,7 +212,7 @@ local function open_once()
 
   vim.cmd('redraw')
 
-  return mounted - started, now() - mounted
+  return { mount = mounted - started, render = now() - mounted }
 end
 
 local load = (vim.uv.loadavg())
@@ -225,7 +225,8 @@ pcall(function()
 end)
 spent = {}
 
-local cold_mount, cold_show = open_once()
+local mount_result = open_once()
+local cold_mount, cold_show = mount_result.mount, mount_result.render
 
 log('open cold (first open, every diff patched)')
 log('  mount %.1f ms, show+redraw %.1f ms', cold_mount, cold_show)
@@ -240,7 +241,8 @@ for run = 1, RUNS do
     spent = {}
   end
 
-  local mount, show = open_once()
+  local timing = open_once()
+  local mount, show = timing.mount, timing.render
 
   mounts[run], shows[run], totals[run] = mount, show, mount + show
 end
@@ -625,7 +627,7 @@ local function relay_tools(name, calls)
   if not waited or not done then proc:kill(9) end
 
   vim.fn.serverstop(address)
-  return samples, ready
+  return { samples = samples, ready = ready }
 end
 
 local function tools_bench()
@@ -660,7 +662,8 @@ local function tools_bench()
 
   metrics.tool_call = in_process
 
-  local relay, ready = relay_tools(name, calls)
+  local samples_result = relay_tools(name, calls)
+  local relay, ready = samples_result.samples, samples_result.ready
 
   if ready and #relay == calls then
     metrics.relay_overhead = math.max(0, quality.get_median(relay) - in_process)

@@ -77,11 +77,11 @@ local function slice(text, line, limit)
 end
 
 local function lines_of(text)
-  if text == '' then return { '' }, false end
+  if text == '' then return { lines = { '' }, eol = false } end
 
   local eol = text:sub(-1) == '\n'
 
-  return str.split(eol and text:sub(1, -2) or text, '\n', { plain = true }), eol
+  return { lines = str.split(eol and text:sub(1, -2) or text, '\n', { plain = true }), eol = eol }
 end
 
 local function write_disk(path, text)
@@ -120,7 +120,8 @@ function files.write(params, dir)
   local buffer = buffers.find(params.path)
 
   if buffer and buffer:is_loaded() then
-    local lines, eol = lines_of(params.content)
+    local rendered = lines_of(params.content)
+    local lines, eol = rendered.lines, rendered.eol
 
     buffer:break_undo()
     buffer:replace_lines(0, -1, lines)

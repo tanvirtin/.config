@@ -14,7 +14,7 @@ function agent_log.launch(output)
 
   if not id or not path or path:sub(1, 1) ~= '/' then return nil end
 
-  return id, path
+  return { id = id, path = path }
 end
 
 function agent_log.resumed(output)
@@ -117,7 +117,7 @@ function agent_log.split(buffer, chunk)
     from = stop + 1
   end
 
-  return lines, data:sub(from)
+  return { lines = lines, remainder = data:sub(from) }
 end
 
 return agent_log

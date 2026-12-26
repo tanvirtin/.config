@@ -136,7 +136,7 @@ function Tile:_render(draw)
   bitmap:clear()
   draw(bitmap)
 
-  local bytes = bitmap:crop(0, 0, bitmap.width - 1, bitmap.height - 1)
+  local bytes = bitmap:crop(0, 0, bitmap.width - 1, bitmap.height - 1).data
 
   if bytes ~= self.sent then
     self.sent = bytes

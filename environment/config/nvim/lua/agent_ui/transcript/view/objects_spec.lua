@@ -27,7 +27,8 @@ describe('agent_ui.transcript.view.objects:', function()
   }
 
   local function range(row, kind, around)
-    return { objects.range(blocks, row, kind, around) }
+    local result = objects.range(blocks, row, kind, around)
+    return result and { result.first, result.last } or {}
   end
 
   it('takes a whole turn, prompt included, with a', function()

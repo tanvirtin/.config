@@ -123,7 +123,11 @@ describe('agent.run.pause:', function()
     assert.is_nil(saved.resume_state.usage)
     eq(false, fs.exists(fs.joinpath(root, 's1', 'pause.json')))
 
-    local meta, history, waiting = store.load_session('s1', '/w')
+    local resolved_saved = store.load_session('s1', '/w')
+    local meta, history, waiting =
+      resolved_saved and resolved_saved.meta,
+      resolved_saved and resolved_saved.history,
+      resolved_saved and resolved_saved.paused
     eq('/w', meta.cwd)
     eq(messages.dump(paused.history), messages.dump(history))
     eq(paused.pending_tool_calls, waiting.pending_tool_calls)
@@ -181,7 +185,9 @@ describe('agent.run.pause:', function()
     local paused = pause_and_save({})
     assert(store.take_pause('s1', paused.resume_state.pause_id))
 
-    local live, _, pending, claimed = store.read_history('s1')
+    local snapshot = store.read_history('s1')
+    local live, pending, claimed =
+      snapshot and snapshot.history, snapshot and snapshot.paused, snapshot and snapshot.claimed
     eq(#paused.history, #live)
     assert.is_nil(pending)
     assert.is_true(claimed)
@@ -195,12 +201,12 @@ describe('agent.run.pause:', function()
     assert.is_true(ok, tostring(history))
     assert.is_table(history, problem)
 
-    local interrupted = history[#history]
+    local interrupted = history.history[#history.history]
     eq('interrupted', interrupted.state)
     eq('failed', interrupted.blocks[1].outcome)
     eq(paused.pending_tool_calls[1].tool_call_id, interrupted.blocks[1].tool_call_id)
     assert.is_truthy(interrupted.blocks[1].content:find('outcome is unknown', 1, true))
-    eq(#paused.history + 1, #assert(store.read_history('s1')))
+    eq(#paused.history + 1, #assert((store.read_history('s1') or {}).history))
     assert.is_false(store.has_pause('s1'))
     assert.is_nil(store.take_pause('s1'))
   end)

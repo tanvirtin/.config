@@ -163,7 +163,8 @@ function bindings.bindings(view)
     {
       keys.open,
       function()
-        local handled, ok = view:run_block_action('open')
+        local action = view:run_block_action('open')
+        local handled, ok = action.handled, action.result
         if not handled then ok = view:open_target() end
         if not ok then console.notify_now('Agent: nothing to open here', 'info') end
       end,
@@ -172,7 +173,8 @@ function bindings.bindings(view)
     {
       keys.yank,
       function()
-        local text, what = view:yank()
+        local yanked = view:yank()
+        local text, what = yanked and yanked.text, yanked and yanked.kind
 
         if text then
           what = what or 'block'
@@ -220,7 +222,8 @@ function bindings.bindings(view)
     {
       keys.diff,
       function()
-        local handled, ok, why = view:run_block_action('diff')
+        local action, why = view:run_block_action('diff')
+        local handled, ok = action.handled, action.result
         if not handled then
           ok, why = edits.show_edit(view)
         end

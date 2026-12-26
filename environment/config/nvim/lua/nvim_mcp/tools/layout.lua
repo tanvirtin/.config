@@ -42,12 +42,13 @@ local function place(entries)
     end
   end
 
-  return placed, failed
+  return { placed = placed, failed = failed }
 end
 
 local function show(args, ctx)
   local owner = layout.owner(ctx)
-  local placed, failed = place(args.spots)
+  local placement = place(args.spots)
+  local placed, failed = placement.placed, placement.failed
   local numbered = #placed > 1
   local pane_of, files = {}, 0
 

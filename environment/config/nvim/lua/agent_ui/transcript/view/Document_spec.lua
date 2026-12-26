@@ -793,7 +793,7 @@ describe('agent_ui.transcript.view.Document:', function()
         rows[line] = block.start + offset - 1
       end
 
-      return block, rows
+      return { block = block, rows = rows }
     end
 
     events.append(history, {
@@ -804,7 +804,8 @@ describe('agent_ui.transcript.view.Document:', function()
       diffs = { { path = path, old = 'local a = 1\nlocal b = 2\n', new = 'local a = 1\nlocal c = 2\n' } },
     })
 
-    return build, build()
+    local rendered = build()
+    return { build = build, block = rendered.block, rows = rendered.rows }
   end
 
   it('numbers an edit by where it sits in the file, coloured by its language', function()
@@ -812,7 +813,8 @@ describe('agent_ui.transcript.view.Document:', function()
 
     vim.fn.writefile({ '-- a', '', '', '', 'local a = 1', 'local c = 2' }, path)
 
-    local _, block, rows = diff_rows(path, Block.STATUS.completed)
+    local build_result = diff_rows(path, Block.STATUS.completed)
+    local block, rows = build_result.block, build_result.rows
 
     assert.is_truthy(texts(rows['local b = 2']):find('  6 ', 1, true))
     assert.is_truthy(texts(rows['local c = 2']):find('  6 ', 1, true))
@@ -842,21 +844,24 @@ describe('agent_ui.transcript.view.Document:', function()
 
     vim.fn.writefile({ '-- a', '', 'local a = 1', 'local b = 2' }, path)
 
-    local build, _, rows = diff_rows(path)
+    local build_result = diff_rows(path)
+    local build, rows = build_result.build, build_result.rows
 
     assert.is_truthy(texts(rows['local c = 2']):find('  4 ', 1, true))
 
     vim.fn.writefile({ '-- a', '', '', 'local a = 1', 'local c = 2' }, path)
     events.append(history, { kind = 'tool_update', id = 't1', status = Block.STATUS.completed, diffs = {} })
 
-    local _, after = build()
+    local block_result = build()
+    local after = block_result.rows
 
     assert.is_truthy(texts(after['local c = 2']):find('  5 ', 1, true))
     vim.fn.delete(path)
   end)
 
   it('leaves an edit unnumbered when it cannot be found in the file', function()
-    local _, block, rows = diff_rows('/nowhere/a.lua')
+    local build_result = diff_rows('/nowhere/a.lua')
+    local block, rows = build_result.block, build_result.rows
 
     assert.is_falsy(texts(rows['local c = 2']):find('%d'))
     assert.is_nil(Block.file_line(block, rows['local c = 2']))

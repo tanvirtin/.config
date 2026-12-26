@@ -48,7 +48,7 @@ local function split_location(text)
     path, line = text:match('^(.-):(%d+)')
   end
 
-  return path or text, tonumber(line)
+  return { path = path or text, line = tonumber(line) }
 end
 
 local function from_scheme(target, dir)
@@ -56,7 +56,8 @@ local function from_scheme(target, dir)
   local kind, value = rest:match('^(%a+)/(.+)$')
 
   if kind == links.TARGET.file then
-    local path, line = split_location(value)
+    local location = split_location(value)
+    local path, line = location.path, location.line
     return file(path, line, dir) or { path = absolute(path, dir), line = line, missing = true }
   end
 
@@ -76,12 +77,14 @@ function links.resolve(kind, text, dir)
     if text:sub(1, #links.SCHEME) == links.SCHEME then return from_scheme(text, dir) end
     if text:match('^https?://') then return { url = text } end
 
-    local path, line = split_location(text)
+    local location = split_location(text)
+    local path, line = location.path, location.line
     return file(path, line, dir)
   end
 
   if kind == INLINE.code then
-    local path, line = split_location(text)
+    local location = split_location(text)
+    local path, line = location.path, location.line
 
     if not path:match(PATH_LIKE) or not (path:find('/', 1, true) or path:find('%.%w+$')) then return nil end
 

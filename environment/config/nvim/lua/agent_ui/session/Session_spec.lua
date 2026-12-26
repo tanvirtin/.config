@@ -17,7 +17,7 @@ local function session_with(script, approve)
   local conn = Connection(agent)
   local session = Session({ key = 'h1', id = 's1', dir = '/w', connection = conn, approve = approve }):attach()
 
-  return session, agent
+  return { session = session, agent = agent }
 end
 
 local function kinds(history)
@@ -49,7 +49,7 @@ describe('agent_ui.session.Session:', function()
     local K = events.KIND
 
     local function running_with(tools)
-      local session = session_with()
+      local session = session_with().session
 
       session:transition('running')
       session:emit(events.new({ kind = K.prompt, text = 'go' }))
@@ -166,7 +166,7 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('is left alone when idle, and held for the turn\'s last tool call after it finished', function()
-      local idle = session_with()
+      local idle = session_with().session
 
       eq(false, idle:record_edit({ path = '/w/a.rs', old = 'a', new = 'b' }))
 
@@ -180,7 +180,7 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('moves through its lifecycle only along allowed transitions', function()
-    local session = session_with()
+    local session = session_with().session
 
     eq('idle', session.state)
     session:begin_load()
@@ -201,9 +201,10 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('gives an agent with no system prompt its instructions with the first prompt that lands, once', function()
-    local session, agent = session_with({
+    local fixture = session_with({
       ['session/prompt'] = fake_agent.replying('ok'),
     })
+    local session, agent = fixture.session, fixture.agent
 
     session.agent = { system = 'be brief' }
     session:prompt('one'):wait()
@@ -217,7 +218,8 @@ describe('agent_ui.session.Session:', function()
     eq('two', prompts[2].params.prompt[#prompts[2].params.prompt].text)
     eq(1, #prompts[2].params.prompt)
 
-    local taking, sent = session_with({ ['session/prompt'] = fake_agent.replying('ok') })
+    local taking_fixture = session_with({ ['session/prompt'] = fake_agent.replying('ok') })
+    local taking, sent = taking_fixture.session, taking_fixture.agent
 
     taking.agent = { system = 'be brief' }
     taking.connection.agent_capabilities = { sessionCapabilities = { systemPrompt = {} } }
@@ -227,7 +229,8 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('adds instructions for content the session has used', function()
-    local session, agent = session_with({ ['session/prompt'] = fake_agent.replying('ok') })
+    local fixture = session_with({ ['session/prompt'] = fake_agent.replying('ok') })
+    local session, agent = fixture.session, fixture.agent
     local events = require('agent_ui.types.events')
 
     session.agent = { system = 'be brief' }
@@ -249,7 +252,7 @@ describe('agent_ui.session.Session:', function()
           jsonrpc.result(message.id, { stopReason = 'end_turn' }),
         }
       end,
-    })
+    }).session
 
     local result = session:prompt('hi'):wait()
 
@@ -261,7 +264,8 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('sends the context block ahead of the prompt', function()
-    local session, agent = session_with()
+    local fixture = session_with()
+    local session, agent = fixture.session, fixture.agent
 
     session
       :prompt('hi', require('agent_ui.types.content').context({ where = '<editor-context>here</editor-context>' }))
@@ -275,7 +279,7 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('tells subscribers about each event until they unsubscribe', function()
-    local session = session_with()
+    local session = session_with().session
     local seen = {}
     local unsubscribe = session:subscribe(function(event, s)
       seen[#seen + 1] = event.kind .. '@' .. s.key
@@ -293,7 +297,7 @@ describe('agent_ui.session.Session:', function()
       ['session/prompt'] = function()
         return {}
       end,
-    })
+    }).session
 
     session:prompt('one')
 
@@ -305,7 +309,7 @@ describe('agent_ui.session.Session:', function()
 
   it('cancels the running turn', function()
     local prompt_id
-    local session, agent = session_with({
+    local fixture = session_with({
       ['session/prompt'] = function(message)
         prompt_id = message.id
         return {}
@@ -314,6 +318,7 @@ describe('agent_ui.session.Session:', function()
         return { jsonrpc.result(prompt_id, { stopReason = 'cancelled' }) }
       end,
     })
+    local session, agent = fixture.session, fixture.agent
     local task = session:prompt('long')
 
     vim.wait(1000, function()
@@ -329,8 +334,9 @@ describe('agent_ui.session.Session:', function()
     local function held(cancel)
       local ids = {}
 
-      return ids,
-        {
+      return {
+        ids = ids,
+        handlers = {
           ['session/prompt'] = function(message)
             ids[#ids + 1] = message.id
             return {}
@@ -338,19 +344,22 @@ describe('agent_ui.session.Session:', function()
           ['session/cancel'] = function()
             return cancel or {}
           end,
-        }
+        },
+      }
     end
 
     local function start(cancel)
-      local ids, script = held(cancel)
-      local session, agent = session_with(script)
+      local ids_result = held(cancel)
+      local ids, script = ids_result.ids, ids_result.handlers
+      local fixture = session_with(script)
+      local session, agent = fixture.session, fixture.agent
 
       session:prompt('first')
       vim.wait(500, function()
         return #ids == 1
       end)
 
-      return session, agent, ids
+      return { session = session, agent = agent, ids = ids }
     end
 
     local function prompt_texts(agent)
@@ -370,7 +379,7 @@ describe('agent_ui.session.Session:', function()
     end
 
     it('shows the stop block and cancelling state at once, before the agent answers', function()
-      local session = start()
+      local session = start().session
 
       session:cancel()
 
@@ -381,7 +390,8 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('drops the updates the cancelled turn still sends', function()
-      local session, agent = start()
+      local session_result = start()
+      local session, agent = session_result.session, session_result.agent
 
       session:cancel()
       agent:push(fake_agent.chunk('s1', 'late'))
@@ -395,7 +405,8 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('holds a prompt sent after the cancel, then sends it when the agent answers', function()
-      local session, agent, ids = start()
+      local session_result = start()
+      local session, agent, ids = session_result.session, session_result.agent, session_result.ids
 
       session:cancel()
 
@@ -413,7 +424,8 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('does not show a second stop block when the agent answers', function()
-      local session, agent, ids = start()
+      local session_result = start()
+      local session, agent, ids = session_result.session, session_result.agent, session_result.ids
 
       session:cancel()
       agent:push(jsonrpc.result(ids[1], { stopReason = 'cancelled' }))
@@ -425,7 +437,8 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('ignores late output after a cancellation timeout and accepts the next turn', function()
-      local session, agent, ids = start()
+      local session_result = start()
+      local session, agent, ids = session_result.session, session_result.agent, session_result.ids
       session.connection.CANCEL_GRACE_MS = 10
       session:cancel()
       assert.is_true(vim.wait(500, function()
@@ -443,7 +456,7 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('shows no error when the grace expires after a cancel', function()
-      local session = start()
+      local session = start().session
 
       session.connection.CANCEL_GRACE_MS = 10
       session:cancel()
@@ -471,7 +484,7 @@ describe('agent_ui.session.Session:', function()
         return answer
       end,
     })
-    local session = session_with({}, approve)
+    local session = session_with({}, approve).session
     local gate = session.permissions
     local req = { tool = 'shell', choices = { { kind = 'allow_once' }, { kind = 'reject_once' } } }
     local reply = gate:request(req)
@@ -499,10 +512,11 @@ describe('agent_ui.session.Session:', function()
 
     before_each(function()
       answer = async.Future.new()
-      first, transport = session_with(asking('Bash'), function()
+      local fixture = session_with(asking('Bash'), function()
         return answer
       end)
-      second = session_with()
+      first, transport = fixture.session, fixture.agent
+      second = session_with().session
       second.key = 'h2'
       first.endpoint_pool, second.endpoint_pool = 'local', 'local'
       local sessions = { first, second }
@@ -593,10 +607,11 @@ describe('agent_ui.session.Session:', function()
 
   it('asks approve for permissions and answers with the matching option', function()
     local asked
-    local session, agent = session_with(asking('Bash'), function(request)
+    local fixture = session_with(asking('Bash'), function(request)
       asked = request
       return 'allow_always'
     end)
+    local session, agent = fixture.session, fixture.agent
 
     local result = session:prompt('hi'):wait()
 
@@ -609,9 +624,10 @@ describe('agent_ui.session.Session:', function()
 
   it('waits for an approve that answers later', function()
     local answer = async.Future.new()
-    local session, agent = session_with(asking('Bash'), function()
+    local fixture = session_with(asking('Bash'), function()
       return answer
     end)
+    local session, agent = fixture.session, fixture.agent
     local task = session:prompt('hi')
 
     vim.wait(50, function()
@@ -627,9 +643,10 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('rejects when approve fails', function()
-    local session, agent = session_with(asking('Bash'), function()
+    local fixture = session_with(asking('Bash'), function()
       error('boom')
     end)
+    local session, agent = fixture.session, fixture.agent
 
     session:prompt('hi'):wait()
 
@@ -650,7 +667,7 @@ describe('agent_ui.session.Session:', function()
           jsonrpc.result(message.id, { stopReason = 'end_turn' }),
         }
       end,
-    })
+    }).session
 
     session:prompt('hi'):wait()
 
@@ -662,7 +679,7 @@ describe('agent_ui.session.Session:', function()
       ['session/prompt'] = function(message)
         return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'not logged in') }
       end,
-    })
+    }).session
 
     local turn, err = session:prompt('hi'):wait()
 
@@ -673,7 +690,8 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('closes when the agent exits, and says so', function()
-    local session, agent = session_with()
+    local fixture = session_with()
+    local session, agent = fixture.session, fixture.agent
 
     agent:exit(1)
 
@@ -751,7 +769,8 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('keeps the title the agent gives it', function()
-    local session, agent = session_with()
+    local fixture = session_with()
+    local session, agent = fixture.session, fixture.agent
 
     agent:push(fake_agent.update('s1', { sessionUpdate = 'session_info_update', title = 'Rename x' }))
 
@@ -759,7 +778,8 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('takes the title the agent stored when it sends none, once a turn ends', function()
-    local session, agent = session_with()
+    local fixture = session_with()
+    local session, agent = fixture.session, fixture.agent
 
     async
       .run(function()
@@ -782,18 +802,20 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('keeps a title it has over a later one, and never asks an agent that cannot list', function()
-    local session, agent = session_with()
+    local fixture = session_with()
+    local session, agent = fixture.session, fixture.agent
 
     agent:push(fake_agent.update('s1', { sessionUpdate = 'session_info_update', title = 'From the agent' }))
 
     assert.is_false(session:adopt_title('Stored'))
     eq('From the agent', session.title)
 
-    local other, quiet = session_with({
+    local other_fixture = session_with({
       initialize = function(message)
         return { jsonrpc.result(message.id, { protocolVersion = 1, agentCapabilities = {} }) }
       end,
     })
+    local other, quiet = other_fixture.session, other_fixture.agent
 
     async
       .run(function()
@@ -811,13 +833,15 @@ describe('agent_ui.session.Session:', function()
     local function held()
       local ids = {}
 
-      return ids,
-        {
+      return {
+        ids = ids,
+        handlers = {
           ['session/prompt'] = function(message)
             ids[#ids + 1] = message.id
             return {}
           end,
-        }
+        },
+      }
     end
 
     local function finish(agent, id, reason)
@@ -835,8 +859,10 @@ describe('agent_ui.session.Session:', function()
     end
 
     it('queues while a turn runs, and sends the next one when the turn ends', function()
-      local ids, script = held()
-      local session, agent = session_with(script)
+      local ids_result = held()
+      local ids, script = ids_result.ids, ids_result.handlers
+      local fixture = session_with(script)
+      local session, agent = fixture.session, fixture.agent
 
       session:prompt('first')
       vim.wait(500, function()
@@ -858,8 +884,10 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('hands back what was queued when the turn fails, instead of leaving it stuck', function()
-      local ids, script = held()
-      local session, agent = session_with(script)
+      local ids_result = held()
+      local ids, script = ids_result.ids, ids_result.handlers
+      local fixture = session_with(script)
+      local session, agent = fixture.session, fixture.agent
       local returned
 
       local reason
@@ -889,7 +917,8 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('sends right away when queued while idle', function()
-      local session, agent = session_with()
+      local fixture = session_with()
+      local session, agent = fixture.session, fixture.agent
 
       session:enqueue('now')
       vim.wait(500, function()
@@ -901,13 +930,15 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('hands back what was queued on interrupt, and sends nothing after the cancelled turn', function()
-      local ids, script = held()
+      local ids_result = held()
+      local ids, script = ids_result.ids, ids_result.handlers
 
       script['session/cancel'] = function()
         return { jsonrpc.result(ids[1], { stopReason = 'cancelled' }) }
       end
 
-      local session, agent = session_with(script)
+      local fixture = session_with(script)
+      local session, agent = fixture.session, fixture.agent
       local notified = 0
 
       session:subscribe(function(event)
@@ -939,7 +970,7 @@ describe('agent_ui.session.Session:', function()
     it('answers an open permission request with cancelled on interrupt, and closes its prompt', function()
       local dismissed = false
       local prompt_id
-      local session, agent = session_with({
+      local fixture = session_with({
         ['session/prompt'] = function(message)
           prompt_id = message.id
           return { fake_agent.permission('s1', 'Edit') }
@@ -951,6 +982,7 @@ describe('agent_ui.session.Session:', function()
         end
         return answer
       end)
+      local session, agent = fixture.session, fixture.agent
 
       session:prompt('edit it')
       vim.wait(500, function()
@@ -986,7 +1018,7 @@ describe('agent_ui.session.Session:', function()
         end,
       }, function()
         return answer
-      end)
+      end).session
 
       session:subscribe(function(event)
         if event.kind == 'waiting' then announced = announced + 1 end
@@ -1006,13 +1038,15 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('steers the running turn when the agent supports it', function()
-      local ids, script = held()
+      local ids_result = held()
+      local ids, script = ids_result.ids, ids_result.handlers
 
       script[Connection.STEER_METHOD] = function(message)
         return { jsonrpc.result(message.id, { outcome = 'injected' }) }
       end
 
-      local session, agent = session_with(script)
+      local fixture = session_with(script)
+      local session, agent = fixture.session, fixture.agent
 
       session.connection.extensions = { steering = { supported = true } }
       session:prompt('first')
@@ -1031,8 +1065,10 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('steers at the next editor tool call when the agent cannot steer', function()
-      local ids, script = held()
-      local session, agent = session_with(script)
+      local ids_result = held()
+      local ids, script = ids_result.ids, ids_result.handlers
+      local fixture = session_with(script)
+      local session, agent = fixture.session, fixture.agent
 
       session:prompt('first')
       vim.wait(500, function()
@@ -1053,8 +1089,10 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('sends an emulated steer as the next prompt when the turn ends before a tool call', function()
-      local ids, script = held()
-      local session, agent = session_with(script)
+      local ids_result = held()
+      local ids, script = ids_result.ids, ids_result.handlers
+      local fixture = session_with(script)
+      local session, agent = fixture.session, fixture.agent
 
       session:prompt('first')
       vim.wait(500, function()
@@ -1078,8 +1116,9 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('hands an emulated steer back with the queue when the turn is interrupted', function()
-      local ids, script = held()
-      local session = session_with(script)
+      local ids_result = held()
+      local ids, script = ids_result.ids, ids_result.handlers
+      local session = session_with(script).session
 
       session:prompt('first')
       vim.wait(500, function()
@@ -1092,11 +1131,12 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('sends a steer as a normal prompt when the turn ended first, recording it once', function()
-      local session, agent = session_with({
+      local fixture = session_with({
         [Connection.STEER_METHOD] = function(message)
           return { jsonrpc.result(message.id, { outcome = 'promptRequired' }) }
         end,
       })
+      local session, agent = fixture.session, fixture.agent
 
       session.connection.extensions = { steering = { supported = true } }
       session.state = 'running'
@@ -1140,15 +1180,16 @@ describe('agent_ui.session.Session:', function()
     }
 
     local function configured(script)
-      local session, agent = session_with(script)
+      local fixture = session_with(script)
+      local session, agent = fixture.session, fixture.agent
 
       session:configure(acp_config.options(object.deep_copy(OPTIONS)))
 
-      return session, agent
+      return { session = session, agent = agent }
     end
 
     it('reads the mode and model from config options, including grouped choices', function()
-      local session = configured()
+      local session = configured().session
 
       eq({ id = 'default', name = 'Manual' }, session:mode())
       eq('Opus', session:choice('model').name)
@@ -1156,7 +1197,8 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('keeps option, mode and command updates as state, out of the history', function()
-      local session, agent = configured()
+      local session_result = configured()
+      local session, agent = session_result.session, session_result.agent
       local seen = {}
 
       session:subscribe(function(event)
@@ -1179,11 +1221,12 @@ describe('agent_ui.session.Session:', function()
 
       returned[1].currentValue = 'plan'
 
-      local session, agent = configured({
+      local session_result = configured({
         ['session/set_config_option'] = function(message)
           return { jsonrpc.result(message.id, { configOptions = returned }) }
         end,
       })
+      local session, agent = session_result.session, session_result.agent
 
       session:set_mode('plan'):wait()
 
@@ -1194,7 +1237,7 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('uses session/set_mode for agents that only have modes', function()
-      local session, agent = session_with({
+      local fixture = session_with({
         ['session/new'] = function(message)
           return {
             jsonrpc.result(message.id, {
@@ -1207,6 +1250,7 @@ describe('agent_ui.session.Session:', function()
           }
         end,
       })
+      local session, agent = fixture.session, fixture.agent
       local opened = async
         .run(function()
           return session.connection:new_session({ cwd = '/w' })
@@ -1221,7 +1265,7 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('cycles through the modes, wrapping around', function()
-      local session = configured()
+      local session = configured().session
       local seen = {}
 
       session.set_mode = function(_, id)
@@ -1250,7 +1294,8 @@ describe('agent_ui.session.Session:', function()
     end
 
     it('follows a child session, filing its work under the tool call that started it', function()
-      local session, agent = session_with()
+      local fixture = session_with()
+      local session, agent = fixture.session, fixture.agent
 
       spawn(agent)
       agent:push(fake_agent.update('c1', { sessionUpdate = 'session_message', messageId = 'task1', content = {} }))
@@ -1279,7 +1324,7 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('wakes with a new turn when a child finishes after the turn ended', function()
-      local session, agent = session_with({
+      local fixture = session_with({
         ['session/prompt'] = function(message)
           return {
             fake_agent.update('s1', {
@@ -1292,6 +1337,7 @@ describe('agent_ui.session.Session:', function()
           }
         end,
       })
+      local session, agent = fixture.session, fixture.agent
 
       session:prompt('go'):wait()
 
@@ -1318,7 +1364,8 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('takes the tool call from the child\'s own updates when it has no delegation message', function()
-      local session, agent = session_with()
+      local fixture = session_with()
+      local session, agent = fixture.session, fixture.agent
 
       spawn(agent)
       agent:push(fake_agent.update('c1', {
@@ -1337,10 +1384,11 @@ describe('agent_ui.session.Session:', function()
 
     it('asks the child\'s permission requests through the parent, and stops listening when closed', function()
       local asked
-      local session, agent = session_with({}, function(request)
+      local fixture = session_with({}, function(request)
         asked = request.tool
         return 'allow_once'
       end)
+      local session, agent = fixture.session, fixture.agent
 
       spawn(agent)
       agent:push(fake_agent.permission('c1', 'Bash', 'perm-c1'))
@@ -1370,7 +1418,7 @@ describe('agent_ui.session.Session:', function()
     local events = require('agent_ui.types.events')
 
     local function submitting(state, admit)
-      local session = session_with()
+      local session = session_with().session
       local calls = {}
 
       session.admit = admit
@@ -1392,11 +1440,12 @@ describe('agent_ui.session.Session:', function()
 
       if state ~= 'idle' then session:transition(state) end
 
-      return session, calls
+      return { session = session, calls = calls }
     end
 
     it('starts a turn when idle and admitted', function()
-      local session, calls = submitting('idle')
+      local session_result = submitting('idle')
+      local session, calls = session_result.session, session_result.calls
       local sent = session:submit('go')
 
       eq({ 'started', 'task' }, { sent.how, sent.task })
@@ -1404,10 +1453,12 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('queues when the session is loading, or is not admitted a turn slot', function()
-      local loading, loading_calls = submitting('loading')
-      local refused, refused_calls = submitting('idle', function()
+      local session_result = submitting('loading')
+      local loading, loading_calls = session_result.session, session_result.calls
+      local refused_fixture = submitting('idle', function()
         return false
       end)
+      local refused, refused_calls = refused_fixture.session, refused_fixture.calls
 
       eq('queued', loading:submit('a').how)
       eq({ 'enqueue:a' }, loading_calls)
@@ -1416,7 +1467,8 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('queues behind a running turn unless asked to steer, and then steers when it can', function()
-      local running, calls = submitting('running')
+      local session_result = submitting('running')
+      local running, calls = session_result.session, session_result.calls
 
       eq('queued', running:submit('a').how)
       eq({ 'enqueue:a' }, calls)
@@ -1429,7 +1481,7 @@ describe('agent_ui.session.Session:', function()
     end)
 
     it('says why nothing was sent', function()
-      local session = submitting('idle')
+      local session = submitting('idle').session
 
       session.prompt = function()
         return nil, 'boom'
@@ -1444,13 +1496,13 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('reports no usage before the agent has sent any', function()
-    local session = session_with()
+    local session = session_with().session
 
     assert.is_nil(session:usage())
   end)
 
   it('reports the latest usage event of the session itself', function()
-    local session = session_with()
+    local session = session_with().session
 
     session:emit({ kind = 'usage', used = 1, size = 100 })
     session:emit({ kind = 'usage', used = 2, size = 100 })
@@ -1459,7 +1511,7 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('skips usage events that came from a sub-agent', function()
-    local session = session_with()
+    local session = session_with().session
 
     session:emit({ kind = 'usage', used = 1, size = 100 })
     session.history[#session.history + 1] = { kind = 'usage', used = 9, size = 100, parent = 's1' }
@@ -1468,7 +1520,7 @@ describe('agent_ui.session.Session:', function()
   end)
 
   it('reports nothing when only sub-agents have reported usage', function()
-    local session = session_with()
+    local session = session_with().session
 
     session.history[#session.history + 1] = { kind = 'usage', used = 9, size = 100, parent = 's1' }
 

@@ -75,7 +75,7 @@ function Diff.files(history, edits, dir)
     end
   end
 
-  return files, reverted, unresolved
+  return { files = files, reverted = reverted, unresolved = unresolved }
 end
 
 local function block(file, dir)
@@ -179,7 +179,8 @@ function Diff.render(files, opts)
 end
 
 function Diff.of(session, path)
-  local files, reverted, unresolved = Diff.files(session.history, session.edits, session.dir)
+  local changes = Diff.files(session.history, session.edits, session.dir)
+  local files, reverted, unresolved = changes.files, changes.reverted, changes.unresolved
 
   return Diff.render(files, { dir = session.dir, path = path, reverted = reverted, unresolved = unresolved })
 end

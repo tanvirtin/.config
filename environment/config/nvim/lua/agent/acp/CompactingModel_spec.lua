@@ -85,6 +85,27 @@ describe('agent.acp.CompactingModel:', function()
     eq({ temperature = 0 }, base.seen[1].settings)
   end)
 
+  it('retries a rejected context once with a smaller view and preserves the latest prompt', function()
+    local base = build_stub_model()
+    local attempts = 0
+    function base:request(history)
+      attempts = attempts + 1
+      if attempts == 1 then
+        error({ kind = 'ProviderRequestFailed', status = 400, response_body = 'context_length_exceeded' })
+      end
+      eq('latest', history[#history].blocks[1].content)
+      return 'ok'
+    end
+    local history = {
+      { kind = 'request', blocks = { { block_kind = 'prompt', content = string.rep('x', 4000) } } },
+      { kind = 'response', blocks = { { block_kind = 'text', content = 'ok' } } },
+      { kind = 'request', blocks = { { block_kind = 'prompt', content = 'latest' } } },
+    }
+    eq('ok', CompactingModel.wrap(base, 'System', 32768):request(history))
+    eq(2, attempts)
+    eq(4000, #history[1].blocks[1].content)
+  end)
+
   it('compacts oversized history before delegating to the wrapped model', function()
     local base = build_stub_model()
     local wrapped = CompactingModel.wrap(base, 'System', 5000)

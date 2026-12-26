@@ -45,7 +45,7 @@ function Extmark:_highlight_pattern_line(line, line_row, pattern, hl, priority, 
       hl_group = hl,
       priority = priority,
     })
-    if not ok then return false, value end
+    if not ok then return false, tostring(value) end
     j = to
     if to < from then break end
     result[#result + 1] = value
@@ -62,7 +62,7 @@ function Extmark:highlight_pattern(opts)
   local result = {}
   if row ~= nil then
     local lines = vim.api.nvim_buf_get_lines(self.bufnr, row, row + 1, false)
-    if #lines == 0 then return true, result end
+    if #lines == 0 then return result end
     local ok, err = self:_highlight_pattern_line(lines[1], row, pattern, hl, priority, result)
     if not ok then return false, err end
   else
@@ -73,7 +73,7 @@ function Extmark:highlight_pattern(opts)
     end
   end
 
-  return true, result
+  return result
 end
 
 function Extmark:highlight_line(opts)
@@ -81,10 +81,12 @@ function Extmark:highlight_line(opts)
   local row = opts.row
   local priority = opts.priority
 
-  return pcall(vim.api.nvim_buf_set_extmark, self.bufnr, self.ns_id, row, 0, {
+  local ok, err = pcall(vim.api.nvim_buf_set_extmark, self.bufnr, self.ns_id, row, 0, {
     line_hl_group = hl,
     priority = priority,
   })
+  if not ok then return false, err end
+  return true
 end
 
 function Extmark:highlight_range(opts)
@@ -93,11 +95,13 @@ function Extmark:highlight_range(opts)
   local col_range = opts.col_range
   local priority = opts.priority
 
-  return pcall(vim.api.nvim_buf_set_extmark, self.bufnr, self.ns_id, row, col_range.from, {
+  local ok, err = pcall(vim.api.nvim_buf_set_extmark, self.bufnr, self.ns_id, row, col_range.from, {
     end_col = col_range.to,
     hl_group = hl,
     priority = priority,
   })
+  if not ok then return false, err end
+  return true
 end
 
 function Extmark:highlight(opts)
@@ -117,13 +121,15 @@ function Extmark:text(opts)
   local virt_text = opts.texts or { { text, hl } }
 
   local id = self:derive_id(row)
-  return pcall(vim.api.nvim_buf_set_extmark, self.bufnr, self.ns_id, row, col, {
+  local ok, err = pcall(vim.api.nvim_buf_set_extmark, self.bufnr, self.ns_id, row, col, {
     id = id,
     virt_text = virt_text,
     virt_text_pos = pos,
     hl_mode = hl_mode,
     priority = priority,
   })
+  if not ok then return false, err end
+  return true
 end
 
 function Extmark:lnum(opts)
@@ -134,13 +140,15 @@ function Extmark:lnum(opts)
   local hl_mode = opts.hl_mode or 'combine'
 
   local id = self:derive_id(row)
-  return pcall(vim.api.nvim_buf_set_extmark, self.bufnr, self.ns_id, row, 0, {
+  local ok, err = pcall(vim.api.nvim_buf_set_extmark, self.bufnr, self.ns_id, row, 0, {
     id = id,
     virt_text = { { text, hl } },
     virt_text_pos = 'inline',
     hl_mode = hl_mode,
     priority = priority,
   })
+  if not ok then return false, err end
+  return true
 end
 
 function Extmark:virt_lines(opts)
@@ -151,13 +159,15 @@ function Extmark:virt_lines(opts)
   local virt_lines_above = opts.above or false
 
   local id = self:derive_id(row)
-  return pcall(vim.api.nvim_buf_set_extmark, self.bufnr, self.ns_id, row, 0, {
+  local ok, err = pcall(vim.api.nvim_buf_set_extmark, self.bufnr, self.ns_id, row, 0, {
     id = id,
     virt_lines = lines,
     virt_lines_above = virt_lines_above,
     hl_mode = hl_mode,
     priority = priority,
   })
+  if not ok then return false, err end
+  return true
 end
 
 function Extmark:sign(opts)
@@ -170,13 +180,15 @@ function Extmark:sign(opts)
   if not sign_definition then return false, 'unknown sign: ' .. tostring(name) end
   local sign_text = sign_definition.text
 
-  return pcall(vim.api.nvim_buf_set_extmark, self.bufnr, self.ns_id, row, 0, {
+  local ok, err = pcall(vim.api.nvim_buf_set_extmark, self.bufnr, self.ns_id, row, 0, {
     id = id,
     sign_text = sign_text,
     sign_hl_group = sign_definition.texthl,
     line_hl_group = sign_definition.linehl,
     priority = priority,
   })
+  if not ok then return false, err end
+  return true
 end
 
 function Extmark:clear(from_row, to_row)
@@ -185,7 +197,9 @@ function Extmark:clear(from_row, to_row)
 
   if to_row ~= -1 then to_row = to_row + 1 end
 
-  return pcall(vim.api.nvim_buf_clear_namespace, self.bufnr, self.ns_id, from_row, to_row)
+  local ok, err = pcall(vim.api.nvim_buf_clear_namespace, self.bufnr, self.ns_id, from_row, to_row)
+  if not ok then return false, err end
+  return true
 end
 
 return Extmark

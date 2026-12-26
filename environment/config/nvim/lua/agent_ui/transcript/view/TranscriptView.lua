@@ -151,7 +151,7 @@ function TranscriptView:is_shown()
 end
 
 function TranscriptView:sticky(window)
-  local top = window:get_visible_range()
+  local top = window:get_visible_range().top
 
   return Layout.prompt_above(self.document.blocks, top)
 end
@@ -240,7 +240,7 @@ function TranscriptView.fleet_of(session, blocks)
 
           if child then
             snapshot[member.key] = FleetMember.of(child)
-          elseif client.starting(member.key) == true then
+          elseif (client.starting(member.key) or {}).state == true then
             snapshot[member.key] = FleetMember.starting(member.key)
           end
         end
@@ -270,7 +270,10 @@ function TranscriptView:active_now()
   local blocks = self.document.blocks
   local snapshot = TranscriptView.fleet_of(self.session, blocks)
 
-  return TranscriptView.fleet_active(blocks, snapshot, TranscriptView.active_subagents(self.session)), snapshot
+  return {
+    active = TranscriptView.fleet_active(blocks, snapshot, TranscriptView.active_subagents(self.session)),
+    snapshot = snapshot,
+  }
 end
 
 function TranscriptView.recently_failed(blocks, now)
@@ -295,7 +298,8 @@ function TranscriptView:state(active, snapshot)
   local session = self.session
 
   if active == nil then
-    active, snapshot = self:active_now()
+    local activity = self:active_now()
+    active, snapshot = activity.active, activity.snapshot
   end
 
   return {
@@ -395,17 +399,19 @@ function TranscriptView:cluster_at(row)
 
   if not first or first.parent ~= block.parent then return nil end
 
-  return first.parent, first
+  return { parent = first.parent, block = first }
 end
 
 function TranscriptView:remember_fold(row, open)
-  local parent, first = self:cluster_at(row - 1)
+  local cluster = self:cluster_at(row - 1)
+  local parent, first = cluster and cluster.parent, cluster and cluster.block
 
   if first and row == first.start + 1 then self.subagent_folds[parent] = open and 'open' or 'closed' end
 end
 
 function TranscriptView:remember_closed(window, row)
-  local parent, first = self:cluster_at(row - 1)
+  local cluster = self:cluster_at(row - 1)
+  local parent, first = cluster and cluster.parent, cluster and cluster.block
 
   if first and window:fold_closed(first.start + 1) then self.subagent_folds[parent] = 'closed' end
 end
@@ -592,7 +598,8 @@ function TranscriptView:_step()
     return
   end
 
-  local active, snapshot = self:active_now()
+  local activity = self:active_now()
+  local active, snapshot = activity.active, activity.snapshot
 
   if
     not self.session:running()
@@ -821,12 +828,14 @@ function TranscriptView:bind(actions)
 
   for _, key in ipairs(keys) do
     self:map(key, function()
-      local choice, current = asks.choice(session, key)
+      local choice_result = asks.choice(session, key)
+      local choice, current = choice_result and choice_result.choice, choice_result and choice_result.pending
       if not choice then return key end
 
       Timer.schedule(function()
         if asks.first(session) ~= current then return end
-        local action, prompt = asks.answer(session, key)
+        local answer_result = asks.answer(session, key)
+        local action, prompt = answer_result and answer_result.answer, answer_result and answer_result.pending
 
         if prompt and prompt.follow then prompt:follow(self, action) end
       end)

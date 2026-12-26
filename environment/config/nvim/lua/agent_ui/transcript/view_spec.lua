@@ -477,17 +477,20 @@ describe('agent_ui.transcript.view:', function()
       eq({ 'local x = 1', 'return x' }, vim.fn.getreg('"', 1, true))
       eq('V', vim.fn.getregtype('"'))
 
-      local text, kind = transcript.view(buf):yank('a')
+      local yanked = transcript.view(buf):yank('a')
+      local text, kind = yanked and yanked.text, yanked and yanked.kind
       eq({ 'local x = 1', 'return x' }, text)
       eq('code block', kind)
 
       vim.api.nvim_win_set_cursor(0, { rows['Done.'], 0 })
-      text, kind = transcript.view(buf):yank('a')
+      local second_yank = transcript.view(buf):yank('a')
+      text, kind = second_yank and second_yank.text, second_yank and second_yank.kind
       eq({ 'Here:', '', '```lua', 'local x = 1', 'return x', '```', '', 'Done.' }, text)
       eq('block', kind)
 
       vim.api.nvim_win_set_cursor(0, { rows['> show me'], 0 })
-      text, kind = transcript.view(buf):yank('a')
+      local third_yank = transcript.view(buf):yank('a')
+      text, kind = third_yank and third_yank.text, third_yank and third_yank.kind
       eq({ 'show me' }, text)
       eq('block', kind)
     end)
@@ -527,7 +530,7 @@ describe('agent_ui.transcript.view:', function()
 
       eq(1, icons)
 
-      local text = view:yank('a')
+      local text = (view:yank('a') or {}).text
 
       eq('It is at [a.lua:2](nvim://file/a.lua#L2), see `[x](y)`.', text[1])
     end)
@@ -1220,12 +1223,12 @@ describe('agent_ui.transcript.view:', function()
         local last = blocks[header.index + 2]
 
         Fold.range = function()
-          return header.finish + 1, last.finish
+          return { first = header.finish + 1, last = last.finish }
         end
         eq(require('agent_ui.transcript.theme').BRANCH_END .. '⋯ 2 tools', text())
 
         Fold.range = function()
-          return 1, 3
+          return { first = 1, last = 3 }
         end
         eq('  ⋯ 3 more lines · "# untitled"', text())
       end
@@ -1248,7 +1251,7 @@ describe('agent_ui.transcript.view:', function()
       end
 
       Fold.range = function()
-        return agent.finish + 1, blocks[agent.index + 2].finish
+        return { first = agent.finish + 1, last = blocks[agent.index + 2].finish }
       end
       eq(require('agent_ui.transcript.theme').GUTTER .. '⋯ 1 tool · 1 reply', text())
     end)
@@ -1437,7 +1440,8 @@ describe('agent_ui.transcript.view:', function()
     end)
 
     it('yanks an edit as a patch', function()
-      local text, kind = transcript.view():yank()
+      local yanked = transcript.view():yank()
+      local text, kind = yanked and yanked.text, yanked and yanked.kind
 
       eq({ '--- ' .. path, '+++ ' .. path, '@@ -1 +1 @@', '-local y = 2', '+local z = 2' }, text)
       eq('patch', kind)

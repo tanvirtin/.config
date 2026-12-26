@@ -36,13 +36,13 @@ describe('Extmark:', function()
       vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'hello world hello' })
       local extmark = Extmark(buf)
 
-      local ok, result = extmark:highlight({
+      local result, err = extmark:highlight({
         hl = 'Search',
         row = 0,
         pattern = 'hello',
       })
 
-      assert.is_true(ok)
+      assert.is_nil(err)
       assert.are.equal(2, #result)
 
       vim.api.nvim_buf_delete(buf, { force = true })
@@ -53,13 +53,13 @@ describe('Extmark:', function()
       vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'hello world' })
       local extmark = Extmark(buf)
 
-      local ok, result = extmark:highlight({
+      local result, err = extmark:highlight({
         hl = 'Search',
         row = 0,
         pattern = 'xyz',
       })
 
-      assert.is_true(ok)
+      assert.is_nil(err)
       assert.are.equal(0, #result)
 
       vim.api.nvim_buf_delete(buf, { force = true })
@@ -70,12 +70,12 @@ describe('Extmark:', function()
       vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'foo bar', 'baz foo', 'nothing' })
       local extmark = Extmark(buf)
 
-      local ok, result = extmark:highlight({
+      local result, err = extmark:highlight({
         hl = 'Search',
         pattern = 'foo',
       })
 
-      assert.is_true(ok)
+      assert.is_nil(err)
       assert.are.equal(2, #result)
 
       vim.api.nvim_buf_delete(buf, { force = true })
@@ -85,13 +85,13 @@ describe('Extmark:', function()
       local buf = vim.api.nvim_create_buf(false, true)
       local extmark = Extmark(buf)
 
-      local ok, result = extmark:highlight({
+      local result, err = extmark:highlight({
         hl = 'Search',
         row = 0,
         pattern = 'test',
       })
 
-      assert.is_true(ok)
+      assert.is_nil(err)
       assert.are.equal(0, #result)
 
       vim.api.nvim_buf_delete(buf, { force = true })

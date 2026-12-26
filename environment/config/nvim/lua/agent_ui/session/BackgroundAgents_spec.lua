@@ -102,7 +102,8 @@ describe('agent_ui.session.BackgroundAgents:', function()
 
   describe('launch detection', function()
     it('reads the agent id and output file out of a launch result', function()
-      local id, file = require('agent_ui.session.agent_log').launch(launch_text('a1', '/tmp/x/a1.output'))
+      local id_result = require('agent_ui.session.agent_log').launch(launch_text('a1', '/tmp/x/a1.output'))
+      local id, file = id_result and id_result.id, id_result and id_result.path
 
       eq({ 'a1', '/tmp/x/a1.output' }, { id, file })
     end)

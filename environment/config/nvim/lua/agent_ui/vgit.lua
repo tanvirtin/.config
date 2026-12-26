@@ -144,7 +144,7 @@ local function cells_of(diff, numbers)
     }
   end
 
-  return cells, digits
+  return { cells = cells, digits = digits }
 end
 
 local function context(cell)
@@ -283,7 +283,8 @@ end
 
 function vgit.split(file, opts)
   local diff = api.diff(file.old_lines or {}, file.new_lines or {}, { layout = 'split', groups = true })
-  local cells, digits = cells_of(diff, opts.numbers ~= false)
+  local parsed = cells_of(diff, opts.numbers ~= false)
+  local cells, digits = parsed.cells, parsed.digits
   local ranges = visible(diff.marks, #cells, opts.context or api.CONTEXT)
   local out = { layout = 'split', lines = {}, rows = {}, highlights = {}, words = {}, voids = {}, stat = diff.stat }
   local words = words_by_change(diff.words)

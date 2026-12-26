@@ -42,7 +42,7 @@ local function turn_range(blocks, row, around)
 
   if bottom < top then return nil end
 
-  return top, bottom
+  return { first = top, last = bottom }
 end
 
 local function block_range(blocks, row, around, kinds)
@@ -53,7 +53,7 @@ local function block_range(blocks, row, around, kinds)
 
   local top = around and block.start or math.min(block.start + 1, last_row(block))
 
-  return top, last_row(block)
+  return { first = top, last = last_row(block) }
 end
 
 local KINDS = {
@@ -69,7 +69,8 @@ end
 
 function objects.select(view, kind, around)
   local window = Window.get_current()
-  local top, bottom = objects.range(view.document.blocks, window:get_cursor()[1] - 1, kind, around)
+  local span = objects.range(view.document.blocks, window:get_cursor()[1] - 1, kind, around)
+  local top, bottom = span and span.first, span and span.last
 
   if not top then return false, 'no ' .. kind .. ' here' end
 

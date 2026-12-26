@@ -42,11 +42,10 @@ function spots.resolve(spot, buf)
   local last = buffer:get_line_count()
 
   if spot.symbol then
-    local first, final, note = outline.span(buffer, spot.symbol)
+    local span, err = outline.span(buffer, spot.symbol)
+    if not span then return nil, err end
 
-    if not first then return nil, note end
-
-    return { from = first, to = final, note = note }
+    return { from = span.first, to = span.last, note = span.note }
   end
 
   local from = math.min(spot.from or 1, last)

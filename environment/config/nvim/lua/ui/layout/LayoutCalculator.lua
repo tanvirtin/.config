@@ -215,9 +215,11 @@ function LayoutCalculator.calculate_absolute(spec, parent_bounds)
         width = 1,
         height = 1,
       })
-      row, col = ref_bounds:calculate_anchor_position(spec.anchor, width, height, spec.offset)
+      local row_result = ref_bounds:calculate_anchor_position(spec.anchor, width, height, spec.offset)
+      row, col = row_result.row, row_result.col
     else
-      row, col = parent_bounds:calculate_anchor_position(spec.anchor, width, height, spec.offset)
+      local row_result = parent_bounds:calculate_anchor_position(spec.anchor, width, height, spec.offset)
+      row, col = row_result.row, row_result.col
     end
   else
     row = parent_bounds.row + (LayoutBounds.convert_dimension(spec.row, parent_bounds.height) or 0)

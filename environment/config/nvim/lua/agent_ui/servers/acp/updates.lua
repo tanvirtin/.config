@@ -213,11 +213,11 @@ function events.resolve_tool(call, fallback_input)
       local args = type(raw_input.Arguments) == 'table' and next(raw_input.Arguments) ~= nil and raw_input.Arguments
         or nil
 
-      return string.format('mcp__%s__%s', server, tool), args
+      return { name = string.format('mcp__%s__%s', server, tool), input = args }
     end
   end
 
-  return raw_name, raw_input
+  return { name = raw_name, input = raw_input }
 end
 
 local function text_of(update)
@@ -242,7 +242,8 @@ end
 
 local function tool_event(kind, update)
   local list = terminals(update)
-  local name, tool_input = events.resolve_tool(update)
+  local tool_info = events.resolve_tool(update)
+  local name, tool_input = tool_info.name, tool_info.input
 
   return events.new({
     kind = kind,

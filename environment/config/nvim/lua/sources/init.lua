@@ -51,7 +51,10 @@ end
 function sources.collect(name, query, opts, timeout_ms)
   local source = sources.get(name)
 
-  if not source then return {}, 'unknown source: ' .. tostring(name) end
+  if not source then
+    local err = 'unknown source: ' .. tostring(name)
+    return {}, err
+  end
 
   local items, finished, failure = {}, false, nil
   local cancel = source.collect(query or '', opts or {}, function(batch)

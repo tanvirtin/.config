@@ -41,7 +41,7 @@ function datetime._convert_days_to_civil(days)
   local month = shifted < 10 and shifted + 3 or shifted - 9
   local year = year_of_era + era * 400
 
-  return month <= 2 and year + 1 or year, month, day
+  return { year = month <= 2 and year + 1 or year, month = month, day = day }
 end
 
 function datetime._parse_offset_minutes(zone)
@@ -91,7 +91,8 @@ end
 function datetime.format(value)
   local days = math.floor(value.seconds / SECONDS_PER_DAY)
   local rest = value.seconds - days * SECONDS_PER_DAY
-  local year, month, day = datetime._convert_days_to_civil(days)
+  local date = datetime._convert_days_to_civil(days)
+  local year, month, day = date.year, date.month, date.day
   local text = string.format(
     '%04d-%02d-%02dT%02d:%02d:%02d',
     year,

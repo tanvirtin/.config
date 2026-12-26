@@ -4,27 +4,29 @@ local eq = assert.are.same
 
 describe('agent_ui.picker.search:', function()
   it('finds a query as one run when it can, and as a spread of letters when it must', function()
-    local score, positions = search.find('Fix the scroll pin', 'scroll')
+    local match = search.find('Fix the scroll pin', 'scroll')
+    local score, positions = match and match.score, match and match.positions
 
     assert.is_true(score > 40)
     eq({ 9, 10, 11, 12, 13, 14 }, positions)
 
-    local spread, at = search.find('Fix the scroll pin', 'fsp')
+    local spread_match = search.find('Fix the scroll pin', 'fsp')
+    local spread, at = spread_match and spread_match.score, spread_match and spread_match.positions
 
     assert.is_true(spread < score)
     eq({ 1, 9, 16 }, at)
-    assert.is_nil(search.find('Fix the scroll pin', 'zzz'))
+    assert.is_nil((search.find('Fix the scroll pin', 'zzz') or {}).score)
   end)
 
   it('ignores case, and matches everything for an empty query', function()
-    assert.is_truthy(search.find('Fix', 'FIX'))
-    eq({}, select(2, search.find('anything', '')))
+    assert.is_truthy((search.find('Fix', 'FIX') or {}).score)
+    eq({}, search.find('anything', '').positions)
   end)
 
   it('prefers whole words and earlier matches', function()
-    local word = search.find('fix the pin', 'pin')
-    local inside = search.find('mapping', 'pin')
-    local late = search.find(string.rep('x ', 30) .. 'pin', 'pin')
+    local word = (search.find('fix the pin', 'pin') or {}).score
+    local inside = (search.find('mapping', 'pin') or {}).score
+    local late = (search.find(string.rep('x ', 30) .. 'pin', 'pin') or {}).score
 
     assert.is_true(word > inside)
     assert.is_true(word > late)

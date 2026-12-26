@@ -8,10 +8,10 @@ Emitter.MAX = 48
 Emitter.ASPECT = 2
 
 function Emitter._normalize_range(value, fallback)
-  if type(value) == 'number' then return value, value end
-  if type(value) == 'table' and #value >= 2 then return value[1], value[2] end
+  if type(value) == 'number' then return { first = value, last = value } end
+  if type(value) == 'table' and #value >= 2 then return { first = value[1], last = value[2] } end
 
-  return fallback, fallback
+  return { first = fallback, last = fallback }
 end
 
 function Emitter._normalize_list(value, fallback)
@@ -35,10 +35,10 @@ function Emitter.new(spec)
     hls = Emitter._normalize_list(spec.hl, { 'accent' }),
     mixed = spec.mixed == true,
     max = spec.max or Emitter.MAX,
-    life = { Emitter._normalize_range(spec.life_ms, 800) },
-    speed = { Emitter._normalize_range(spec.speed, 10) },
-    angle = { Emitter._normalize_range(spec.angle, 0) },
-    spread = { Emitter._normalize_range(spec.spread, 0) },
+    life = Emitter._normalize_range(spec.life_ms, 800),
+    speed = Emitter._normalize_range(spec.speed, 10),
+    angle = Emitter._normalize_range(spec.angle, 0),
+    spread = Emitter._normalize_range(spec.spread, 0),
     live = {},
     owed = 0,
     clock = nil,
@@ -59,9 +59,9 @@ end
 function Emitter:_spawn()
   if #self.live >= self.max then return end
 
-  local speed = Emitter._pick_between(self.speed[1], self.speed[2])
-  local angle = math.rad(Emitter._pick_between(self.angle[1], self.angle[2]))
-  local jitter = Emitter._pick_between(self.spread[1], self.spread[2])
+  local speed = Emitter._pick_between(self.speed.first, self.speed.last)
+  local angle = math.rad(Emitter._pick_between(self.angle.first, self.angle.last))
+  local jitter = Emitter._pick_between(self.spread.first, self.spread.last)
 
   self.live[#self.live + 1] = {
     x = self.x + (jitter ~= 0 and (math.random() - 0.5) * jitter or 0),
@@ -69,7 +69,7 @@ function Emitter:_spawn()
     vx = math.cos(angle) * speed * Emitter.ASPECT,
     vy = -math.sin(angle) * speed,
     age = 0,
-    life = Emitter._pick_between(self.life[1], self.life[2]),
+    life = Emitter._pick_between(self.life.first, self.life.last),
     tint = math.random(),
   }
 end

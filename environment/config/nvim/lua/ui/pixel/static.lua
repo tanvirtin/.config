@@ -43,7 +43,10 @@ function static.sprite(bitmap, art, legend, step, opts)
         local rgb, alpha
 
         if type(entry) == 'function' then
-          rgb, alpha = entry(gx, gy, step)
+          local paint = entry(gx, gy, step)
+          if paint then
+            rgb, alpha = paint.rgb or paint, paint.alpha
+          end
         else
           rgb, alpha = entry[1], entry[2]
         end

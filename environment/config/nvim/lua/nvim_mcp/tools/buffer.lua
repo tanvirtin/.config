@@ -47,7 +47,11 @@ local function symbol_span(buf, symbol)
     others[#others + 1] = found[i].first
   end
 
-  return found[1].first, found[1].last, #others > 0 and ('; also defined at ' .. table.concat(others, ', ')) or ''
+  return {
+    first = found[1].first,
+    last = found[1].last,
+    note = #others > 0 and ('; also defined at ' .. table.concat(others, ', ')) or '',
+  }
 end
 
 local function buffer_read(args)
@@ -57,7 +61,8 @@ local function buffer_read(args)
   local from, to, note = args.start_line, args.end_line, ''
 
   if args.symbol then
-    from, to, note = symbol_span(buf, args.symbol)
+    local span = symbol_span(buf, args.symbol)
+    from, to, note = span.first, span.last, span.note
   end
 
   local first = math.max(from or 1, 1)
@@ -149,7 +154,7 @@ local function substitute(text, lines, edit, label)
 
   out[#out + 1] = text:sub(from)
 
-  return table.concat(out), #found
+  return { text = table.concat(out), count = #found }
 end
 
 local function requested(args)
@@ -159,12 +164,15 @@ local function requested(args)
   if args.edits then
     if #args.edits == 0 then util.fail('edits is empty') end
 
-    return args.edits, true
+    return { edits = args.edits, batch = true }
   end
   if not single then util.fail('give old_string and new_string, or a list of edits') end
   if args.old_string == nil or args.new_string == nil then util.fail('old_string and new_string go together') end
 
-  return { { old_string = args.old_string, new_string = args.new_string, replace_all = args.replace_all } }, false
+  return {
+    edits = { { old_string = args.old_string, new_string = args.new_string, replace_all = args.replace_all } },
+    batch = false,
+  }
 end
 
 local function changed_span(old, new)
@@ -180,11 +188,12 @@ local function changed_span(old, new)
     bottom = bottom + 1
   end
 
-  return top, #old - bottom, core_list.slice(new, top + 1, #new - bottom)
+  return { top = top, bottom = #old - bottom, lines = core_list.slice(new, top + 1, #new - bottom) }
 end
 
 local function buffer_edit(args, ctx)
-  local list, batch = requested(args)
+  local request = requested(args)
+  local list, batch = request.edits, request.batch
   local buf = util.resolve(args)
   local lines = Buffer(buf):get_lines()
   local text = table.concat(lines, '\n')
@@ -194,18 +203,19 @@ local function buffer_edit(args, ctx)
   local current_lines = lines
 
   for index, item in ipairs(list) do
-    local ok, result, count = pcall(substitute, text, current_lines, item, label)
+    local ok, result = pcall(substitute, text, current_lines, item, label)
 
     if not ok then util.fail(batch and string.format('edit %d: %s', index, result) or result) end
 
-    local next_lines = str.split(result, '\n', { plain = true })
+    local next_lines = str.split(result.text, '\n', { plain = true })
     snapshots[index] = { before = current_lines, after = next_lines }
     current_lines = next_lines
-    text, replacements = result, replacements + count
+    text, replacements = result.text, replacements + result.count
   end
 
   local new_lines = current_lines
-  local top, bottom, middle = changed_span(lines, new_lines)
+  local bounds = changed_span(lines, new_lines)
+  local top, bottom, middle = bounds.top, bounds.bottom, bounds.lines
 
   if bottom > top or #middle > 0 then
     util.break_undo(buf)

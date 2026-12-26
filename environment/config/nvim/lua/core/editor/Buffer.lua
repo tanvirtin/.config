@@ -259,7 +259,9 @@ function Buffer:get_extmark_row(namespace, id)
 end
 
 function Buffer:del_extmark(namespace, id)
-  return pcall(vim.api.nvim_buf_del_extmark, self.bufnr, namespace, id)
+  local ok, err = pcall(vim.api.nvim_buf_del_extmark, self.bufnr, namespace, id)
+  if not ok then return false, err end
+  return true
 end
 
 function Buffer:clear_namespace(namespace, from, to)

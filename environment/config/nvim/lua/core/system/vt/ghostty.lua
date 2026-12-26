@@ -76,7 +76,7 @@ function ghostty.palette(n)
 
   local rgb = palette[n]
 
-  return rgb.r, rgb.g, rgb.b
+  return { red = rgb.r, green = rgb.g, blue = rgb.b }
 end
 
 function ghostty.terminal(cols, rows)

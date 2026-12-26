@@ -85,7 +85,7 @@ function CapabilityBlock:check()
 
   if registered then self.data = nil end
 
-  if not self:_is_compatible(registered) then return false, schema.ROOT end
+  if not self:_is_compatible(registered) then return { valid = false, up = schema.ROOT } end
 
   return registered ~= nil or self:_has_valid_attributes()
 end

@@ -24,14 +24,17 @@ function sgr._resolve_color(codes, i, palette)
   if kind == 5 and codes[i + 2] then
     local n = codes[i + 2]
 
-    if n < 16 or not palette then return n, i + 2 end
+    if n < 16 or not palette then return { color = n, index = i + 2 } end
 
-    return sgr._format_hex(palette(n)), i + 2
+    local rgb = palette(n)
+    return { color = sgr._format_hex(rgb.red, rgb.green, rgb.blue), index = i + 2 }
   end
 
-  if kind == 2 and codes[i + 4] then return sgr._format_hex(codes[i + 2], codes[i + 3], codes[i + 4]), i + 4 end
+  if kind == 2 and codes[i + 4] then
+    return { color = sgr._format_hex(codes[i + 2], codes[i + 3], codes[i + 4]), index = i + 4 }
+  end
 
-  return nil, i
+  return { index = i }
 end
 
 function sgr._apply_style(style, params, palette)
@@ -67,12 +70,14 @@ function sgr._apply_style(style, params, palette)
     elseif code >= 100 and code <= 107 then
       style.bg = code - 92
     elseif code == 38 then
-      style.fg, i = sgr._resolve_color(codes, i, palette)
+      local selection = sgr._resolve_color(codes, i, palette)
+      style.fg, i = selection.color, selection.index
     elseif code == 48 then
-      style.bg, i = sgr._resolve_color(codes, i, palette)
+      local selection = sgr._resolve_color(codes, i, palette)
+      style.bg, i = selection.color, selection.index
     elseif code == 58 then
-      local _
-      _, i = sgr._resolve_color(codes, i, palette)
+      local selection = sgr._resolve_color(codes, i, palette)
+      i = selection.index
     end
 
     i = i + 1
@@ -112,7 +117,7 @@ function Parser:line(text, row, runs, style)
   if not text:find('\27', 1, true) then
     if next(style) and text ~= '' then runs[#runs + 1] = { row, 0, #text, style } end
 
-    return text, style
+    return { text = text, style = style }
   end
 
   local out, col, from = {}, 0, 1
@@ -146,7 +151,7 @@ function Parser:line(text, row, runs, style)
     end
   end
 
-  return table.concat(out), style
+  return { text = table.concat(out), style = style }
 end
 
 function sgr.strip(text)
@@ -173,7 +178,8 @@ function sgr.parse(text, palette)
 
     if line:byte(-1) == 13 then line = line:sub(1, -2) end
 
-    lines[row], style = parser:line(line, row, runs, style)
+    local formatted = parser:line(line, row, runs, style)
+    lines[row], style = formatted.text, formatted.style
     row = row + 1
 
     if not at or at == #text then break end
@@ -181,7 +187,7 @@ function sgr.parse(text, palette)
     from = at + 1
   end
 
-  return lines, runs
+  return { lines = lines, runs = runs }
 end
 
 return sgr

@@ -52,7 +52,8 @@ function Float:set_content(lines, tick)
 
   self.key = key
 
-  local shown, highlights = markup.render(lines, tick)
+  local rendered = markup.render(lines, tick)
+  local shown, highlights = rendered.lines, rendered.highlights
 
   self.buffer:set_lines(shown)
   self.buffer:clear_extmark_highlights()

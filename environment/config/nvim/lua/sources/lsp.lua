@@ -21,12 +21,12 @@ local lsp_source = {
 }
 
 function lsp_source._resolve_position(opts)
-  if opts.buf and opts.line then return opts.buf, opts.line - 1, (opts.col or 1) - 1 end
+  if opts.buf and opts.line then return { buffer = opts.buf, row = opts.line - 1, col = (opts.col or 1) - 1 } end
 
   local win = Window.get_current()
   local cursor = win:get_cursor()
 
-  return win:get_buffer().bufnr, cursor[1] - 1, cursor[2]
+  return { buffer = win:get_buffer().bufnr, row = cursor[1] - 1, col = cursor[2] }
 end
 
 function lsp_source.collect(query, opts, emit, done)
@@ -39,7 +39,8 @@ function lsp_source.collect(query, opts, emit, done)
     return function() end
   end
 
-  local buf, row, col = lsp_source._resolve_position(opts)
+  local buffer_result = lsp_source._resolve_position(opts)
+  local buf, row, col = buffer_result.buffer, buffer_result.row, buffer_result.col
 
   if #lsp.clients({ bufnr = buf, method = method }) == 0 then
     Timer.schedule(function()

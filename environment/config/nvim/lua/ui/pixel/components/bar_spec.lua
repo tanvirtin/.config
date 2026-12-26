@@ -24,11 +24,12 @@ local function render(overrides, now)
 end
 
 local function alpha(bitmap, x, y)
-  return tonumber((select(4, bitmap:pixel(x, y))))
+  return tonumber(bitmap:pixel(x, y).alpha)
 end
 
 local function colour(bitmap, x, y)
-  local r, g, b = bitmap:pixel(x, y)
+  local pixel = bitmap:pixel(x, y)
+  local r, g, b = pixel.red, pixel.green, pixel.blue
 
   return { tonumber(r), tonumber(g), tonumber(b) }
 end
@@ -58,7 +59,7 @@ local function count(bitmap, check)
 end
 
 local function picture(bitmap)
-  return (bitmap:crop(0, 0, bitmap.width - 1, bitmap.height - 1))
+  return bitmap:crop(0, 0, bitmap.width - 1, bitmap.height - 1).data
 end
 
 local function stays_in_track(bitmap)
@@ -69,8 +70,8 @@ end
 
 describe('ui.pixel.components.bar:', function()
   it('is cols wide and one row high', function()
-    eq({ 12, 1 }, { bar.size(catalog.resolve('bar', nil)) })
-    eq({ 5, 1 }, { bar.size(catalog.resolve('bar', { cols = 5 })) })
+    eq({ cols = 12, rows = 1 }, bar.size(catalog.resolve('bar', nil)))
+    eq({ cols = 5, rows = 1 }, bar.size(catalog.resolve('bar', { cols = 5 })))
   end)
 
   it('is animated only when indeterminate', function()
@@ -146,7 +147,7 @@ describe('ui.pixel.components.bar:', function()
     local rows = bar.fallback(props)
 
     eq({ { { '▰▰▰', markup.group('accent') }, { '▱▱', markup.group('muted') } } }, rows)
-    eq({ 5, 1 }, { bar.size(props) })
+    eq({ cols = 5, rows = 1 }, bar.size(props))
     eq(5, cells(rows[1]))
   end)
 

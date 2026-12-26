@@ -1,7 +1,7 @@
 local target = {}
 
 function target.resolve(preferred, sessions)
-  if preferred and preferred.state ~= 'closed' then return preferred end
+  if preferred and preferred.state ~= 'closed' then return { session = preferred } end
 
   local choices = {}
 
@@ -9,9 +9,9 @@ function target.resolve(preferred, sessions)
     if session.state ~= 'closed' and not session.parent then choices[#choices + 1] = session end
   end
 
-  if #choices == 1 then return choices[1] end
+  if #choices == 1 then return { session = choices[1] } end
 
-  return nil, choices
+  return { choices = choices }
 end
 
 return target

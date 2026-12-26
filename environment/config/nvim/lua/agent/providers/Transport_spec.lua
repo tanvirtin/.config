@@ -66,7 +66,8 @@ describe('providers.Transport:', function()
   end)
 
   it('splits a stream into lines and keeps the remainder', function()
-    local rest, lines = transport:split_lines('', 'data: one\r\ndata: two\npartial')
+    local remainder_result = transport:split_lines('', 'data: one\r\ndata: two\npartial')
+    local rest, lines = remainder_result.remainder, remainder_result.lines
 
     eq('partial', rest)
     eq({ 'data: one', 'data: two' }, lines)
@@ -82,14 +83,21 @@ describe('providers.Transport:', function()
     })
     local seen = {}
     local task = async.task(function()
-      return pcall(shell_transport.stream, shell_transport, { url = 'https://example.com', body = '{}' }, function(line)
-        seen[#seen + 1] = { line, Timer.fast() }
-        error('consumer stopped', 0)
-      end)
+      local ok, err = pcall(
+        shell_transport.stream,
+        shell_transport,
+        { url = 'https://example.com', body = '{}' },
+        function(line)
+          seen[#seen + 1] = { line, Timer.fast() }
+          error('consumer stopped', 0)
+        end
+      )
+      if not ok then return nil, err end
+      return true
     end)
     local completed, ok, err = task:pwait(1000)
     eq(true, completed)
-    eq(false, ok)
+    eq(nil, ok)
     eq('consumer stopped', err)
     eq({ { 'first', false } }, seen)
   end)

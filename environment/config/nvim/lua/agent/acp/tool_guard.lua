@@ -72,7 +72,7 @@ function tool_guard.build_tools(provider_fn, session_id, session)
     end
   end
 
-  return tools, by_name
+  return { tools = tools, by_name = by_name }
 end
 
 function tool_guard.sync_requirements(tools, session)

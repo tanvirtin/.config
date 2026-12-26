@@ -36,7 +36,7 @@ local function workspace(script, opts)
     }, opts or {})
   )
 
-  return ws, spawned
+  return { workspace = ws, spawned = spawned }
 end
 
 local function history_kinds(session)
@@ -52,11 +52,12 @@ end
 describe('agent_ui.session.Workspace:', function()
   for _, method in ipairs({ 'session/new', 'session/load' }) do
     it('releases the dedicated process after a failed ' .. method, function()
-      local ws, spawned = workspace({
+      local fixture = workspace({
         [method] = function(message)
           return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'failed') }
         end,
       })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local dedicated = agent.Agent('opencode', { command = 'opencode', per_session = true })
       local result = run(function()
         if method == 'session/new' then return { ws:new_session(dedicated, { key = 'h1' }) } end
@@ -73,11 +74,12 @@ describe('agent_ui.session.Workspace:', function()
   end
 
   it('detaches a failed load without closing a shared connection', function()
-    local ws, spawned = workspace({
+    local fixture = workspace({
       ['session/load'] = function(message)
         return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'failed') }
       end,
     })
+    local ws, spawned = fixture.workspace, fixture.spawned
     local live = run(function()
       return ws:new_session(claude, { key = 'h1' })
     end)
@@ -94,7 +96,8 @@ describe('agent_ui.session.Workspace:', function()
   end)
 
   it('runs every session of an agent on one process', function()
-    local ws, spawned = workspace()
+    local fixture = workspace()
+    local ws, spawned = fixture.workspace, fixture.spawned
 
     local both = run(function()
       return { ws:new_session(claude, { key = 'h1' }), ws:new_session(claude, { key = 'h2' }) }
@@ -114,7 +117,8 @@ describe('agent_ui.session.Workspace:', function()
 
   it('runs each session of a per-session agent on its own process, so it sees only its own editor server', function()
     local opencode = agent.Agent('opencode', { command = 'opencode', args = { 'acp' }, per_session = true })
-    local ws, spawned = workspace()
+    local fixture = workspace()
+    local ws, spawned = fixture.workspace, fixture.spawned
 
     local both = run(function()
       return { ws:new_session(opencode, { key = 'h2' }), ws:new_session(opencode, { key = 'h3' }) }
@@ -141,7 +145,8 @@ describe('agent_ui.session.Workspace:', function()
   end)
 
   it('gives each session its directory, servers and the agent\'s system prompt', function()
-    local ws, spawned = workspace()
+    local fixture = workspace()
+    local ws, spawned = fixture.workspace, fixture.spawned
 
     run(function()
       ws:new_session(claude, { key = 'h7' })
@@ -155,7 +160,8 @@ describe('agent_ui.session.Workspace:', function()
   end)
 
   it('puts every session, new or loaded, on the agent\'s model', function()
-    local ws, spawned = workspace()
+    local fixture = workspace()
+    local ws, spawned = fixture.workspace, fixture.spawned
 
     run(function()
       ws:new_session(claude, { key = 'h1' })
@@ -181,7 +187,7 @@ describe('agent_ui.session.Workspace:', function()
         models[#models + 1] = message.params.modelId
         return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'unknown model') }
       end,
-    })
+    }).workspace
     local warned = {}
     local notify = vim.notify
 
@@ -205,7 +211,7 @@ describe('agent_ui.session.Workspace:', function()
   end)
 
   it('fails to start and closes the opened session when the requested model cannot be set', function()
-    local ws, spawned = workspace({
+    local fixture = workspace({
       ['session/set_config_option'] = function(message)
         return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'Invalid value for config option model') }
       end,
@@ -213,6 +219,7 @@ describe('agent_ui.session.Workspace:', function()
         return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'unknown model') }
       end,
     })
+    local ws, spawned = fixture.workspace, fixture.spawned
 
     local session, err = run(function()
       return ws:new_session(claude, { key = 'h1', model = 'haiku' })
@@ -227,7 +234,7 @@ describe('agent_ui.session.Workspace:', function()
 
   it('fails to start and closes the per-session process when the requested model cannot be set', function()
     local opencode = agent.Agent('opencode', { command = 'opencode', args = { 'acp' }, per_session = true })
-    local ws, spawned = workspace({
+    local fixture = workspace({
       ['session/set_config_option'] = function(message)
         return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'Invalid value for config option model') }
       end,
@@ -235,6 +242,7 @@ describe('agent_ui.session.Workspace:', function()
         return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'unknown model') }
       end,
     })
+    local ws, spawned = fixture.workspace, fixture.spawned
 
     local session, err = run(function()
       return ws:new_session(opencode, { key = 'h2', model = 'haiku' })
@@ -249,7 +257,8 @@ describe('agent_ui.session.Workspace:', function()
   end)
 
   it('starts a new process after the last one exited', function()
-    local ws, spawned = workspace()
+    local fixture = workspace()
+    local ws, spawned = fixture.workspace, fixture.spawned
 
     run(function()
       ws:new_session(claude, { key = 'h1' })
@@ -264,12 +273,13 @@ describe('agent_ui.session.Workspace:', function()
 
   it('tries again after a failed start', function()
     local fail = true
-    local ws, spawned = workspace({
+    local fixture = workspace({
       initialize = function(message)
         if fail then return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'no auth') } end
         return { jsonrpc.result(message.id, { protocolVersion = 1 }) }
       end,
     })
+    local ws, spawned = fixture.workspace, fixture.spawned
 
     local session, err = run(function()
       return ws:new_session(claude, { key = 'h1' })
@@ -287,7 +297,8 @@ describe('agent_ui.session.Workspace:', function()
   end)
 
   it('lists live sessions first, then stored ones it does not already show', function()
-    local ws, spawned = workspace()
+    local fixture = workspace()
+    local ws, spawned = fixture.workspace, fixture.spawned
 
     run(function()
       ws:new_session(claude, { key = 'h1' })
@@ -319,7 +330,7 @@ describe('agent_ui.session.Workspace:', function()
           }),
         }
       end,
-    })
+    }).workspace
 
     local session = run(function()
       return ws:new_session(claude, { key = 'h1' })
@@ -330,7 +341,8 @@ describe('agent_ui.session.Workspace:', function()
   end)
 
   it('loads a stored session, replaying its history', function()
-    local ws, spawned = workspace()
+    local fixture = workspace()
+    local ws, spawned = fixture.workspace, fixture.spawned
 
     run(function()
       ws:connection(claude)
@@ -353,7 +365,7 @@ describe('agent_ui.session.Workspace:', function()
   it('continues a loaded turn through the normal approval and completion UI', function()
     local approval = async.Future.new()
     local prompt_id
-    local ws, spawned = workspace({
+    local fixture = workspace({
       initialize = function(message)
         return {
           jsonrpc.result(message.id, {
@@ -380,6 +392,7 @@ describe('agent_ui.session.Workspace:', function()
         return { fake_agent.chunk('old', 'finished'), jsonrpc.result(prompt_id, { stopReason = 'end_turn' }) }
       end,
     })
+    local ws, spawned = fixture.workspace, fixture.spawned
 
     local session = run(function()
       return ws:load_session(claude, 'old', {
@@ -407,7 +420,7 @@ describe('agent_ui.session.Workspace:', function()
   end)
 
   it('forks a session at a reply and opens the fork with the history up to it', function()
-    local ws, spawned = workspace({
+    local fixture = workspace({
       initialize = function(message)
         return {
           jsonrpc.result(message.id, {
@@ -417,6 +430,7 @@ describe('agent_ui.session.Workspace:', function()
         }
       end,
     })
+    local ws, spawned = fixture.workspace, fixture.spawned
 
     run(function()
       ws:connection(claude)
@@ -445,7 +459,8 @@ describe('agent_ui.session.Workspace:', function()
 
   describe('reload', function()
     local function loaded()
-      local ws, spawned = workspace()
+      local fixture = workspace()
+      local ws, spawned = fixture.workspace, fixture.spawned
 
       run(function()
         ws:connection(claude)
@@ -462,11 +477,12 @@ describe('agent_ui.session.Workspace:', function()
         return ws:load_session(claude, 'old', { key = 'h3' })
       end)
 
-      return ws, session, fake
+      return { workspace = ws, session = session, fake = fake }
     end
 
     it('replays what another program added, swapping the history in at once', function()
-      local ws, session, fake = loaded()
+      local workspace_result = loaded()
+      local ws, session, fake = workspace_result.workspace, workspace_result.session, workspace_result.fake
       local seen = {}
 
       session:subscribe(function(event)
@@ -497,7 +513,8 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('keeps what only this editor knows, such as turn endings, when another program adds a turn', function()
-      local ws, session, fake = loaded()
+      local workspace_result = loaded()
+      local ws, session, fake = workspace_result.workspace, workspace_result.session, workspace_result.fake
 
       session:emit({ kind = 'stop', reason = 'end_turn' })
       session:emit({ kind = 'permission', tool = 'Bash', allowed = false })
@@ -521,7 +538,8 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('fills in a turn from another program as it is written, prompt first and reply later', function()
-      local ws, session, fake = loaded()
+      local workspace_result = loaded()
+      local ws, session, fake = workspace_result.workspace, workspace_result.session, workspace_result.fake
 
       table.insert(
         fake.histories.old,
@@ -556,7 +574,8 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('never rewrites a turn this editor ran itself', function()
-      local ws, session = loaded()
+      local workspace_result = loaded()
+      local ws, session = workspace_result.workspace, workspace_result.session
 
       session:emit({ kind = 'prompt', text = 'mine' })
       session:emit({ kind = 'message', text = 'my reply' })
@@ -572,7 +591,8 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('swaps in the replay when it no longer matches what this editor shows', function()
-      local ws, session, fake = loaded()
+      local workspace_result = loaded()
+      local ws, session, fake = workspace_result.workspace, workspace_result.session, workspace_result.fake
       local seen = {}
 
       session:subscribe(function(event)
@@ -593,7 +613,8 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('matches its own prompts against the replay, ignoring the editor context sent with them', function()
-      local ws, session, fake = loaded()
+      local workspace_result = loaded()
+      local ws, session, fake = workspace_result.workspace, workspace_result.session, workspace_result.fake
 
       session:emit({ kind = 'prompt', text = 'mine' })
       table.insert(fake.histories.old, {
@@ -611,7 +632,8 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('reports no change when nothing was added, keeping when things first arrived', function()
-      local ws, session = loaded()
+      local workspace_result = loaded()
+      local ws, session = workspace_result.workspace, workspace_result.session
       local times = object.deep_copy(session.times)
 
       vim.wait(20)
@@ -626,7 +648,8 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('does not reload over a running turn, and sends what was queued during a reload once it is done', function()
-      local ws, session, fake = loaded()
+      local workspace_result = loaded()
+      local ws, session, fake = workspace_result.workspace, workspace_result.session, workspace_result.fake
 
       session.state = 'running'
       eq(
@@ -650,7 +673,7 @@ describe('agent_ui.session.Workspace:', function()
   end)
 
   it('detaches subagents when a session is deleted', function()
-    local ws = workspace()
+    local ws = workspace().workspace
     local session = run(function()
       return ws:new_session(claude, { key = 'h1' })
     end)
@@ -671,7 +694,8 @@ describe('agent_ui.session.Workspace:', function()
 
   it('closes the dedicated connection and clears the slot when deleting a per-session agent session', function()
     local opencode = agent.Agent('opencode', { command = 'opencode', args = { 'acp' }, per_session = true })
-    local ws, spawned = workspace()
+    local fixture = workspace()
+    local ws, spawned = fixture.workspace, fixture.spawned
     local session = run(function()
       return ws:new_session(opencode, { key = 'h1' })
     end)
@@ -690,7 +714,8 @@ describe('agent_ui.session.Workspace:', function()
   end)
 
   it('closes every session and process', function()
-    local ws, spawned = workspace()
+    local fixture = workspace()
+    local ws, spawned = fixture.workspace, fixture.spawned
     local session = run(function()
       return ws:new_session(claude, { key = 'h1' })
     end)
@@ -711,7 +736,7 @@ describe('agent_ui.session.Workspace:', function()
 
     it('discards a partial replay if the replacement exits and retries on a fresh connection', function()
       local attempts = 0
-      local ws, spawned = workspace({
+      local fixture = workspace({
         ['session/resume'] = function(message)
           attempts = attempts + 1
           if attempts == 1 then return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'refused') } end
@@ -721,6 +746,7 @@ describe('agent_ui.session.Workspace:', function()
           return { fake_agent.chunk(message.params.sessionId, 'partial replay') }
         end,
       }, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local session = started(ws)
       session:emit(events.prompt('original'))
       spawned[1].fake:exit(1)
@@ -744,11 +770,12 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('does not reopen a closed session on a late resume rejection', function()
-      local ws, spawned = workspace({
+      local fixture = workspace({
         ['session/resume'] = function()
           return {}
         end,
       }, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local session = started(ws)
       spawned[1].fake:exit(1)
       wait_for(function()
@@ -767,11 +794,12 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('queues during resume and loads once after a rejected resume', function()
-      local ws, spawned = workspace({
+      local fixture = workspace({
         ['session/resume'] = function()
           return {}
         end,
       }, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local session = started(ws)
       spawned[1].fake:exit(1)
       wait_for(function()
@@ -792,7 +820,7 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('returns queued text if resume and history loading both fail', function()
-      local ws, spawned = workspace({
+      local fixture = workspace({
         ['session/resume'] = function()
           return {}
         end,
@@ -800,6 +828,7 @@ describe('agent_ui.session.Workspace:', function()
           return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'load refused') }
         end,
       }, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local session = started(ws)
       local returned = {}
       session:subscribe(function(event)
@@ -821,7 +850,8 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('restarts the agent and resumes the same session after it exits while idle', function()
-      local ws, spawned = workspace(nil, { restart_ms = 0 })
+      local fixture = workspace(nil, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local session = started(ws)
       local notices = {}
 
@@ -875,7 +905,7 @@ describe('agent_ui.session.Workspace:', function()
     it('shows the failed turn, then recovers when the agent exits mid-turn', function()
       local held = 0
 
-      local ws, spawned = workspace({
+      local fixture = workspace({
         ['session/prompt'] = function(message)
           held = held + 1
 
@@ -884,6 +914,7 @@ describe('agent_ui.session.Workspace:', function()
           return { fake_agent.chunk('s1', 'after'), jsonrpc.result(message.id, { stopReason = 'end_turn' }) }
         end,
       }, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local session = started(ws)
 
       session:prompt('go')
@@ -914,7 +945,8 @@ describe('agent_ui.session.Workspace:', function()
 
     it('recovers a per-session agent on its own slot', function()
       local opencode = agent.Agent('opencode', { command = 'opencode', args = { 'acp' }, per_session = true })
-      local ws, spawned = workspace(nil, { restart_ms = 0 })
+      local fixture = workspace(nil, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local one = run(function()
         return ws:new_session(opencode, { key = 'h2' })
       end)
@@ -948,7 +980,7 @@ describe('agent_ui.session.Workspace:', function()
       }
       local load_only = agent.Agent('loadonly', { command = 'loadonly' })
 
-      local ws, spawned = workspace({
+      local fixture = workspace({
         initialize = function(message)
           return {
             jsonrpc.result(message.id, {
@@ -972,6 +1004,7 @@ describe('agent_ui.session.Workspace:', function()
           return replies
         end,
       }, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local session = run(function()
         return ws:load_session(load_only, 'old', { key = 'h1' })
       end)
@@ -994,7 +1027,8 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('stays closed after a fourth exit within the window', function()
-      local ws, spawned = workspace(nil, { restart_ms = 0 })
+      local fixture = workspace(nil, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local session = started(ws)
 
       for i = 1, 3 do
@@ -1024,7 +1058,7 @@ describe('agent_ui.session.Workspace:', function()
     it('stays closed with a note when the agent cannot start again', function()
       local attempts = 0
 
-      local ws, spawned = workspace({
+      local fixture = workspace({
         initialize = function(message)
           attempts = attempts + 1
 
@@ -1033,6 +1067,7 @@ describe('agent_ui.session.Workspace:', function()
           return { jsonrpc.result(message.id, { protocolVersion = 1 }) }
         end,
       }, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local session = started(ws)
 
       spawned[1].fake:exit(1)
@@ -1051,7 +1086,8 @@ describe('agent_ui.session.Workspace:', function()
     end)
 
     it('does not restart a session the user closed', function()
-      local ws, spawned = workspace(nil, { restart_ms = 0 })
+      local fixture = workspace(nil, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local session = started(ws)
 
       session:close()
@@ -1064,11 +1100,12 @@ describe('agent_ui.session.Workspace:', function()
 
     it('cancels an in-flight permission ask when the agent exits', function()
       local pending = async.Future.new()
-      local ws, spawned = workspace({
+      local fixture = workspace({
         ['session/prompt'] = function()
           return { fake_agent.permission('s1', 'Edit') }
         end,
       }, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local session = run(function()
         return ws:new_session(claude, {
           key = 'h1',
@@ -1097,7 +1134,8 @@ describe('agent_ui.session.Workspace:', function()
 
     it('tells the parent about the exit and the recovery', function()
       local told = {}
-      local ws, spawned = workspace(nil, { restart_ms = 0 })
+      local fixture = workspace(nil, { restart_ms = 0 })
+      local ws, spawned = fixture.workspace, fixture.spawned
       local session = run(function()
         return ws:new_session(claude, {
           key = 'h2',

@@ -157,6 +157,7 @@ function agent_tools.run_shell(command, cwd, timeout_ms)
     local output = OutputBuffer()
     local collect = output:build_writer()
     local exited, on_close, delivered
+    local started = Timer.now()
     local job = process.system({ '/bin/sh', '-c', command }, {
       cwd = cwd,
       timeout = timeout,
@@ -164,9 +165,11 @@ function agent_tools.run_shell(command, cwd, timeout_ms)
       stderr = collect,
     }, function(result)
       exited = true
+      local timed_out = result.code == 124 and Timer.now() - started >= timeout
       Timer.schedule(function()
         delivered = true
         if on_close then return on_close() end
+        if timed_out then return done(string.format('Timed out after %d ms\n%s', timeout, output:finish())) end
         done(string.format('Exit %d (signal %d)\n%s', result.code, result.signal, output:finish()))
       end)
     end)

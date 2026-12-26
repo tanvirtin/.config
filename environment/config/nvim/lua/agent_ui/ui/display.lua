@@ -189,16 +189,16 @@ function display._elsewhere()
 
   for _, buf in ipairs(mru) do
     for _, view in ipairs(live) do
-      if view.bufnr == buf then return view end
+      if view.bufnr == buf then return { view = view } end
     end
   end
 
   for _, view in ipairs(live) do
-    if view.bufnr == latest then return view end
+    if view.bufnr == latest then return { view = view } end
   end
 
-  if #live == 1 then return live[1] end
-  if #live > 1 then return nil, live end
+  if #live == 1 then return { view = live[1] } end
+  if #live > 1 then return { choices = live } end
 end
 
 function display.target()
@@ -206,15 +206,15 @@ function display.target()
   local view = display.last()
 
   if view then
-    if #shown == 0 then return view end
+    if #shown == 0 then return { view = view } end
 
     for _, candidate in ipairs(shown) do
-      if candidate == view then return view end
+      if candidate == view then return { view = view } end
     end
   end
 
-  if #shown == 1 then return shown[1] end
-  if #shown > 1 then return nil, shown end
+  if #shown == 1 then return { view = shown[1] } end
+  if #shown > 1 then return { choices = shown } end
 
   return display._elsewhere()
 end

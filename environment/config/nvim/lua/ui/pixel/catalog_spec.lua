@@ -17,7 +17,7 @@ local function fake(calls)
       label = { 'string', 'x' },
     },
     size = function(props)
-      return props.level, 1
+      return { cols = props.level, rows = 1 }
     end,
     animated = function()
       return false
@@ -213,13 +213,13 @@ describe('ui.pixel.catalog:', function()
   end)
 
   it('measures the size of a component without drawing it', function()
-    eq({ 7, 1 }, { catalog.size_of('bar', { cols = 7 }) })
-    eq({ 2, 1 }, { catalog.size_of('ring', {}) })
-    eq({ 5, 1 }, { catalog.size_of('sparkline', { cols = 5 }) })
-    eq({ 4, 1 }, { catalog.size_of('badge', { text = 'ok' }) })
-    eq({ 0, 0 }, { catalog.size_of('badge', {}) })
-    eq({ 4, 4 }, { catalog.size_of('card', { lines = { 'ab', 'c' } }) })
-    eq({ 2, 1 }, { catalog.size_of('loader', {}) })
+    eq({ cols = 7, rows = 1 }, catalog.size_of('bar', { cols = 7 }))
+    eq({ cols = 2, rows = 1 }, catalog.size_of('ring', {}))
+    eq({ cols = 5, rows = 1 }, catalog.size_of('sparkline', { cols = 5 }))
+    eq({ cols = 4, rows = 1 }, catalog.size_of('badge', { text = 'ok' }))
+    eq({ cols = 0, rows = 0 }, catalog.size_of('badge', {}))
+    eq({ cols = 4, rows = 4 }, catalog.size_of('card', { lines = { 'ab', 'c' } }))
+    eq({ cols = 2, rows = 1 }, catalog.size_of('loader', {}))
     eq(0, uploads)
   end)
 end)

@@ -110,10 +110,10 @@ function compaction._prune_message_returns(message)
     end
   end
 
-  if not changed then return message, false end
+  if not changed then return { message = message, changed = false } end
 
   local copy = object.extend({}, message, { blocks = blocks })
-  return copy, true
+  return { message = copy, changed = true }
 end
 
 function compaction._prune_tool_outputs(history)
@@ -123,14 +123,15 @@ function compaction._prune_tool_outputs(history)
     if compaction._has_tool_return(message) then tool_indices[#tool_indices + 1] = index end
   end
 
-  if #tool_indices <= compaction.KEEP_TOOL_ROUNDS then return history, false end
+  if #tool_indices <= compaction.KEEP_TOOL_ROUNDS then return { history = history, changed = false } end
 
   local cutoff = tool_indices[#tool_indices - compaction.KEEP_TOOL_ROUNDS]
   local out, changed = {}, false
 
   for index, message in ipairs(history) do
     if index <= cutoff and compaction._has_tool_return(message) then
-      local pruned, did_prune = compaction._prune_message_returns(message)
+      local pruned_message = compaction._prune_message_returns(message)
+      local pruned, did_prune = pruned_message.message, pruned_message.changed
       out[index] = pruned
       changed = changed or did_prune
     else
@@ -138,7 +139,27 @@ function compaction._prune_tool_outputs(history)
     end
   end
 
-  return changed and out or history, changed
+  return { history = changed and out or history, changed = changed }
+end
+
+function compaction._build_summary(history, last)
+  local prompts, calls = 0, 0
+  local tools = {}
+  for index = 1, last do
+    for _, block in ipairs(history[index].blocks or {}) do
+      if block.block_kind == 'prompt' then prompts = prompts + 1 end
+      if block.block_kind == 'tool-call' then
+        calls = calls + 1
+        if block.tool_name then tools[block.tool_name] = true end
+      end
+    end
+  end
+  local names = object.keys(tools)
+  table.sort(names)
+  local summary =
+    string.format('Earlier history omitted (%d messages, %d prompts, %d tool calls).', last, prompts, calls)
+  if #names > 0 then summary = summary .. ' Tools: ' .. table.concat(names, ', ', 1, math.min(#names, 8)) end
+  return summary
 end
 
 function compaction.build_history(history, system, context_window, opts)
@@ -149,7 +170,8 @@ function compaction.build_history(history, system, context_window, opts)
 
   if compaction._estimate_history_tokens(history, system, replay_reasoning) <= limit then return history end
 
-  local candidate, pruned = compaction._prune_tool_outputs(history)
+  local pruned_history = compaction._prune_tool_outputs(history)
+  local candidate, pruned = pruned_history.history, pruned_history.changed
   if pruned and compaction._estimate_history_tokens(candidate, system, replay_reasoning) <= limit then
     return candidate
   end
@@ -166,7 +188,7 @@ function compaction.build_history(history, system, context_window, opts)
       round = i
     elseif message.kind == 'request' then
       local block = message.blocks[1]
-      if block and block.block_kind == 'prompt' then first = i end
+      if block and block.block_kind == 'prompt' and not compaction._has_tool_return(message) then first = i end
     end
   end
 
@@ -175,8 +197,7 @@ function compaction.build_history(history, system, context_window, opts)
 
   local blocks = {}
   if system then blocks[1] = SystemPromptBlock({ content = system }) end
-  blocks[#blocks + 1] =
-    CompactionBlock({ content = string.format('Earlier history omitted (%d messages).', first - 1) })
+  blocks[#blocks + 1] = CompactionBlock({ content = compaction._build_summary(candidate, first - 1) })
 
   if first == round then
     for i = first - 1, 1, -1 do
@@ -197,6 +218,14 @@ function compaction.build_history(history, system, context_window, opts)
   end
 
   return compact
+end
+
+function compaction.reduce_history(history, system, replay_reasoning)
+  local size = compaction._estimate_history_tokens(history, system, replay_reasoning)
+  local reduced = compaction.build_history(history, system, math.floor(size / 2), {
+    replay_reasoning = replay_reasoning,
+  })
+  if compaction._estimate_history_tokens(reduced, system, replay_reasoning) < size then return reduced end
 end
 
 return compaction

@@ -67,9 +67,9 @@ local function target(view)
   if buffer:get_option('buftype') ~= '' or buffer:get_option('filetype') == 'neo-tree' then return nil end
   local window = window_showing(view)
 
-  if window then return buffer, window:get_cursor()[1], window end
+  if window then return { buffer = buffer, row = window:get_cursor()[1], window = window } end
 
-  return buffer, math.max(buffer:get_mark('"')[1], 1)
+  return { buffer = buffer, row = math.max(buffer:get_mark('"')[1], 1) }
 end
 
 function code_blocks.insert(view)
@@ -77,7 +77,8 @@ function code_blocks.insert(view)
 
   if not span then return false, 'no code block here' end
 
-  local buffer, line, window = target(view)
+  local location = target(view)
+  local buffer, line, window = location and location.buffer, location and location.row, location and location.window
 
   if not buffer then return false, 'no code buffer to insert into' end
 
@@ -94,7 +95,7 @@ function code_blocks.apply(view)
 
   if not span then return false, 'no code block here' end
 
-  local buffer = target(view)
+  local buffer = (target(view) or {}).buffer
 
   if not buffer then return false, 'no code buffer to apply it to' end
 

@@ -73,11 +73,11 @@ local function last_segment(command)
     if part:match('%S') then segment = part end
   end
 
-  return segment:gsub('^%s+', ''):gsub('%s+$', '')
+  return (segment:gsub('^%s+', ''):gsub('%s+$', ''))
 end
 
 local function first_segment(command)
-  return (command:match('^[^|;&]*') or command):gsub('^%s+', ''):gsub('%s+$', '')
+  return ((command:match('^[^|;&]*') or command):gsub('^%s+', ''):gsub('%s+$', ''))
 end
 
 local function words(segment)
@@ -285,11 +285,12 @@ function output_style.styled(lines, runs, rows)
     end
   end
 
-  return lines, #spans > 0 and spans or nil
+  return { lines = lines, spans = #spans > 0 and spans or nil }
 end
 
 local function render(lines)
-  local clean, runs = vt.screen(table.concat(lines, '\n'))
+  local screen = vt.screen(table.concat(lines, '\n'))
+  local clean, runs = screen and screen.lines, screen and screen.runs
 
   if not clean then return nil end
 
@@ -297,12 +298,11 @@ local function render(lines)
 end
 
 function output_style.strip(lines)
-  if not needs_terminal(lines) then return lines, nil end
+  if not needs_terminal(lines) then return { lines = lines } end
 
   if vt.available() then
-    local clean, spans = render(lines)
-
-    if clean then return clean, spans end
+    local styled = render(lines)
+    if styled then return styled end
   end
 
   local spans, state, clean = {}, {}, nil
@@ -319,9 +319,9 @@ function output_style.strip(lines)
     end
   end
 
-  if not clean then return lines, nil end
+  if not clean then return { lines = lines } end
 
-  return clean, #spans > 0 and spans or nil
+  return { lines = clean, spans = #spans > 0 and spans or nil }
 end
 
 output_style.ERRORS = {

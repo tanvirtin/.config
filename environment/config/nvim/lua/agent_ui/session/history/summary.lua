@@ -202,7 +202,7 @@ function Summary.build(data)
 end
 
 function Summary.of(session, member, fleet_children)
-  local files = diff.files(session.history, session.edits, session.dir)
+  local files = diff.files(session.history, session.edits, session.dir).files
   local changed_files = {}
 
   for _, file in ipairs(files) do

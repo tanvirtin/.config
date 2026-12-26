@@ -12,7 +12,7 @@ local TINTED = 0x450c0c
 local GROUP = 'UiPixelBadgeff0000'
 
 local function alpha(bitmap, x, y)
-  return tonumber((select(4, bitmap:pixel(x, y))))
+  return tonumber(bitmap:pixel(x, y).alpha)
 end
 
 local function props(text)

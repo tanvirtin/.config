@@ -50,7 +50,7 @@ function PermissionsView:constructor(session)
 end
 
 function PermissionsView.model(session)
-  local rules, problems = client.rules(session.agent, session.dir)
+  local loaded = client.rules(session.agent, session.dir)
   local mode = session:mode()
 
   return {
@@ -59,8 +59,8 @@ function PermissionsView.model(session)
     waiting = session:waiting(),
     grants = session.permissions:grants(),
     supported = client.rules_supported(session.agent),
-    rules = rules,
-    problems = problems,
+    rules = loaded.rules,
+    problems = loaded.problems,
     decisions = session.permissions:decisions(),
   }
 end
@@ -172,11 +172,12 @@ function PermissionsView.render(model)
   add('')
   add(PermissionsView.footer(), 'UiMuted')
 
-  return lines, highlights, rows
+  return { lines = lines, highlights = highlights, rows = rows }
 end
 
 function PermissionsView:refresh()
-  local lines, highlights, rows = PermissionsView.render(PermissionsView.model(self.session))
+  local rendered = PermissionsView.render(PermissionsView.model(self.session))
+  local lines, highlights, rows = rendered.lines, rendered.highlights, rendered.rows
 
   self._rows = rows
 
@@ -309,7 +310,7 @@ PermissionsView.COMMANDS = {
 }
 
 function PermissionsView:snapshot(budget)
-  local lines = PermissionsView.render(PermissionsView.model(self.session))
+  local lines = PermissionsView.render(PermissionsView.model(self.session)).lines
 
   return string.format('%s: permissions of session %s [%s]\n', self.id, self.session.key, self.state)
     .. compact.text(table.concat(lines, '\n'), budget or compact.BUDGET)

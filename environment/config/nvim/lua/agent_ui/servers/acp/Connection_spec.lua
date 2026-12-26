@@ -20,7 +20,7 @@ local function connected(script, dir)
     conn:initialize()
   end)
 
-  return conn, agent
+  return { connection = conn, agent = agent }
 end
 
 local function listener(log)
@@ -33,7 +33,7 @@ end
 
 describe('agent_ui.servers.acp.Connection:', function()
   it('initializes and keeps the agent\'s capabilities', function()
-    local conn = connected()
+    local conn = connected().connection
 
     eq(true, conn.agent_capabilities.loadSession)
     eq(true, conn:capabilities().load)
@@ -44,7 +44,8 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('routes each session\'s updates to its listener', function()
-    local conn, agent = connected()
+    local fixture = connected()
+    local conn, agent = fixture.connection, fixture.agent
     local one, two = {}, {}
 
     conn:attach('s1', listener(one))
@@ -56,7 +57,8 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('keeps updates that arrive before a session is attached', function()
-    local conn, agent = connected()
+    local fixture = connected()
+    local conn, agent = fixture.connection, fixture.agent
     local seen = {}
 
     agent:push(fake_agent.update('s9', { sessionUpdate = 'available_commands_update' }))
@@ -66,7 +68,8 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('stops keeping updates for a session it has let go of', function()
-    local conn, agent = connected()
+    local fixture = connected()
+    local conn, agent = fixture.connection, fixture.agent
     local seen = {}
 
     agent:push(fake_agent.chunk('s9', 'held'))
@@ -81,7 +84,8 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('creates and prompts a session', function()
-    local conn, agent = connected()
+    local fixture = connected()
+    local conn, agent = fixture.connection, fixture.agent
 
     local result = run(function()
       local id = conn:new_session({ cwd = '/w', mcp_servers = {}, system_prompt = 'be brief' }).id
@@ -96,7 +100,8 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('loads a session, streaming its history to the listener first', function()
-    local conn, agent = connected()
+    local fixture = connected()
+    local conn, agent = fixture.connection, fixture.agent
     local seen = {}
 
     agent.histories.old = { { sessionUpdate = 'user_message_chunk', content = { type = 'text', text = 'q' } } }
@@ -119,7 +124,7 @@ describe('agent_ui.servers.acp.Connection:', function()
 
         return { jsonrpc.result(message.id, { sessions = { { sessionId = 'a' } }, nextCursor = 'offset:1' }) }
       end,
-    })
+    }).connection
 
     local sessions = run(function()
       return conn:list_sessions('/w')
@@ -140,7 +145,7 @@ describe('agent_ui.servers.acp.Connection:', function()
 
         return { jsonrpc.result(message.id, page) }
       end,
-    })
+    }).connection
 
     local sessions = run(function()
       return conn:list_sessions('/w')
@@ -165,7 +170,7 @@ describe('agent_ui.servers.acp.Connection:', function()
 
         return { jsonrpc.result(message.id, { sessions = {} }) }
       end,
-    })
+    }).connection
 
     local sessions = run(function()
       return conn:list_sessions('/w')
@@ -181,7 +186,7 @@ describe('agent_ui.servers.acp.Connection:', function()
         pages = pages + 1
         return { jsonrpc.result(message.id, { sessions = {}, nextCursor = 'never' }) }
       end,
-    })
+    }).connection
 
     local sessions = run(function()
       return conn:list_sessions('/w')
@@ -192,7 +197,8 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('answers a permission request with what the listener decides, even later', function()
-    local conn, agent = connected()
+    local fixture = connected()
+    local conn, agent = fixture.connection, fixture.agent
     local answer = async.Future.new()
 
     local asked
@@ -221,7 +227,8 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('sends an answer that is already known at once', function()
-    local conn, agent = connected()
+    local fixture = connected()
+    local conn, agent = fixture.connection, fixture.agent
 
     conn:attach('s1', {
       permission = function()
@@ -234,7 +241,8 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('fills missing permission rawInput from the preceding tool_call and clears it on finish', function()
-    local conn, agent = connected()
+    local fixture = connected()
+    local conn, agent = fixture.connection, fixture.agent
     local asked
 
     conn:attach('s1', {
@@ -271,7 +279,8 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('answers requests it does not implement with method-not-found', function()
-    local conn, agent = connected()
+    local fixture = connected()
+    local conn, agent = fixture.connection, fixture.agent
 
     conn:attach('s1', { update = function() end, request = function() end })
     agent:push(jsonrpc.request('fs-1', 'fs/move_file', { sessionId = 's1', path = '/x' }))
@@ -291,7 +300,7 @@ describe('agent_ui.servers.acp.Connection:', function()
       ['session/new'] = function(message)
         return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'not logged in') }
       end,
-    })
+    }).connection
 
     local ok, err = run(function()
       return conn:new_session({ cwd = '/w' })
@@ -306,7 +315,7 @@ describe('agent_ui.servers.acp.Connection:', function()
       ['session/new'] = function()
         return {}
       end,
-    })
+    }).connection
 
     conn.REQUEST_TIMEOUT_MS = 50
 
@@ -319,7 +328,7 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('lets a prompt run past the request timeout', function()
-    local conn, agent = connected({
+    local fixture = connected({
       ['session/prompt'] = function(message, agent)
         vim.defer_fn(function()
           agent:push(jsonrpc.result(message.id, { stopReason = 'end_turn' }))
@@ -328,6 +337,7 @@ describe('agent_ui.servers.acp.Connection:', function()
         return {}
       end,
     })
+    local conn, agent = fixture.connection, fixture.agent
 
     conn.REQUEST_TIMEOUT_MS = 20
 
@@ -340,7 +350,8 @@ describe('agent_ui.servers.acp.Connection:', function()
 
   it('settles detached prompts and ignores late replies without affecting another session', function()
     local replies = {}
-    local conn, agent = connected({ ['session/prompt'] = fake_agent.defer(replies) })
+    local fixture = connected({ ['session/prompt'] = fake_agent.defer(replies) })
+    local conn, agent = fixture.connection, fixture.agent
     local first = conn:request('session/prompt', { sessionId = 's1' })
     local other = conn:request('session/prompt', { sessionId = 's2' })
     conn:cancel('s1')
@@ -358,7 +369,8 @@ describe('agent_ui.servers.acp.Connection:', function()
 
   it('keeps the original cancellation deadline and clears it on a crash', function()
     local replies = {}
-    local conn, agent = connected({ ['session/prompt'] = fake_agent.defer(replies) })
+    local fixture = connected({ ['session/prompt'] = fake_agent.defer(replies) })
+    local conn, agent = fixture.connection, fixture.agent
     local prompt = conn:request('session/prompt', { sessionId = 's1' })
     conn:cancel('s1')
     conn:cancel('s1')
@@ -371,11 +383,12 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('ends a turn whose agent ignores the cancel', function()
-    local conn, agent = connected({
+    local fixture = connected({
       ['session/prompt'] = function()
         return {}
       end,
     })
+    local conn, agent = fixture.connection, fixture.agent
 
     conn.CANCEL_GRACE_MS = 50
 
@@ -396,7 +409,7 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('introduces itself, and says how to sign in when the agent needs it', function()
-    local conn, agent = connected({
+    local fixture = connected({
       initialize = function(message)
         return {
           jsonrpc.result(message.id, {
@@ -413,6 +426,7 @@ describe('agent_ui.servers.acp.Connection:', function()
         return { jsonrpc.error(message.id, Connection.AUTH_REQUIRED, 'Authentication required') }
       end,
     })
+    local conn, agent = fixture.connection, fixture.agent
 
     eq(Connection.CLIENT_INFO, agent.sent[1].params.clientInfo)
 
@@ -437,7 +451,7 @@ describe('agent_ui.servers.acp.Connection:', function()
       ['session/prompt'] = function(message)
         return { jsonrpc.error(message.id, Connection.AUTH_REQUIRED, 'Authentication required') }
       end,
-    })
+    }).connection
 
     conn.login = 'run `claude auth login` in a terminal'
 
@@ -460,11 +474,12 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('sends a system prompt only to an agent that takes one', function()
-    local conn, agent = connected({
+    local fixture = connected({
       initialize = function(message)
         return { jsonrpc.result(message.id, { protocolVersion = 1, agentCapabilities = {} }) }
       end,
     })
+    local conn, agent = fixture.connection, fixture.agent
 
     run(function()
       conn:new_session({ cwd = '/w', system_prompt = 'be brief' })
@@ -475,11 +490,12 @@ describe('agent_ui.servers.acp.Connection:', function()
 
   it('forks a session, at a message when given one and the agent forks at messages, only when it can', function()
     local caps = { protocolVersion = 1, agentCapabilities = { sessionCapabilities = { fork = {} } } }
-    local conn, agent = connected({
+    local fixture = connected({
       initialize = function(message)
         return { jsonrpc.result(message.id, caps) }
       end,
     })
+    local conn, agent = fixture.connection, fixture.agent
 
     run(function()
       conn:fork_session('s1', { cwd = '/w', message_id = 'm7' })
@@ -496,7 +512,7 @@ describe('agent_ui.servers.acp.Connection:', function()
     eq({ version = 1, messageId = 'm7' }, forks[2].params._meta.jetbrains.air.fork)
     eq(nil, forks[3].params._meta)
 
-    local plain = connected()
+    local plain = connected().connection
     local ok, err = run(function()
       return plain:fork_session('s1', { cwd = '/w' })
     end)
@@ -511,7 +527,7 @@ describe('agent_ui.servers.acp.Connection:', function()
         calls = calls + 1
         return { jsonrpc.result(message.id, { sessions = { { sessionId = 's' .. calls } }, nextCursor = 'again' }) }
       end,
-    })
+    }).connection
 
     local listed = run(function()
       return conn:list_sessions('/w')
@@ -526,7 +542,7 @@ describe('agent_ui.servers.acp.Connection:', function()
       initialize = function(message)
         return { jsonrpc.result(message.id, { protocolVersion = 1, agentCapabilities = {} }) }
       end,
-    })
+    }).connection
 
     local ok, err = run(function()
       return conn:load_session('s1', { cwd = '/w' })
@@ -537,11 +553,12 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('settles a pending turn once even if the transport never confirms close', function()
-    local conn, agent = connected({
+    local fixture = connected({
       ['session/prompt'] = function()
         return {}
       end,
     })
+    local conn, agent = fixture.connection, fixture.agent
     local log = {}
     local delegate = listener(log)
     delegate.close = function(reason)
@@ -561,11 +578,12 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('fails pending requests and tells listeners when the agent exits', function()
-    local conn, agent = connected({
+    local fixture = connected({
       ['session/prompt'] = function()
         return {}
       end,
     })
+    local conn, agent = fixture.connection, fixture.agent
     local reason
 
     conn:attach('s1', {
@@ -599,7 +617,8 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('closes a session only when the agent supports it', function()
-    local conn, agent = connected()
+    local fixture = connected()
+    local conn, agent = fixture.connection, fixture.agent
 
     run(function()
       conn:close_session('s1')
@@ -663,7 +682,8 @@ describe('agent_ui.servers.acp.Connection:', function()
 
   describe('elicitation', function()
     local function asked_with(answer)
-      local conn, agent = connected()
+      local fixture = connected()
+      local conn, agent = fixture.connection, fixture.agent
       local asked = {}
 
       conn:attach('s1', {
@@ -673,11 +693,12 @@ describe('agent_ui.servers.acp.Connection:', function()
         end,
       })
 
-      return conn, agent, asked
+      return { connection = conn, agent = agent, asked = asked }
     end
 
     it('tells the agent it can show forms and urls', function()
-      local _, agent = connected()
+      local fixture = connected()
+      local agent = fixture.agent
       local capabilities = agent:sent_method('initialize').params.clientCapabilities
 
       eq({ 'table', 'table' }, { type(capabilities.elicitation.form), type(capabilities.elicitation.url) })
@@ -685,7 +706,8 @@ describe('agent_ui.servers.acp.Connection:', function()
 
     it('hands a form to the session and sends back what the user answered, even later', function()
       local later = async.Future.new()
-      local _, agent, asked = asked_with(later)
+      local connection_result = asked_with(later)
+      local agent, asked = connection_result.agent, connection_result.asked
 
       agent:push(fake_agent.elicitation('s1'))
 
@@ -700,19 +722,22 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('sends an answer that is already known at once, and a decline for anything unreadable', function()
-      local _, agent = asked_with(elicitation.cancel())
+      local connection_result = asked_with(elicitation.cancel())
+      local agent = connection_result.agent
 
       agent:push(fake_agent.elicitation('s1'))
       eq({ action = 'cancel' }, agent:reply_to('ask-1').result)
 
-      local _, other = asked_with('nonsense')
+      local rejected_fixture = asked_with('nonsense')
+      local other = rejected_fixture.agent
 
       other:push(fake_agent.elicitation('s1'))
       eq({ action = 'decline' }, other:reply_to('ask-1').result)
     end)
 
     it('declines a form it cannot show without asking anyone', function()
-      local _, agent, asked = asked_with(elicitation.accept({}))
+      local connection_result = asked_with(elicitation.accept({}))
+      local agent, asked = connection_result.agent, connection_result.asked
 
       agent:push(fake_agent.elicitation('s1', {
         mode = 'form',
@@ -725,7 +750,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('keeps a question for a session that is not attached yet, and asks once it is', function()
-      local conn, agent = connected()
+      local fixture = connected()
+      local conn, agent = fixture.connection, fixture.agent
       local asked
 
       agent:push(fake_agent.url_elicitation('s9'))
@@ -743,7 +769,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('declines questions for a session it has let go of, held or new', function()
-      local conn, agent = connected()
+      local fixture = connected()
+      local conn, agent = fixture.connection, fixture.agent
 
       agent:push(fake_agent.elicitation('s9', nil, 'held'))
       conn:detach('s9')
@@ -754,13 +781,14 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('finds the session of a question scoped to one of its requests', function()
-      local conn, agent = connected({
+      local fixture = connected({
         ['session/prompt'] = function(message)
           return {
             fake_agent.elicitation(nil, object.extend(fake_agent.QUESTION, { requestId = message.id })),
           }
         end,
       })
+      local conn, agent = fixture.connection, fixture.agent
       local asked
 
       conn:attach('s1', {
@@ -779,7 +807,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('tells the session when the agent says a url question is done', function()
-      local conn, agent = connected()
+      local fixture = connected()
+      local conn, agent = fixture.connection, fixture.agent
       local completed
 
       conn:attach('s1', {
@@ -799,7 +828,8 @@ describe('agent_ui.servers.acp.Connection:', function()
 
     it('cancels an open question when the agent cancels its request', function()
       local later = async.Future.new()
-      local _, agent = asked_with(later)
+      local connection_result = asked_with(later)
+      local agent = connection_result.agent
 
       function later.cancel()
         later:set_result(elicitation.cancel())
@@ -813,7 +843,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('cancels a held question when the agent cancels it before the session attaches', function()
-      local _, agent = connected()
+      local fixture = connected()
+      local agent = fixture.agent
 
       agent:push(fake_agent.elicitation('s9'))
       agent:push(jsonrpc.notification('$/cancel_request', { requestId = 'ask-1' }))
@@ -872,11 +903,12 @@ describe('agent_ui.servers.acp.Connection:', function()
         if record.exit then exit = record.exit end
       end
 
-      return text, exit
+      return { text = text, exit = exit }
     end
 
     it('advertises the filesystem and terminal it implements', function()
-      local _, agent = connected()
+      local fixture = connected()
+      local agent = fixture.agent
       local capabilities = agent:sent_method('initialize').params.clientCapabilities
 
       eq(true, capabilities.fs.readTextFile)
@@ -885,7 +917,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('refuses a relative path', function()
-      local _, agent = connected()
+      local fixture = connected()
+      local agent = fixture.agent
 
       eq(
         jsonrpc.INTERNAL_ERROR,
@@ -897,7 +930,8 @@ describe('agent_ui.servers.acp.Connection:', function()
       local dir = scratch()
       local other = scratch()
       local path = other .. '/notes.txt'
-      local _, agent = connected(nil, dir)
+      local fixture = connected(nil, dir)
+      local agent = fixture.agent
 
       local reply = request(agent, 'write', 'fs/write_text_file', {
         sessionId = 's',
@@ -914,7 +948,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('reads a slice of a file the agent asks for', function()
-      local _, agent = connected()
+      local fixture = connected()
+      local agent = fixture.agent
       local dir = scratch()
       local path = dir .. '/notes.txt'
 
@@ -928,7 +963,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('reads what the user sees, including unsaved changes', function()
-      local _, agent = connected()
+      local fixture = connected()
+      local agent = fixture.agent
       local dir = scratch()
       local path = dir .. '/notes.txt'
 
@@ -948,7 +984,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('writes through an open buffer and saves it', function()
-      local _, agent = connected()
+      local fixture = connected()
+      local agent = fixture.agent
       local dir = scratch()
       local path = dir .. '/notes.txt'
 
@@ -968,7 +1005,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('creates a file when nothing is open and the directory exists', function()
-      local _, agent = connected()
+      local fixture = connected()
+      local agent = fixture.agent
       local dir = scratch()
       local path = dir .. '/new.txt'
 
@@ -980,7 +1018,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('runs a command in a terminal and returns its output', function()
-      local _, agent = connected()
+      local fixture = connected()
+      local agent = fixture.agent
 
       local created = request(agent, 'new', 'terminal/create', {
         sessionId = 's',
@@ -1007,7 +1046,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('keeps only the tail of a terminal\'s output when it is capped', function()
-      local _, agent = connected()
+      local fixture = connected()
+      local agent = fixture.agent
 
       local id = request(agent, 'new', 'terminal/create', {
         sessionId = 's',
@@ -1030,7 +1070,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('shows a standard terminal live when its tool call comes before the output', function()
-      local conn, agent = connected()
+      local fixture = connected()
+      local conn, agent = fixture.connection, fixture.agent
       local seen = attached(conn)
 
       local id = request(agent, 'new', 'terminal/create', {
@@ -1049,11 +1090,13 @@ describe('agent_ui.servers.acp.Connection:', function()
       }))
 
       assert.is_true(vim.wait(5000, function()
-        local _, exit = replay(terminal_records(seen, 't1'))
+        local text_result = replay(terminal_records(seen, 't1'))
+        local exit = text_result.exit
         return exit ~= nil
       end, 10))
 
-      local text, exit = replay(terminal_records(seen, 't1'))
+      local text_result = replay(terminal_records(seen, 't1'))
+      local text, exit = text_result.text, text_result.exit
       local created = terminal_records(seen, 't1')[1]
 
       eq('hello', text)
@@ -1066,7 +1109,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('catches a standard terminal up when its tool call comes after the output', function()
-      local conn, agent = connected()
+      local fixture = connected()
+      local conn, agent = fixture.connection, fixture.agent
       local seen = attached(conn)
 
       local id = request(agent, 'new', 'terminal/create', {
@@ -1092,7 +1136,8 @@ describe('agent_ui.servers.acp.Connection:', function()
         return #terminal_records(seen, 't1') > 0
       end, 10))
 
-      local caught, caught_exit = replay(terminal_records(seen, 't1'))
+      local text_result = replay(terminal_records(seen, 't1'))
+      local caught, caught_exit = text_result.text, text_result.exit
 
       eq(1, #terminal_records(seen, 't1'))
       eq('hello', caught)
@@ -1102,7 +1147,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('carries the agent\'s own metadata into a new session', function()
-      local conn, agent = connected()
+      local fixture = connected()
+      local conn, agent = fixture.connection, fixture.agent
 
       run(function()
         conn:new_session({ cwd = '/w', mcp_servers = {}, meta = { permissionMode = 'plan' } })
@@ -1112,7 +1158,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('resumes a session without replaying it', function()
-      local conn, agent = connected()
+      local fixture = connected()
+      local conn, agent = fixture.connection, fixture.agent
 
       local opened = run(function()
         return conn:resume_session('s7', { cwd = '/w', mcp_servers = {} })
@@ -1123,7 +1170,8 @@ describe('agent_ui.servers.acp.Connection:', function()
     end)
 
     it('authenticates with a method the agent advertised', function()
-      local conn, agent = connected()
+      local fixture = connected()
+      local conn, agent = fixture.connection, fixture.agent
 
       run(function()
         conn:authenticate('claude')
@@ -1156,7 +1204,7 @@ describe('agent_ui.servers.acp.Connection:', function()
         models[#models + 1] = message.params.modelId
         return { jsonrpc.error(message.id, jsonrpc.INTERNAL_ERROR, 'unknown model') }
       end,
-    })
+    }).connection
 
     local options, err = run(function()
       local opened = conn:new_session({ cwd = '/w' })
@@ -1206,7 +1254,7 @@ describe('agent_ui.servers.acp.Connection:', function()
           }),
         }
       end,
-    })
+    }).connection
 
     local options, err = run(function()
       local opened = conn:new_session({ cwd = '/w' })
@@ -1219,7 +1267,8 @@ describe('agent_ui.servers.acp.Connection:', function()
   end)
 
   it('cancels and replies to in-flight incoming requests on detach and evicts closed session channels', function()
-    local conn, agent = connected()
+    local fixture = connected()
+    local conn, agent = fixture.connection, fixture.agent
     local perm_future = async.Future.new()
     local elicit_future = async.Future.new()
     local cancelled = 0
@@ -1252,7 +1301,7 @@ describe('agent_ui.servers.acp.Connection:', function()
 
   it('preserves legacy modes transparently across config_option_update and dispatches via session/set_mode', function()
     local mode_calls = {}
-    local conn, agent = connected({
+    local fixture = connected({
       ['session/new'] = function(message)
         return {
           jsonrpc.result(message.id, {
@@ -1281,6 +1330,7 @@ describe('agent_ui.servers.acp.Connection:', function()
         return { jsonrpc.result(message.id, {}) }
       end,
     })
+    local conn, agent = fixture.connection, fixture.agent
 
     local opened = run(function()
       return conn:new_session({ cwd = '/w' })

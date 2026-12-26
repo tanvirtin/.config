@@ -99,7 +99,8 @@ function compose.open(from)
     request.inline = { win = window.win_id, line = range and range[1] or window:get_cursor()[1] }
   end
 
-  local view, shown = display.target()
+  local view_result = display.target()
+  local view, shown = view_result and view_result.view, view_result and view_result.choices
   if range and shown then
     local sessions = {}
     for _, candidate in ipairs(shown) do
@@ -111,7 +112,8 @@ function compose.open(from)
     end)
   end
 
-  local session, choices = target.resolve(view and view.session, client.sessions(client.dir()))
+  local target_info = target.resolve(view and view.session, client.sessions(client.dir()))
+  local session, choices = target_info.session, target_info.choices
   if session then return compose._open(session, request) end
 
   if range then keymap.feed('<Esc>', 'nx') end

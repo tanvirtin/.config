@@ -69,7 +69,7 @@ function block_text.plan(entries)
     statuses[i] = entry.status or Block.STATUS.pending
   end
 
-  return lines, statuses
+  return { lines = lines, statuses = statuses }
 end
 
 function block_text.cap(lines)
@@ -100,7 +100,7 @@ function block_text.diff(edit, path, text, layout)
 end
 
 function block_text.tool(name, dir)
-  return (tool_label.label({ name = name, input = {} }, name, dir))
+  return tool_label.label({ name = name, input = {} }, name, dir).label
 end
 
 return block_text

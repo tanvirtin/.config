@@ -61,7 +61,9 @@ function Terminal:running()
 end
 
 function Terminal:render()
-  if self.rendered and self.rendered.version == self.version then return self.rendered.lines, self.rendered.runs end
+  if self.rendered and self.rendered.version == self.version then
+    return { lines = self.rendered.lines, runs = self.rendered.runs }
+  end
 
   if not self.screen then
     self.screen = vt.open({ cols = self.cols })
@@ -71,7 +73,8 @@ function Terminal:render()
     self.screen:write(self:output())
   end
 
-  local lines, runs = self.screen:read()
+  local rendered = self.screen:read()
+  local lines, runs = rendered and rendered.lines, rendered and rendered.runs
 
   if not lines then return nil end
 
@@ -79,7 +82,7 @@ function Terminal:render()
 
   if not self:running() then self:_drop_screen() end
 
-  return lines, runs
+  return { lines = lines, runs = runs }
 end
 
 return Terminal

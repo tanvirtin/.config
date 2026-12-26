@@ -40,7 +40,8 @@ describe('agent.acp.workspace_context:', function()
     guide:write(string.rep('rule ', 3000))
     guide:close()
 
-    local text, name = workspace_context.read_instructions(root)
+    local text_result = workspace_context.read_instructions(root)
+    local text, name = text_result and text_result.text, text_result and text_result.name
     eq('CLAUDE.md', name)
     assert.is_truthy(text:find('truncated; read CLAUDE.md', 1, true))
   end)

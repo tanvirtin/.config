@@ -407,7 +407,7 @@ describe('Window:', function()
       local win_id = vim.api.nvim_open_win(buf, false, default_float_opts)
       local window = Window(win_id)
 
-      eq({ 0, 10 }, { window:get_visible_range() })
+      eq({ top = 0, bottom = 10 }, window:get_visible_range())
       window:close()
     end)
   end)

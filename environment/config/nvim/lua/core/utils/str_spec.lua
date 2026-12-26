@@ -43,7 +43,8 @@ describe('utils.str:', function()
     it('should concatenate two strings and return the concatenated string and range', function()
       local existing_text = 'hello'
       local new_text = ' world'
-      local concatenated, range = utils.str.concat(existing_text, new_text)
+      local text_result = utils.str.concat(existing_text, new_text)
+      local concatenated, range = text_result.text, text_result.range
       eq(concatenated, 'hello world')
       eq(range, { top = 5, bot = 11 })
     end)

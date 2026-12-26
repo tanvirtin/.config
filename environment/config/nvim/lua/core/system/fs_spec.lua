@@ -418,7 +418,8 @@ describe('fs:', function()
     it('reads only the bytes after the offset and returns the new offset', function()
       fs.write_file(filename, { 'abc', 'def' })
 
-      local first, offset = fs.read_from(filename, 0)
+      local chunk_result = fs.read_from(filename, 0)
+      local first, offset = chunk_result.chunk, chunk_result.offset
 
       eq({ 'abc\ndef\n', 8 }, { first, offset })
 
@@ -427,18 +428,18 @@ describe('fs:', function()
       fd:write('ghi')
       fd:close()
 
-      eq({ 'ghi', 11 }, { fs.read_from(filename, offset) })
-      eq({ '', 11 }, { fs.read_from(filename, 11) })
+      eq({ chunk = 'ghi', offset = 11 }, fs.read_from(filename, offset))
+      eq({ chunk = '', offset = 11 }, fs.read_from(filename, 11))
     end)
 
     it('starts over when the file shrank below the offset', function()
       fs.write_file(filename, { 'ab' })
 
-      eq({ 'ab\n', 3 }, { fs.read_from(filename, 50) })
+      eq({ chunk = 'ab\n', offset = 3 }, fs.read_from(filename, 50))
     end)
 
     it('reports a missing file as nil', function()
-      eq({ nil, 4 }, { fs.read_from('/tmp/definitely_missing_read_from', 4) })
+      eq({ offset = 4 }, fs.read_from('/tmp/definitely_missing_read_from', 4))
     end)
 
     it('returns true on write_file success and reports write errors', function()

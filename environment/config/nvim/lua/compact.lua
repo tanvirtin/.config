@@ -61,7 +61,7 @@ function compact.order(items)
     list.extend(out, groups[key])
   end
 
-  return out, groups
+  return { ordered = out, groups = groups }
 end
 
 function compact._push_line(out, size, line)
@@ -74,7 +74,8 @@ function compact.locations(items, opts)
 
   local budget = opts.budget or compact.BUDGET
   local offset = opts.offset or 0
-  local ordered, groups = compact.order(items)
+  local ordering = compact.order(items)
+  local ordered, groups = ordering.ordered, ordering.groups
   local total = #ordered
   local out, size, shown = {}, 0, 0
   local current, last_line
@@ -121,7 +122,7 @@ function compact.locations(items, opts)
     compact._push_line(out, size, compact._format_more(total - stopped_at + 1, object.size(files), stopped_at - 1))
   end
 
-  return table.concat(out, '\n'), { shown = shown, total = total }
+  return { text = table.concat(out, '\n'), stats = { shown = shown, total = total } }
 end
 
 function compact._format_excerpt_line(number, text, hit, width)
@@ -136,13 +137,14 @@ function compact.excerpts(items, opts)
   local budget = opts.budget or compact.BUDGET
   local width = opts.width or compact.WIDTH
   local offset = opts.offset or 0
-  local ordered, groups = compact.order(items)
+  local ordering = compact.order(items)
+  local ordered, groups = ordering.ordered, ordering.groups
   local total = #ordered
   local out, size, shown = {}, 0, 0
   local current, lines, hits, covered
   local stopped_at
 
-  if total == 0 then return opts.empty or 'no results', { shown = 0, total = 0 } end
+  if total == 0 then return { text = opts.empty or 'no results', stats = { shown = 0, total = 0 } } end
 
   for i = offset + 1, total do
     local item = ordered[i]
@@ -192,7 +194,7 @@ function compact.excerpts(items, opts)
     out[#out + 1] = compact._format_more(total - stopped_at + 1, object.size(files), stopped_at - 1)
   end
 
-  return table.concat(out, '\n'), { shown = shown, total = total }
+  return { text = table.concat(out, '\n'), stats = { shown = shown, total = total } }
 end
 
 function compact.rows(rows, columns, opts)

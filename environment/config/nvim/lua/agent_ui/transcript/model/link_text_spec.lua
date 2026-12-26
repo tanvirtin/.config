@@ -4,9 +4,10 @@ local eq = assert.are.same
 
 describe('agent_ui.transcript.model.link_text:', function()
   it('keeps only the label of each link, noting where it sits and where it goes', function()
-    local lines, links = link_text.strip({
+    local stripped = link_text.strip({
       'See [Session.lua:26](nvim://file/lua/agent_ui/Session.lua#L26) and [docs](https://x.dev/a).',
     })
+    local lines, links = stripped.lines, stripped.links
 
     eq({ 'See Session.lua:26 and docs.' }, lines)
     eq({
@@ -23,7 +24,8 @@ describe('agent_ui.transcript.model.link_text:', function()
       '```',
       '> [quoted](nvim://buf/3)',
     }
-    local lines, links = link_text.strip(input)
+    local stripped = link_text.strip(input)
+    local lines, links = stripped.lines, stripped.links
 
     eq({ input[1], input[2], input[3], input[4], '> quoted' }, lines)
     eq(1, #links)
@@ -31,7 +33,8 @@ describe('agent_ui.transcript.model.link_text:', function()
   end)
 
   it('reads angle-bracketed targets, and leaves an unfinished link as it is while it streams', function()
-    local lines, links = link_text.strip({ '[a file](<path with spaces.lua>) and [half](nvim://file/x' })
+    local stripped = link_text.strip({ '[a file](<path with spaces.lua>) and [half](nvim://file/x' })
+    local lines, links = stripped.lines, stripped.links
 
     eq({ 'a file and [half](nvim://file/x' }, lines)
     eq('path with spaces.lua', links[1].target)
@@ -39,14 +42,16 @@ describe('agent_ui.transcript.model.link_text:', function()
 
   it('puts the links back for a yank, exactly as the agent wrote them', function()
     local input = { 'See [a](x) then [b](y).', 'plain', '- [c](z)' }
-    local lines, links = link_text.strip(input)
+    local stripped = link_text.strip(input)
+    local lines, links = stripped.lines, stripped.links
 
     eq({ 'See a then b.', 'plain', '- c' }, lines)
     eq(input, link_text.restore(lines, links))
   end)
 
   it('finds the link under a column', function()
-    local _, links = link_text.strip({ 'go to [here](nvim://file/a.lua#L2) now' })
+    local stripped = link_text.strip({ 'go to [here](nvim://file/a.lua#L2) now' })
+    local links = stripped.links
 
     eq('nvim://file/a.lua#L2', link_text.at(links, 1, 6).target)
     eq('nvim://file/a.lua#L2', link_text.at(links, 1, 9).target)

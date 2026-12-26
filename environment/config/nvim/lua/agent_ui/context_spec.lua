@@ -140,7 +140,7 @@ describe('agent_ui.context:', function()
     it('reads the token from where the editor stands before the session dir', function()
       vim.fn.writefile({ 'decoy', 'decoy', 'decoy' }, dir .. '/sub/a.lua')
 
-      local attachments = references.resolve('see @a.lua:2-3.', dir .. '/sub')
+      local attachments = references.resolve('see @a.lua:2-3.', dir .. '/sub').items
 
       eq(1, #attachments)
       eq({ 'two', 'three' }, attachments[1].lines)
@@ -150,7 +150,7 @@ describe('agent_ui.context:', function()
     it('falls back to the session dir', function()
       vim.fn.writefile({ 'only here' }, dir .. '/sub/b.lua')
 
-      eq({ 'only here' }, references.resolve('@b.lua:1', dir .. '/sub')[1].lines)
+      eq({ 'only here' }, references.resolve('@b.lua:1', dir .. '/sub').items[1].lines)
     end)
 
     it('takes unsaved edits from an open buffer', function()
@@ -159,7 +159,7 @@ describe('agent_ui.context:', function()
       vim.fn.bufload(buf)
       vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'edited', 'lines' })
 
-      eq({ 'edited', 'lines' }, references.resolve('@a.lua:1-2', dir)[1].lines)
+      eq({ 'edited', 'lines' }, references.resolve('@a.lua:1-2', dir).items[1].lines)
       vim.api.nvim_buf_delete(buf, { force = true })
     end)
 
@@ -167,14 +167,15 @@ describe('agent_ui.context:', function()
       vim.fn.mkdir(dir .. '/my dir', 'p')
       vim.fn.writefile({ 'spaced' }, dir .. '/my dir/b.lua')
 
-      local attachments = references.resolve('fix @"my dir/b.lua":1 now', dir)
+      local attachments = references.resolve('fix @"my dir/b.lua":1 now', dir).items
 
       eq({ 'spaced' }, attachments[1].lines)
       eq('@"my dir/b.lua":1', attachments[1].token)
     end)
 
     it('reports a token it cannot resolve and ignores prose', function()
-      local attachments, problems = references.resolve('@a.lua:9 and @nope.lua:1 to @someone, user@x', dir)
+      local items_result = references.resolve('@a.lua:9 and @nope.lua:1 to @someone, user@x', dir)
+      local attachments, problems = items_result.items, items_result.problems
 
       eq({}, attachments)
       eq({
@@ -184,7 +185,8 @@ describe('agent_ui.context:', function()
     end)
 
     it('sends at most the first lines of a long reference, and says so', function()
-      local attachments, problems = references.resolve('@a.lua', dir, { max_lines = 2 })
+      local items_result = references.resolve('@a.lua', dir, { max_lines = 2 })
+      local attachments, problems = items_result.items, items_result.problems
 
       eq({ 'one', 'two' }, attachments[1].lines)
       eq({ 1, 2 }, attachments[1].range)
@@ -194,7 +196,8 @@ describe('agent_ui.context:', function()
     it('takes a path without lines as the whole file, and leaves other words alone', function()
       vim.fn.writefile({ 'x' }, dir .. '/someone')
 
-      local attachments, problems = references.resolve('read @a.lua, ask @nobody, mail me@someone', dir)
+      local items_result = references.resolve('read @a.lua, ask @nobody, mail me@someone', dir)
+      local attachments, problems = items_result.items, items_result.problems
 
       eq(1, #attachments)
       eq({ 'one', 'two', 'three' }, attachments[1].lines)
@@ -204,7 +207,7 @@ describe('agent_ui.context:', function()
       vim.fn.mkdir(dir .. '/my dir', 'p')
       vim.fn.writefile({ 'a', 'b' }, dir .. '/my dir/b.lua')
 
-      eq({ 'a', 'b' }, references.resolve('see @"my dir/b.lua" here', dir)[1].lines)
+      eq({ 'a', 'b' }, references.resolve('see @"my dir/b.lua" here', dir).items[1].lines)
     end)
 
     it('takes back the file an agent wrote into its echo of a prompt', function()
@@ -235,7 +238,8 @@ describe('agent_ui.context:', function()
     end)
 
     it('puts each file a message names on its context, and says what it could not', function()
-      local where, problems = references.attach(nil, 'see @a.lua:1 and @nope.lua:1', dir)
+      local target_result = references.attach(nil, 'see @a.lua:1 and @nope.lua:1', dir)
+      local where, problems = target_result.target, target_result.problems
 
       eq({ 'one' }, where.attachments[1].lines)
       eq(1, #where.attachments)
@@ -243,7 +247,7 @@ describe('agent_ui.context:', function()
     end)
 
     it('resolves a repeated token once', function()
-      eq(1, #references.resolve('@a.lua:1 and @a.lua:1', dir))
+      eq(1, #references.resolve('@a.lua:1 and @a.lua:1', dir).items)
     end)
   end)
 

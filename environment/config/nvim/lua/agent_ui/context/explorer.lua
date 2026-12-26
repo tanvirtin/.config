@@ -10,7 +10,9 @@ function explorer._read_snacks(win)
   for _, picker in ipairs(snacks.picker.get({ source = 'explorer' })) do
     if picker.list.win.win == win or picker.input.win.win == win then
       local item = picker:current()
-      if item then return 'Snacks Explorer', item.file, item.dir and 'directory' or 'file' end
+      if item then
+        return { source = 'Snacks Explorer', path = item.file, kind = item.dir and 'directory' or 'file' }
+      end
     end
   end
 end
@@ -20,7 +22,9 @@ function explorer._read_neo_tree(win)
   local state = manager and manager.get_state_for_window(win)
   local node = state and state.tree and state.tree:get_node()
 
-  if node and (node.type == 'file' or node.type == 'directory') then return 'Neo-tree', node.path, node.type end
+  if node and (node.type == 'file' or node.type == 'directory') then
+    return { source = 'Neo-tree', path = node.path, kind = node.type }
+  end
 end
 
 local readers = {
@@ -34,8 +38,10 @@ function explorer.capture(window)
   local read = readers[window:get_buffer():get_option('filetype')]
   if not read then return end
 
-  local ok, name, path, kind = pcall(read, win)
-  if not ok or type(path) ~= 'string' or path == '' then return end
+  local ok, selected = pcall(read, win)
+  if not ok or not selected then return end
+  local name, path, kind = selected.source, selected.path, selected.kind
+  if type(path) ~= 'string' or path == '' then return end
 
   local quoted = json.encode(path):gsub('<', '\\u003c'):gsub('>', '\\u003e')
   return {

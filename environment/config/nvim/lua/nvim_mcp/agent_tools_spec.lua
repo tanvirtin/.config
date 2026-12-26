@@ -117,6 +117,15 @@ describe('nvim_mcp.agent_tools lua:', function()
     eq('Exit 0 (signal 0)\n(no output)', result)
   end)
 
+  it('reports a shell timeout with the applied duration and partial output', function()
+    local task = async.task(function()
+      return agent_tools.run_shell('printf partial; exec sleep 5', vim.fn.getcwd(), 1000)
+    end)
+    local ok, result = task:pwait(3000)
+    eq(true, ok)
+    eq('Timed out after 1000 ms\npartial', result)
+  end)
+
   it('clamps custom timeout_ms on shell calls', function()
     local original = process.system
     local seen_timeout

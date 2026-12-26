@@ -15,7 +15,7 @@ function mail.parse(text)
 
   if not from then return nil end
 
-  return from, body
+  return { from = from, body = body }
 end
 
 return mail

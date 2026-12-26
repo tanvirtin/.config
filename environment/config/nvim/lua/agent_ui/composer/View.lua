@@ -300,7 +300,8 @@ function ComposerView:_decorate()
   local first, last = 0, #drawn
 
   if #drawn > ComposerView.WINDOWED then
-    local top, bottom = self.element:get_window():get_visible_range()
+    local visible = self.element:get_window():get_visible_range()
+    local top, bottom = visible.top, visible.bottom
 
     first, last = math.max(top - ComposerView.MARGIN, 0), math.min(bottom + ComposerView.MARGIN, #drawn)
   end

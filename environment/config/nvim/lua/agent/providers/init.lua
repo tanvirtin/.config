@@ -48,20 +48,21 @@ function providers.resolve_key(spec, overrides)
 end
 
 function providers.split(name)
-  if type(name) ~= 'string' then return nil, name end
+  if type(name) ~= 'string' then return { model = name } end
 
-  if providers.get(name) then return name, nil end
+  if providers.get(name) then return { provider = name } end
 
   local id, model = name:match('^([%w_%-]+)/(.+)$')
 
-  if id and providers.get(id) then return id, model end
+  if id and providers.get(id) then return { provider = id, model = model } end
 
-  return nil, name
+  return { model = name }
 end
 
 function providers.parse_model_ref(provider, model)
   if not provider and type(model) == 'string' then
-    provider, model = providers.split(model)
+    local ref = providers.split(model)
+    provider, model = ref.provider, ref.model
   end
 
   local auto = model == 'auto'
@@ -144,6 +145,36 @@ function providers.resolve(options)
   return resolved
 end
 
+function providers._extract_ctx_from_args(args)
+  if not list.is_list(args) then return nil end
+
+  for index = 1, #args do
+    local arg = args[index]
+    if arg == '--ctx-size' or arg == '-c' then
+      local next_val = tonumber(args[index + 1])
+      if next_val and next_val > 0 then return next_val end
+    elseif type(arg) == 'string' then
+      local inline = arg:match('^%-%-ctx%-size=(%d+)$')
+      local parsed = inline and tonumber(inline)
+      if parsed and parsed > 0 then return parsed end
+    end
+  end
+end
+
+function providers._select_preferred_model(catalog_result)
+  local priority = { loaded = 1, sleeping = 2, loading = 3 }
+  local best_id, best_rank
+
+  for _, entry in ipairs(catalog_result.models or {}) do
+    local rank = priority[entry.status] or 4
+    if not best_rank or rank < best_rank then
+      best_id, best_rank = entry.id, rank
+    end
+  end
+
+  return best_id or (catalog_result.ids and catalog_result.ids[1])
+end
+
 function providers.fetch_models(options)
   options = options or {}
   local endpoint, err = providers._resolve_endpoint(options.provider, options)
@@ -176,15 +207,23 @@ function providers.fetch_models(options)
   for _, model in ipairs(decoded.data) do
     if type(model) == 'table' and type(model.id) == 'string' and model.id ~= '' then
       ids[model.id] = true
+      local status = type(model.status) == 'table' and type(model.status.value) == 'string' and model.status.value
+        or nil
       local ctx = (type(model.meta) == 'table' and tonumber(model.meta.n_ctx))
+        or (type(model.status) == 'table' and providers._extract_ctx_from_args(model.status.args))
         or tonumber(model.context_length)
         or tonumber(model.max_model_len)
-      if ctx and ctx > 0 then metadata[model.id] = { context_window = ctx } end
+      if (ctx and ctx > 0) or status then
+        metadata[model.id] = {
+          context_window = ctx and ctx > 0 and ctx or nil,
+          status = status,
+        }
+      end
     end
   end
   local names = object.keys(ids)
   table.sort(names)
-  return names, nil, metadata
+  return { names = names, metadata = metadata }
 end
 
 function providers.check_endpoint(options)
@@ -192,7 +231,7 @@ function providers.check_endpoint(options)
   local endpoint, err = providers._resolve_endpoint(options.provider, options)
   if not endpoint then return { reachable = false, error = err } end
 
-  local models, fetch_err = providers.fetch_models({
+  local resolved_catalog, fetch_err = providers.fetch_models({
     provider = endpoint.id,
     api_key = endpoint.api_key,
     base_url = endpoint.base_url,
@@ -203,6 +242,7 @@ function providers.check_endpoint(options)
     connect_timeout = options.connect_timeout or 2,
     max_time = options.max_time or 5,
   })
+  local models = resolved_catalog and resolved_catalog.names
 
   if not models then
     return {
@@ -240,17 +280,18 @@ function providers._find_local_models(options)
   local task = async.task(function()
     return providers.fetch_models(fetch_options)
   end)
-  local ok, models, err, metadata = task:pwait(5500)
+  local ok, result, err = task:pwait(5500)
   if not ok then
     if not task:completed() then task:close() end
     return nil, 'model discovery timed out'
   end
 
-  return models, err, metadata
+  return result, err
 end
 
 function providers.fetch_catalog(options)
-  local names, err, metadata = providers._find_local_models(options or {})
+  local resolved_catalog, err = providers._find_local_models(options or {})
+  local names, metadata = resolved_catalog and resolved_catalog.names, resolved_catalog and resolved_catalog.metadata
   if not names then return nil, err end
 
   local models = {}
@@ -259,6 +300,7 @@ function providers.fetch_catalog(options)
     models[#models + 1] = {
       id = id,
       context_window = meta and meta.context_window or nil,
+      status = meta and meta.status or nil,
     }
   end
 
@@ -273,7 +315,8 @@ function providers.build_model(options)
     options.model or env.global('agent_model')
   )
   local provider, model = ref.provider, ref.model
-  local default_provider, default_model = providers.split(providers.DEFAULT_MODEL)
+  local resolved_ref = providers.split(providers.DEFAULT_MODEL)
+  local default_provider, default_model = resolved_ref.provider, resolved_ref.model
   local configured_provider = provider or providers._read_env('DEFAULT_PROVIDER', options.env)
   local discovered, discovered_meta
 
@@ -298,7 +341,7 @@ function providers.build_model(options)
         if found and #found.ids > 0 then
           discovered = found.ids
           discovered_meta = found.metadata
-          if not model then model = found.ids[1] end
+          if not model then model = providers._select_preferred_model(found) end
         elseif not model then
           return nil,
             string.format(
@@ -350,8 +393,8 @@ function providers.build_model(options)
   })
   local retry = options.retry
   if retry == nil then retry = env.global('agent_retry') end
-  if retry then return RetryModel(target, retry == true and {} or retry), nil, discovered end
-  return target, nil, discovered
+  if retry then return { model = RetryModel(target, retry == true and {} or retry), discovered = discovered } end
+  return { model = target, discovered = discovered }
 end
 
 return providers

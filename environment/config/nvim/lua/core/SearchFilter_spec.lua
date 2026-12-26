@@ -137,7 +137,7 @@ describe('SearchFilter:', function()
       local filter = SearchFilter()
       local items = { { label = 'lua/views/u.lua' }, { label = 'lua/ui/View.lua' } }
 
-      local result = filter:match(items, 'view')
+      local result = filter:match(items, 'view').items
 
       eq('lua/ui/View.lua', result[1].label)
     end)
@@ -146,7 +146,7 @@ describe('SearchFilter:', function()
       local filter = SearchFilter()
       local items = { { label = 'src/preview.lua' }, { label = 'src/view.lua' } }
 
-      local result = filter:match(items, 'view')
+      local result = filter:match(items, 'view').items
 
       eq('src/view.lua', result[1].label)
     end)
@@ -154,7 +154,8 @@ describe('SearchFilter:', function()
     it('should return byte ranges of the matched characters', function()
       local filter = SearchFilter()
 
-      local _, positions = filter:match({ { label = 'lua/ui/View.lua' } }, 'view')
+      local matches = filter:match({ { label = 'lua/ui/View.lua' } }, 'view')
+      local positions = matches.positions
 
       eq({ { 7, 11 } }, positions[1])
     end)
@@ -162,7 +163,8 @@ describe('SearchFilter:', function()
     it('should return byte ranges for multibyte labels', function()
       local filter = SearchFilter()
 
-      local _, positions = filter:match({ { label = 'é/ab' } }, 'ab')
+      local matches = filter:match({ { label = 'é/ab' } }, 'ab')
+      local positions = matches.positions
 
       eq({ { 3, 5 } }, positions[1])
     end)
@@ -175,7 +177,7 @@ describe('SearchFilter:', function()
         items[i] = { label = 'file' .. i }
       end
 
-      eq(SearchFilter.LIMIT, #filter:match(items, 'file'))
+      eq(SearchFilter.LIMIT, #filter:match(items, 'file').items)
     end)
 
     it('should see items appended to the same list', function()
@@ -185,7 +187,7 @@ describe('SearchFilter:', function()
       filter:match(items, 'a')
       items[2] = { label = 'beta' }
 
-      eq(2, #filter:match(items, 'a'))
+      eq(2, #filter:match(items, 'a').items)
     end)
   end)
 end)

@@ -81,18 +81,19 @@ describe('ui.pixel.surface:', function()
   it('paints the card in its fill colour, opaque, inside the window', function()
     local bitmap = paint(card())
 
-    eq({ 0x20, 0x30, 0x40, 255 }, { bitmap:pixel(80, 48) })
+    eq({ red = 0x20, green = 0x30, blue = 0x40, alpha = 255 }, bitmap:pixel(80, 48))
   end)
 
   it('leaves the window corner transparent', function()
     local bitmap = paint(card({ shadow = 0.22 }))
 
-    eq(0, select(4, bitmap:pixel(0, 0)))
+    eq(0, bitmap:pixel(0, 0).alpha)
   end)
 
   it('paints the border line in a colour other than the fill', function()
     local bitmap = paint(card({ border = 'SurfaceSpecBorder' }))
-    local r, _, _, alpha = bitmap:pixel(80, 2)
+    local pixel = bitmap:pixel(80, 2)
+    local r, alpha = pixel.red, pixel.alpha
 
     assert.is_true(r > 0x20)
     eq(255, alpha)
@@ -100,8 +101,10 @@ describe('ui.pixel.surface:', function()
 
   it('paints the border in the focus colour only while the window is focused', function()
     local spec = card({ border = 'SurfaceSpecBorder', focus = 'SurfaceSpecFocus' })
-    local _, green_unfocused = paint(spec, false):pixel(80, 2)
-    local _, green_focused = paint(spec, true):pixel(80, 2)
+    local pixel = paint(spec, false):pixel(80, 2)
+    local green_unfocused = pixel.green
+    local focused = paint(spec, true):pixel(80, 2)
+    local green_focused = focused.green
 
     assert.is_true(green_focused > green_unfocused + 100)
   end)
@@ -113,8 +116,8 @@ describe('ui.pixel.surface:', function()
   end)
 
   it('casts a soft shadow just below the card only when the shadow is above zero', function()
-    eq(0, select(4, paint(card({ shadow = 0 })):pixel(80, 94)))
-    assert.is_true(select(4, paint(card({ shadow = 0.22 })):pixel(80, 94)) > 0)
+    eq(0, paint(card({ shadow = 0 })):pixel(80, 94).alpha)
+    assert.is_true(paint(card({ shadow = 0.22 })):pixel(80, 94).alpha > 0)
   end)
 
   it('remaps the normal and border groups of a window and keeps the others in order', function()

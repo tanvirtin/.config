@@ -57,9 +57,9 @@ function Scheduler:await_with_timeout(timeout, fn, ...)
     task = async.task(function()
       return fn(unpack(args, 1, argc))
     end)
-    task:on_complete(function(err, ...)
+    task:on_complete(function(err, result)
       cancel()
-      done(expired, err, ...)
+      done({ expired = expired, result = result }, err)
     end)
 
     return {

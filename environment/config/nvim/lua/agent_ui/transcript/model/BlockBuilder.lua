@@ -391,7 +391,8 @@ function BlockBuilder.extend_stream(tail, event, n, opts)
   end
 
   local base_row = #tail.lines
-  local stripped_added, new_links, fence_before_last = link_text.strip(styled_added, state.fence, base_row - 1)
+  local stripped = link_text.strip(styled_added, state.fence, base_row - 1)
+  local stripped_added, new_links, fence_before_last = stripped.lines, stripped.links, stripped.fence
   local lines = core_list.slice(tail.lines, 1, base_row - 1)
 
   for _, line in ipairs(stripped_added) do

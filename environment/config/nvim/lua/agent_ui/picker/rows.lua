@@ -129,7 +129,7 @@ function rows:_forest(sessions)
     table.sort(list, by_start)
   end
 
-  return roots, children, urgency
+  return { roots = roots, children = children, urgency = urgency }
 end
 
 function rows:_subagents_of(session)
@@ -243,7 +243,8 @@ function rows:_live_facts(session, status, agent_name)
 end
 
 function rows:_live_row(session)
-  local status, status_hl = state_of(session)
+  local resolved_status = state_of(session)
+  local status, status_hl = resolved_status.state, resolved_status.highlight
   local agent_name = session.agent and session.agent.name or '?'
   local dir = home(session.dir)
   local unread = status == 'idle' and inbox.unread(session)
@@ -286,7 +287,8 @@ function rows:_live_row(session)
 end
 
 function rows:_tree_rows(out)
-  local roots, children, urgency = self:_forest(self._live)
+  local forest = self:_forest(self._live)
+  local roots, children, urgency = forest.roots, forest.children, forest.urgency
   local folded = self._folded or {}
 
   local function walk(session, branch, rails, nested)

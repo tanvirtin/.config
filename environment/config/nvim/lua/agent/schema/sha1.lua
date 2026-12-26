@@ -36,11 +36,11 @@ function sha1._expand(block)
 end
 
 function sha1._calculate_round(index, b, c, d)
-  if index < 20 then return bor(band(b, c), band(bnot(b), d)), 0x5A827999 end
-  if index < 40 then return bxor(b, c, d), 0x6ED9EBA1 end
-  if index < 60 then return bor(band(b, c), band(b, d), band(c, d)), 0x8F1BBCDC end
+  if index < 20 then return { value = bor(band(b, c), band(bnot(b), d)), constant = 0x5A827999 } end
+  if index < 40 then return { value = bxor(b, c, d), constant = 0x6ED9EBA1 } end
+  if index < 60 then return { value = bor(band(b, c), band(b, d), band(c, d)), constant = 0x8F1BBCDC } end
 
-  return bxor(b, c, d), 0xCA62C1D6
+  return { value = bxor(b, c, d), constant = 0xCA62C1D6 }
 end
 
 function sha1.hash(message)
@@ -52,7 +52,8 @@ function sha1.hash(message)
     local a, b, c, d, e = h0, h1, h2, h3, h4
 
     for index = 0, 79 do
-      local mixed, constant = sha1._calculate_round(index, b, c, d)
+      local round = sha1._calculate_round(index, b, c, d)
+      local mixed, constant = round.value, round.constant
       local temp = rol(a, 5) + mixed + e + constant + words[index]
 
       a, b, c, d, e = temp, a, rol(b, 30), c, d

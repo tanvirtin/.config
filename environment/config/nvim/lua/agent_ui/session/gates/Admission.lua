@@ -92,17 +92,18 @@ function Admission:_count_running(candidate)
     end
   end
 
-  return count, active, pool
+  return { count = count, active = active, pool = pool }
 end
 
 function Admission:running(candidate)
-  return (self:_count_running(candidate))
+  return self:_count_running(candidate).count
 end
 
 function Admission:allows(session)
   local running = session:running()
   if running and not Admission._has_pending_ask(session) then return true end
-  local count, active, pool = self:_count_running(session)
+  local packed = self:_count_running(session)
+  local count, active, pool = packed.count, packed.active, packed.pool
   return (running or count < self.limit()) and (not pool or active < self.pool_limit(pool, session))
 end
 

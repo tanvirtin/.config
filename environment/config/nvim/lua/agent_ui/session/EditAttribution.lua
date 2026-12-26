@@ -21,7 +21,7 @@ end
 
 function EditAttribution:_open_tool()
   for _, tool in ipairs(self.session.log:turn_tools()) do
-    if not events.TOOL_FINISHED[tool.status] then return tool.id, tool.diffs or {} end
+    if not events.TOOL_FINISHED[tool.status] then return { id = tool.id, diffs = tool.diffs or {} } end
   end
 end
 
@@ -67,7 +67,8 @@ end
 function EditAttribution:record(diff)
   if not self.session:running() then return false end
 
-  local id, diffs = self:_open_tool()
+  local opened = self:_open_tool()
+  local id, diffs = opened and opened.id, opened and opened.diffs
 
   if not id then
     self.loose[#self.loose + 1] = diff
@@ -97,7 +98,8 @@ end
 function EditAttribution:settle(ended)
   if #self.loose == 0 then return end
 
-  local id, diffs = self:_open_tool()
+  local opened = self:_open_tool()
+  local id, diffs = opened and opened.id, opened and opened.diffs
 
   if not id and not ended then return end
 

@@ -27,11 +27,12 @@ function TextFx._set_overlay(buffer, namespace, row, col, glyph, group)
 end
 
 function TextFx._read_visible(window, buffer)
-  local top, bottom = window:get_visible_range()
+  local visible = window:get_visible_range()
+  local top, bottom = visible.top, visible.bottom
   local last = buffer:get_line_count()
   local lines = buffer:get_lines(top, math.min(bottom, last))
 
-  return top, lines
+  return { top = top, lines = lines }
 end
 
 local EFFECT = {}
@@ -182,7 +183,8 @@ function TextFx:update(ms)
 
   if (ms < self.from_ms and self.effect ~= 'reveal') or ms > self:duration() then return end
 
-  local top, lines = TextFx._read_visible(self.window, self.buffer)
+  local bounds = TextFx._read_visible(self.window, self.buffer)
+  local top, lines = bounds.top, bounds.lines
   local width = 0
 
   for _, line in ipairs(lines) do

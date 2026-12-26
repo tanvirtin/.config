@@ -44,7 +44,7 @@ function health._check_native(name, spec, sink, probe)
   end
 
   sink.warn(string.format('%s: local server offline at %s (%s)', name, url, result.error or 'unreachable'), {
-    'Start locally with: llama-local <verified-local-name>',
+    'Start locally with: llama-local',
   })
 end
 

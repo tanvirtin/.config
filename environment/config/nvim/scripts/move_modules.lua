@@ -11,16 +11,16 @@ local mapping = dofile(mapping_path)
 local function file_of(module)
   local base = root .. '/lua/' .. module:gsub('%.', '/')
 
-  if vim.fn.filereadable(base .. '.lua') == 1 then return base .. '.lua', 'file' end
-  if vim.fn.isdirectory(base) == 1 then return base, 'dir' end
+  if vim.fn.filereadable(base .. '.lua') == 1 then return { path = base .. '.lua', kind = 'file' } end
+  if vim.fn.isdirectory(base) == 1 then return { path = base, kind = 'dir' } end
 end
 
 local function destination(module)
   local init = module:match('^(.*)%.init$')
 
-  if init then return root .. '/lua/' .. init:gsub('%.', '/') .. '/init.lua', init end
+  if init then return { path = root .. '/lua/' .. init:gsub('%.', '/') .. '/init.lua', module = init } end
 
-  return root .. '/lua/' .. module:gsub('%.', '/') .. '.lua', module
+  return { path = root .. '/lua/' .. module:gsub('%.', '/') .. '.lua', module = module }
 end
 
 local function run(cmd)
@@ -47,7 +47,8 @@ end)
 
 for _, old in ipairs(olds) do
   local new = mapping[old]
-  local from, kind = file_of(old)
+  local path_result = file_of(old)
+  local from, kind = path_result and path_result.path, path_result and path_result.kind
 
   if not from then
     io.stderr:write('no module ' .. old .. '\n')
@@ -58,7 +59,8 @@ for _, old in ipairs(olds) do
     move(from, root .. '/lua/' .. new:gsub('%.', '/'))
     renames[#renames + 1] = { old = old, new = new, prefix = true }
   else
-    local to, module = destination(new)
+    local destination_info = destination(new)
+    local to, module = destination_info and destination_info.path, destination_info and destination_info.module
     local spec = from:gsub('%.lua$', '_spec.lua')
 
     move(from, to)

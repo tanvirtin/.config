@@ -32,7 +32,9 @@ function editor.command_exists(name)
 end
 
 function editor.run(command, args)
-  return pcall(vim.api.nvim_cmd, { cmd = command, args = args or {} }, {})
+  local ok, err = pcall(vim.api.nvim_cmd, { cmd = command, args = args or {} }, {})
+  if not ok then return false, err end
+  return true
 end
 
 function editor.exec(command)

@@ -3,9 +3,10 @@ local content = require('agent_ui.transcript.model.content')
 local content_settings = require('agent_ui.settings.content')
 
 local function yank(view, block)
-  local text, code = view:yank_token(block)
+  local yanked = view:yank_token(block)
+  local text, code = yanked and yanked.text, yanked and yanked.kind
 
-  if text then return text, code end
+  if text then return { text = text, kind = code } end
 
   return view:yank_block(block)
 end

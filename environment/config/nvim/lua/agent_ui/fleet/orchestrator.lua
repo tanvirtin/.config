@@ -72,7 +72,7 @@ function orchestrator._resolve_target(key, ctx)
   local session = hub.session(key)
 
   if not session then
-    local starting = hub.starting(key)
+    local starting = (hub.starting(key) or {}).state
 
     if starting == true then orchestrator._fail('session ' .. key .. ' is still starting; read it again shortly') end
     if starting then orchestrator._fail('session ' .. key .. ' failed to start: ' .. starting) end
@@ -244,7 +244,7 @@ function orchestrator.send_message(args, ctx)
 end
 
 function orchestrator.read_session(args, ctx)
-  local starting = hub.starting(args.session)
+  local starting = (hub.starting(args.session) or {}).state
 
   if starting == true then return { session = args.session, state = 'starting' } end
 
@@ -304,7 +304,7 @@ function orchestrator._collect_replies(session, caller)
     end
   end
 
-  return #out > 1 and table.concat(out, orchestrator.TURN_BREAK) or out[1], data
+  return { text = #out > 1 and table.concat(out, orchestrator.TURN_BREAK) or out[1], data = data }
 end
 
 function orchestrator._mark_read(session, caller)
@@ -315,7 +315,8 @@ function orchestrator._mark_read(session, caller)
 end
 
 function orchestrator._check_settled(key, ctx, waiting, batch)
-  local starting, item = hub.starting(key)
+  local startup = hub.starting(key)
+  local starting, item = startup and startup.state, startup and startup.item
 
   if starting == true then return nil end
   if (batch or item ~= nil) and type(starting) == 'string' then
@@ -332,7 +333,8 @@ function orchestrator._check_settled(key, ctx, waiting, batch)
 
   if member.state == FleetMember.STATE.working or member.state == FleetMember.STATE.queued then return nil end
 
-  local reply, data = orchestrator._collect_replies(session, ctx.caller)
+  local formatted = orchestrator._collect_replies(session, ctx.caller)
+  local reply, data = formatted.text, formatted.data
   return {
     session_object = session,
     item = session.label,

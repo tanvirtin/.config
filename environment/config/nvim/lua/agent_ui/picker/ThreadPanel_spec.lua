@@ -60,7 +60,7 @@ describe('agent_ui.picker.ThreadPanel:', function()
     deliver(scout, lead, 'which spec is flaky?')
     deliver(lead, scout, 'Following_spec, timing\n\n```lua\nit(...)\n```')
 
-    local lines = ThreadPanel.markdown(lead, require('core.Timer').now())
+    local lines = ThreadPanel.markdown(lead, require('core.Timer').now()).lines
     local text = table.concat(lines, '\n')
 
     eq('## with ' .. scout.key .. ' · 2 messages', lines[1])
@@ -72,7 +72,7 @@ describe('agent_ui.picker.ThreadPanel:', function()
   it('says so when a session has no mail', function()
     local lone = hub.start({ dir = '/w' }):wait()
 
-    eq({ ThreadPanel.EMPTY }, (ThreadPanel.markdown(lone, 0)))
+    eq({ ThreadPanel.EMPTY }, ThreadPanel.markdown(lone, 0).lines)
   end)
 
   it('opens as a markdown panel that follows new mail and closes with q', function()

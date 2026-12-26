@@ -29,7 +29,8 @@ local Agent = Object:extend()
 
 function Agent:constructor(options)
   local max_retries = options.max_retries or {}
-  local _, tools = ToolManager.build_index(options.tools)
+  local registry = ToolManager.build_index(options.tools)
+  local tools = registry.ordered
 
   return {
     model = options.model,
@@ -50,7 +51,8 @@ function Agent:constructor(options)
 end
 
 function Agent:collect_declarations()
-  local _, tools = ToolManager.build_index(self.tools)
+  local registry = ToolManager.build_index(self.tools)
+  local tools = registry.ordered
   local out = {}
 
   for _, tool in ipairs(tools) do
@@ -69,7 +71,7 @@ function Agent:run(prompt, options)
 end
 
 function Agent:_collect_tool_names()
-  local by_name = ToolManager.build_index(self.tools)
+  local by_name = ToolManager.build_index(self.tools).by_name
   local names = {}
 
   for name in pairs(by_name) do

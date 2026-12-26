@@ -132,7 +132,8 @@ function AgentFeature:start(args)
 
   if prompt == '' then return end
 
-  local model, err = providers.build_model(options)
+  local built, err = providers.build_model(options)
+  local model = built and built.model
 
   if not model then return notifier.notify(err, vim.log.levels.ERROR, { title = 'Agent' }) end
 

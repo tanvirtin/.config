@@ -169,11 +169,11 @@ describe('agent.schema.Model:', function()
     local Leaf, Root = declare({}), declare({})
 
     function Leaf:check()
-      return false, 1
+      return { valid = false, up = 1 }
     end
 
     function Root:check()
-      return false, schema.ROOT
+      return { valid = false, up = schema.ROOT }
     end
 
     eq({ { 'a' } }, select(2, schema.load(schema.dict(schema.dict(Leaf)), { a = { b = vim.empty_dict() } })))

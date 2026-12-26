@@ -73,7 +73,7 @@ local function member(text, open, key)
     local finish = value_end(text, start)
 
     if not finish then return nil end
-    if name == key then return start, finish end
+    if name == key then return { start = start, finish = finish } end
 
     i = skip(text, finish + 1)
     if text:sub(i, i) == ',' then i = skip(text, i + 1) end
@@ -94,7 +94,7 @@ local function elements(text, open)
     if text:sub(i, i) == ',' then i = skip(text, i + 1) end
   end
 
-  return out, i
+  return { elements = out, next_index = i }
 end
 
 function json_text.remove(text, keys, value)
@@ -103,7 +103,7 @@ function json_text.remove(text, keys, value)
   if text:sub(start, start) ~= '{' then return nil, 'the file is not a JSON object' end
 
   for index, key in ipairs(keys) do
-    local found = member(text, start, key)
+    local found = (member(text, start, key) or {}).start
 
     if not found then return nil, string.format('the file has no "%s"', table.concat(keys, '.', 1, index)) end
 
@@ -112,7 +112,8 @@ function json_text.remove(text, keys, value)
 
   if text:sub(start, start) ~= '[' then return nil, string.format('"%s" is not a list', table.concat(keys, '.')) end
 
-  local list, close = elements(text, start)
+  local parsed = elements(text, start)
+  local list, close = parsed and parsed.elements, parsed and parsed.next_index
 
   if not list then return nil, 'the file is not valid JSON' end
 

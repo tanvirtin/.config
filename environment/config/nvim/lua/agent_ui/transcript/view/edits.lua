@@ -33,11 +33,11 @@ function edits.at(view)
     end
   end
 
-  return #files > 0 and files or nil, block.id
+  return { files = #files > 0 and files or nil, id = block.id }
 end
 
 function edits.show_edit(view)
-  local files = edits.at(view)
+  local files = (edits.at(view) or {}).files
 
   if not files then return false, 'no edit here' end
 
@@ -75,10 +75,10 @@ function edits.turn_range(view)
   if not first then return nil end
 
   for i = first.index + 1, #blocks do
-    if opens_turn(blocks[i]) then return first.event, blocks[i].event - 1 end
+    if opens_turn(blocks[i]) then return { first = first.event, last = blocks[i].event - 1 } end
   end
 
-  return first.event, #view.session.history
+  return { first = first.event, last = #view.session.history }
 end
 
 function edits.scoped(view, scope)
@@ -87,20 +87,22 @@ function edits.scoped(view, scope)
   if scope == edits.SCOPE.session then return client.edit_tools(history) end
 
   if scope == edits.SCOPE.edit then
-    local _, id = edits.at(view)
+    local files_result = edits.at(view)
+    local id = files_result and files_result.id
 
     return object.filter(function(edit)
       return edit.id == id
     end, id and client.edit_tools(history) or {})
   end
 
-  local from, to = edits.turn_range(view)
+  local span = edits.turn_range(view)
+  local from, to = span and span.first, span and span.last
 
   return from and client.edit_tools(history, from, to) or {}
 end
 
 function edits.scope_at(view)
-  return edits.at(view) and edits.SCOPE.edit or edits.SCOPE.turn
+  return (edits.at(view) or {}).files and edits.SCOPE.edit or edits.SCOPE.turn
 end
 
 function edits.apply(files, ops)

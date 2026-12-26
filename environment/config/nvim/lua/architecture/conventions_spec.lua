@@ -5,7 +5,7 @@ local rules = require('architecture.support.rules')
 local source = require('architecture.support.source')
 
 local function file_name(module)
-  return vim.fs.basename(module.path):gsub('%.lua$', '')
+  return (vim.fs.basename(module.path):gsub('%.lua$', ''))
 end
 
 local function pascal(module)

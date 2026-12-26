@@ -16,7 +16,7 @@ return {
     period_ms = { 'number', 900 },
   },
   size = function()
-    return 2, 1
+    return { cols = 2, rows = 1 }
   end,
   fallback = function(props)
     local glyph = props.indeterminate and '◌' or GLYPHS[floor(motion.clamp(props.value) * 4 + 0.5) + 1]

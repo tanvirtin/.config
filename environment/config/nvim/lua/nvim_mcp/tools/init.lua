@@ -190,9 +190,9 @@ function tools.run(name, args, caller, waited, cwd)
 
   if not entry then util.fail('unknown editor tool: ' .. tostring(name)) end
 
-  local ok, coerced = schema.validate(schema.model(entry.params), args or {})
+  local coerced, errors = schema.validate(schema.model(entry.params), args or {})
 
-  if not ok then util.fail('invalid arguments for ' .. name .. ': ' .. schema.format_errors(coerced)) end
+  if errors then util.fail('invalid arguments for ' .. name .. ': ' .. schema.format_errors(errors)) end
 
   caller = caller ~= '' and caller or nil
 

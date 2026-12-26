@@ -396,7 +396,7 @@ local function parse(command)
 
   if quote or not end_segment() then return nil end
 
-  return segments, redirects
+  return { segments = segments, redirects = redirects }
 end
 
 local function safe_target(path)
@@ -413,7 +413,8 @@ end
 function read_only.command(command)
   if type(command) ~= 'string' or command:match('^%s*$') then return false end
 
-  local segments, redirects = parse(command)
+  local parsed = parse(command)
+  local segments, redirects = parsed and parsed.segments, parsed and parsed.redirects
 
   if not segments then return false end
 

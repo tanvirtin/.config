@@ -24,26 +24,28 @@ local function answer(payloads, result)
     end,
   }
 
-  return ChatModel({
-    model_route = 'google/gemini-2.5-flash',
-    model_name = 'gemini-2.5-flash',
-    provider_name = 'google',
-    base_url = 'https://generativelanguage.googleapis.com/v1beta/openai',
-    api_key = 'secret',
-    env = env.freeze(),
-    transport = transport,
-  }),
-    function()
+  return {
+    model = ChatModel({
+      model_route = 'google/gemini-2.5-flash',
+      model_name = 'gemini-2.5-flash',
+      provider_name = 'google',
+      base_url = 'https://generativelanguage.googleapis.com/v1beta/openai',
+      api_key = 'secret',
+      env = env.freeze(),
+      transport = transport,
+    }),
+    request = function()
       return seen
-    end
+    end,
+  }
 end
 
 describe('models.ChatModel:', function()
   it('names the requested model and records the model the provider reports', function()
     local reported = answer({
       vim.json.encode({ model = 'gemini-2.5-flash-preview-05', choices = { { delta = { content = 'hi' } } } }),
-    })
-    local unreported = answer({ vim.json.encode({ choices = { { delta = { content = 'hi' } } } }) })
+    }).model
+    local unreported = answer({ vim.json.encode({ choices = { { delta = { content = 'hi' } } } }) }).model
 
     local response = reported:request(HISTORY, {})
 
@@ -57,7 +59,8 @@ describe('models.ChatModel:', function()
   end)
 
   it('posts a streaming request to the provider', function()
-    local model, sent = answer({})
+    local model_result = answer({})
+    local model, sent = model_result.model, model_result.request
 
     model:request(HISTORY, {})
 
@@ -69,12 +72,13 @@ describe('models.ChatModel:', function()
   end)
 
   it('identifies Tin and keeps the OpenCode Go session header stable across turns', function()
-    local model, sent = answer({})
-    model = providers.build_model({
+    local model_result = answer({})
+    local model, sent = model_result.model, model_result.request
+    model = (providers.build_model({
       model = 'opencode-go/deepseek-v4.1-flash',
       api_key = 'fixture',
       transport = model.transport,
-    })
+    }) or {}).model
     local history = object.deep_copy(HISTORY)
     history[1].conversation_id = 'session-a'
     model:request(history, {})
@@ -94,15 +98,16 @@ describe('models.ChatModel:', function()
   end)
 
   it('uses the DeepSeek wire profile on the OpenCode Go route', function()
-    local fixture, sent = answer({
+    local model_result = answer({
       '{"choices":[{"delta":{"reasoning_content":"considering the tool"}}]}',
       '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-1","function":{"name":"lookup","arguments":"{}"}}]}}]}',
     })
-    local model = providers.build_model({
+    local fixture, sent = model_result.model, model_result.request
+    local model = (providers.build_model({
       model = 'opencode-go/deepseek-v4.1-flash',
       api_key = 'fixture',
       transport = fixture.transport,
-    })
+    }) or {}).model
     local response = model:request(HISTORY)
     model:request({
       HISTORY[1],
@@ -126,7 +131,7 @@ describe('models.ChatModel:', function()
       '{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":":1}"}}]}}]}',
       '{"choices":[{"finish_reason":"tool_calls"}]}',
       '{"usage":{"prompt_tokens":12,"completion_tokens":5}}',
-    })
+    }).model
 
     local response = model:request(HISTORY, {})
     local blocks = response.blocks
@@ -147,17 +152,20 @@ describe('models.ChatModel:', function()
   it('streams text to the caller as it arrives', function()
     local chunks = {}
 
-    answer({ '{"choices":[{"delta":{"content":"a"}}]}', '{"choices":[{"delta":{"content":"b"}}]}' }):request(HISTORY, {
-      on_delta = function(text)
-        chunks[#chunks + 1] = text
-      end,
-    })
+    answer({ '{"choices":[{"delta":{"content":"a"}}]}', '{"choices":[{"delta":{"content":"b"}}]}' }).model:request(
+      HISTORY,
+      {
+        on_delta = function(text)
+          chunks[#chunks + 1] = text
+        end,
+      }
+    )
 
     eq({ 'a', 'b' }, chunks)
   end)
 
   it('emits interleaved blocks before the provider finishes', function()
-    local model = answer({})
+    local model = answer({}).model
     local events = {}
     local function send(on_line, delta)
       on_line(vim.json.encode({ choices = { { delta = delta } } }))
@@ -219,7 +227,7 @@ describe('models.ChatModel:', function()
       '{"choices":[{"delta":{"content":"partial"}}]}',
       '{"error":{"message":"provider aborted"}}',
       '{"choices":[{"delta":{"content":"ignored"}}]}',
-    })
+    }).model
     local ok, err = pcall(model.request, model, HISTORY, {
       on_delta = function(text)
         chunks[#chunks + 1] = text
@@ -236,13 +244,13 @@ describe('models.ChatModel:', function()
 
   it('distinguishes an unfinished provider stream from an explicit done marker', function()
     local frames = { '{"choices":[{"delta":{"content":"tail"}}]}' }
-    local truncated = answer(frames, { status = 200, code = 0, done_marker = false })
+    local truncated = answer(frames, { status = 200, code = 0, done_marker = false }).model
     local ok, err = pcall(truncated.request, truncated, HISTORY)
     eq(false, ok)
     eq('ProviderResponseMalformed', err.kind)
     eq('The provider stream ended without a finish reason.', err.message)
 
-    local completed = answer(frames, { status = 200, code = 0, done_marker = true })
+    local completed = answer(frames, { status = 200, code = 0, done_marker = true }).model
     eq('tail', completed:request(HISTORY).blocks[1].content)
   end)
 
@@ -250,19 +258,19 @@ describe('models.ChatModel:', function()
     local model = answer({
       '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"probe","arguments":"{"}}]}}]}',
       '{"choices":[{"finish_reason":"length"}]}',
-    })
+    }).model
     eq('length', model:request(HISTORY).finish_reason)
   end)
 
   it('estimates usage when the provider sends none', function()
-    local model = answer({ '{"choices":[{"delta":{"content":"hi"}}]}' })
+    local model = answer({ '{"choices":[{"delta":{"content":"hi"}}]}' }).model
     local response = model:request(HISTORY, {})
 
     eq(true, response.usage.input_tokens > 0)
   end)
 
   it('reports an http failure as a provider error', function()
-    local model = answer({}, { status = 401, code = 0, body = '{"error":{"message":"bad key"}}' })
+    local model = answer({}, { status = 401, code = 0, body = '{"error":{"message":"bad key"}}' }).model
 
     local ok, err = pcall(model.request, model, HISTORY, {})
 
@@ -272,7 +280,7 @@ describe('models.ChatModel:', function()
   end)
 
   it('reports a rate limit as a provider error', function()
-    local model = answer({}, { status = 429, code = 0, body = 'slow down' })
+    local model = answer({}, { status = 429, code = 0, body = 'slow down' }).model
 
     local ok, err = pcall(model.request, model, HISTORY, {})
 
@@ -281,7 +289,7 @@ describe('models.ChatModel:', function()
   end)
 
   it('reports a dead connection as a provider error', function()
-    local model = answer({}, { code = 7, status = nil, stderr = 'could not connect' })
+    local model = answer({}, { code = 7, status = nil, stderr = 'could not connect' }).model
 
     local ok, err = pcall(model.request, model, HISTORY, {})
 
@@ -297,7 +305,7 @@ describe('models.ChatModel:', function()
       '{"choices":[{"delta":{"content":"ink>answer <"}}]}',
       '{"choices":[{"delta":{"content":" 2<"}}]}',
       '{"choices":[{"finish_reason":"stop"}]}',
-    })
+    }).model
 
     local response = model:request(HISTORY, {
       on_delta = function(chunk)
@@ -318,7 +326,7 @@ describe('models.ChatModel:', function()
       '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c2","function":{"name":"second","arguments":"{\\"b\\":2}"}}]}}]}',
       '{"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"name":"third","arguments":"{}"}}]}}]}',
       '{"choices":[{"finish_reason":"tool_calls"}]}',
-    })
+    }).model
 
     local response = model:request(HISTORY, {})
 
@@ -342,7 +350,7 @@ describe('models.ChatModel:', function()
       '{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"first","arguments":"{\\"a\\":1}"}}]}}]}',
       '{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"second","arguments":"{\\"b\\":2}"}}]}}]}',
       '{"choices":[{"finish_reason":"tool_calls"}]}',
-    }):request(HISTORY, {})
+    }).model:request(HISTORY, {})
     eq(2, #unnamed_reuse.blocks)
     eq({ 'first', '{"a":1}' }, { unnamed_reuse.blocks[1].tool_name, unnamed_reuse.blocks[1].raw_arguments })
     eq({ 'second', '{"b":2}' }, { unnamed_reuse.blocks[2].tool_name, unnamed_reuse.blocks[2].raw_arguments })
@@ -350,7 +358,7 @@ describe('models.ChatModel:', function()
 
   it('merges model-level extra_body with per-request extra_body and forwards connect_timeout', function()
     local seen
-    local model = providers.build_model({
+    local model = (providers.build_model({
       model = 'llama-cpp/qwen4',
       extra_body = { cache_prompt = true, options = { num_ctx = 32768 } },
       connect_timeout = 3,
@@ -361,7 +369,7 @@ describe('models.ChatModel:', function()
           return { status = 200, code = 0, body = '' }
         end,
       },
-    })
+    }) or {}).model
 
     model:request(HISTORY, { extra_body = { enable_thinking = false } })
 

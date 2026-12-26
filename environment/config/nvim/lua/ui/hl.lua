@@ -184,17 +184,20 @@ local function selected_bg()
   local background = color(role('surface.background'), 'bg') or color('Normal', 'bg')
   local foreground = color('Normal', 'fg')
 
-  if not background or not foreground then return cursor, false end
-  if cursor and hl.contrast(cursor, background) >= hl.SELECTED_CONTRAST then return cursor, false end
+  if not background or not foreground then return { color = cursor, adjusted = false } end
+  if cursor and hl.contrast(cursor, background) >= hl.SELECTED_CONTRAST then
+    return { color = cursor, adjusted = false }
+  end
 
-  return hl.blend(foreground, background, hl.SELECTED_LIFT), true
+  return { color = hl.blend(foreground, background, hl.SELECTED_LIFT), adjusted = true }
 end
 
 hl.COMPUTED = {
   UiSurface = surface(hl.SURFACE_BASE, 'Normal', 'ColorColumn'),
   UiSurfaceRaised = surface(hl.SURFACE_RAISED, 'Normal', 'CursorLine'),
   UiSelected = function()
-    local bg, lifted = selected_bg()
+    local selection = selected_bg()
+    local bg, lifted = selection.color, selection.adjusted
 
     return lifted and { bg = bg } or { link = role('element.selected') }
   end,
@@ -447,7 +450,7 @@ end
 
 for i = 1, hl.EASE_STEPS do
   hl.COMPUTED['UiSelectedEase' .. i] = function()
-    local selected = selected_bg()
+    local selected = selected_bg().color
     local background = color(role('surface.background'), 'bg') or color('Normal', 'bg')
 
     if not selected or not background then return { link = 'UiSelected' } end
@@ -529,7 +532,8 @@ local function lift_surfaces(text, background)
     surfaces[#surfaces + 1] = hl.blend(text, background, strength)
   end
 
-  local selected, computed = selected_bg()
+  local selection = selected_bg()
+  local selected, computed = selection.color, selection.adjusted
 
   if computed then surfaces[#surfaces + 1] = selected end
 
@@ -547,11 +551,12 @@ local function worst_contrast(fg, surfaces)
     end
   end
 
-  return found, ratio
+  return { color = found, ratio = ratio }
 end
 
 local function legible_on(fg, surfaces, text)
-  local _, initial = worst_contrast(fg, surfaces)
+  local selection = worst_contrast(fg, surfaces)
+  local initial = selection.ratio
   local best, best_ratio = fg, initial
   local mix = 0
 
@@ -559,7 +564,8 @@ local function legible_on(fg, surfaces, text)
     mix = math.min(1, mix + hl.LIFT_STEP)
 
     local candidate = hl.blend(text, fg, mix)
-    local _, ratio = worst_contrast(candidate, surfaces)
+    local contrast = worst_contrast(candidate, surfaces)
+    local ratio = contrast.ratio
 
     if ratio > best_ratio then
       best, best_ratio = candidate, ratio
@@ -583,7 +589,8 @@ local function lift()
     local fg = ok and spec.fg
 
     if fg then
-      local _, ratio = worst_contrast(fg, surfaces)
+      local selection = worst_contrast(fg, surfaces)
+      local ratio = selection.ratio
 
       if ratio < hl.LEGIBLE then
         highlight.set(group, object.extend(spec, { fg = legible_on(fg, surfaces, text) }))

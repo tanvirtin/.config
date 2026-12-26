@@ -36,14 +36,14 @@ function references.parse(token)
   if not path then
     path = token:match('^@"([^"]+)"$') or token:match('^@([^"]+)$')
 
-    if path then return path, 1, math.huge, true end
+    if path then return { path = path, from = 1, to = math.huge, whole = true } end
   end
 
   if not path then return nil end
 
   from = tonumber(from)
 
-  return path, from, tonumber(to) or from, false
+  return { path = path, from = from, to = tonumber(to) or from, whole = false }
 end
 
 function references.get_candidates(path, dir)
@@ -63,7 +63,12 @@ function references.get_candidates(path, dir)
 end
 
 function references.build_attachment(token, dir, max_lines)
-  local path, from, to, whole = references.parse(token)
+  local reference = references.parse(token)
+  local path, from, to, whole =
+    reference and reference.path,
+    reference and reference.from,
+    reference and reference.to,
+    reference and reference.whole
 
   if not path then return nil end
 
@@ -84,16 +89,18 @@ function references.build_attachment(token, dir, max_lines)
         to = from + max_lines - 1
       end
 
-      return content.Attachment({
-        token = token,
-        label = token:sub(2),
-        source = path,
-        path = full,
-        range = { from, to },
-        lines = list.slice(lines, from, to),
-        language = fs.detect_filetype(full),
-      }),
-        note
+      return {
+        attachment = content.Attachment({
+          token = token,
+          label = token:sub(2),
+          source = path,
+          path = full,
+          range = { from, to },
+          lines = list.slice(lines, from, to),
+          language = fs.detect_filetype(full),
+        }),
+        note = note,
+      }
     end
   end
 
@@ -106,36 +113,42 @@ function references.find_next(text, at)
   local start = text:find('@', at, true)
 
   if not start then return nil end
-  if start > 1 and not text:sub(start - 1, start - 1):match('[%s%(%[{"\'`]') then return '@', start + 1, start end
+  if start > 1 and not text:sub(start - 1, start - 1):match('[%s%(%[{"\'`]') then
+    return { token = '@', next_index = start + 1, start = start }
+  end
 
   local quoted = text:match('^@"[^"\n]+":%d+%-%d+', start)
     or text:match('^@"[^"\n]+":%d+', start)
     or text:match('^@"[^"\n]+"', start)
 
-  if quoted then return quoted, start + #quoted, start end
+  if quoted then return { token = quoted, next_index = start + #quoted, start = start } end
 
   local plain = text:match('^@%S+', start)
 
-  if not plain then return '@', start + 1, start end
+  if not plain then return { token = '@', next_index = start + 1, start = start } end
 
-  return (plain:gsub(TRAILING .. '+$', '')), start + #plain, start
+  return { token = (plain:gsub(TRAILING .. '+$', '')), next_index = start + #plain, start = start }
 end
 
 function references.scan(text)
   local out = {}
-  local token, at, start = references.find_next(text, 1)
+  local token_result = references.find_next(text, 1)
+  local token, at, start =
+    token_result and token_result.token, token_result and token_result.next_index, token_result and token_result.start
 
   while token do
     if references.parse(token) then out[#out + 1] = { token = token, start = start, finish = start + #token - 1 } end
 
-    token, at, start = references.find_next(text, at)
+    token_result = references.find_next(text, at)
+    token, at, start =
+      token_result and token_result.token, token_result and token_result.next_index, token_result and token_result.start
   end
 
   return out
 end
 
 function references.is_file(token, dir)
-  local path = references.parse(token)
+  local path = (references.parse(token) or {}).path
 
   if not path then return false end
 
@@ -154,24 +167,27 @@ function references.resolve(text, dir, opts)
     if not seen[token] then
       seen[token] = true
 
-      local attachment, problem = references.build_attachment(token, dir, opts.max_lines)
+      local built, problem = references.build_attachment(token, dir, opts.max_lines)
+      local attachment = built and built.attachment
+      if built then problem = built.note end
 
       if attachment then out[#out + 1] = attachment end
       if problem then problems[#problems + 1] = problem end
     end
   end
 
-  return out, problems
+  return { items = out, problems = problems }
 end
 
 function references.attach(where, text, dir, opts)
-  local attachments, problems = references.resolve(text, dir, opts)
+  local resolved = references.resolve(text, dir, opts)
+  local attachments, problems = resolved.items, resolved.problems
 
   for _, attachment in ipairs(attachments) do
     where = content.attach(where, attachment)
   end
 
-  return where, problems
+  return { target = where, problems = problems }
 end
 
 return references

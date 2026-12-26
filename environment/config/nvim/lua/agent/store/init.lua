@@ -235,8 +235,8 @@ function store._append_record(id, history, from, paused)
     return nil, batch_error
   end
 
-  local valid, tool_call_id = session_records.validate_tool_references(history)
-  if not valid then return nil, 'unmatched tool return ' .. tool_call_id .. ' for ' .. id end
+  local valid, reference_error = session_records.validate_tool_references(history)
+  if not valid then return nil, reference_error .. ' for ' .. id end
 
   local record = paused and session_records.build_pause_record(paused, batch)
     or { record_kind = session_records.RECORD.messages_appended, messages = batch }
@@ -296,13 +296,13 @@ function store.read_history(id)
   end
   if #snapshot.history == 0 then return nil, 'no history for ' .. id end
 
-  return snapshot.history, nil, snapshot.paused, snapshot.claim ~= nil
+  return { history = snapshot.history, paused = snapshot.paused, claimed = snapshot.claim ~= nil }
 end
 
 function store._repair_title(id, meta, history)
   if not store._has_wrapper_prefix(meta.title) then return meta end
 
-  local messages = history or store.read_history(id)
+  local messages = history or (store.read_history(id) or {}).history
   local title = messages and store.find_title(messages) or nil
 
   if title == meta.title then return meta end
@@ -320,12 +320,14 @@ function store.load_session(id, cwd)
 
   if cwd and meta.cwd ~= cwd then return nil, 'the session belongs to another directory' end
 
-  local history, err, paused = store.read_history(id)
+  local resolved_snapshot, err = store.read_history(id)
+  local history, paused =
+    resolved_snapshot and resolved_snapshot.history, resolved_snapshot and resolved_snapshot.paused
   if not history then return nil, err end
 
   store._repair_title(id, meta, history)
 
-  return meta, history, paused
+  return { meta = meta, history = history, paused = paused }
 end
 
 function store.save_pause(id, paused, from)
@@ -427,7 +429,7 @@ function store.slice_sessions(entries, cursor, page)
     out[#out + 1] = entries[index]
   end
 
-  return out, cursor + page < #entries and (cursor + page) or nil
+  return { entries = out, cursor = cursor + page < #entries and (cursor + page) or nil }
 end
 
 function store.find_sessions(cwd, cursor, page)

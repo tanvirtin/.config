@@ -45,7 +45,7 @@ function edit_feedback._find_trimmed_match(lines, needle_lines)
         break
       end
     end
-    if matched then return start, start + count - 1 end
+    if matched then return { first = start, last = start + count - 1 } end
   end
 
   return nil
@@ -82,7 +82,8 @@ function edit_feedback.format_not_found(lines, old_string, label)
     trimmed[index] = str.trim(line)
   end
 
-  local start, finish = edit_feedback._find_trimmed_match(lines, trimmed)
+  local span = edit_feedback._find_trimmed_match(lines, trimmed)
+  local start, finish = span and span.first, span and span.last
   if start then
     local shown_end = math.min(finish, start + edit_feedback.MAX_EXCERPT_LINES - 1)
     local excerpt = {}

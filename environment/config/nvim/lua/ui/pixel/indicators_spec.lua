@@ -14,7 +14,7 @@ local function fresh(cols, rows)
 end
 
 local function alpha(bitmap, x, y)
-  return select(4, bitmap:pixel(x, y))
+  return bitmap:pixel(x, y).alpha
 end
 
 local function lit(bitmap)
@@ -34,7 +34,8 @@ local function snapshot(bitmap)
 
   for y = 0, bitmap.height - 1 do
     for x = 0, bitmap.width - 1 do
-      out[#out + 1] = table.concat({ bitmap:pixel(x, y) }, ',')
+      local pixel = bitmap:pixel(x, y)
+      out[#out + 1] = table.concat({ pixel.red, pixel.green, pixel.blue, pixel.alpha }, ',')
     end
   end
 
@@ -53,7 +54,7 @@ local function bounds(bitmap)
     end
   end
 
-  return minx, miny, maxx, maxy
+  return { min_x = minx, min_y = miny, max_x = maxx, max_y = maxy }
 end
 
 describe('ui.pixel.indicators:', function()
@@ -166,7 +167,8 @@ describe('ui.pixel.indicators:', function()
     assert.is_true(alpha(whole, 4, 16) > 0)
     assert.is_true(snapshot(start) ~= snapshot(later))
 
-    local minx, miny, maxx, maxy = bounds(start)
+    local min_x_result = bounds(start)
+    local minx, miny, maxx, maxy = min_x_result.min_x, min_x_result.min_y, min_x_result.max_x, min_x_result.max_y
 
     eq(start.width - 1 - maxx, minx)
     eq(start.height - 1 - maxy, miny)

@@ -21,27 +21,27 @@ local function shaded(group, surface)
 end
 
 function card._resolve_pulse(pulse, now)
-  if not pulse or not now or theme.reduced() then return nil, nil end
+  if not pulse or not now or theme.reduced() then return nil end
 
   local ms = pulse.ms or 0
-  if ms <= 0 then return nil, nil end
+  if ms <= 0 then return nil end
 
   local progress = (now - pulse.started) / ms
-  if progress < 0 or progress >= 1 then return nil, nil end
+  if progress < 0 or progress >= 1 then return nil end
 
   local floor = math.min(math.ceil(hl.FLASH_STEPS * 0.5), hl.FLASH_STEPS)
   local span = math.max(1, hl.FLASH_STEPS - floor)
   local step = floor + math.min(span, math.floor(motion.ease.out_cubic(progress) * span))
   local surface = step < hl.FLASH_STEPS and tone.flash(pulse.tone, step) or SURFACE
 
-  return surface, nil
+  return surface
 end
 
 function card.build(lines, now, pulse)
   local out = {}
-  local surface, pulse_rail = card._resolve_pulse(pulse, now)
+  local surface = card._resolve_pulse(pulse, now)
   local bg = surface or SURFACE
-  local pixels = now and not pulse_rail and not theme.reduced()
+  local pixels = now and not theme.reduced()
 
   for index = 1, #lines do
     local line, card_line = lines[index], {}
@@ -51,7 +51,7 @@ function card.build(lines, now, pulse)
     if pixel then
       card_line[1], card_line[2] = pixel, { indent and '  ' or '', bg }
     else
-      local rail = pulse_rail or theme.breath(tone.WARN, now, tone.rail(tone.WARN))
+      local rail = theme.breath(tone.WARN, now, tone.rail(tone.WARN))
 
       card_line[1] = { indent and card.RAIL .. '  ' or card.RAIL, { rail, bg } }
     end

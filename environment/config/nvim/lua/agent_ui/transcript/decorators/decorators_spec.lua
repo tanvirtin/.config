@@ -557,15 +557,16 @@ describe('agent_ui.transcript.decorators:', function()
         return opts.virt_text_pos == 'eol'
       end)
 
-      return found and virt(found.opts), marks
+      return { text = found and virt(found.opts), marks = marks }
     end
 
-    local text, marks = tail({ status = 'in_progress', interrupted = true })
+    local text_result = tail({ status = 'in_progress', interrupted = true })
+    local text, marks = text_result.text, text_result.marks
 
     eq('  interrupted', text)
     eq(theme.TOOL_ICONS.failed[1], marks[2].opts.virt_text[1][1])
-    eq('  refused', tail({ status = 'failed', denied = 'refused' }))
-    eq('  cancelled', tail({ status = 'failed', denied = 'cancelled' }))
+    eq('  refused', tail({ status = 'failed', denied = 'refused' }).text)
+    eq('  cancelled', tail({ status = 'failed', denied = 'cancelled' }).text)
   end)
 
   it('rails nested blocks, branching at tools and closing the tree after the last child', function()
@@ -620,17 +621,17 @@ describe('agent_ui.transcript.decorators:', function()
         return opts.virt_text_pos == 'eol'
       end)
 
-      return found and virt(found.opts)
+      return { text = found and virt(found.opts) }
     end
 
     local base = { name = 'Task', nested = 3, started = 0, finished = 4000 }
 
-    eq('  4s · 3 tools', tail(object.extend(base, { status = Block.STATUS.completed })))
-    eq('  4s · 3 tools', tail(object.extend(base, { status = Block.STATUS.failed })))
+    eq('  4s · 3 tools', tail(object.extend(base, { status = Block.STATUS.completed })).text)
+    eq('  4s · 3 tools', tail(object.extend(base, { status = Block.STATUS.failed })).text)
     assert.truthy(tail(object.extend(base, { status = Block.STATUS.in_progress, finished = nil }), {
       running = true,
       now = 2000,
-    }):find('^  3 tools', 1))
+    }).text:find('^  3 tools', 1))
   end)
 
   it('shows a delegating tool as running while its sub-agent runs, even after the call returned', function()

@@ -105,7 +105,7 @@ function LayoutBounds:calculate_anchor_position(anchor, child_width, child_heigh
     col = self.col + math.floor((self.width - child_width) / 2) + col_offset
   end
 
-  return row, col
+  return { row = row, col = col }
 end
 
 function LayoutBounds:child_bounds(spec, allocated)
@@ -123,7 +123,8 @@ function LayoutBounds:child_bounds(spec, allocated)
   child_height = LayoutBounds.apply_constraints(child_height, spec.min_height, spec.max_height, self.height)
 
   if spec.anchor then
-    child_row, child_col = self:calculate_anchor_position(spec.anchor, child_width, child_height, spec.offset)
+    local row_result = self:calculate_anchor_position(spec.anchor, child_width, child_height, spec.offset)
+    child_row, child_col = row_result.row, row_result.col
   end
 
   return LayoutBounds({

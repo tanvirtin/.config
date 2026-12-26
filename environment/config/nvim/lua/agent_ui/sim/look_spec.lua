@@ -222,12 +222,12 @@ describe('agent_ui.sim look:', function()
     it('draws the thinking label legibly on every frame of its sweep', function()
       local function label_row(target)
         for row, line in ipairs(target:lines()) do
-          if line:find('Thinking', 1, true) then return row, line:find('Thinking', 1, true) end
+          if line:find('Thinking', 1, true) then return { row = row, column = line:find('Thinking', 1, true) } end
         end
       end
 
       local function check(target, where)
-        local row = label_row(target)
+        local row = label_row(target).row
 
         assert.is_truthy(row, where .. ' hides the thinking label')
 
@@ -257,7 +257,8 @@ describe('agent_ui.sim look:', function()
       for frame = 1, 17 do
         stage(terminal, { 'advance(100)' })
 
-        local row, col = label_row(terminal)
+        local row_result = label_row(terminal)
+        local row, col = row_result.row, row_result.column
 
         assert.is_truthy(row, 'the thinking label left the screen at frame ' .. frame)
         colors[terminal:cell(row, col).fg] = true

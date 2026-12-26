@@ -85,7 +85,8 @@ function imports.collect_require_aliases(root, text)
 
     if not assignment then return end
 
-    local _, values = ast.get_assignment_sides(assignment)
+    local sides = ast.get_assignment_sides(assignment)
+    local values = sides.expressions
 
     if not values then return end
 
@@ -115,7 +116,8 @@ function imports.collect_require_declarations(root, text)
 
     if not assignment then return end
 
-    local _, values = ast.get_assignment_sides(assignment)
+    local sides = ast.get_assignment_sides(assignment)
+    local values = sides.expressions
     local value = values and values:named_child(0)
 
     if not value then return end

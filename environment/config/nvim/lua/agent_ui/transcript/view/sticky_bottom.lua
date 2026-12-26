@@ -9,7 +9,7 @@ end
 function sticky_bottom.at_end(window)
   if not window:is_valid() then return false end
 
-  return select(2, window:get_visible_range()) >= window:get_buffer():get_line_count()
+  return window:get_visible_range().bottom >= window:get_buffer():get_line_count()
 end
 
 function sticky_bottom.room(window, view)

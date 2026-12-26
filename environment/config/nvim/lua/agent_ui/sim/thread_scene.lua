@@ -47,7 +47,7 @@ function ThreadScene.start()
   state.peer = new_session()
   state.lone = new_session()
 
-  return state.lead.key, state.peer.key, state.lone.key
+  return { lead = state.lead.key, peer = state.peer.key, lone = state.lone.key }
 end
 
 function ThreadScene.deliver(to, from, text)

@@ -54,9 +54,10 @@ function Particles:_paint()
   for _, mote in ipairs(self.emitter:motes()) do
     local fade = 1 - mote.fraction
     local rgb = layer:color(mote.hl)
-    local x, y = layer:point(mote.x + 0.5, mote.y + 0.5)
-    local tail_x, tail_y =
-      layer:point(mote.x + 0.5 - mote.vx * Particles.TRAIL, mote.y + 0.5 - mote.vy * Particles.TRAIL)
+    local x_result = layer:point(mote.x + 0.5, mote.y + 0.5)
+    local x, y = x_result.x, x_result.y
+    local tail_point = layer:point(mote.x + 0.5 - mote.vx * Particles.TRAIL, mote.y + 0.5 - mote.vy * Particles.TRAIL)
+    local tail_x, tail_y = tail_point.x, tail_point.y
 
     bitmap:glow(x, y, size * (4 + 8 * fade), rgb, 0.35 * fade)
     bitmap:line(tail_x, tail_y, x, y, size * 1.5, rgb, 0.5 * fade)

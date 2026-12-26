@@ -21,7 +21,7 @@ function script._render(values, count)
 end
 
 function script._pack(...)
-  return select('#', ...), { ... }
+  return { count = select('#', ...), values = { ... } }
 end
 
 function script._notify_error(sandbox, what, err)
@@ -42,12 +42,11 @@ function script._guard(sandbox, what, fn, disable, on_fail)
   return function(...)
     if dead or gen ~= sandbox.generation then return on_fail end
 
-    local count, results = script._pack(pcall(fn, ...))
-
-    if results[1] then return unpack(results, 2, count) end
+    local ok, result = pcall(fn, ...)
+    if ok then return result end
 
     dead = true
-    if gen == sandbox.generation then script._notify_error(sandbox, what, results[2]) end
+    if gen == sandbox.generation then script._notify_error(sandbox, what, result) end
 
     if disable then pcall(disable) end
 
@@ -259,7 +258,8 @@ function script.run(code, timeout_ms, caller)
     if vim.uv.hrtime() > deadline then error(string.format('script timed out after %d ms', timeout), 0) end
   end, '', 10000)
 
-  local count, results = script._pack(xpcall(chunk, script._format_traceback))
+  local packed = script._pack(xpcall(chunk, script._format_traceback))
+  local count, results = packed.count, packed.values
 
   debug.sethook()
   rawset(sandbox.scratch, 'print', nil)

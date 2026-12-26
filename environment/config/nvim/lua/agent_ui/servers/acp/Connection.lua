@@ -579,7 +579,8 @@ end
 
 function Connection:attach(session_id, delegate)
   local channel = self:_get_channel(session_id)
-  local early_updates, early_requests = channel:attach(delegate)
+  local buffered = channel:attach(delegate)
+  local early_updates, early_requests = buffered.updates, buffered.requests
 
   for _, update in ipairs(early_updates) do
     self:_deliver(channel, update)
@@ -592,7 +593,8 @@ end
 
 function Connection:detach(session_id)
   local channel = self:_get_channel(session_id)
-  local early_requests, open_incoming = channel:detach()
+  local requests_result = channel:detach()
+  local early_requests, open_incoming = requests_result.requests, requests_result.incoming
 
   for _, message in ipairs(early_requests) do
     self:_refuse(message, session_id)

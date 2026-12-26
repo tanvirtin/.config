@@ -8,8 +8,9 @@ local function make_sink()
   local function append(kind, message, advice)
     entries[#entries + 1] = { kind = kind, message = message, advice = advice }
   end
-  return entries,
-    {
+  return {
+    entries = entries,
+    sink = {
       start = function(name)
         append('start', name)
       end,
@@ -25,7 +26,8 @@ local function make_sink()
       fail = function(message, advice)
         append('error', message, advice)
       end,
-    }
+    },
+  }
 end
 
 describe('agent_ui.health:', function()
@@ -54,7 +56,8 @@ describe('agent_ui.health:', function()
     agent.load(path)
     os.remove(path)
 
-    local entries, sink = make_sink()
+    local entries_result = make_sink()
+    local entries, sink = entries_result.entries, entries_result.sink
     health.check({
       report = sink,
       probe = function()
@@ -76,7 +79,8 @@ describe('agent_ui.health:', function()
   it('warns with the llama-local startup hint when the local native server is offline', function()
     agent.load('/nonexistent/agents.json')
 
-    local entries, sink = make_sink()
+    local entries_result = make_sink()
+    local entries, sink = entries_result.entries, entries_result.sink
     health.check({
       report = sink,
       probe = function()
@@ -91,6 +95,6 @@ describe('agent_ui.health:', function()
 
     eq('warn', native_entry.kind)
     assert.is_truthy(native_entry.message:find('offline', 1, true))
-    eq({ 'Start locally with: llama-local <verified-local-name>' }, native_entry.advice)
+    eq({ 'Start locally with: llama-local' }, native_entry.advice)
   end)
 end)

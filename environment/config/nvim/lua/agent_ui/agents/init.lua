@@ -120,7 +120,7 @@ end
 function agents._read_exported(path)
   local file = io.open(path, 'r')
 
-  if not file then return {}, nil end
+  if not file then return { agents = {} } end
 
   local text = file:read('*a')
   file:close()
@@ -129,14 +129,15 @@ function agents._read_exported(path)
 
   if not ok or type(decoded) ~= 'table' or type(decoded.agents) ~= 'table' then
     console.notify_now('Agent: ignoring unreadable agents file ' .. path, 'warn')
-    return {}, nil
+    return { agents = {} }
   end
 
-  return decoded.agents, decoded.default
+  return { agents = decoded.agents, default = decoded.default }
 end
 
 function agents.load(path)
-  local specs, default = agents._read_exported(path or agents.PATH)
+  local exported = agents._read_exported(path or agents.PATH)
+  local specs, default = exported.agents, exported.default
 
   if specs.tin then
     specs.native = object.extend(specs.tin, specs.native or {})

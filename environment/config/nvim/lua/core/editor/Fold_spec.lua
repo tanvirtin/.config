@@ -7,7 +7,7 @@ describe('Fold:', function()
       vim.api.nvim_set_vvar('foldend', 4)
 
       assert.are.same(vim.v.lnum, Fold.lnum())
-      assert.are.same({ 2, 4 }, { Fold.range() })
+      assert.are.same({ first = 2, last = 4 }, Fold.range())
     end)
   end)
 end)

@@ -33,7 +33,7 @@ function Bitmap:dirty()
 end
 
 function Bitmap:bounds()
-  return self.left, self.top, self.right, self.bottom
+  return { left = self.left, top = self.top, right = self.right, bottom = self.bottom }
 end
 
 function Bitmap:unclip()
@@ -67,7 +67,7 @@ function Bitmap:pixel(x, y)
   local at = (y * self.width + x) * 4
   local data = self.data
 
-  return data[at], data[at + 1], data[at + 2], data[at + 3]
+  return { red = data[at], green = data[at + 1], blue = data[at + 2], alpha = data[at + 3] }
 end
 
 function Bitmap:_fill(x0, y0, x1, y1, rgb, alpha, coverage)
@@ -354,7 +354,7 @@ function Bitmap:crop(left, top, right, bottom)
     ffi.copy(out + row * width * 4, self.data + ((top + row) * self.width + left) * 4, width * 4)
   end
 
-  return ffi.string(out, width * height * 4), width, height
+  return { data = ffi.string(out, width * height * 4), width = width, height = height }
 end
 
 return Bitmap

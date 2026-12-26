@@ -361,7 +361,8 @@ function Document:visible_ranges(extra)
   local screens = settings:get('margin_screens') + (extra or 0)
 
   for _, window in ipairs(self.buffer:get_windows()) do
-    local top, bottom = window:get_visible_range()
+    local visible = window:get_visible_range()
+    local top, bottom = visible.top, visible.bottom
     local margin = window:get_height() * screens
 
     ranges[#ranges + 1] = { math.max(top - margin, 0), bottom + margin }

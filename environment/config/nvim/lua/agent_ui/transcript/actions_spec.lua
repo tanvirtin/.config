@@ -64,7 +64,8 @@ describe('agent_ui.transcript.actions:', function()
       },
     })
 
-    local handled, result = actions.run({}, { kind = 'custom' }, 'go')
+    local action_result = actions.run({}, { kind = 'custom' }, 'go')
+    local handled, result = action_result and action_result.handled, action_result and action_result.result
 
     eq(true, handled)
     eq('ok', result)
@@ -83,7 +84,8 @@ describe('agent_ui.transcript.actions:', function()
       return 'bound'
     end)
 
-    local handled, result = actions.run({}, { kind = 'symbolic' }, 'symbolic-go')
+    local action_result = actions.run({}, { kind = 'symbolic' }, 'symbolic-go')
+    local handled, result = action_result and action_result.handled, action_result and action_result.result
 
     eq(true, handled)
     eq('bound', result)
@@ -101,14 +103,15 @@ describe('agent_ui.transcript.actions:', function()
       return 'ok'
     end)
 
-    local handled, result = actions.run({}, { kind = 'unbind' }, 'unbind-key')
+    local action_result = actions.run({}, { kind = 'unbind' }, 'unbind-key')
+    local handled, result = action_result and action_result.handled, action_result and action_result.result
 
     eq(true, handled)
     eq('ok', result)
 
     actions.unbind('unbind-key')
 
-    assert.is_false(actions.run({}, { kind = 'unbind' }, 'unbind-key'))
+    assert.is_false((actions.run({}, { kind = 'unbind' }, 'unbind-key') or {}).handled)
   end)
 
   it('should respect when and fall back', function()
@@ -128,11 +131,11 @@ describe('agent_ui.transcript.actions:', function()
     })
 
     eq(nil, actions.find({ kind = 'custom' }, 'go'))
-    assert.is_false(actions.run({}, { kind = 'custom' }, 'go'))
+    assert.is_false((actions.run({}, { kind = 'custom' }, 'go') or {}).handled)
   end)
 
   it('should return nil without a block', function()
     eq(nil, actions.find(nil, 'diff'))
-    assert.is_false(actions.run({}, nil, 'diff'))
+    assert.is_false((actions.run({}, nil, 'diff') or {}).handled)
   end)
 end)

@@ -67,15 +67,15 @@ end
 function asks.choice(session, key)
   local pending = asks.first(session)
 
-  return pending and pending:choice(key), pending
+  return { choice = pending and pending:choice(key), pending = pending }
 end
 
 function asks.answer(session, key)
   local pending = asks.first(session)
 
-  if pending == nil then return false end
+  if pending == nil then return { answer = false } end
 
-  return pending:answer(key), pending
+  return { answer = pending:answer(key), pending = pending }
 end
 
 function asks.changed(session)

@@ -113,7 +113,8 @@ describe('agent_ui.ui.display:', function()
       vim.cmd('vsplit')
       display.open(other)
 
-      local view, choices = display.target()
+      local view_result = display.target()
+      local view, choices = view_result and view_result.view, view_result and view_result.choices
 
       eq(other, view.session)
       assert.is_nil(choices)
@@ -129,7 +130,8 @@ describe('agent_ui.ui.display:', function()
       vim.cmd('enew')
       display.set_current(display.view_of(other))
 
-      local view, choices = display.target()
+      local view_result = display.target()
+      local view, choices = view_result and view_result.view, view_result and view_result.choices
 
       eq(session, view.session)
       assert.is_nil(choices)
@@ -145,7 +147,8 @@ describe('agent_ui.ui.display:', function()
       display.open(third, { background = true })
       display.set_current(display.view_of(third))
 
-      local view, choices = display.target()
+      local view_result = display.target()
+      local view, choices = view_result and view_result.view, view_result and view_result.choices
 
       assert.is_nil(view)
       eq(2, #choices)
@@ -159,7 +162,8 @@ describe('agent_ui.ui.display:', function()
       display.open(session)
       vim.cmd('tabnew')
 
-      local view, choices = display.target()
+      local view_result = display.target()
+      local view, choices = view_result and view_result.view, view_result and view_result.choices
 
       eq(session, view.session)
       assert.is_nil(choices)

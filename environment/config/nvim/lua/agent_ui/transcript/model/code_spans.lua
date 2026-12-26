@@ -42,7 +42,8 @@ function code_spans.list(blocks)
 
   for _, block in ipairs(blocks) do
     if block.kind == Block.KIND.message and block.start then
-      local spans, unclosed = fences.fences(block.lines)
+      local parsed = fences.fences(block.lines)
+      local spans, unclosed = parsed.spans, parsed.open
 
       for _, span in ipairs(spans) do
         list[#list + 1] = span_of(block, span[1], span[2])

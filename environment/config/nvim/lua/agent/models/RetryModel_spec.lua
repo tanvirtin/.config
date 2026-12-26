@@ -24,7 +24,7 @@ local function build_target(scheduler, name, answers, requests)
         return { code = 0, status = answer.status or 200, headers = answer.headers }
       end,
     },
-  })
+  }).model
 end
 
 local function run(scheduler, model, options, settings)

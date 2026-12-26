@@ -18,33 +18,38 @@ describe('ui.markup:', function()
   end)
 
   it('takes the tags out of a line and says which bytes each one styled', function()
-    eq({ 'a hot word', { { hl = 'UiAccent', from = 2, to = 5 } } }, { markup.parse('a [accent]hot[/] word') })
-    eq({ 'plain', {} }, { markup.parse('plain') })
+    eq(
+      { text = 'a hot word', marks = { { hl = 'UiAccent', from = 2, to = 5 } } },
+      markup.parse('a [accent]hot[/] word')
+    )
+    eq({ text = 'plain', marks = {} }, markup.parse('plain'))
   end)
 
   it('styles to the end of the line when a tag is left open, and counts bytes, not characters', function()
-    eq({ '▓▓ on', { { hl = 'UiMuted', from = 0, to = 6 }, { hl = 'UiMuted', from = 6, to = 9 } } }, {
-      markup.parse('[muted]▓▓[muted] on'),
-    })
+    eq(
+      { text = '▓▓ on', marks = { { hl = 'UiMuted', from = 0, to = 6 }, { hl = 'UiMuted', from = 6, to = 9 } } },
+      markup.parse('[muted]▓▓[muted] on')
+    )
   end)
 
   it('gives a span inside another its own style, then returns to the outer one', function()
     eq({
-      'abc',
-      {
+      text = 'abc',
+      marks = {
         { hl = 'UiMuted', from = 0, to = 1 },
         { hl = 'UiAccent', from = 1, to = 2 },
         { hl = 'UiMuted', from = 2, to = 3 },
       },
-    }, { markup.parse('[muted]a[accent]b[/]c[/]') })
+    }, markup.parse('[muted]a[accent]b[/]c[/]'))
   end)
 
   it('leaves brackets alone when they name no style, close nothing, or are escaped', function()
-    eq({ 'items[1] [x] [/] []', {} }, { markup.parse('items[1] [x] [/] []') })
-    eq({ '[accent] is a tag', {} }, { markup.parse('\\[accent] is a tag') })
-    eq({ 'a[/]', { { hl = 'UiAccent', from = 0, to = 1 }, { hl = 'UiAccent', from = 1, to = 4 } } }, {
-      markup.parse('[accent]a\\[/]'),
-    })
+    eq({ text = 'items[1] [x] [/] []', marks = {} }, markup.parse('items[1] [x] [/] []'))
+    eq({ text = '[accent] is a tag', marks = {} }, markup.parse('\\[accent] is a tag'))
+    eq(
+      { text = 'a[/]', marks = { { hl = 'UiAccent', from = 0, to = 1 }, { hl = 'UiAccent', from = 1, to = 4 } } },
+      markup.parse('[accent]a\\[/]')
+    )
   end)
 
   it('puts an inline embed in its row, with its highlights at the bytes it fills after a styled prefix', function()
@@ -53,12 +58,13 @@ describe('ui.markup:', function()
     }
 
     eq(
-      { { 'x abc y' }, { { hl = 'UiAccent', row = 0, from = 0, to = 1 }, { hl = 'Foo', row = 0, from = 2, to = 4 } } },
       {
-        markup.render({ '[accent]x[/] {@a} y' }, 0, '', function(id)
-          return embed[id]
-        end),
-      }
+        lines = { 'x abc y' },
+        highlights = { { hl = 'UiAccent', row = 0, from = 0, to = 1 }, { hl = 'Foo', row = 0, from = 2, to = 4 } },
+      },
+      markup.render({ '[accent]x[/] {@a} y' }, 0, '', function(id)
+        return embed[id]
+      end)
     )
   end)
 
@@ -66,9 +72,10 @@ describe('ui.markup:', function()
     local embed = {
       b = { { { 'one', 'A' } }, { { 'two' } }, { { 'three', 'B' } } },
     }
-    local shown, highlights = markup.render({ '  {@b}  ' }, 0, '  ', function(id)
+    local lines_result = markup.render({ '  {@b}  ' }, 0, '  ', function(id)
       return embed[id]
     end)
+    local shown, highlights = lines_result.lines, lines_result.highlights
 
     eq({ '  one', '  two', '  three' }, shown)
     eq({ { hl = 'A', row = 0, from = 2, to = 5 }, { hl = 'B', row = 2, from = 2, to = 7 } }, highlights)
@@ -78,9 +85,10 @@ describe('ui.markup:', function()
     local embed = {
       b = { { { 'one' } }, { { 'two', 'C' } } },
     }
-    local shown, highlights = markup.render({ '[accent]x[/]', '{@b}', '[muted]y[/]' }, 0, '', function(id)
+    local lines_result = markup.render({ '[accent]x[/]', '{@b}', '[muted]y[/]' }, 0, '', function(id)
       return embed[id]
     end)
+    local shown, highlights = lines_result.lines, lines_result.highlights
 
     eq({ 'x', 'one', 'two', 'y' }, shown)
     eq({
@@ -115,8 +123,8 @@ describe('ui.markup:', function()
       return { { { 'never' } } }
     end
 
-    eq({ { '{@a} x' }, {} }, { markup.render({ '{@a} x' }, 0, '') })
-    eq({ markup.render({ '[accent]y[/] z' }, 0, ' ') }, { markup.render({ '[accent]y[/] z' }, 0, ' ', embed) })
+    eq({ lines = { '{@a} x' }, highlights = {} }, markup.render({ '{@a} x' }, 0, ''))
+    eq(markup.render({ '[accent]y[/] z' }, 0, ' '), markup.render({ '[accent]y[/] z' }, 0, ' ', embed))
   end)
 
   it('counts the width of each embed row, and the widest line, with embeds', function()

@@ -63,7 +63,7 @@ end
 
 function types._build_scalar(name, accepts)
   local out = types.build_descriptor(name, function(doc, path, errs)
-    if accepts(doc) then return true, doc end
+    if accepts(doc) then return { valid = true, value = doc } end
 
     return types._fail(errs, path)
   end, types._keep_value, accepts)
@@ -98,7 +98,7 @@ types.bool = types._build_scalar('bool', types._is_boolean)
 types.any = types.build_descriptor(
   'any',
   function(doc)
-    return true, doc
+    return { valid = true, value = doc }
   end,
   types._keep_value,
   function()
@@ -110,7 +110,7 @@ function types._build_converted(name, parse, format, owns)
   return types.build_descriptor(name, function(doc, path, errs)
     local value = parse(doc)
 
-    if value ~= nil then return true, value end
+    if value ~= nil then return { valid = true, value = value } end
 
     return types._fail(errs, path)
   end, format, owns)
@@ -141,7 +141,7 @@ function types.literal(...)
   end
 
   local out = types.build_descriptor('literal', function(doc, path, errs)
-    if allowed[doc] then return true, doc end
+    if allowed[doc] then return { valid = true, value = doc } end
 
     return types._fail(errs, path)
   end, types._keep_value, is_allowed)
@@ -154,7 +154,7 @@ end
 
 function types.nullable(inner, has_default)
   local out = types.build_descriptor('nullable', function(doc, path, errs)
-    if doc == NIL then return true, nil end
+    if doc == NIL then return { valid = true } end
 
     return inner:load(doc, path, errs)
   end, function(value)
@@ -180,7 +180,8 @@ function types._load_items(doc, path, errs, inner, pairs_of)
   local out, ok = {}, true
 
   for key, item in pairs_of(doc) do
-    local item_ok, value = inner:load(item, errors.build_child_path(path, key), errs)
+    local loaded = inner:load(item, errors.build_child_path(path, key), errs)
+    local item_ok, value = loaded and loaded.valid, loaded and loaded.value
 
     if item_ok then
       out[key] = value == nil and NIL or value
@@ -189,7 +190,7 @@ function types._load_items(doc, path, errs, inner, pairs_of)
     end
   end
 
-  return ok, out
+  return { valid = ok, value = out }
 end
 
 function types._dump_items(value, inner, pairs_of)
@@ -254,16 +255,17 @@ function types.union(...)
 
     for _, arm in ipairs(arms) do
       local arm_errors = { env = errs.env }
-      local ok, value = arm:load(doc, path, arm_errors)
+      local loaded = arm:load(doc, path, arm_errors)
+      local ok, value = loaded and loaded.valid, loaded and loaded.value
 
-      if ok then return true, value end
+      if ok then return { valid = true, value = value } end
 
       failures[#failures + 1] = arm_errors
     end
 
     errors.merge(errs, types._find_deepest(failures))
 
-    return false
+    return { valid = false }
   end, function(value)
     for _, arm in ipairs(arms) do
       if arm:is_instance(value) then return arm:dump(value) end

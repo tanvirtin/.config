@@ -52,7 +52,7 @@ local function span(node)
 
   if last_col == 0 and last > first then last = last - 1 end
 
-  return first + 1, last + 1
+  return { first = first + 1, last = last + 1 }
 end
 
 local function name_of(node, source)
@@ -66,7 +66,8 @@ local function walk(node, depth, source, lines, out)
     local inner = depth
 
     if child:named() and defines(child:type()) then
-      local first, last = span(child)
+      local first_result = span(child)
+      local first, last = first_result and first_result.first, first_result and first_result.last
       local previous = out[#out]
 
       if last > first and not (previous and previous.first == first) then
@@ -120,11 +121,11 @@ end
 function outline.span(buffer, symbol)
   local root = buffer:syntax_root()
 
-  if not root then return nil, nil, 'no syntax tree' end
+  if not root then return nil, 'no syntax tree' end
 
   local found = outline.find(outline.of(root, buffer.bufnr, buffer:get_lines()), symbol)
 
-  if #found == 0 then return nil, nil, 'no definition of ' .. symbol end
+  if #found == 0 then return nil, 'no definition of ' .. symbol end
 
   local others = {}
 
@@ -132,7 +133,11 @@ function outline.span(buffer, symbol)
     others[#others + 1] = found[i].first
   end
 
-  return found[1].first, found[1].last, #others > 0 and ('also defined at ' .. table.concat(others, ', ')) or nil
+  return {
+    first = found[1].first,
+    last = found[1].last,
+    note = #others > 0 and ('also defined at ' .. table.concat(others, ', ')) or nil,
+  }
 end
 
 function outline.format(entries)

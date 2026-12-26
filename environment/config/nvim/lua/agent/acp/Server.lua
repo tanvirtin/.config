@@ -153,9 +153,9 @@ function Acp:_run_request(id, fn)
 
   self.pending_tasks[task] = true
   async.run(function()
-    local ok, err = async.pawait(task)
+    local _, err = async.await(task)
     self.pending_tasks[task] = nil
-    if not ok and not self.closed then self.send(jsonrpc.error(id, -32603, tostring(err))) end
+    if err and not self.closed then self.send(jsonrpc.error(id, -32603, tostring(err))) end
   end)
 end
 
@@ -190,6 +190,13 @@ function Acp:_reconcile_permissions(session_id, session)
   self.permission_broker:reconcile(session_id, session)
 end
 
+function Acp:_resolve_model(name)
+  local built, err = self.model(name)
+  if not built then return nil, err end
+  if built.request then return { model = built } end
+  return built
+end
+
 function Acp:_set_model(id, params)
   self:_run_request(id, function()
     local session = self.sessions[params.sessionId]
@@ -199,7 +206,8 @@ function Acp:_set_model(id, params)
     if type(name) ~= 'string' or name == '' then return self.send(jsonrpc.error(id, -32602, 'Invalid model')) end
 
     local cross_provider
-    name, cross_provider = model_selector.resolve_request(self.default_provider, name, session.model_id)
+    local selection = model_selector.resolve_request(self.default_provider, name, session.model_id)
+    name, cross_provider = selection.name, selection.cross_provider
     local models = cross_provider and {} or (session.models or self.models)
     if name == 'auto' then name = session.model_id or models[1] end
     if
@@ -210,7 +218,8 @@ function Acp:_set_model(id, params)
       return self.send(jsonrpc.error(id, -32602, 'Invalid model'))
     end
 
-    local model, err, discovered = self.model(name)
+    local built, err = self:_resolve_model(name)
+    local model, discovered = built and built.model, built and built.discovered
     if self.closed then return end
     if self.sessions[params.sessionId] ~= session or session.turn then
       return self.send(jsonrpc.error(id, -32602, 'Expected an idle session'))
@@ -253,7 +262,7 @@ function Acp:_set_config_option(id, params)
   return self.send(jsonrpc.error(id, -32602, 'Unsupported configuration option'))
 end
 
-function Acp:_open(id, params)
+function Acp:_open(id, params, saved_model)
   local cwd = params.cwd
   local mcp = params.mcpServers or {}
 
@@ -272,12 +281,21 @@ function Acp:_open(id, params)
   if meta_problem then return self.send(jsonrpc.error(id, -32602, meta_problem)) end
 
   local name = self.model_id or self.models[1]
-  local model, err, discovered = self.model(name)
+  if type(saved_model) == 'string' and saved_model ~= '' and saved_model ~= 'auto' then
+    local selection = model_selector.resolve_request(self.default_provider, saved_model)
+    local cross_provider = selection.cross_provider
+    if not cross_provider and (#self.models == 0 or object.contains(self.models, saved_model)) then
+      name = saved_model
+    end
+  end
+  local built, err = self:_resolve_model(name)
+  local model, discovered = built and built.model, built and built.discovered
 
   if self.closed then return end
   if not model then return self.send(jsonrpc.error(id, Acp.MODEL_UNAVAILABLE, err)) end
 
-  local resolved_id, session_models = model_selector.resolve_opened(model, name, discovered, self.models)
+  local selection = model_selector.resolve_opened(model, name, discovered, self.models)
+  local resolved_id, session_models = selection.id, selection.models
   local ceiling = parsed_meta.ceiling and policy.clip(policy.DEFAULT_CEILING, parsed_meta.ceiling)
     or policy.DEFAULT_CEILING
   if parsed_meta.read_only == true then ceiling = policy.clip(ceiling, policy.PRESETS.plan) end
@@ -315,7 +333,8 @@ end
 
 function Acp:_enumerate_sessions(id, params)
   local cwd = type(params.cwd) == 'string' and params.cwd or nil
-  local entries, cursor = session_store.get_page(self, cwd, params.cursor)
+  local page = session_store.get_page(self, cwd, params.cursor)
+  local entries, cursor = page and page.entries, page and page.cursor
   if not entries then return self.send(jsonrpc.error(id, -32602, 'Invalid or expired session list cursor')) end
 
   local sessions = {}
@@ -375,7 +394,9 @@ function Acp:_handle_prompt(id, params)
   if not text then return self.send(jsonrpc.error(id, -32602, 'Expected text prompt blocks')) end
 
   if session.stored then
-    local history, problem, paused, claimed = store.read_history(session_id)
+    local snapshot, problem = store.read_history(session_id)
+    local history, paused, claimed =
+      snapshot and snapshot.history, snapshot and snapshot.paused, snapshot and snapshot.claimed
     if not history then return self.send(jsonrpc.error(id, -32603, problem)) end
     if paused then
       return self.send(jsonrpc.error(id, -32602, 'Reload this session to answer its pending tool approvals'))
@@ -400,14 +421,15 @@ function Acp:_apply_system_prompt(session, system_prompt)
 end
 
 function Acp:_reload_stored_history(session_id, session)
-  if not session.stored then return true, nil end
+  if not session.stored then return { loaded = true } end
 
-  local history, problem, saved_pause = store.read_history(session_id)
-  if not history then return false, problem end
+  local snapshot, problem = store.read_history(session_id)
+  local history, saved_pause = snapshot and snapshot.history, snapshot and snapshot.paused
+  if not history then return nil, problem end
 
   session.history = history
   session.persisted_history_length = #history
-  return true, saved_pause
+  return { loaded = true, pause = saved_pause }
 end
 
 function Acp:_load(id, params)
@@ -421,7 +443,10 @@ function Acp:_load(id, params)
     local paused
     local loaded_from_store = false
     if not session then
-      session = self:_open(id, params)
+      local saved, load_err = store.load_session(session_id, params.cwd)
+      local meta, history, saved_pause = saved and saved.meta, saved and saved.history, saved and saved.paused
+      if not meta then return self.send(jsonrpc.error(id, -32602, load_err)) end
+      session = self:_open(id, params, meta.model_id)
       if not session or self.closed then return end
 
       local existing = self.sessions[session_id]
@@ -429,9 +454,6 @@ function Acp:_load(id, params)
         if existing.turn then return self.send(jsonrpc.error(id, -32602, 'A turn is already running')) end
         session = existing
       else
-        local meta, history, saved_pause = store.load_session(session_id, params.cwd)
-        if not meta then return self.send(jsonrpc.error(id, -32602, history)) end
-
         session_store.restore_meta(session, meta)
         session.history, session.stored, session.title = history, true, meta.title
         session.persisted_history_length = #history
@@ -445,8 +467,9 @@ function Acp:_load(id, params)
       local applied, prompt_err = self:_apply_system_prompt(session, params.systemPrompt)
       if not applied then return self.send(jsonrpc.error(id, -32602, prompt_err)) end
 
-      local reloaded, saved_pause = self:_reload_stored_history(session_id, session)
-      if not reloaded then return self.send(jsonrpc.error(id, -32602, saved_pause)) end
+      local reload, load_error = self:_reload_stored_history(session_id, session)
+      local reloaded, saved_pause = reload and reload.loaded, reload and reload.pause
+      if not reloaded then return self.send(jsonrpc.error(id, -32602, load_error)) end
       paused = saved_pause
     end
 
@@ -457,7 +480,8 @@ function Acp:_load(id, params)
       turn = self:_create_turn(session_id)
       encoder = turn.encoder
     else
-      local _, by_name = tool_guard.build_tools(self.tools, session_id, session)
+      local registry = tool_guard.build_tools(self.tools, session_id, session)
+      local by_name = registry.by_name
       encoder = SessionUpdateEncoder(by_name, self:get_context_window(session))
     end
 

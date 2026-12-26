@@ -12,11 +12,12 @@ describe('agent_ui.session.ToolSteering:', function()
     session.state = 'running'
     session.prompts:steer('turn left')
 
-    return session, session.emitted[1]
+    return { session = session, event = session.emitted[1] }
   end
 
   it('tracks waiting state out-of-band without mutating the history event', function()
-    local session, event = steered()
+    local session_result = steered()
+    local session, event = session_result.session, session_result.event
 
     eq(nil, event.steer_waiting)
     eq(true, session:steering():is_waiting(event))
@@ -28,7 +29,8 @@ describe('agent_ui.session.ToolSteering:', function()
   end)
 
   it('clears the waiting state when the turn ends first and queues the steer instead', function()
-    local session, event = steered()
+    local session_result = steered()
+    local session, event = session_result.session, session_result.event
 
     session:steering():settle()
 

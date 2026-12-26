@@ -7,7 +7,7 @@ local function fence_marks(line)
     marks, rest = line:match('^ ? ? ?(~~~+)(.*)$')
   end
 
-  return marks, rest
+  return { marks = marks, rest = rest }
 end
 
 function fences.fence_for(lines)
@@ -36,7 +36,8 @@ function fences.fences(lines, first)
   local spans, open, start = {}, nil, nil
 
   for i = first or 1, #lines do
-    local marks, rest = fence_marks(lines[i])
+    local marks_result = fence_marks(lines[i])
+    local marks, rest = marks_result.marks, marks_result.rest
 
     if marks then
       if not open then
@@ -48,21 +49,23 @@ function fences.fences(lines, first)
     end
   end
 
-  return spans, open and { start, nil, open } or nil
+  return { spans = spans, open = open and { start, nil, open } or nil }
 end
 
 function fences.fenced_at(lines, index)
-  local spans, unclosed = fences.fences(lines)
+  local parsed = fences.fences(lines)
+  local spans, unclosed = parsed.spans, parsed.open
 
   if unclosed then spans[#spans + 1] = { unclosed[1], #lines + 1 } end
 
   for _, span in ipairs(spans) do
-    if index > span[1] and index < span[2] then return span[1] + 1, span[2] - 1 end
+    if index > span[1] and index < span[2] then return { first = span[1] + 1, last = span[2] - 1 } end
   end
 end
 
 function fences.open(lines)
-  local _, unclosed = fences.fences(lines)
+  local parsed = fences.fences(lines)
+  local unclosed = parsed.open
 
   return unclosed and unclosed[3] or nil
 end

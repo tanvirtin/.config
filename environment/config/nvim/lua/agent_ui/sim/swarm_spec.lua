@@ -239,7 +239,8 @@ describe('agent_ui.sim swarm:', function()
             return #prompts_to(world, other) == 1
           end)
 
-          local from, body = mail.parse(last_text(prompts_to(world, other)[1]))
+          local message_parts = mail.parse(last_text(prompts_to(world, other)[1]))
+          local from, body = message_parts and message_parts.from, message_parts and message_parts.body
 
           eq({ me.key, 'take the picker' }, { from, body })
         end)
@@ -262,7 +263,8 @@ describe('agent_ui.sim swarm:', function()
             wait(function()
               return #world.steers == 1
             end)
-            local from, body = mail.parse(last_text(world.steers[1]))
+            local message_parts = mail.parse(last_text(world.steers[1]))
+            local from, body = message_parts and message_parts.from, message_parts and message_parts.body
 
             eq({ me.key, 'I have it' }, { from, body })
           else
@@ -276,7 +278,7 @@ describe('agent_ui.sim swarm:', function()
             wait(function()
               return #prompts_to(world, busy) == 2
             end)
-            local from = mail.parse(last_text(prompts_to(world, busy)[2]))
+            local from = (mail.parse(last_text(prompts_to(world, busy)[2])) or {}).from
 
             eq(me.key, from)
           else
@@ -302,7 +304,8 @@ describe('agent_ui.sim swarm:', function()
             return #prompts_to(world, me) == 1
           end)
 
-          local from, body = mail.parse(last_text(prompts_to(world, me)[1]))
+          local message_parts = mail.parse(last_text(prompts_to(world, me)[1]))
+          local from, body = message_parts and message_parts.from, message_parts and message_parts.body
 
           eq({ other.key, 'pong' }, { from, body })
         end)

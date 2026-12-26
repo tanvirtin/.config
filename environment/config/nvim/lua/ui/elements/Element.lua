@@ -521,7 +521,8 @@ function Element:apply_layout_win_plot(win_plot)
   win_plot.slot = nil
 
   if slot and border and win_plot.width and win_plot.height then
-    local top, right, bottom, left = Window.border_sides(border)
+    local bounds = Window.border_sides(border)
+    local top, right, bottom, left = bounds.top, bounds.right, bounds.bottom, bounds.left
 
     win_plot.width = math.max(1, win_plot.width - left - right)
     win_plot.height = math.max(1, win_plot.height - top - bottom)

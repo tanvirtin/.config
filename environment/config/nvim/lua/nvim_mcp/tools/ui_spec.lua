@@ -15,7 +15,7 @@ local function fixture()
   vim.fn.writefile({ 'local a = 1', 'local greet = 2', 'return a' }, root .. '/lua/a.lua')
   vim.fn.writefile({ 'greet()' }, root .. '/b.lua')
 
-  return vim.uv.fs_realpath(root)
+  return (vim.uv.fs_realpath(root))
 end
 
 describe('nvim_mcp.tools.ui:', function()

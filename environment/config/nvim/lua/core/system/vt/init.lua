@@ -27,17 +27,17 @@ function vt.screen(bytes, opts)
 
   if not screen then return nil end
 
-  local lines, runs = screen:write(bytes):read()
+  local result = screen:write(bytes):read()
 
   screen:close()
 
-  return lines, runs
+  return result
 end
 
 function vt.plain(bytes)
   if not bytes:find('[\27\r\8]') then return bytes end
 
-  local lines = vt.screen(bytes)
+  local lines = (vt.screen(bytes) or {}).lines
 
   return lines and table.concat(lines, '\n') or sgr.strip(bytes)
 end

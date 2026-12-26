@@ -21,7 +21,7 @@ describe('agent_ui.asks.Permission:', function()
     local second = Permission.ask({ session = session, tool = 'Edit' })
 
     eq(2, #asks.asks_of(session))
-    assert.is_true(asks.answer(session, Connection.DECISION.allow_once))
+    assert.is_true((asks.answer(session, Connection.DECISION.allow_once) or {}).answer)
     eq(Connection.DECISION.allow_once, first.result.kind)
     eq(
       { second },
@@ -46,7 +46,7 @@ describe('agent_ui.asks.Permission:', function()
   end)
 
   it('answers nothing when nothing is asked', function()
-    assert.is_false(asks.answer(session, Connection.DECISION.allow_once))
+    assert.is_false((asks.answer(session, Connection.DECISION.allow_once) or {}).answer)
   end)
 
   it('dismisses an ask as cancelled', function()
@@ -61,7 +61,7 @@ describe('agent_ui.asks.Permission:', function()
   it('forgets a settled ask instead of retaining it', function()
     local future = Permission.ask({ session = session, tool = 'Bash' })
 
-    assert.is_true(asks.answer(session, Connection.DECISION.allow_once))
+    assert.is_true((asks.answer(session, Connection.DECISION.allow_once) or {}).answer)
     eq(Connection.DECISION.allow_once, future.result.kind)
 
     local _, open

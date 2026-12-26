@@ -45,7 +45,7 @@ function Canvas._parse_all(specs)
     ids[#ids + 1] = spec.id
   end
 
-  return components, ids
+  return { components = components, ids = ids }
 end
 
 function Canvas._build_component(component)
@@ -125,7 +125,8 @@ function Canvas:constructor(opts)
   instance._ttl = Timer()
   instance._tick = 0
   instance._lines = {}
-  instance._components, instance._ids = Canvas._parse_all(opts.components)
+  local parsed = Canvas._parse_all(opts.components)
+  instance._components, instance._ids = parsed.components, parsed.ids
 
   return instance
 end
@@ -169,17 +170,20 @@ function Canvas:_size(first)
   local width, height = text.width(self.title) + 4, 1
 
   for _, frame in ipairs(self._draw and { first } or self._frames) do
-    height = math.max(height, #markup.render(frame, 0, '', embed))
+    height = math.max(height, #markup.render(frame, 0, '', embed).lines)
 
     width = math.max(width, markup.width(frame, 0, embed) + 2 * #Canvas.PAD)
   end
 
-  return math.min(self._width or width, Window.screen_width() - 4),
-    math.min(self._height or height, math.floor(Window.screen_height() * 0.7))
+  return {
+    width = math.min(self._width or width, Window.screen_width() - 4),
+    height = math.min(self._height or height, math.floor(Window.screen_height() * 0.7)),
+  }
 end
 
 function Canvas:_resize(first)
-  local width, height = self:_size(first)
+  local size = self:_size(first)
+  local width, height = size.width, size.height
 
   self._body:with_element(function(element)
     element:set_width(width)
@@ -190,7 +194,8 @@ end
 function Canvas:_paint(lines, tick)
   self._lines = lines
 
-  local shown, highlights = markup.render(lines, tick, Canvas.PAD, self:_embed())
+  local rendered = markup.render(lines, tick, Canvas.PAD, self:_embed())
+  local shown, highlights = rendered.lines, rendered.highlights
 
   self._body:set_content(shown, highlights)
 end
@@ -243,7 +248,8 @@ function Canvas:_build_all()
 end
 
 function Canvas:_replace(specs)
-  local components, ids = Canvas._parse_all(specs)
+  local parsed = Canvas._parse_all(specs)
+  local components, ids = parsed.components, parsed.ids
 
   self:_release_all()
   self._components, self._ids = components, ids
@@ -255,7 +261,8 @@ function Canvas:_show()
   self:_build_all()
 
   local first = self:_frame(0, 0)
-  local width, height = self:_size(first)
+  local size = self:_size(first)
+  local width, height = size.width, size.height
 
   self._body = LinesComponent({
     lines = {},
@@ -346,7 +353,7 @@ Canvas.COMMANDS = {
 }
 
 function Canvas:snapshot(budget)
-  local shown = markup.render(self._lines, self._tick, Canvas.PAD, self:_placeholders())
+  local shown = markup.render(self._lines, self._tick, Canvas.PAD, self:_placeholders()).lines
   local out = string.format('%s: canvas "%s" [%s]\n', self.id, self.title, self.state)
     .. compact.text(table.concat(shown, '\n'), budget or compact.BUDGET)
 

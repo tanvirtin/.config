@@ -68,7 +68,18 @@ function CompactingModel:_ensure_system_prompt(view, original)
   return view
 end
 
-function CompactingModel:request(history, ...)
+function CompactingModel._is_context_overflow(err)
+  if type(err) ~= 'table' or err.kind ~= 'ProviderRequestFailed' or err.status ~= 400 or err.partial_response then
+    return false
+  end
+  local body = (err.response_body or err.detail or err.message or ''):lower()
+  return body:find('context_length_exceeded', 1, true)
+    or body:find('exceed_context_size', 1, true)
+    or body:find('context length', 1, true)
+    or body:find('context window', 1, true)
+end
+
+function CompactingModel:request(history, settings, options)
   local view = self.context_window
       and compaction.build_history(history, self.system_prompt, self.context_window, {
         is_local = self.is_local_model,
@@ -76,7 +87,18 @@ function CompactingModel:request(history, ...)
       })
     or history
 
-  return self.model:request(self:_ensure_system_prompt(view, history), ...)
+  view = self:_ensure_system_prompt(view, history)
+  local ok, response = pcall(self.model.request, self.model, view, settings, options)
+  if ok then return response end
+
+  local stream = options and options.stream
+  if not CompactingModel._is_context_overflow(response) or (stream and #stream.response.blocks > 0) then
+    error(response, 0)
+  end
+
+  local reduced = compaction.reduce_history(view, self.system_prompt, self.replay_reasoning)
+  if not reduced then error(response, 0) end
+  return self.model:request(self:_ensure_system_prompt(reduced, view), settings, options)
 end
 
 function CompactingModel.wrap(model, system_prompt, context_window)

@@ -46,7 +46,7 @@ local function parse(line, delimiter)
 
   push(#line)
 
-  return cells, ranges
+  return { cells = cells, ranges = ranges }
 end
 
 function content_table.render(block, spec, ctx)
@@ -72,7 +72,7 @@ function content_table.render(block, spec, ctx)
     local line = lines[i]
 
     if line and line ~= '' and not line:match('^─%s+%d+ more lines$') then
-      local cells = parse(line, delimiter)
+      local cells = parse(line, delimiter).cells
 
       rows[#rows + 1] = { index = i, cells = cells }
 
@@ -132,7 +132,8 @@ hit_test.bind('csv', function(block, row, col)
   if not line or line == '' or line:match('^─%s+%d+ more lines$') then return nil end
 
   local delimiter = block.lang == 'tsv' and '\t' or ','
-  local cells, ranges = parse(line, delimiter)
+  local parsed = parse(line, delimiter)
+  local cells, ranges = parsed.cells, parsed.ranges
 
   for c, range in ipairs(ranges) do
     if col >= range[1] and col < range[2] then return { text = cells[c], kind = 'cell' } end

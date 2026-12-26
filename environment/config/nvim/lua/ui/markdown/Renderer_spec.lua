@@ -188,9 +188,9 @@ describe('ui.markdown.Renderer:', function()
 
     eq({ 'link:nvim://file/a.lua#L3', 'code:b.lua', 'code:nope' }, asked)
     eq({ '> ', '> ' }, virt_text(0))
-    eq({ 'link', 'nvim://file/a.lua#L3' }, { renderer:inline_at(0, 5) })
-    eq({ 'code', 'b.lua' }, { renderer:inline_at(0, 36) })
-    assert.is_nil(renderer:inline_at(0, 0))
+    eq({ kind = 'link', text = 'nvim://file/a.lua#L3' }, renderer:inline_at(0, 5))
+    eq({ kind = 'code', text = 'b.lua' }, renderer:inline_at(0, 36))
+    assert.is_nil((renderer:inline_at(0, 0) or {}).kind)
   end)
 
   it('keeps hiding code fence lines after another plugin disables patterns on the shared query', function()

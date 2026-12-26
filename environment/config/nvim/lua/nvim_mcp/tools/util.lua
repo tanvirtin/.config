@@ -200,7 +200,8 @@ local function window_text(win, budget)
   local buffer = window:get_buffer()
   local config = window:get_config()
   local cursor = window:get_cursor()
-  local top, last = window:get_visible_range()
+  local resolved_visible = window:get_visible_range()
+  local top, last = resolved_visible.top, resolved_visible.bottom
   local first = top + 1
   local name = buffer:get_name()
   local head = string.format(

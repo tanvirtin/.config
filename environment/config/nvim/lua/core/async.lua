@@ -56,15 +56,26 @@ async.wrap = function(func, argc)
   assert(type(argc) == 'number', 'type error :: expected number, got ' .. type(argc))
 
   return function(...)
-    if select('#', ...) == argc then return func(...) end
-
-    return vim.async.await(argc, func, ...)
+    local result, err
+    if select('#', ...) == argc then
+      result, err = func(...)
+    else
+      result, err = vim.async.await(argc, func, ...)
+    end
+    return result, err
   end
 end
 
 async.run = run
 
-async.pawait = vim.async.pawait
+function async.await(task)
+  local ok, result, err = vim.async.pawait(task)
+  if not ok then
+    err = result
+    return nil, err
+  end
+  return result, err
+end
 
 async.void = function(func)
   return function(...)

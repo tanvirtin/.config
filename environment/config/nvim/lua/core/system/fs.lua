@@ -123,13 +123,13 @@ function fs.read_from(filepath, offset)
 
   local fd = io.open(filepath, 'rb')
 
-  if not fd then return nil, offset end
+  if not fd then return { offset = offset } end
 
   local size = fd:seek('end')
 
   if not size then
     fd:close()
-    return nil, offset
+    return { offset = offset }
   end
 
   if size < offset then offset = 0 end
@@ -140,7 +140,7 @@ function fs.read_from(filepath, offset)
 
   fd:close()
 
-  return chunk, offset + #chunk
+  return { chunk = chunk, offset = offset + #chunk }
 end
 
 function fs.write_file(filepath, lines)
@@ -162,7 +162,8 @@ function fs.write_file(filepath, lines)
 end
 
 function fs.remove_file(filepath)
-  return os.remove(filepath)
+  local removed, err = os.remove(filepath)
+  return removed, err
 end
 
 function fs.remove_dir(filepath)
@@ -246,7 +247,8 @@ function fs.resolve(filepath)
 end
 
 function fs.realpath(path)
-  return vim.uv.fs_realpath(path)
+  local resolved, err = vim.uv.fs_realpath(path)
+  return resolved, err
 end
 
 function fs.open(filepath)

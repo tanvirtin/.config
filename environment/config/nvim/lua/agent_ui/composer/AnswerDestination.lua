@@ -66,7 +66,7 @@ function AnswerDestination:submit(text)
 
   asks.changed(self.session)
 
-  return true, 'answered'
+  return { how = 'answered' }
 end
 
 return AnswerDestination

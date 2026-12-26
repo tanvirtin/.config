@@ -24,6 +24,12 @@ describe('agent_ui.servers.native:', function()
     fs.remove_dir(root)
   end)
 
+  it('allows native retry defaults to be disabled or overridden', function()
+    eq(4, native.build_model_options({}).retry.max_attempts)
+    eq(false, native.build_model_options({ meta = { retry = false } }).retry)
+    eq(2, native.build_model_options({ meta = { retry = { max_attempts = 2 } } }).retry.max_attempts)
+  end)
+
   it('runs approved Lua against a live unsaved buffer and reports the result through ACP', function()
     local buf = vim.api.nvim_create_buf(false, true)
 
@@ -183,7 +189,7 @@ describe('agent_ui.servers.native:', function()
         local conn = assert(native.connect(spec, dir, {
           model = function(name)
             selected = native.build_model_options(spec, name)
-            return {}
+            return { model = {} }
           end,
         }))
         local opened = assert(conn:new_session({ cwd = dir }))
@@ -217,15 +223,16 @@ describe('agent_ui.servers.native:', function()
       spawn = function(spec, cwd)
         return native.spawn(spec, cwd, {
           model = function(name)
-            return FakeModel({
-              name = (not name or name == 'auto') and 'Qwen3-1.7B-Q8_0.gguf' or name,
-              turns = { { blocks = { { text = 'ready' } } } },
-              script = { requests = 0 },
-              leader = true,
-              env = env.freeze(),
-            }),
-              nil,
-              { 'Qwen3-1.7B-Q8_0.gguf' }
+            return {
+              model = FakeModel({
+                name = (not name or name == 'auto') and 'Qwen3-1.7B-Q8_0.gguf' or name,
+                turns = { { blocks = { { text = 'ready' } } } },
+                script = { requests = 0 },
+                leader = true,
+                env = env.freeze(),
+              }),
+              discovered = { 'Qwen3-1.7B-Q8_0.gguf' },
+            }
           end,
         })
       end,
@@ -261,7 +268,7 @@ describe('agent_ui.servers.native:', function()
             fake.get_provider_name = function()
               return 'llama-cpp'
             end
-            return fake, nil, { 'openai/gpt-oss-20b' }
+            return { model = fake, discovered = { 'openai/gpt-oss-20b' } }
           end,
         }))
         local session_info = assert(conn:new_session({ cwd = dir }))

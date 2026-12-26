@@ -9,9 +9,9 @@ claude.TRANSCRIPT_PATTERN = '~/.claude/projects/*/{id}.jsonl'
 function claude.parse_rule(text)
   local tool, content = text:match('^([^%(]+)%((.*)%)$')
 
-  if not tool then return text, nil end
+  if not tool then return { tool = text } end
 
-  return tool, content ~= '' and content or nil
+  return { tool = tool, content = content ~= '' and content or nil }
 end
 
 function claude.read_rules(text)

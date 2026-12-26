@@ -28,10 +28,10 @@ function str.concat(existing_text, new_text)
   local end_range = top_range + #new_text
   local text = existing_text .. new_text
 
-  return text, {
+  return { text = text, range = {
     top = top_range,
     bot = end_range,
-  }
+  } }
 end
 
 function str.strip(given_string, substring)

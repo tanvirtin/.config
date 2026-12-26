@@ -15,15 +15,17 @@ local function build_manager(tools, options)
 
   options = options or {}
 
-  return ToolManager({
-    tools = tools,
-    default_max_retries = options.retries or 1,
-    tool_timeout = options.timeout,
+  return {
+    manager = ToolManager({
+      tools = tools,
+      default_max_retries = options.retries or 1,
+      tool_timeout = options.timeout,
+      scheduler = scheduler,
+      usage = Usage(),
+      env = env.freeze(),
+    }),
     scheduler = scheduler,
-    usage = Usage(),
-    env = env.freeze(),
-  }),
-    scheduler
+  }
 end
 
 local function call(name, args, id)
@@ -32,14 +34,14 @@ end
 
 local function execute(tools, validated, scheduler)
   local task = async.run(function()
-    return { tools:call(validated) }
+    return tools:call(validated)
   end)
 
   scheduler:drive(task)
 
   local _, result = task:pwait(0)
 
-  return result[1], result[2]
+  return result
 end
 
 describe('ToolManager:', function()
@@ -71,7 +73,7 @@ describe('ToolManager:', function()
 
   it('refuses to execute when a tool check changes approved arguments', function()
     local executed = false
-    local tools, scheduler = build_manager({
+    local manager_result = build_manager({
       Tool({
         name = 'probe',
         check = function(arguments)
@@ -82,9 +84,10 @@ describe('ToolManager:', function()
         end,
       }),
     })
+    local tools, scheduler = manager_result.manager, manager_result.scheduler
     local approved = { target = 'approved' }
     local validated = tools:validate(call('probe', '{}'), { approved_arguments = approved })
-    local returns = execute(tools, validated, scheduler)
+    local returns = execute(tools, validated, scheduler).blocks
 
     eq('denied', returns[1].outcome)
     eq({ target = 'approved' }, approved)
@@ -93,7 +96,7 @@ describe('ToolManager:', function()
 
   it('answers an unknown tool with a retry that lists the available tools', function()
     local tools =
-      build_manager({ Tool({ name = 'b', run = function() end }), Tool({ name = 'a', run = function() end }) })
+      build_manager({ Tool({ name = 'b', run = function() end }), Tool({ name = 'a', run = function() end }) }).manager
     local validated = tools:validate(call('ghost', '{}'))
     local block = validated.failure
 
@@ -103,13 +106,13 @@ describe('ToolManager:', function()
   end)
 
   it('names an agent without tools', function()
-    local tools = build_manager({})
+    local tools = build_manager({}).manager
 
     eq('Unknown tool name: \'x\'. No tools available.', tools:validate(call('x', '{}')).failure.content)
   end)
 
   it('turns malformed arguments into a validation retry', function()
-    local tools = build_manager({ Tool({ name = 't', run = function() end }) })
+    local tools = build_manager({ Tool({ name = 't', run = function() end }) }).manager
     local block = tools:validate(call('t', '{"a": 1, "b')).failure
 
     eq('validation_error', block.retry.cause)
@@ -117,7 +120,7 @@ describe('ToolManager:', function()
   end)
 
   it('ends the run once the retry budget is spent, and counts a step later', function()
-    local tools = build_manager({ Tool({ name = 't', run = function() end }) }, { retries = 1 })
+    local tools = build_manager({ Tool({ name = 't', run = function() end }) }, { retries = 1 }).manager
 
     tools:validate(call('t', 'nope'))
 
@@ -140,7 +143,8 @@ describe('ToolManager:', function()
         return 1
       end,
     })
-    local tools, scheduler = build_manager({ flaky })
+    local manager_result = build_manager({ flaky })
+    local tools, scheduler = manager_result.manager, manager_result.scheduler
 
     tools:validate(call('t', 'nope'))
     tools:advance_tool_retry_state()
@@ -159,8 +163,10 @@ describe('ToolManager:', function()
         return ToolReturn({ value = 5, content = 'more', metadata = { k = 1 } })
       end,
     })
-    local tools, scheduler = build_manager({ tool })
-    local parts, user = execute(tools, tools:validate(call('t', '{}')), scheduler)
+    local manager_result = build_manager({ tool })
+    local tools, scheduler = manager_result.manager, manager_result.scheduler
+    local execution = execute(tools, tools:validate(call('t', '{}')), scheduler)
+    local parts, user = execution.blocks, execution.prompt
 
     eq(5, parts[1].content)
     eq({ k = 1 }, parts[1].metadata)
@@ -177,9 +183,10 @@ describe('ToolManager:', function()
         errors.raise('RetryRequested', 'again')
       end,
     })
-    local tools, scheduler = build_manager({ tool })
-    local failed = execute(tools, tools:validate(call('t', '{"fail":true}')), scheduler)
-    local retried = execute(tools, tools:validate(call('t', '{}')), scheduler)
+    local manager_result = build_manager({ tool })
+    local tools, scheduler = manager_result.manager, manager_result.scheduler
+    local failed = execute(tools, tools:validate(call('t', '{"fail":true}')), scheduler).blocks
+    local retried = execute(tools, tools:validate(call('t', '{}')), scheduler).blocks
 
     eq('failed', failed[1].outcome)
     eq('retried', retried[1].outcome)
@@ -194,18 +201,19 @@ describe('ToolManager:', function()
         tools_scheduler:sleep(2)
       end,
     })
-    local tools, scheduler = build_manager({ sleeper })
+    local manager_result = build_manager({ sleeper })
+    local tools, scheduler = manager_result.manager, manager_result.scheduler
 
     tools_scheduler = scheduler
 
-    local parts = execute(tools, tools:validate(call('t', '{}')), scheduler)
+    local parts = execute(tools, tools:validate(call('t', '{}')), scheduler).blocks
 
     eq('Timed out after 0.5 seconds.', parts[1].content)
     eq(0, tools.usage.tool_calls)
   end)
 
   it('lets an unexpected error escape as a raised tool error', function()
-    local tools, scheduler = build_manager({
+    local manager_result = build_manager({
       Tool({
         name = 't',
         run = function()
@@ -213,15 +221,18 @@ describe('ToolManager:', function()
         end,
       }),
     })
+    local tools, scheduler = manager_result.manager, manager_result.scheduler
     local task = async.run(function()
-      return pcall(tools.call, tools, tools:validate(call('t', '{}')))
+      local ok, err = pcall(tools.call, tools, tools:validate(call('t', '{}')))
+      if not ok then return nil, err end
+      return true
     end)
 
     scheduler:drive(task)
 
     local _, ok, err = task:pwait(0)
 
-    eq(false, ok)
+    eq(nil, ok)
     eq('ToolRaised', err.kind)
     eq('kaput', err.message)
   end)

@@ -163,7 +163,7 @@ function permissions.evaluate(request, opts, own)
     can_grant_session = unique_allow and not has_always,
   })
 
-  return verdict, subject, effective
+  return { verdict = verdict, subject = subject, effective = effective }
 end
 
 function permissions.choices(request)
@@ -184,7 +184,7 @@ function permissions.choices(request)
 
   if #choices == 0 then return permissions.CHOICES end
 
-  local verdict = permissions.evaluate(request)
+  local verdict = permissions.evaluate(request).verdict
   if verdict.can_grant_session and #choices < permissions.MAX_CHOICES then
     table.insert(choices, reject_at or (#choices + 1), {
       kind = DECISION.allow_always,
@@ -264,7 +264,7 @@ function Policy:get_effective(session)
 end
 
 function Policy:check_auto(request)
-  local verdict = permissions.evaluate(request, self.opts, self.own)
+  local verdict = permissions.evaluate(request, self.opts, self.own).verdict
   if verdict.action == policy.ACTION.allow then return permission.decision(DECISION.allow_once) end
 
   if verdict.action == policy.ACTION.deny then
@@ -293,7 +293,8 @@ function Policy:__call(request)
     local decision = permission.decision(value)
 
     if decision.kind ~= DECISION.allow_always then return decision end
-    local verdict, subject = permissions.evaluate(request, opts, self.own)
+    local verdict_result = permissions.evaluate(request, opts, self.own)
+    local verdict, subject = verdict_result.verdict, verdict_result.subject
     if subject.risk == policy.RISK.destructive then return allow_once end
     if offered then
       if decision.option or permissions.offers(request, decision.kind) then return decision end

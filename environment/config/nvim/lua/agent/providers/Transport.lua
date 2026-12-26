@@ -126,7 +126,7 @@ function Transport:split_lines(buffer, chunk)
     start = newline + 1
   end
 
-  return text:sub(start), lines
+  return { remainder = text:sub(start), lines = lines }
 end
 
 function Transport:parse_data(line)
@@ -241,7 +241,8 @@ function Transport:stream(request, on_line)
     if data == nil or data == '' then return end
 
     raw[#raw + 1] = data
-    local rest, lines = self:split_lines(buffer, data)
+    local remainder_result = self:split_lines(buffer, data)
+    local rest, lines = remainder_result.remainder, remainder_result.lines
 
     buffer = rest
 

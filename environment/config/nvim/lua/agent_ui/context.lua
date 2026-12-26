@@ -224,7 +224,7 @@ function context.selections_in(text)
     return ''
   end)
 
-  return rest, labels
+  return { rest = rest, labels = labels }
 end
 
 return context

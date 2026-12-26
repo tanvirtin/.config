@@ -12,9 +12,9 @@ describe('core.fences:', function()
   it('finds the fenced lines around a line, honouring fence length and kind', function()
     local lines = { 'intro', '````md', '```lua', 'x', '```', '````', '~~~', 'y' }
 
-    eq({ 3, 5 }, { fences.fenced_at(lines, 4) })
-    eq({ 3, 5 }, { fences.fenced_at(lines, 3) })
-    eq({ 8, 8 }, { fences.fenced_at(lines, 8) })
+    eq({ first = 3, last = 5 }, fences.fenced_at(lines, 4))
+    eq({ first = 3, last = 5 }, fences.fenced_at(lines, 3))
+    eq({ first = 8, last = 8 }, fences.fenced_at(lines, 8))
     assert.is_nil(fences.fenced_at(lines, 1))
   end)
 

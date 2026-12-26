@@ -217,7 +217,8 @@ function SearchComponent:_apply_filter()
   if self.props.on_search then
     filtered_items = self.props.on_search(query, items)
   else
-    filtered_items, positions = self._filter:match(items, query)
+    local matches = self._filter:match(items, query)
+    filtered_items, positions = matches.items, matches.positions
   end
 
   self._positions = positions or {}

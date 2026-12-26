@@ -43,7 +43,7 @@ describe('agent.store:', function()
       eq(nil, (store.write_session_meta(id, {})))
       eq(nil, (store.append_history(id, {})))
       eq(nil, (store.read_session_meta(id)))
-      eq(nil, (store.read_history(id)))
+      eq(nil, (store.read_history(id) or {}).history)
       eq(nil, (store.delete_session(id)))
     end
   end)
@@ -66,13 +66,13 @@ describe('agent.store:', function()
 
     assert.is_true(store.append_history('a', full, 2))
 
-    local history = store.read_history('a')
+    local history = (store.read_history('a') or {}).history
 
     eq(4, #history)
     eq('hello', history[1].blocks[1].content)
     eq('sure', history[4].blocks[1].content)
     assert.is_true(store.append_history('a', full, 4))
-    eq(4, #store.read_history('a'))
+    eq(4, #(store.read_history('a') or {}).history)
 
     local records = assert(fs.read_file(fs.joinpath(root, 'a', 'history.jsonl')))
     eq(2, #records)
@@ -90,7 +90,8 @@ describe('agent.store:', function()
     file:close()
     store.append_history('a', build_history('again', 'ok'), 0)
 
-    local history, err = store.read_history('a')
+    local snapshot, err = store.read_history('a')
+    local history = snapshot and snapshot.history
     eq(nil, history)
     eq('invalid history record 2 for a', err)
   end)
@@ -105,7 +106,8 @@ describe('agent.store:', function()
     local file = assert(io.open(path, 'wb'))
     file:write(vim.json.encode(batch), '\n')
     file:close()
-    local history, err = store.read_history('a')
+    local snapshot, err = store.read_history('a')
+    local history = snapshot and snapshot.history
     eq(nil, history)
     eq('invalid history record 1 for a', err)
 
@@ -113,7 +115,8 @@ describe('agent.store:', function()
     file = assert(io.open(path, 'wb'))
     file:write(vim.json.encode(batch), '\n')
     file:close()
-    history, err = store.read_history('a')
+    local recovered, snapshot_err = store.read_history('a')
+    history, err = recovered and recovered.history, snapshot_err
     eq(nil, history)
     eq('unmatched tool return unknown for a', err)
   end)
@@ -128,22 +131,24 @@ describe('agent.store:', function()
     }
     assert.is_true(store._put(path, vim.json.encode({ interrupted }) .. '\n'))
 
-    local _, history, paused = store.load_session('a', '/w')
+    local saved = store.load_session('a', '/w')
+    local history, paused = saved and saved.history, saved and saved.paused
     eq('interrupted', history[1].state)
     assert.is_nil(paused)
   end)
 
   it('refuses a history that is missing or unreadable', function()
     store.create_session('a', { cwd = '/w' })
-    assert.is_nil((store.read_history('a')))
-    assert.is_nil((store.read_history('nope')))
+    assert.is_nil((store.read_history('a') or {}).history)
+    assert.is_nil((store.read_history('nope') or {}).history)
   end)
 
   it('loads a session only from its own directory', function()
     store.create_session('a', { cwd = '/w', title = 't' })
     store.append_history('a', build_history('hello', 'hi'), 0)
 
-    local meta, history = store.load_session('a', '/w')
+    local saved = store.load_session('a', '/w')
+    local meta, history = saved and saved.meta, saved and saved.history
 
     eq('t', meta.title)
     eq(2, #history)
@@ -157,7 +162,7 @@ describe('agent.store:', function()
     store.create_session('mid', { cwd = '/w', updated_at = 2 })
     store.create_session('far', { cwd = '/elsewhere', updated_at = 9 })
 
-    local entries = store.find_sessions('/w')
+    local entries = store.find_sessions('/w').entries
 
     eq(
       { 'new', 'mid', 'old' },
@@ -166,12 +171,14 @@ describe('agent.store:', function()
       end, entries)
     )
 
-    local page, cursor = store.find_sessions('/w', 0, 2)
+    local first_page = store.find_sessions('/w', 0, 2)
+    local page, cursor = first_page.entries, first_page.cursor
 
     eq(2, #page)
     eq(2, cursor)
 
-    local rest, last = store.find_sessions('/w', cursor, 2)
+    local last_page = store.find_sessions('/w', cursor, 2)
+    local rest, last = last_page.entries, last_page.cursor
 
     eq(
       { 'old' },
@@ -215,7 +222,7 @@ describe('agent.store:', function()
     assert(store.create_session('legacy-load', { cwd = '/w', updated_at = 11, title = '<agent-instructions>rules...' }))
     assert(store.append_history('legacy-load', build_history(wrapped, 'done'), 0))
 
-    local meta = assert(store.load_session('legacy-load', '/w'))
+    local meta = assert((store.load_session('legacy-load', '/w') or {}).meta)
     eq('Fix the picker', meta.title)
     eq('Fix the picker', store.read_session_meta('legacy-load').title)
   end)
@@ -308,7 +315,7 @@ describe('agent.store:', function()
 
     assert.is_true(store.save_pause('a', second_pause, #first_history))
 
-    local loaded = assert(store.read_history('a'))
+    local loaded = assert((store.read_history('a') or {}).history)
     eq(6, #loaded)
     eq(bom_output, loaded[3].blocks[1].content)
   end)

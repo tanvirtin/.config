@@ -77,9 +77,11 @@ end
 
 function catalog.frames(component, props)
   if component.frames then return component.frames(props) end
-  if props.period_ms then return math.max(1, math.ceil(props.period_ms / tokens.STEP_MS)), props.period_ms end
+  if props.period_ms then
+    return { frames = math.max(1, math.ceil(props.period_ms / tokens.STEP_MS)), period = props.period_ms }
+  end
 
-  return 1, nil
+  return { frames = 1 }
 end
 
 function catalog.animation(name, props)
@@ -90,8 +92,10 @@ function catalog.animation(name, props)
   end
 
   local resolved = catalog.resolve(name, props)
-  local cols, rows = component.size(resolved)
-  local frames, period = catalog.frames(component, resolved)
+  local size = component.size(resolved)
+  local cols, rows = size.cols, size.rows
+  local timing = catalog.frames(component, resolved)
+  local frames, period = timing.frames, timing.period
   local animation
 
   animation = Animation({
@@ -107,7 +111,8 @@ function catalog.animation(name, props)
 
   animation.set = function(self, next)
     local next_props = catalog.resolve(name, next)
-    local next_cols, next_rows = component.size(next_props)
+    local size = component.size(next_props)
+    local next_cols, next_rows = size.cols, size.rows
 
     if next_cols ~= self.cols or next_rows ~= self.rows then
       self:stop()
@@ -117,7 +122,8 @@ function catalog.animation(name, props)
     if not object.deep_equal(next_props, self.props) then self:invalidate() end
 
     self.props = next_props
-    self.frames, self.period_ms = catalog.frames(component, next_props)
+    local timing = catalog.frames(component, next_props)
+    self.frames, self.period_ms = timing.frames, timing.period
 
     return self
   end
@@ -148,7 +154,7 @@ function catalog.size_of(name, props)
     cols = max(cols, row_width(row))
   end
 
-  return cols, #rows
+  return { cols = cols, rows = #rows }
 end
 
 function catalog.render(name, props)
@@ -160,7 +166,8 @@ function catalog.render(name, props)
   if component.render then
     lines = component.render(resolved, tiles)
   elseif tiles.pixels then
-    local cols, rows = component.size(resolved)
+    local size = component.size(resolved)
+    local cols, rows = size.cols, size.rows
     local tile =
       tiles:add(cols, rows, component.commands(resolved, cols * Tile.CELL[1], rows * Tile.CELL[2], Timer.now()))
 

@@ -29,7 +29,7 @@ end
 
 function pause.find_last_response(history)
   for index = #history, 1, -1 do
-    if history[index].kind == 'response' then return index, history[index] end
+    if history[index].kind == 'response' then return { index = index, response = history[index] } end
   end
 end
 
@@ -126,7 +126,8 @@ function pause.validate(paused)
   pause._validate_resume_state(paused.resume_state)
   pause._validate_usage(paused.usage)
 
-  local index, response = pause.find_last_response(paused.history)
+  local last_response = pause.find_last_response(paused.history)
+  local index, response = last_response and last_response.index, last_response and last_response.response
   if not index then pause._reject('A pause needs a model response in its history.') end
 
   local calls, answered = pause.collect_tool_calls(response), pause._collect_answered_call_ids(paused.history, index)
@@ -139,11 +140,12 @@ function pause.validate(paused)
     seen[call_id] = true
   end
 
-  return response, calls, answered
+  return { response = response, calls = calls, answered = answered }
 end
 
 function pause.prepare_resume(paused, resolutions, tool_names)
-  local response, calls, answered = pause.validate(paused)
+  local pending_state = pause.validate(paused)
+  local response, calls, answered = pending_state.response, pending_state.calls, pending_state.answered
 
   if type(resolutions) ~= 'table' then pause._reject('Expected tool resolutions keyed by call ID.') end
 

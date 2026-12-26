@@ -83,9 +83,9 @@ function Surface:command(name, args)
 
   if not self:is_open() and name ~= 'close' then error(self.id .. ' is closed', 0) end
 
-  local ok, coerced = schema.validate(schema.model(command.params), args or {})
+  local coerced, errors = schema.validate(schema.model(command.params), args or {})
 
-  if not ok then error('invalid arguments for ' .. name .. ': ' .. schema.format_errors(coerced), 0) end
+  if errors then error('invalid arguments for ' .. name .. ': ' .. schema.format_errors(errors), 0) end
 
   return command.run(self, coerced)
 end

@@ -147,7 +147,7 @@ function Stack:_lines(item)
     lines[#lines + 1] = string.rep(' ', Stack.INDENT) .. line
   end
 
-  return lines, style
+  return { lines = lines, style = style }
 end
 
 function Stack:_paint(entry)
@@ -201,7 +201,8 @@ function Stack:_open(entry)
 end
 
 function Stack:_render(entry)
-  entry.lines, entry.style = self:_lines(entry.item)
+  local rendered = self:_lines(entry.item)
+  entry.lines, entry.style = rendered.lines, rendered.style
   entry.height = #entry.lines
 
   if not entry.window or not entry.window:is_valid() then

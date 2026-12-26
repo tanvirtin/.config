@@ -21,11 +21,13 @@ describe('ui.pixel.Animation:', function()
   local function painter()
     local calls = {}
 
-    return calls,
-      function(bitmap, index, animation)
+    return {
+      calls = calls,
+      paint = function(bitmap, index, animation)
         calls[#calls + 1] = { index = index, animation = animation, bitmap = bitmap }
         bitmap:rect(0, 0, 4, 4, { index * 10, 0, 0 }, 1)
-      end
+      end,
+    }
   end
 
   before_each(function()
@@ -74,7 +76,8 @@ describe('ui.pixel.Animation:', function()
   end)
 
   it('bakes every frame on the first chunks call, and holds one step on the clock', function()
-    local calls, draw = painter()
+    local calls_result = painter()
+    local calls, draw = calls_result.calls, calls_result.paint
     local animation = animate({ cols = 2, frames = 4, draw = draw })
 
     local chunks = animation:chunks(1)
@@ -93,7 +96,8 @@ describe('ui.pixel.Animation:', function()
   end)
 
   it('shows the frame of the clock, a step a frame by default, and never paints again', function()
-    local calls, draw = painter()
+    local calls_result = painter()
+    local calls, draw = calls_result.calls, calls_result.paint
     local animation = animate({ cols = 1, frames = 3, draw = draw })
     local groups = {}
 
@@ -134,7 +138,7 @@ describe('ui.pixel.Animation:', function()
 
   it('defines no highlight once its frames are baked', function()
     local sets = 0
-    local animation = animate({ cols = 1, frames = 3, draw = select(2, painter()) })
+    local animation = animate({ cols = 1, frames = 3, draw = painter().paint })
 
     animation:chunks()
     highlight.set = function()
@@ -176,7 +180,7 @@ describe('ui.pixel.Animation:', function()
   end)
 
   it('keeps the picture it last showed when it stops, instead of blanking its cells', function()
-    local animation = animate({ cols = 1, frames = 2, draw = select(2, painter()) })
+    local animation = animate({ cols = 1, frames = 2, draw = painter().paint })
     local group = animation:chunks()[1][2]
 
     animation:stop()
@@ -186,7 +190,7 @@ describe('ui.pixel.Animation:', function()
   end)
 
   it('rebakes from the image cache after a stop, uploading nothing new', function()
-    local animation = animate({ cols = 1, frames = 3, draw = select(2, painter()) })
+    local animation = animate({ cols = 1, frames = 3, draw = painter().paint })
 
     animation:chunks()
     animation:stop()
@@ -196,7 +200,8 @@ describe('ui.pixel.Animation:', function()
   end)
 
   it('bakes again after invalidate', function()
-    local calls, draw = painter()
+    local calls_result = painter()
+    local calls, draw = calls_result.calls, calls_result.paint
     local animation = animate({ cols = 1, frames = 2, draw = draw })
 
     animation:chunks()

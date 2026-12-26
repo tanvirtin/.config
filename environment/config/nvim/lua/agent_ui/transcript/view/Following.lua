@@ -102,7 +102,7 @@ function Following:_reached_end(state, window)
 
   if not known then return false end
 
-  return select(2, window:get_visible_range()) >= math.min(known, window:get_buffer():get_line_count())
+  return window:get_visible_range().bottom >= math.min(known, window:get_buffer():get_line_count())
 end
 
 function Following:observe(window)
@@ -151,7 +151,8 @@ function Following:_desired_hold(state, window, resized)
   local lnum
 
   if resized then
-    local top, bottom = window:get_visible_range()
+    local visible = window:get_visible_range()
+    local top, bottom = visible.top, visible.bottom
     local bound = math.min(last + 1, bottom + (row - top))
 
     lnum = self:_clamp(view.lnum, row + 1, bound)
@@ -228,7 +229,7 @@ function Following:_pin(state, window)
     return
   end
 
-  local top = window:get_visible_range()
+  local top = window:get_visible_range().top
 
   window:set_cursor({ math.max(cursor[1], top + 1), cursor[2] })
   self:_anchor(state, window:get_view())

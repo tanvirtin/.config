@@ -71,7 +71,7 @@ function FoldText:_line_summary(first, last)
   local lines = list.slice(self.document.lines, first, last)
   local count = core_text.plural(#lines, 'more line')
   if block and block.kind == Block.KIND.tool and first == block.start + 2 then
-    local spans = fences.fences(lines)
+    local spans = fences.fences(lines).spans
     local span = spans[1]
 
     if span and span[1] == 1 and span[2] == #lines then count = core_text.plural(#lines - 2, 'output line') end
@@ -137,7 +137,8 @@ function FoldText.get_level()
 end
 
 function FoldText.get_text()
-  local first, last = Fold.range()
+  local first_result = Fold.range()
+  local first, last = first_result.first, first_result.last
   local document = Document.get_current()
   if document then return FoldText(document):text(first, last) end
 

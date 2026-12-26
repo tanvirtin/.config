@@ -37,7 +37,8 @@ TurnRunner.is_client_request_error = turn_history.is_client_request_error
 TurnRunner.format_error = turn_history.format_error
 
 function TurnRunner:constructor(session_id, session, server)
-  local tools, by_name = tool_guard.build_tools(server.tools, session_id, session)
+  local registry = tool_guard.build_tools(server.tools, session_id, session)
+  local tools, by_name = registry.tools, registry.by_name
   local encoder = SessionUpdateEncoder(by_name, server:get_context_window(session))
   local relay = StreamRelay(encoder, function(update, raw)
     if raw then
@@ -96,8 +97,10 @@ end
 function TurnRunner:_send_request_updates(request)
   self.relay:reset()
 
-  for _, block in ipairs(request.blocks) do
-    if not self.initial_request or block.block_kind ~= 'prompt' then
+  local replayed = self.replayed_blocks or 0
+  self.replayed_blocks = nil
+  for index, block in ipairs(request.blocks) do
+    if index > replayed and (not self.initial_request or block.block_kind ~= 'prompt') then
       local update = self.encoder:encode_block(block)
       if update then self.server:update(self.session_id, update) end
     end
@@ -172,7 +175,8 @@ function TurnRunner:build_run_options()
 end
 
 function TurnRunner:_collect_tool_resolutions(paused)
-  local _, response = pause.find_last_response(paused.history)
+  local last_response = pause.find_last_response(paused.history)
+  local response = last_response and last_response.response
   local calls = pause.collect_tool_calls(response)
   local resolutions = {}
 
@@ -329,7 +333,7 @@ function TurnRunner:_build_agent(system_prompt, context_window, thinking_overrid
     tools = self.tools,
     settings = self:_build_settings(thinking_override),
     output = self:_build_output(),
-    max_retries = self.session.output_schema and { output = 1 } or nil,
+    max_retries = { tools = 3, output = 1 },
   })
 end
 
@@ -352,10 +356,14 @@ function TurnRunner:_drive(text, paused)
     if not result.error and result.status == 'paused' then
       self:_persist_pause(result)
       result = self:_resume_pause(result, agent, options)
-    elseif result.error and result.error.kind == 'OutputTruncated' and not recovered_truncation then
+    elseif
+      not recovered_truncation
+      and result.error
+      and (result.error.kind == 'OutputTruncated' or result.error.kind == 'ToolCallTruncated')
+    then
       recovered_truncation = true
-      self.initial_request = false
-      self.history = turn_history.prepare_truncation_recovery(result.history or self.history)
+      self.history = turn_history.prepare_truncation_recovery(result.history or self.history, result.error.kind)
+      self.replayed_blocks = #self.history[#self.history].blocks - 1
       options.history = self.history
       local recovery_agent = self:_build_agent(system_prompt, context_window, false)
       result = recovery_agent:run(nil, options)
@@ -460,10 +468,8 @@ function TurnRunner:start(id, text, paused)
   end)
   local task = self.task
   async.run(function()
-    local ok, result = async.pawait(task)
-    if not ok then return self:_finish(id, result) end
-
-    self:_finish(id, nil, result)
+    local result, err = async.await(task)
+    self:_finish(id, err, result)
   end)
 end
 

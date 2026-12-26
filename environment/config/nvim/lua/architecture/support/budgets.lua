@@ -26,7 +26,7 @@ return {
     ['lua/ui'] = 82,
   },
   NESTED_HELPERS = {
-    ['lua/agent'] = 11,
+    ['lua/agent'] = 10,
     ['lua/agent_ui'] = 68,
     ['lua/core'] = 26,
     ['lua/plugins'] = 1,

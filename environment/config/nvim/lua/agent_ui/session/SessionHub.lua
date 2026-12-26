@@ -306,12 +306,12 @@ function SessionHub:start(opts)
 end
 
 function SessionHub:starting(key, consume)
-  if self._starting[key] then return true end
+  if self._starting[key] then return { state = true } end
   if self.store.get(key) then return nil end
   for i, failure in ipairs(self._failed) do
     if failure.key == key then
       if consume then table.remove(self._failed, i) end
-      return failure.error, failure.item
+      return { state = failure.error, item = failure.item }
     end
   end
   return nil

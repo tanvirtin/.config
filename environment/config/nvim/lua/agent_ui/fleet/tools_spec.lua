@@ -312,7 +312,7 @@ describe('agent_ui.tools:', function()
     local ready = run('session_wait', args, me.key, 50).sessions
     eq('failed', ready[1].state)
     eq('bad', ready[1].item)
-    eq(nil, hub.starting(args.sessions[1]))
+    eq(nil, (hub.starting(args.sessions[1]) or {}).state)
     assert.matches('worker unavailable', ready[1].error)
     eq('ok', ready[2].item)
     eq('ok', ready[2].result)
@@ -449,7 +449,7 @@ describe('agent_ui.tools:', function()
     local started = run('session_new', { agent = 'nope' }, me.key)
 
     settle(function()
-      return hub.starting(started.session) ~= true
+      return (hub.starting(started.session) or {}).state ~= true
     end)
 
     local ok, err = pcall(run, 'session_read', { session = started.session }, me.key)
@@ -495,7 +495,7 @@ describe('agent_ui.tools:', function()
     settle(function()
       return not idle:running()
     end)
-    eq({ me.key, 'take the picker' }, { mail.parse(idle.history[1].text) })
+    eq({ from = me.key, body = 'take the picker' }, mail.parse(idle.history[1].text))
 
     busy:transition('running')
 

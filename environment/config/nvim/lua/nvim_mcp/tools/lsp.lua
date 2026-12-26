@@ -11,7 +11,7 @@ local function diagnostics(args, ctx)
   return compact.reply(
     ctx.caller,
     items,
-    (compact.locations(items, { empty = 'no diagnostics', offset = args.offset }))
+    compact.locations(items, { empty = 'no diagnostics', offset = args.offset }).text
   )
 end
 

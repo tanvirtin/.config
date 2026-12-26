@@ -12,7 +12,7 @@ function arguments._find_position(text, index)
     last = found
   end
 
-  return line, index - last
+  return { line = line, column = index - last }
 end
 
 function arguments._fail(message, index)
@@ -181,7 +181,8 @@ function arguments.find_syntax_error(text)
 
   if type(err) ~= 'table' or not err.syntax then error(err, 0) end
 
-  local line, column = arguments._find_position(text, err.index)
+  local position = arguments._find_position(text, err.index)
+  local line, column = position and position.line, position and position.column
 
   return string.format('Invalid JSON: %s at line %d column %d', err.syntax, line, column)
 end

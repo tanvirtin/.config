@@ -46,7 +46,8 @@ function commands.target_at(view, window)
 
   if link then return links.resolve(Renderer.INLINE.link, link.target, dir) end
 
-  local kind, text = document.renderer:inline_at(row, col)
+  local kind_result = document.renderer:inline_at(row, col)
+  local kind, text = kind_result and kind_result.kind, kind_result and kind_result.text
 
   if kind then
     local target = links.resolve(kind, text, dir)
@@ -293,7 +294,7 @@ function commands.yank_token(view, block)
   if hit and hit.text then
     register.set(hit.text)
 
-    return hit.text, hit.kind or 'token'
+    return { text = hit.text, kind = hit.kind or 'token' }
   end
 end
 
@@ -307,11 +308,12 @@ function commands.yank_block(view, block, name)
 
     register.set(patch, name)
 
-    return patch, 'patch'
+    return { text = patch, kind = 'patch' }
   end
 
   local lines = link_text.restore(block.lines, block.links)
-  local first, last = fences.fenced_at(lines, row - block.start + 1)
+  local span = fences.fenced_at(lines, row - block.start + 1)
+  local first, last = span and span.first, span and span.last
   local text = list.slice(lines, first or 1, last or #lines)
 
   if not first and lines[1] and lines[1]:match('^>') then
@@ -322,15 +324,15 @@ function commands.yank_block(view, block, name)
 
   register.set(text, name)
 
-  return text, first and 'code block' or 'block'
+  return { text = text, kind = first and 'code block' or 'block' }
 end
 
 function commands.yank(view, name)
   local row = Window.get_current():get_cursor()[1] - 1
   local block = view.document:block_at(row)
-  local handled, text, code = view:run_block_action('yank')
+  local action = view:run_block_action('yank')
 
-  if handled then return text, code end
+  if action.handled then return action.result end
 
   return view:yank_block(block, name)
 end
@@ -379,7 +381,8 @@ function commands.fold_tools(view, close)
 
   if following and changed > 0 then view:follow(window) end
 
-  return changed > 0, close and 'no open tool output' or 'no folded tool output'
+  if changed > 0 then return true end
+  return false, close and 'no open tool output' or 'no folded tool output'
 end
 
 function commands.show_help(view)

@@ -58,17 +58,23 @@ end
 function Source:range(node)
   local start_row, start_col, end_row, end_col = node:range()
 
-  return start_row + self.offset, start_col, end_row + self.offset, end_col
+  return {
+    start_row = start_row + self.offset,
+    start_col = start_col,
+    end_row = end_row + self.offset,
+    end_col = end_col,
+  }
 end
 
 function Source:start(node)
   local row, col = node:start()
 
-  return row + self.offset, col
+  return { row = row + self.offset, col = col }
 end
 
 function Source:last_row(node)
-  local _, _, end_row, end_col = self:range(node)
+  local range = self:range(node)
+  local end_row, end_col = range.end_row, range.end_col
 
   return end_col == 0 and end_row - 1 or end_row
 end
@@ -84,7 +90,7 @@ end
 local NODES = {}
 
 function NODES.heading(out, node, src)
-  local row = src:start(node)
+  local row = src:start(node).row
   local marker = node:child(0)
   local level = tonumber(marker:type():match('atx_h(%d)_marker')) or 1
   local _, _, _, marker_end = marker:range()
@@ -104,7 +110,7 @@ function NODES.heading(out, node, src)
 end
 
 function NODES.code(out, node, src, opts)
-  local start_row = src:start(node)
+  local start_row = src:start(node).row
   local language
 
   for child in node:iter_children() do
@@ -138,7 +144,8 @@ function nodes._is_task(marker)
 end
 
 function NODES.bullet(out, node, src)
-  local row, col, _, end_col = src:range(node)
+  local range = src:range(node)
+  local row, col, end_col = range.start_row, range.start_col, range.end_col
   local bullets = nodes.BULLETS
 
   if nodes._is_task(node) then return mark(out, row, col, { end_col = end_col, conceal = '' }) end
@@ -152,7 +159,8 @@ end
 
 function nodes._build_checkbox(icon, hl)
   return function(out, node, src)
-    local row, col, _, end_col = src:range(node)
+    local range = src:range(node)
+    local row, col, end_col = range.start_row, range.start_col, range.end_col
 
     mark(out, row, col, { end_col = end_col, conceal = '' })
     mark(out, row, col, { virt_text = { { icon, hl } }, virt_text_pos = 'inline' })
@@ -163,7 +171,7 @@ NODES.checked = nodes._build_checkbox(glyph.STATUS.done, 'UiMarkdownChecked')
 NODES.unchecked = nodes._build_checkbox(glyph.STATUS.pending, 'UiMarkdownUnchecked')
 
 function NODES.quote(out, node, src, renderer)
-  local start_row = src:start(node)
+  local start_row = src:start(node).row
   local first = src:line(start_row)
   local name = first:match('^[%s>]*%[!(%a+)%]')
   local callout = name and nodes.CALLOUTS[name:lower()]
@@ -203,7 +211,7 @@ function NODES.quote(out, node, src, renderer)
 end
 
 function NODES.rule(out, node, src)
-  local row = src:start(node)
+  local row = src:start(node).row
 
   mark(out, row, 0, {
     virt_text = { { string.rep(glyph.LINE.rule, nodes.RULE_WIDTH), 'UiMarkdownRule' } },
@@ -260,7 +268,7 @@ function NODES.table(out, node, src)
 
   if not header then return end
 
-  local first, last = src:start(node), src:last_row(node)
+  local first, last = src:start(node).row, src:last_row(node)
   local box = table_layout.lines(header, rows, aligns)
 
   if last + 1 <= src:last_line() then

@@ -74,27 +74,27 @@ function Edit.undo(text, diff)
 
   if type(diff.before) == 'table' and type(diff.after) == 'table' then
     if text == table.concat(diff.after, '\n') then
-      if diff.op == Edit.OP.create then return '', nil, Edit.OP.delete end
+      if diff.op == Edit.OP.create then return { text = '', op = Edit.OP.delete } end
 
-      return table.concat(diff.before, '\n'), nil, Edit.OP.write
+      return { text = table.concat(diff.before, '\n'), op = Edit.OP.write }
     end
 
     if new == '' then return nil, Edit.REASON.changed end
   end
 
   if new == '' then
-    if old ~= '' and text == '' then return old, nil, Edit.OP.create end
+    if old ~= '' and text == '' then return { text = old, op = Edit.OP.create } end
 
     return nil, Edit.REASON.unknown
   end
 
-  if old == '' and text == new then return '', nil, Edit.OP.delete end
+  if old == '' and text == new then return { text = '', op = Edit.OP.delete } end
 
   local at = edit_text.locate(text, new)
 
   if not at then return nil, Edit.REASON.changed end
 
-  return edit_text.replace(text, at, #new, old), nil, Edit.OP.write
+  return { text = edit_text.replace(text, at, #new, old), op = Edit.OP.write }
 end
 
 function Edit:constructor(diff, file, opts)

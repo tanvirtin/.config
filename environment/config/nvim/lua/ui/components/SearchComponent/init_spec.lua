@@ -6,10 +6,10 @@ package.loaded['core.event'] = {
     return fn
   end,
   debounce = function(fn)
-    return fn, function() end
+    return { run = fn, cleanup = function() end }
   end,
   debounce_async = function(fn)
-    return fn, function() end
+    return { run = fn, cleanup = function() end }
   end,
   on = function() end,
   emit = function() end,

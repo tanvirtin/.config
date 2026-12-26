@@ -60,12 +60,12 @@ end
 
 VALIDATORS = {
   any = function(_, value)
-    return true, value
+    return { valid = true, value = value }
   end,
 
   bool = function(_, value, path, errors)
-    if type(value) == 'boolean' then return true, value end
-    if value == 'true' or value == 'false' then return true, value == 'true' end
+    if type(value) == 'boolean' then return { valid = true, value = value } end
+    if value == 'true' or value == 'false' then return { valid = true, value = value == 'true' } end
 
     return fail(errors, path, 'expected a boolean')
   end,
@@ -75,7 +75,7 @@ VALIDATORS = {
 
     if type(n) ~= 'number' or math.floor(n) ~= n then return fail(errors, path, 'expected an integer') end
 
-    return true, n
+    return { valid = true, value = n }
   end,
 
   float = function(_, value, path, errors)
@@ -83,17 +83,17 @@ VALIDATORS = {
 
     if type(n) ~= 'number' then return fail(errors, path, 'expected a number') end
 
-    return true, n
+    return { valid = true, value = n }
   end,
 
   str = function(_, value, path, errors)
     if type(value) ~= 'string' then return fail(errors, path, 'expected a string') end
 
-    return true, value
+    return { valid = true, value = value }
   end,
 
   literal = function(t, value, path, errors)
-    if vim.tbl_contains(t.values, value) then return true, value end
+    if vim.tbl_contains(t.values, value) then return { valid = true, value = value } end
 
     return fail(errors, path, 'expected one of: ' .. table.concat(vim.tbl_map(tostring, t.values), ', '))
   end,
@@ -104,13 +104,14 @@ VALIDATORS = {
     local out, ok = {}, true
 
     for i = 1, #value do
-      local item_ok, item = schema._validate_value(t.item, value[i], path .. '[' .. i .. ']', errors)
+      local validation = schema._validate_value(t.item, value[i], path .. '[' .. i .. ']', errors)
+      local item_ok, item = validation and validation.valid, validation and validation.value
 
       ok = ok and item_ok
       out[i] = item
     end
 
-    return ok, out
+    return { valid = ok, value = out }
   end,
 
   dict = function(t, value, path, errors)
@@ -119,13 +120,14 @@ VALIDATORS = {
     local out, ok = {}, true
 
     for key, item in pairs(value) do
-      local item_ok, coerced = schema._validate_value(t.value, item, child(path, key), errors)
+      local validation = schema._validate_value(t.value, item, child(path, key), errors)
+      local item_ok, coerced = validation and validation.valid, validation and validation.value
 
       ok = ok and item_ok
       out[key] = coerced
     end
 
-    return ok, out
+    return { valid = ok, value = out }
   end,
 
   model = function(t, value, path, errors)
@@ -141,7 +143,8 @@ VALIDATORS = {
       if item == nil or item == vim.NIL then
         if not field.optional then ok = fail(errors, child(path, field.name), 'required') end
       else
-        local item_ok, coerced = schema._validate_value(field.type, item, child(path, field.name), errors)
+        local validation = schema._validate_value(field.type, item, child(path, field.name), errors)
+        local item_ok, coerced = validation and validation.valid, validation and validation.value
 
         ok = ok and item_ok
         out[field.name] = coerced
@@ -152,17 +155,18 @@ VALIDATORS = {
       if not known[key] then ok = fail(errors, child(path, key), 'unknown argument') end
     end
 
-    return ok, out
+    return { valid = ok, value = out }
   end,
 }
 
 function schema.validate(t, value)
   local errors = {}
-  local ok, coerced = schema._validate_value(t, value, '', errors)
+  local validation = schema._validate_value(t, value, '', errors)
+  local ok, coerced = validation and validation.valid, validation and validation.value
 
-  if ok then return true, coerced end
+  if ok then return coerced end
 
-  return false, errors
+  return nil, errors
 end
 
 function schema.format_errors(errors)

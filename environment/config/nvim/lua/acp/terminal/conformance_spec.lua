@@ -65,7 +65,8 @@ describe('acp.terminal conformance:', function()
       if expect.exit ~= nil then eq(expect.exit, terminal.exit) end
 
       if renders then
-        local lines, runs = terminal:render()
+        local screen = terminal:render()
+        local lines, runs = screen and screen.lines, screen and screen.runs
 
         if expect.lines then eq(expect.lines, lines) end
         if expect.runs then eq(expect.runs, runs) end

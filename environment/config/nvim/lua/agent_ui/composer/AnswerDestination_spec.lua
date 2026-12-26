@@ -26,7 +26,8 @@ local function prompt(opts)
   function fake:submit_text(text)
     self.submitted[#self.submitted + 1] = text
 
-    return opts.accepts ~= false, opts.accepts == false and 'not a number' or nil
+    if opts.accepts == false then return false, 'not a number' end
+    return true
   end
 
   return fake
@@ -68,7 +69,8 @@ describe('agent_ui.composer.AnswerDestination:', function()
 
   it('submits the text to the prompt, and says why when it cannot', function()
     local accepting = prompt()
-    local ok, how = destination(accepting):submit('postgres')
+    local sent = destination(accepting):submit('postgres')
+    local ok, how = sent ~= nil, sent.how
 
     eq({ true, 'answered' }, { ok, how })
     eq({ 'postgres' }, accepting.submitted)

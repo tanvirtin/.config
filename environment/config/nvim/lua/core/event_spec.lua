@@ -111,9 +111,10 @@ describe('event:', function()
   describe('debounce', function()
     it('should execute first call immediately', function()
       local call_count = 0
-      local debounced, cleanup = event.debounce(function()
+      local run_result = event.debounce(function()
         call_count = call_count + 1
       end, 100)
+      local debounced, cleanup = run_result.run, run_result.cleanup
 
       debounced()
       assert.are.equal(1, call_count)
@@ -122,9 +123,10 @@ describe('event:', function()
 
     it('should defer second call within cooldown period', function()
       local call_count = 0
-      local debounced, cleanup = event.debounce(function()
+      local run_result = event.debounce(function()
         call_count = call_count + 1
       end, 50)
+      local debounced, cleanup = run_result.run, run_result.cleanup
 
       debounced()
       assert.are.equal(1, call_count)
@@ -142,9 +144,10 @@ describe('event:', function()
 
     it('should forward arguments correctly', function()
       local received_args = {}
-      local debounced, cleanup = event.debounce(function(a, b)
+      local run_result = event.debounce(function(a, b)
         received_args = { a, b }
       end, 100)
+      local debounced, cleanup = run_result.run, run_result.cleanup
 
       debounced('hello', 42)
       assert.are.same({ 'hello', 42 }, received_args)
@@ -153,9 +156,10 @@ describe('event:', function()
 
     it('cleanup should stop timer and reset state', function()
       local call_count = 0
-      local debounced, cleanup = event.debounce(function()
+      local run_result = event.debounce(function()
         call_count = call_count + 1
       end, 50)
+      local debounced, cleanup = run_result.run, run_result.cleanup
 
       debounced()
       assert.are.equal(1, call_count)
@@ -175,9 +179,10 @@ describe('event:', function()
   describe('debounce_trailing', function()
     it('should NOT execute first call immediately', function()
       local call_count = 0
-      local debounced, cleanup = event.debounce_trailing(function()
+      local run_result = event.debounce_trailing(function()
         call_count = call_count + 1
       end, 50)
+      local debounced, cleanup = run_result.run, run_result.cleanup
 
       debounced()
       assert.are.equal(0, call_count)
@@ -192,9 +197,10 @@ describe('event:', function()
 
     it('should only fire once after rapid calls', function()
       local call_count = 0
-      local debounced, cleanup = event.debounce_trailing(function()
+      local run_result = event.debounce_trailing(function()
         call_count = call_count + 1
       end, 50)
+      local debounced, cleanup = run_result.run, run_result.cleanup
 
       debounced()
       debounced()
@@ -211,9 +217,10 @@ describe('event:', function()
 
     it('should forward the last arguments', function()
       local received_args = {}
-      local debounced, cleanup = event.debounce_trailing(function(a, b)
+      local run_result = event.debounce_trailing(function(a, b)
         received_args = { a, b }
       end, 50)
+      local debounced, cleanup = run_result.run, run_result.cleanup
 
       debounced('first', 1)
       debounced('second', 2)
@@ -229,9 +236,10 @@ describe('event:', function()
 
     it('cleanup should cancel pending invocation', function()
       local call_count = 0
-      local debounced, cleanup = event.debounce_trailing(function()
+      local run_result = event.debounce_trailing(function()
         call_count = call_count + 1
       end, 50)
+      local debounced, cleanup = run_result.run, run_result.cleanup
 
       debounced()
       cleanup()

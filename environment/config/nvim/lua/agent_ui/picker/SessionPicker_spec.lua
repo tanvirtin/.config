@@ -152,11 +152,12 @@ describe('agent_ui.picker.SessionPicker:', function()
       lead.subagents.seen.t1 = 1
       scout:transition('running')
 
-      return lead, scout, loner
+      return { lead = lead, scout = scout, loner = loner }
     end
 
     it('nests a session\'s children and subagents under it, in the order they started', function()
-      local lead, scout, loner = swarm()
+      local lead_result = swarm()
+      local lead, scout, loner = lead_result.lead, lead_result.scout, lead_result.loner
       local picker = open()
       local labels = vim.tbl_map(function(row)
         return row.subagent and row.subagent.id or (row.session and row.session.key) or row.action
@@ -170,7 +171,8 @@ describe('agent_ui.picker.SessionPicker:', function()
     end)
 
     it('keeps every row in place while the sessions change state', function()
-      local lead, scout, loner = swarm()
+      local lead_result = swarm()
+      local lead, scout, loner = lead_result.lead, lead_result.scout, lead_result.loner
       local picker = open()
 
       local function order()
@@ -198,7 +200,8 @@ describe('agent_ui.picker.SessionPicker:', function()
     end)
 
     it('folds a swarm into its lead, saying what runs inside, and unfolds it again', function()
-      local lead, scout = swarm()
+      local lead_result = swarm()
+      local lead, scout = lead_result.lead, lead_result.scout
       local picker = open()
 
       picker._selected = 3
@@ -216,7 +219,7 @@ describe('agent_ui.picker.SessionPicker:', function()
     end)
 
     it('keeps the selected row selected when the tree changes under it', function()
-      local lead = swarm()
+      local lead = swarm().lead
       local picker = open()
 
       picker._selected = 4
@@ -726,7 +729,7 @@ describe('agent_ui.picker.SessionPicker:', function()
       local at = assert(line:find(value, from or 1, true))
       local start = vim.fn.strdisplaywidth(line:sub(1, at - 1))
 
-      return at, start, start + vim.fn.strdisplaywidth(value)
+      return { line = at, start = start, finish = start + vim.fn.strdisplaywidth(value) }
     end
 
     local header = line_with(picker, 'SESSION')
@@ -738,7 +741,8 @@ describe('agent_ui.picker.SessionPicker:', function()
     }
 
     for _, head in ipairs(heads) do
-      local _, start, stop = span(header, head.label)
+      local line_result = span(header, head.label)
+      local start, stop = line_result.start, line_result.finish
 
       head.start, head.stop = start, stop
     end
@@ -761,7 +765,8 @@ describe('agent_ui.picker.SessionPicker:', function()
         local from = 1
 
         for k, cell in ipairs(row.columns) do
-          local at, start, stop = span(line, cell.text, from)
+          local line_result = span(line, cell.text, from)
+          local at, start, stop = line_result.line, line_result.start, line_result.finish
 
           from = at + #cell.text
 

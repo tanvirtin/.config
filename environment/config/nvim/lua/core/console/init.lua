@@ -59,7 +59,9 @@ end)
 console.LEVEL = { info = vim.log.levels.INFO, warn = vim.log.levels.WARN, error = vim.log.levels.ERROR }
 
 function console.echo(chunks, history)
-  return pcall(vim.api.nvim_echo, chunks, history ~= false, {})
+  local ok, err = pcall(vim.api.nvim_echo, chunks, history ~= false, {})
+  if not ok then return false, err end
+  return true
 end
 
 function console.notify(msg, level)

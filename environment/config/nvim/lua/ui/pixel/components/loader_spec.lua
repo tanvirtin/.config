@@ -19,7 +19,7 @@ local function render(overrides, now)
 end
 
 local function alpha(bitmap, x, y)
-  return tonumber((select(4, bitmap:pixel(x, y))))
+  return tonumber(bitmap:pixel(x, y).alpha)
 end
 
 local function lit(bitmap)
@@ -51,7 +51,7 @@ describe('ui.pixel.components.loader:', function()
 
   it('reports a 2 by 1 size for every allowed kind', function()
     for _, kind in ipairs(KINDS) do
-      eq({ 2, 1 }, { loader.size(catalog.resolve('loader', { kind = kind })) })
+      eq({ cols = 2, rows = 1 }, loader.size(catalog.resolve('loader', { kind = kind })))
     end
   end)
 

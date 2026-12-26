@@ -97,7 +97,7 @@ function detail:_detail_of(row)
     put(' Nothing selected', 'UiMuted')
   end
 
-  return lines, highlights
+  return { lines = lines, highlights = highlights }
 end
 
 function detail:_draw_detail()
@@ -110,7 +110,8 @@ function detail:_draw_detail()
 
   if not element or not element:is_valid() or self._loading then return end
 
-  local lines, highlights = self:_detail_of(row)
+  local rendered = self:_detail_of(row)
+  local lines, highlights = rendered.lines, rendered.highlights
   local marks = {}
 
   for _, mark in ipairs(highlights) do

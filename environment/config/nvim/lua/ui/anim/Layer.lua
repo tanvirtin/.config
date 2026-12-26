@@ -38,7 +38,7 @@ function Layer:color(name)
 end
 
 function Layer:point(x, y)
-  return x * Layer.CELL[1], y * Layer.CELL[2]
+  return { x = x * Layer.CELL[1], y = y * Layer.CELL[2] }
 end
 
 function Layer:begin()
@@ -59,11 +59,12 @@ function Layer:flush()
   end
 
   local cell_w, cell_h = Layer.CELL[1], Layer.CELL[2]
-  local left, top, right, bottom = bitmap:bounds()
+  local left_result = bitmap:bounds()
+  local left, top, right, bottom = left_result.left, left_result.top, left_result.right, left_result.bottom
   local col, row = math.floor(left / cell_w), math.floor(top / cell_h)
   local last_col, last_row = math.floor(right / cell_w), math.floor(bottom / cell_h)
-  local bytes, width, height =
-    bitmap:crop(col * cell_w, row * cell_h, (last_col + 1) * cell_w - 1, (last_row + 1) * cell_h - 1)
+  local data_result = bitmap:crop(col * cell_w, row * cell_h, (last_col + 1) * cell_w - 1, (last_row + 1) * cell_h - 1)
+  local bytes, width, height = data_result.data, data_result.width, data_result.height
   local id = self.ids[self.turn]
 
   graphics.draw(id, bytes, width, height, {

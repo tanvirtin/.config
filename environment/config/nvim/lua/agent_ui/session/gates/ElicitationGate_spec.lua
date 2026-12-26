@@ -29,16 +29,17 @@ local function gate_with(elicit)
 
   session.elicit = elicit
 
-  return ElicitationGate(session), session
+  return { gate = ElicitationGate(session), session = session }
 end
 
 describe('agent_ui.session.ElicitationGate:', function()
   it('asks the session\'s elicit and answers with it, recording what was answered', function()
     local asked
-    local gate, session = gate_with(function(ask)
+    local gate_result = gate_with(function(ask)
       asked = ask
       return elicitation.accept({ db = 'pg', db_custom = 'v16' })
     end)
+    local gate, session = gate_result.gate, gate_result.session
     local answer = gate:request(FORM)
 
     eq(FORM, asked.request)
@@ -55,20 +56,21 @@ describe('agent_ui.session.ElicitationGate:', function()
   end)
 
   it('declines when nobody can answer, or when answering fails', function()
-    eq('decline', gate_with(nil):request(FORM).result.action)
+    eq('decline', gate_with(nil).gate:request(FORM).result.action)
     eq(
       'decline',
       gate_with(function()
         error('boom')
-      end):request(FORM).result.action
+      end).gate:request(FORM).result.action
     )
   end)
 
   it('lists the question while it waits, and settles when the answer comes', function()
     local later = async.Future.new()
-    local gate, session = gate_with(function()
+    local gate_result = gate_with(function()
       return later
     end)
+    local gate, session = gate_result.gate, gate_result.session
     local answer = gate:request(FORM)
 
     eq({ { kind = 'elicitation', id = 't1', title = 'Which database?' } }, gate:waiting())
@@ -92,7 +94,7 @@ describe('agent_ui.session.ElicitationGate:', function()
       end
 
       return later
-    end)
+    end).gate
     local first, second = gate:request(FORM), gate:request(URL)
 
     gate:cancel_all()
@@ -106,7 +108,7 @@ describe('agent_ui.session.ElicitationGate:', function()
     local later = async.Future.new()
     local gate = gate_with(function()
       return later
-    end)
+    end).gate
     local answer = gate:request(FORM)
 
     answer.cancel()
@@ -118,12 +120,13 @@ describe('agent_ui.session.ElicitationGate:', function()
   it('closes an open url question the agent finished on its own', function()
     local later = async.Future.new()
     local dismissed = false
-    local gate, session = gate_with(function()
+    local gate_result = gate_with(function()
       later.dismiss = function()
         dismissed = true
       end
       return later
     end)
+    local gate, session = gate_result.gate, gate_result.session
     local answer = gate:request(URL)
 
     gate:complete('e1')
@@ -134,9 +137,10 @@ describe('agent_ui.session.ElicitationGate:', function()
   end)
 
   it('notes when a url question the user accepted is finished, once', function()
-    local gate, session = gate_with(function()
+    local gate_result = gate_with(function()
       return elicitation.accept()
     end)
+    local gate, session = gate_result.gate, gate_result.session
 
     gate:request(URL)
     gate:complete('e1')

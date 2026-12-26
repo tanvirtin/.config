@@ -37,11 +37,11 @@ function ToolManager.build_index(list)
     ordered[#ordered + 1] = tool
   end
 
-  return by_name, ordered
+  return { by_name = by_name, ordered = ordered }
 end
 
 function ToolManager:constructor(options)
-  local tools = ToolManager.build_index(options.tools)
+  local tools = ToolManager.build_index(options.tools).by_name
 
   return {
     tools = tools,
@@ -233,7 +233,8 @@ function ToolManager:validate(call, options)
 end
 
 function ToolManager:_build_output_retry(run, call, content, cause)
-  local attempt, budget = run:advance_output_retry()
+  local retry_limit = run:advance_output_retry()
+  local attempt, budget = retry_limit.attempt, retry_limit.budget
   if attempt > budget then
     errors.raise('ModelMisbehaved', string.format('Exceeded maximum output retries (%d)', budget))
   end
@@ -276,9 +277,7 @@ end
 
 function ToolManager:_call_protected(tool, validated, scope)
   scope = scope or deadline.get_current()
-  local ok, value = deadline.call(scope, tool.run, validated.arguments, validated.call, deadline.build_context(scope))
-
-  return { ok = ok, value = value }
+  return deadline.call(scope, tool.run, validated.arguments, validated.call, deadline.build_context(scope))
 end
 
 function ToolManager:_call_raced(tool, validated, timeout)
@@ -304,18 +303,18 @@ function ToolManager:_apply_resolution(call, resolution)
   local kind = resolution.kind
 
   if kind == 'approval' then
-    return { self:_build_tool_return(call, 'denied', resolution.reason or deferral.DENIED) }, nil
+    return { blocks = { self:_build_tool_return(call, 'denied', resolution.reason or deferral.DENIED) } }
   end
 
-  if kind == 'failure' then return { self:_build_tool_return(call, 'failed', resolution.message) }, nil end
+  if kind == 'failure' then return { blocks = { self:_build_tool_return(call, 'failed', resolution.message) } } end
 
   if kind == 'retry' then
     local retry = ToolRetryInfo({ cause = 'model_retry' }, self.env)
 
-    return { self:_build_tool_return(call, 'retried', resolution.message, { retry = retry }) }, nil
+    return { blocks = { self:_build_tool_return(call, 'retried', resolution.message, { retry = retry }) } }
   end
 
-  return { self:_build_tool_return(call, 'success', resolution.value) }, nil
+  return { blocks = { self:_build_tool_return(call, 'success', resolution.value) } }
 end
 
 function ToolManager:_mark_succeeded(call, value)
@@ -330,30 +329,30 @@ function ToolManager:_mark_succeeded(call, value)
       prompt_block = PromptBlock({ content = value.content, timestamp = types.now(self.env) }, self.env)
     end
 
-    return { block }, prompt_block
+    return { blocks = { block }, prompt = prompt_block }
   end
 
-  return { self:_build_tool_return(call, 'success', value) }, nil
+  return { blocks = { self:_build_tool_return(call, 'success', value) } }
 end
 
 function ToolManager:_handle_execution_error(call, err)
   local kind = errors.is(err) and err.kind
 
-  if kind == 'RetryRequested' then return { self:_handle_retry(call, err.message, 'model_retry') }, nil end
-  if kind == 'ToolDenied' then return { self:_build_tool_return(call, 'denied', err.message) }, nil end
-  if kind == 'ToolFailed' then return { self:_build_tool_return(call, 'failed', err.message) }, nil end
+  if kind == 'RetryRequested' then return { blocks = { self:_handle_retry(call, err.message, 'model_retry') } } end
+  if kind == 'ToolDenied' then return { blocks = { self:_build_tool_return(call, 'denied', err.message) } } end
+  if kind == 'ToolFailed' then return { blocks = { self:_build_tool_return(call, 'failed', err.message) } } end
 
   if kind == 'RunTimedOut' then
     local message = 'The sub-agent run was cancelled: ' .. err.message
 
-    return { self:_build_tool_return(call, 'failed', message) }, nil
+    return { blocks = { self:_build_tool_return(call, 'failed', message) } }
   end
 
   error(errors.wrap(err), 0)
 end
 
 function ToolManager:call(validated, stop, resolution)
-  if validated.failure then return { validated.failure }, nil end
+  if validated.failure then return { blocks = { validated.failure } } end
 
   if resolution and not deferral.is_approved(resolution) then
     return self:_apply_resolution(validated.call, resolution)
@@ -364,13 +363,13 @@ function ToolManager:call(validated, stop, resolution)
   local call, tool = validated.call, validated.tool
   local outcome = self:_execute(tool, validated)
 
-  if stop and stop.stopped then return nil, nil end
+  if stop and stop.stopped then return {} end
 
   if outcome == TIMED_OUT then
     local message =
       string.format('Timed out after %s seconds.', self:_format_seconds(tool.timeout or self.tool_timeout))
 
-    return { self:_handle_retry(call, message, 'model_retry') }, nil
+    return { blocks = { self:_handle_retry(call, message, 'model_retry') } }
   end
 
   if not outcome.ok then return self:_handle_execution_error(call, outcome.value) end

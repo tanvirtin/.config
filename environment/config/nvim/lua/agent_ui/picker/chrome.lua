@@ -197,7 +197,7 @@ function chrome:_fit_hints(hints, budget)
     if not kept[i].essential then table.remove(kept, i) end
   end
 
-  return kept, measure()
+  return { hints = kept, width = measure() }
 end
 
 function chrome:_draw_footer()
@@ -211,7 +211,7 @@ function chrome:_draw_footer()
 
   local window = footer:get_window()
   local budget = window and window:is_valid() and window:get_width() or self:width()
-  local hints = self:_fit_hints(self:_footer_hints(), budget)
+  local hints = self:_fit_hints(self:_footer_hints(), budget).hints
 
   local line = ' '
   local highlights = {}

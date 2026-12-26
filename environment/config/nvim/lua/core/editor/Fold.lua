@@ -5,7 +5,7 @@ function Fold.lnum()
 end
 
 function Fold.range()
-  return vim.v.foldstart, vim.v.foldend
+  return { first = vim.v.foldstart, last = vim.v.foldend }
 end
 
 return Fold

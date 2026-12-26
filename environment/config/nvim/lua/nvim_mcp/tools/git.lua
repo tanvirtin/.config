@@ -212,11 +212,12 @@ local function file_of(args)
 
   if not path then util.fail('bufnr ' .. buf .. ' has no file') end
 
-  return buf, relative(path)
+  return { buffer = buf, path = relative(path) }
 end
 
 local function apply_hunk(args, cached, flags)
-  local buf, path = file_of(args)
+  local location = file_of(args)
+  local buf, path = location.buffer, location.path
 
   if Buffer(buf):get_option('modified') then
     util.fail(path .. ' has unsaved changes; save it first (buffer_save) so git sees them')
@@ -246,7 +247,8 @@ local function git_stage(args, ctx)
     return git_status({}, ctx)
   end
 
-  local buf, path = file_of(args)
+  local location = file_of(args)
+  local buf, path = location.buffer, location.path
 
   git(args.unstage and { 'restore', '--staged', '--', path } or { 'add', '--', path })
 
@@ -260,7 +262,8 @@ local function git_discard(args, ctx)
   if args.line then
     apply_hunk(args, false, { '--reverse' })
   else
-    local _, path = file_of(args)
+    local location = file_of(args)
+    local path = location.path
 
     git({ 'restore', '--', path })
   end

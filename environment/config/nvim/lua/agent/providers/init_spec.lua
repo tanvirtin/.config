@@ -19,8 +19,8 @@ describe('providers:', function()
   end)
 
   it('splits a provider from a model name', function()
-    eq({ 'google', 'gemini-2.5-flash' }, { providers.split('google/gemini-2.5-flash') })
-    eq({ nil, 'gemini-2.5-flash' }, { providers.split('gemini-2.5-flash') })
+    eq({ provider = 'google', model = 'gemini-2.5-flash' }, providers.split('google/gemini-2.5-flash'))
+    eq({ model = 'gemini-2.5-flash' }, providers.split('gemini-2.5-flash'))
   end)
 
   it('resolves a provider and model into a request target', function()
@@ -102,7 +102,7 @@ describe('providers:', function()
     vim.g.agent_api_key = 'secret'
     vim.g.agent_url = 'http://localhost:1/v1'
 
-    local model = providers.build_model({})
+    local model = (providers.build_model({}) or {}).model
 
     eq('openai/gpt-5.2', model.model_route)
     eq('http://localhost:1/v1/chat/completions', model:build_url())
@@ -111,7 +111,9 @@ describe('providers:', function()
   end)
 
   it('resolves local model IDs with namespaces and keeps the endpoint keyless', function()
-    local model = providers.build_model({ model = 'vllm/Qwen/Qwen3-8B', base_url = 'http://localhost:9000/v1/' })
+    local model = (
+      providers.build_model({ model = 'vllm/Qwen/Qwen3-8B', base_url = 'http://localhost:9000/v1/' }) or {}
+    ).model
 
     eq('vllm', model.provider_name)
     eq('Qwen/Qwen3-8B', model.model_name)
@@ -131,11 +133,11 @@ describe('providers:', function()
 
     eq(
       { 'a', 'org/z' },
-      providers.fetch_models({
+      (providers.fetch_models({
         provider = 'lm-studio',
         base_url = 'http://localhost:1234/v1/',
         transport = transport,
-      })
+      }) or {}).names
     )
     eq({ url = 'http://localhost:1234/v1/models', headers = { Accept = 'application/json' } }, request)
   end)
@@ -147,36 +149,38 @@ describe('providers:', function()
   end)
 
   it('reports an unsupported protocol before constructing a model', function()
-    local model, err = providers.build_model({ model = 'ollama/local', protocol = 'unsupported' })
+    local built, err = providers.build_model({ model = 'ollama/local', protocol = 'unsupported' })
+    local model = built and built.model
     eq(nil, model)
     eq('unknown protocol: unsupported', err)
   end)
 
   it('returns the reason a model cannot be resolved', function()
-    local model, err = providers.build_model({ provider = 'nope', model = 'x' })
+    local built, err = providers.build_model({ provider = 'nope', model = 'x' })
+    local model = built and built.model
 
     eq(nil, model)
     eq('unknown provider: nope', err)
   end)
 
   it('supports per-provider local base URL overrides, llama-cpp cache_prompt defaults, and omits mlx', function()
-    local llama = providers.build_model({
+    local llama = (providers.build_model({
       model = 'llama-cpp/qwen4',
       retry = true,
       env = { LLAMA_CPP_BASE_URL = 'http://127.0.0.1:9090/v1' },
-    })
-    local ollama = providers.build_model({
+    }) or {}).model
+    local ollama = (providers.build_model({
       model = 'ollama/qwen4',
       env = { OLLAMA_BASE_URL = 'http://127.0.0.1:9191/v1' },
-    })
-    local custom_llama = providers.build_model({
+    }) or {}).model
+    local custom_llama = (providers.build_model({
       model = 'llama-cpp/qwen4',
       extra_body = { cache_prompt = false, top_k = 20 },
-    })
-    local cloud = providers.build_model({
+    }) or {}).model
+    local cloud = (providers.build_model({
       model = 'openai/gpt-4o',
       api_key = 'sk-test',
-    })
+    }) or {}).model
 
     eq(nil, providers.get('mlx'))
     eq(true, llama:is_local())
@@ -187,7 +191,10 @@ describe('providers:', function()
     eq(true, ollama:is_local())
     eq('http://127.0.0.1:9191/v1', ollama:get_endpoint_key())
     eq(true, providers.is_local_url('http://[::1]:8080/v1'))
-    eq(false, providers.build_model({ model = 'llama-cpp/qwen4', base_url = 'https://gpu.example.com/v1' }):is_local())
+    eq(
+      false,
+      (providers.build_model({ model = 'llama-cpp/qwen4', base_url = 'https://gpu.example.com/v1' }) or {}).model:is_local()
+    )
   end)
 
   it('probes a local endpoint with short timeouts and reports reachability cleanly', function()
@@ -232,8 +239,37 @@ describe('providers:', function()
     eq(true, endpoint.local_server)
   end)
 
+  it('prefers loaded models and reads router context sizes without overriding an explicit model', function()
+    local options = {
+      provider = 'llama-cpp',
+      discover = true,
+      transport = {
+        stream = function()
+          return {
+            status = 200,
+            code = 0,
+            body = [[{"data":[
+              {"id":"a","status":{"value":"sleeping","args":["--ctx-size=8192"]}},
+              {"id":"b","status":{"value":"loaded","args":["-c","32768"]}}
+            ]}]],
+          }
+        end,
+      },
+    }
+    local built, err = providers.build_model(options)
+    local model, ids = built and built.model, built and built.discovered
+    eq(nil, err)
+    eq({ 'a', 'b' }, ids)
+    eq('b', model:get_model_name())
+    eq(32768, model:get_context_window())
+    options.model = 'a'
+    local explicit = (providers.build_model(options) or {}).model
+    eq('a', explicit:get_model_name())
+    eq(8192, explicit:get_context_window())
+  end)
+
   it('auto-selects the loaded local model from /v1/models when only the local provider or auto is given', function()
-    local model, err, discovered = providers.build_model({
+    local built, err = providers.build_model({
       model = 'llama-cpp',
       transport = {
         stream = function()
@@ -241,23 +277,24 @@ describe('providers:', function()
         end,
       },
     })
+    local model, discovered = built and built.model, built and built.discovered
 
     eq(nil, err)
     eq('llama-cpp/qwen4-a', model.model_route)
     eq({ 'qwen4-a', 'qwen4-b' }, discovered)
 
-    local auto_model = providers.build_model({
+    local auto_model = (providers.build_model({
       model = 'llama-cpp/auto',
       transport = {
         stream = function()
           return { status = 200, code = 0, body = '{"data":[{"id":"qwen4-live","meta":{"n_ctx":131072}}]}' }
         end,
       },
-    })
+    }) or {}).model
     eq('llama-cpp/qwen4-live', auto_model.model_route)
     eq(131072, auto_model:get_context_window())
 
-    local missing, missing_err = providers.build_model({
+    local missing_result, missing_err = providers.build_model({
       provider = 'llama-cpp',
       transport = {
         stream = function()
@@ -265,6 +302,7 @@ describe('providers:', function()
         end,
       },
     })
+    local missing = missing_result and missing_result.model
     eq(nil, missing)
     assert.is_truthy(missing_err:find('no loaded models', 1, true))
 
@@ -287,7 +325,8 @@ describe('providers:', function()
         },
       })
     end)
-    local ok, async_model, async_err = task:pwait(1000)
+    local ok, built_async, async_err = task:pwait(1000)
+    local async_model = built_async.model
     eq(true, ok)
     eq(true, yielded)
     eq(nil, async_err)
@@ -304,7 +343,7 @@ describe('providers:', function()
     eq(false, thrown.reachable)
     assert.is_truthy(thrown.error:find('control characters', 1, true))
 
-    local lan_model, lan_err, lan_discovered = providers.build_model({
+    local lan_result, lan_err = providers.build_model({
       model = 'ollama/qwen3',
       base_url = 'https://gpu.lan.example/v1',
       discover = true,
@@ -318,6 +357,7 @@ describe('providers:', function()
         end,
       },
     })
+    local lan_model, lan_discovered = lan_result and lan_result.model, lan_result and lan_result.discovered
     eq(nil, lan_err)
     eq('ollama/qwen3', lan_model.model_route)
     eq(false, lan_model:is_local())

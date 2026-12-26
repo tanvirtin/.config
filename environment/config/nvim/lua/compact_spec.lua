@@ -18,18 +18,19 @@ describe('compact:', function()
 
   describe('locations', function()
     it('groups by file with relative paths, in order, sorted by line', function()
-      local text, info = compact.locations({
+      local text_result = compact.locations({
         at('a.lua', 9, 'second'),
         at('b.lua', 1, 'other'),
         at('a.lua', 2, '  first  ', 5),
       })
+      local text, info = text_result.text, text_result.stats
 
       eq('a.lua (2)\n  2:5: first\n  9: second\nb.lua (1)\n  1: other', text)
       eq({ shown = 3, total = 3 }, info)
     end)
 
     it('joins duplicate lines', function()
-      local text = compact.locations({ at('a.lua', 3, 'x'), at('a.lua', 3, 'x') })
+      local text = compact.locations({ at('a.lua', 3, 'x'), at('a.lua', 3, 'x') }).text
 
       eq('a.lua (2)\n  3: x', text)
     end)
@@ -41,28 +42,30 @@ describe('compact:', function()
         items[i] = at(i <= 25 and 'a.lua' or 'b.lua', i, string.rep('y', 40))
       end
 
-      local text, info = compact.locations(items, { budget = 300 })
+      local text_result = compact.locations(items, { budget = 300 })
+      local text, info = text_result.text, text_result.stats
       local hidden = 50 - info.shown
 
       assert.is_true(#text < 420)
       assert.is_truthy(text:find('─ ' .. hidden .. ' more in 2 files %(offset=' .. info.shown .. '%)$'))
 
-      local rest, rest_info = compact.locations(items, { offset = info.shown, budget = 100000 })
+      local remaining = compact.locations(items, { offset = info.shown, budget = 100000 })
+      local rest, rest_info = remaining.text, remaining.stats
 
       eq(hidden, rest_info.shown)
       assert.is_falsy(rest:find('more', 1, true))
     end)
 
     it('says when there is nothing', function()
-      eq('no results', (compact.locations({})))
-      eq('Refs (0)\nnone', (compact.locations({}, { title = 'Refs', empty = 'none' })))
+      eq('no results', compact.locations({}).text)
+      eq('Refs (0)\nnone', compact.locations({}, { title = 'Refs', empty = 'none' }).text)
     end)
   end)
 
   describe('excerpts', function()
     local FILE = { 'one', '  two', 'three', 'four', 'five', 'six', 'seven', 'eight' }
 
-    local function excerpts(items, opts)
+    local function build_excerpts(items, opts)
       return compact.excerpts(
         items,
         object.extend({
@@ -72,6 +75,10 @@ describe('compact:', function()
           end,
         }, opts or {})
       )
+    end
+
+    local function excerpts(items, opts)
+      return build_excerpts(items, opts).text
     end
 
     it('shows the lines around each match, marking the matches and keeping indentation', function()
@@ -95,11 +102,12 @@ describe('compact:', function()
     end)
 
     it('stops at the budget and says where to continue', function()
-      local text, counts = excerpts({
+      local result = build_excerpts({
         { path = '/x/a.lua', line = 2 },
         { path = '/x/a.lua', line = 7 },
       }, { budget = 40 })
 
+      local text, counts = result.text, result.stats
       eq({ shown = 1, total = 2 }, counts)
       assert.is_truthy(text:find('─ 1 more (offset=1)', 1, true))
       assert.is_truthy(excerpts({

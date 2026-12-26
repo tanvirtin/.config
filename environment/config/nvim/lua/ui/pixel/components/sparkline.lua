@@ -61,7 +61,7 @@ local function height_at(points, x, plot_w)
 end
 
 function sparkline.size(props)
-  return props.cols, 1
+  return { cols = props.cols, rows = 1 }
 end
 
 function sparkline.fallback(props)

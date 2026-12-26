@@ -7,7 +7,7 @@ local eq = assert.are.same
 local RED = { 255, 0, 0 }
 
 local function alpha(bitmap, x, y)
-  return tonumber((select(4, bitmap:pixel(x, y))))
+  return tonumber(bitmap:pixel(x, y).alpha)
 end
 
 describe('ui.pixel.Tiles:', function()

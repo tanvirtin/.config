@@ -102,7 +102,7 @@ function tool_label.label(state, id, dir)
       or compact.line(argument, settings:get('argument_max'))
   end
 
-  return compact.line(name, 80), argument_line
+  return { label = compact.line(name, 80), arguments = argument_line }
 end
 
 return tool_label

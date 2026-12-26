@@ -104,86 +104,100 @@ describe('LayoutBounds:', function()
     end)
 
     it('should position top-left', function()
-      local row, col = bounds:calculate_anchor_position('top-left', 40, 20)
+      local row_result = bounds:calculate_anchor_position('top-left', 40, 20)
+      local row, col = row_result.row, row_result.col
       assert.are.equal(0, row)
       assert.are.equal(0, col)
     end)
 
     it('should position top-center', function()
-      local row, col = bounds:calculate_anchor_position('top-center', 40, 20)
+      local row_result = bounds:calculate_anchor_position('top-center', 40, 20)
+      local row, col = row_result.row, row_result.col
       assert.are.equal(0, row)
       assert.are.equal(80, col)
     end)
 
     it('should position top-right', function()
-      local row, col = bounds:calculate_anchor_position('top-right', 40, 20)
+      local row_result = bounds:calculate_anchor_position('top-right', 40, 20)
+      local row, col = row_result.row, row_result.col
       assert.are.equal(0, row)
       assert.are.equal(160, col)
     end)
 
     it('should position center-left', function()
-      local row, col = bounds:calculate_anchor_position('center-left', 40, 20)
+      local row_result = bounds:calculate_anchor_position('center-left', 40, 20)
+      local row, col = row_result.row, row_result.col
       assert.are.equal(40, row)
       assert.are.equal(0, col)
     end)
 
     it('should position center', function()
-      local row, col = bounds:calculate_anchor_position('center', 40, 20)
+      local row_result = bounds:calculate_anchor_position('center', 40, 20)
+      local row, col = row_result.row, row_result.col
       assert.are.equal(40, row)
       assert.are.equal(80, col)
     end)
 
     it('should position center-right', function()
-      local row, col = bounds:calculate_anchor_position('center-right', 40, 20)
+      local row_result = bounds:calculate_anchor_position('center-right', 40, 20)
+      local row, col = row_result.row, row_result.col
       assert.are.equal(40, row)
       assert.are.equal(160, col)
     end)
 
     it('should position bottom-left', function()
-      local row, col = bounds:calculate_anchor_position('bottom-left', 40, 20)
+      local row_result = bounds:calculate_anchor_position('bottom-left', 40, 20)
+      local row, col = row_result.row, row_result.col
       assert.are.equal(80, row)
       assert.are.equal(0, col)
     end)
 
     it('should position bottom-center', function()
-      local row, col = bounds:calculate_anchor_position('bottom-center', 40, 20)
+      local row_result = bounds:calculate_anchor_position('bottom-center', 40, 20)
+      local row, col = row_result.row, row_result.col
       assert.are.equal(80, row)
       assert.are.equal(80, col)
     end)
 
     it('should position bottom-right', function()
-      local row, col = bounds:calculate_anchor_position('bottom-right', 40, 20)
+      local row_result = bounds:calculate_anchor_position('bottom-right', 40, 20)
+      local row, col = row_result.row, row_result.col
       assert.are.equal(80, row)
       assert.are.equal(160, col)
     end)
 
     it('should apply row offset for top anchor', function()
-      local row, col = bounds:calculate_anchor_position('top-left', 40, 20, { row = 5, col = 0 })
+      local row_result = bounds:calculate_anchor_position('top-left', 40, 20, { row = 5, col = 0 })
+      local row, col = row_result.row, row_result.col
       assert.are.equal(5, row)
       assert.are.equal(0, col)
     end)
 
     it('should apply col offset for left anchor', function()
-      local row, col = bounds:calculate_anchor_position('top-left', 40, 20, { row = 0, col = 10 })
+      local row_result = bounds:calculate_anchor_position('top-left', 40, 20, { row = 0, col = 10 })
+      local row, col = row_result.row, row_result.col
       assert.are.equal(0, row)
       assert.are.equal(10, col)
     end)
 
     it('should apply offset for center anchor', function()
-      local row, col = bounds:calculate_anchor_position('center', 40, 20, { row = 3, col = 7 })
+      local row_result = bounds:calculate_anchor_position('center', 40, 20, { row = 3, col = 7 })
+      local row, col = row_result.row, row_result.col
       assert.are.equal(43, row)
       assert.are.equal(87, col)
     end)
 
     it('should subtract offset for bottom-right anchor', function()
-      local row, col = bounds:calculate_anchor_position('bottom-right', 40, 20, { row = 5, col = 10 })
+      local row_result = bounds:calculate_anchor_position('bottom-right', 40, 20, { row = 5, col = 10 })
+      local row, col = row_result.row, row_result.col
       assert.are.equal(75, row)
       assert.are.equal(150, col)
     end)
 
     it('should handle bounds with non-zero origin', function()
       local b = LayoutBounds({ row = 10, col = 20, width = 200, height = 100 })
-      local row, col = b:calculate_anchor_position('top-left', 40, 20)
+      local row_result = b:calculate_anchor_position('top-left', 40, 20)
+      local row, col = row_result.row, row_result.col
       assert.are.equal(10, row)
       assert.are.equal(20, col)
     end)

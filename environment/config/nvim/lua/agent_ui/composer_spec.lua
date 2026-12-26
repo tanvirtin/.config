@@ -1278,11 +1278,12 @@ describe('agent_ui.composer:', function()
       other = hub.start({ dir = '/w' }):wait()
       transcript.open(other)
 
-      return first, vim.api.nvim_get_current_win()
+      return { first = first, second = vim.api.nvim_get_current_win() }
     end
 
     it('retargets a draft to another session, merging it and leaving nothing behind', function()
-      local first_win, other_win = side_by_side()
+      local first_result = side_by_side()
+      local first_win, other_win = first_result.first, first_result.second
 
       vim.api.nvim_set_current_win(other_win)
       open_composer(other)
@@ -1307,7 +1308,8 @@ describe('agent_ui.composer:', function()
     end)
 
     it('tells the receiving agent a retargeted draft was written for another session', function()
-      local first_win, other_win = side_by_side()
+      local first_result = side_by_side()
+      local first_win, other_win = first_result.first, first_result.second
 
       vim.api.nvim_set_current_win(first_win)
       open_composer(session, { source = { win = first_win, buf = code } })
@@ -1749,7 +1751,8 @@ describe('agent_ui.composer:', function()
     end)
 
     it('gives each visible transcript its own, under it, keeping every draft', function()
-      local first_win, other_win = side_by_side()
+      local first_result = side_by_side()
+      local first_win, other_win = first_result.first, first_result.second
       local Window = require('core.editor.Window')
 
       vim.api.nvim_set_current_win(first_win)
@@ -1772,7 +1775,8 @@ describe('agent_ui.composer:', function()
     end)
 
     it('closes only the one whose transcript window closed', function()
-      local first_win, other_win = side_by_side()
+      local first_result = side_by_side()
+      local first_win, other_win = first_result.first, first_result.second
 
       vim.api.nvim_set_current_win(first_win)
       open_composer(session)
@@ -1790,7 +1794,8 @@ describe('agent_ui.composer:', function()
     end)
 
     it('tells two open composers apart by buffer', function()
-      local first_win, other_win = side_by_side()
+      local first_result = side_by_side()
+      local first_win, other_win = first_result.first, first_result.second
 
       vim.api.nvim_set_current_win(first_win)
       open_composer(session)
@@ -1815,7 +1820,8 @@ describe('agent_ui.composer:', function()
       vim.api.nvim_buf_set_name(file, '/w/b.lua')
       vim.api.nvim_buf_set_lines(file, 0, -1, false, { 'one', 'two', 'three' })
 
-      local first_win, other_win = side_by_side()
+      local first_result = side_by_side()
+      local first_win, other_win = first_result.first, first_result.second
       local third = hub.start({ dir = '/w' }):wait()
 
       transcript.open(third, { background = true })
@@ -1858,7 +1864,8 @@ describe('agent_ui.composer:', function()
       vim.api.nvim_buf_set_name(file, '/w/c.lua')
       vim.api.nvim_buf_set_lines(file, 0, -1, false, { 'one', 'two', 'three' })
 
-      local first_win, other_win = side_by_side()
+      local first_result = side_by_side()
+      local first_win, other_win = first_result.first, first_result.second
 
       vim.api.nvim_set_current_win(first_win)
       open_composer(session)
@@ -1972,7 +1979,7 @@ describe('agent_ui.composer:', function()
 
       vim.api.nvim_set_current_win(transcript_win)
 
-      return transcript_win, code_win
+      return { transcript = transcript_win, code = code_win }
     end
 
     local function composer_win()
@@ -1980,7 +1987,8 @@ describe('agent_ui.composer:', function()
     end
 
     it('opens under the transcript, as wide as it, leaving the code beside it alone', function()
-      local transcript_win, code_win = layout()
+      local transcript_result = layout()
+      local transcript_win, code_win = transcript_result.transcript, transcript_result.code
       local code_width = vim.api.nvim_win_get_width(code_win)
 
       open_composer(session)
@@ -1994,7 +2002,7 @@ describe('agent_ui.composer:', function()
     end)
 
     it('closes with its transcript window and keeps the draft', function()
-      local transcript_win = layout()
+      local transcript_win = layout().transcript
 
       open_composer(session)
       vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'kept for later' })
@@ -2016,7 +2024,7 @@ describe('agent_ui.composer:', function()
     end)
 
     it('closes when another buffer takes the transcript window, leaving focus there', function()
-      local transcript_win = layout()
+      local transcript_win = layout().transcript
 
       open_composer(session)
       vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'not lost' })
@@ -2036,7 +2044,7 @@ describe('agent_ui.composer:', function()
     end)
 
     it('follows its transcript when the window is moved', function()
-      local transcript_win = layout()
+      local transcript_win = layout().transcript
       local Window = require('core.editor.Window')
 
       open_composer(session)

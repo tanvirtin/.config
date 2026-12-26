@@ -15,7 +15,8 @@ describe('icons:', function()
           return '', 'blue'
         end,
       }
-      local icon, color = icons.get('icons_spec.lua', 'lua')
+      local icon_result = icons.get('icons_spec.lua', 'lua')
+      local icon, color = icon_result.icon, icon_result.color
       assert.equals('', icon)
       assert.equals('blue', color)
     end)
@@ -27,7 +28,8 @@ describe('icons:', function()
         end,
       }
 
-      local icon, color = icons.get('test.txt', 'txt')
+      local icon_result = icons.get('test.txt', 'txt')
+      local icon, color = icon_result.icon, icon_result.color
       assert.is_nil(icon)
       assert.equals('', color)
     end)

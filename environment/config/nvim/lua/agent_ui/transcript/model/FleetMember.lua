@@ -93,7 +93,7 @@ function FleetMember._render_terminal_preview(history, id, groups)
   end
 
   local terminal = terminals.of(history, id, updates)
-  local lines = terminal:render()
+  local lines = (terminal:render() or {}).lines
 
   for i = #(lines or {}), 1, -1 do
     local line = str.trim(lines[i])
@@ -108,10 +108,11 @@ function FleetMember._find_open_tool(found, history, dir)
     local state = found.tools[id]
 
     if not events.TOOL_FINISHED[state.status] then
-      local name, argument = tool_label.label(state, id, dir)
+      local entry = tool_label.label(state, id, dir)
+      local name, argument = entry.label, entry.arguments
       local label = argument and (name .. ' ' .. argument) or name
 
-      return label, FleetMember._render_terminal_preview(history, id, state.terminal_updates)
+      return { label = label, detail = FleetMember._render_terminal_preview(history, id, state.terminal_updates) }
     end
   end
 end
@@ -177,7 +178,8 @@ function FleetMember.of(session)
   local tool, preview
 
   if not settled then
-    tool, preview = FleetMember._find_open_tool(found, session.log or history, session.dir)
+    local entry = FleetMember._find_open_tool(found, session.log or history, session.dir)
+    tool, preview = entry and entry.label, entry and entry.detail
 
     if not tool and state == STATE.working then
       preview = FleetMember._format_result(FleetMember._extract_reply(session, found))

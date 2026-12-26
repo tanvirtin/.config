@@ -7,17 +7,12 @@ function deadline.get_current()
 end
 
 function deadline.call(scope, fn, ...)
-  if not scope then return pcall(fn, ...) end
-
   local thread = coroutine.running() or main
   local previous = scopes[thread]
-  scopes[thread] = scope
-  local function restore(...)
-    scopes[thread] = previous
-    return ...
-  end
-
-  return restore(pcall(fn, ...))
+  if scope then scopes[thread] = scope end
+  local ok, value = pcall(fn, ...)
+  scopes[thread] = previous
+  return { ok = ok, value = value }
 end
 
 ---@class agent.run.DeadlineContext

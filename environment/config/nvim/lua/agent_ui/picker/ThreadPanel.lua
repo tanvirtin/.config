@@ -68,7 +68,7 @@ function ThreadPanel.markdown(session, now)
   local lines, targets = {}, {}
   local found = threads.of(session)
 
-  if #found == 0 then return { ThreadPanel.EMPTY }, targets end
+  if #found == 0 then return { lines = { ThreadPanel.EMPTY }, targets = targets } end
 
   for t, thread in ipairs(found) do
     if t > 1 then lines[#lines + 1] = '' end
@@ -87,12 +87,13 @@ function ThreadPanel.markdown(session, now)
     end
   end
 
-  return lines, targets
+  return { lines = lines, targets = targets }
 end
 
 function ThreadPanel:constructor(opts)
   local session = opts.session
-  local lines, targets = ThreadPanel.markdown(session, Timer.now())
+  local rendered = ThreadPanel.markdown(session, Timer.now())
+  local lines, targets = rendered.lines, rendered.targets
   local instance = Panel.constructor(self, {
     title = 'Mail of ' .. session.key,
     owner = opts.owner,
@@ -106,7 +107,8 @@ function ThreadPanel:constructor(opts)
 end
 
 function ThreadPanel:refresh()
-  local lines, targets = ThreadPanel.markdown(self.session, Timer.now())
+  local rendered = ThreadPanel.markdown(self.session, Timer.now())
+  local lines, targets = rendered.lines, rendered.targets
 
   self._targets = targets
   self:set_markdown(lines)

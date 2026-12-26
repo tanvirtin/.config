@@ -166,19 +166,21 @@ function session_store.get_page(server, cwd, cursor)
     local listing = server.listings[tonumber(listing_id)]
     if not listing or listing.cwd ~= cwd then return nil end
 
-    local entries, next_offset = store.slice_sessions(listing.entries, offset)
-    return entries, next_offset and (listing_id .. ':' .. next_offset) or nil
+    local page = store.slice_sessions(listing.entries, offset)
+    local entries, next_offset = page.entries, page.cursor
+    return { entries = entries, cursor = next_offset and (listing_id .. ':' .. next_offset) or nil }
   end
 
   local listing = store.collect_sessions(cwd)
-  local entries, next_offset = store.slice_sessions(listing)
-  if not next_offset then return entries end
+  local page = store.slice_sessions(listing)
+  local entries, next_offset = page.entries, page.cursor
+  if not next_offset then return { entries = entries } end
 
   server.next_listing = server.next_listing + 1
   server.listings[server.next_listing] = { cwd = cwd, entries = listing }
   server.listings[server.next_listing - LIST_CACHE_SIZE] = nil
 
-  return entries, server.next_listing .. ':' .. next_offset
+  return { entries = entries, cursor = server.next_listing .. ':' .. next_offset }
 end
 
 return session_store

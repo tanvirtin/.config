@@ -15,7 +15,7 @@ local function fixture()
   vim.fn.writefile({ 'local a = 1', 'local greet = 2', 'return a' }, root .. '/lua/a.lua')
   vim.fn.writefile({ 'greet()' }, root .. '/b.lua')
 
-  return vim.uv.fs_realpath(root)
+  return (vim.uv.fs_realpath(root))
 end
 
 describe('surfaces:', function()
@@ -41,13 +41,17 @@ describe('surfaces:', function()
         end,
       })
 
-      return picker, function()
-        return chosen
-      end
+      return {
+        picker = picker,
+        close = function()
+          return chosen
+        end,
+      }
     end
 
     it('is driven by commands the way a person drives it with keys', function()
-      local picker, chosen = letters()
+      local picker_result = letters()
+      local picker, chosen = picker_result.picker, picker_result.close
 
       eq('ready', picker.state)
 
@@ -80,7 +84,7 @@ describe('surfaces:', function()
         return found
       end
 
-      local choosing = letters()
+      local choosing = letters().picker
 
       eq(false, mapped(choosing, '<C-V>'))
       eq(false, mapped(choosing, '<C-Q>'))
@@ -93,7 +97,7 @@ describe('surfaces:', function()
     end)
 
     it('moves the selection', function()
-      local picker = letters()
+      local picker = letters().picker
 
       picker:command('move', { count = 2 })
       assert.is_truthy(picker:snapshot():find('selected: gamma', 1, true))
@@ -103,14 +107,14 @@ describe('surfaces:', function()
     end)
 
     it('keeps autocompletion out of the search line', function()
-      local picker = letters()
+      local picker = letters().picker
       local buf = picker._search.elements.input:get_buffer().bufnr
 
       eq(false, vim.b[buf].completion)
     end)
 
     it('rejects unknown commands and bad arguments', function()
-      local picker = letters()
+      local picker = letters().picker
 
       local ok, err = pcall(picker.command, picker, 'fly')
       eq(false, ok)
@@ -122,7 +126,7 @@ describe('surfaces:', function()
     end)
 
     it('lists itself with its state and commands', function()
-      local picker = letters()
+      local picker = letters().picker
 
       eq({ picker }, surfaces.all())
       eq(

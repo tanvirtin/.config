@@ -6,7 +6,7 @@ local eq = assert.are.same
 local RGB = { 255, 200, 100 }
 
 local function alpha(bitmap, x, y)
-  return select(4, bitmap:pixel(x, y))
+  return bitmap:pixel(x, y).alpha
 end
 
 local function lit(bitmap)

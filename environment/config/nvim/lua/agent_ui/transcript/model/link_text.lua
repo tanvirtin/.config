@@ -15,7 +15,7 @@ local function link_at(line, i)
 
   if not label then return nil end
 
-  return label, target, finish
+  return { label = label, target = target, finish = finish }
 end
 
 local function strip_line(line, row, links)
@@ -37,7 +37,8 @@ local function strip_line(line, row, links)
       append(line:sub(i, stop))
       i = stop + 1
     elseif c == '[' then
-      local label, target, finish = link_at(line, i)
+      local entry = link_at(line, i)
+      local label, target, finish = entry and entry.label, entry and entry.target, entry and entry.finish
 
       if label then
         links[#links + 1] = { row = row, col = length, end_col = length + #label, target = target, label = label }
@@ -77,7 +78,7 @@ function link_text.strip(lines, initial_fence, row_offset)
     end
   end
 
-  return out, links, before_last
+  return { lines = out, links = links, fence = before_last }
 end
 
 function link_text.restore(lines, links)

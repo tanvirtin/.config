@@ -16,7 +16,7 @@ end
 function session_search.find(text, query)
   text, query = text:lower(), query:lower()
 
-  if query == '' then return 0, {} end
+  if query == '' then return { score = 0, positions = {} } end
 
   local from, to = text:find(query, 1, true)
 
@@ -31,7 +31,7 @@ function session_search.find(text, query)
 
     if word_start(text, from) then score = score + session_search.WORD_START * 2 end
 
-    return score, positions
+    return { score = score, positions = positions }
   end
 
   local positions, at, score, last = {}, 1, 0, nil
@@ -50,24 +50,25 @@ function session_search.find(text, query)
     last, at = found, found + 1
   end
 
-  return score, positions
+  return { score = score, positions = positions }
 end
 
 function session_search.score(row, query, corpus)
-  local label, positions = session_search.find(row.label or '', query)
+  local match = session_search.find(row.label or '', query)
+  local label, positions = match and match.score, match and match.positions
 
-  if label then return label + 100, positions end
+  if label then return { score = label + 100, positions = positions } end
 
-  local description = session_search.find(row.description or '', query)
+  local description = (session_search.find(row.description or '', query) or {}).score
 
-  if description then return description * session_search.DESCRIPTION + 50, nil end
+  if description then return { score = description * session_search.DESCRIPTION + 50 } end
 
   local body = corpus and corpus(row)
 
   if body and body ~= '' then
-    local found = session_search.find(body:sub(1, session_search.CORPUS_MAX), query)
+    local found = (session_search.find(body:sub(1, session_search.CORPUS_MAX), query) or {}).score
 
-    if found then return found * session_search.CORPUS, nil end
+    if found then return { score = found * session_search.CORPUS } end
   end
 
   return nil
@@ -85,7 +86,8 @@ function session_search.rank(rows, query, corpus)
   local scored = {}
 
   for index, row in ipairs(rows) do
-    local score, positions = session_search.score(row, query, corpus)
+    local match = session_search.score(row, query, corpus)
+    local score, positions = match and match.score, match and match.positions
 
     row.match = positions
 

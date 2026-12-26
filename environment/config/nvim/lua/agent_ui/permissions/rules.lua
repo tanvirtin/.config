@@ -47,7 +47,7 @@ function rules.load(agent, dir)
   local spec = rules._find_spec(agent)
   local found_rules, problems = {}, {}
 
-  if not spec then return found_rules, problems end
+  if not spec then return { rules = found_rules, problems = problems } end
 
   local format = agents.get_rule_format(spec.format)
 
@@ -59,7 +59,8 @@ function rules.load(agent, dir)
 
       if found then
         for _, rule in ipairs(found) do
-          local tool, content = format.parse(rule.text)
+          local parsed_rule = format.parse(rule.text)
+          local tool, content = parsed_rule and parsed_rule.tool, parsed_rule and parsed_rule.content
 
           found_rules[#found_rules + 1] = permission.Rule({
             text = rule.text,
@@ -76,7 +77,7 @@ function rules.load(agent, dir)
     end
   end
 
-  return found_rules, problems
+  return { rules = found_rules, problems = problems }
 end
 
 function rules.remove(rule)

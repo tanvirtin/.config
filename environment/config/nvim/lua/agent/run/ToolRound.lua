@@ -303,9 +303,9 @@ function ToolRound:_call(index, validated)
   local call = self.calls[index]
   local resolution = self.resolutions and self.resolutions[call.tool_call_id]
   local target = validated[call.tool_call_id] or { call = call }
-  local ok, request_blocks, prompt_block = pcall(manager.call, manager, target, self.stop, resolution)
+  local ok, request_blocks = pcall(manager.call, manager, target, self.stop, resolution)
 
-  if ok then return { request_blocks = request_blocks, prompt_block = prompt_block } end
+  if ok then return { request_blocks = request_blocks.blocks, prompt_block = request_blocks.prompt } end
 
   if errors.is(request_blocks) and request_blocks.kind == 'Deferred' then return { deferral = request_blocks } end
 
@@ -372,10 +372,10 @@ function ToolRound:_run_segment(segment, runner, settle)
   local scheduler = self.run.agent.scheduler
   local scope = deadline.get_current()
   local group = scheduler:start_group(segment, self.stop, function(index)
-    local ok, outcome = deadline.call(scope, runner, index)
-    if not ok then return { error = errors.wrap(outcome) } end
+    local outcome = deadline.call(scope, runner, index)
+    if not outcome.ok then return { error = errors.wrap(outcome.value) } end
 
-    return outcome
+    return outcome.value
   end)
 
   local ok, err = pcall(self._process_segment, self, segment, settle, group)

@@ -17,9 +17,9 @@ function instruction_keys._has_unknown_kind(doc)
 end
 
 instruction_keys.serialized = schema.descriptor('instruction-id', function(doc, path, errs)
-  if type(doc) == 'string' then return true, InstructionId.parse(doc) end
+  if type(doc) == 'string' then return { valid = true, value = InstructionId.parse(doc) } end
 
-  if instruction_keys._has_unknown_kind(doc) then return true, nil end
+  if instruction_keys._has_unknown_kind(doc) then return { valid = true } end
 
   return InstructionId:load(doc, path, errs)
 end, function(value)

@@ -95,11 +95,12 @@ end
 function Backdrop._has_visible_pixels(bitmap)
   if not bitmap:dirty() then return false end
 
-  local left, top, right, bottom = bitmap:bounds()
+  local left_result = bitmap:bounds()
+  local left, top, right, bottom = left_result.left, left_result.top, left_result.right, left_result.bottom
 
   for y = top, bottom do
     for x = left, right do
-      if select(4, bitmap:pixel(x, y)) > 0 then return true end
+      if bitmap:pixel(x, y).alpha > 0 then return true end
     end
   end
 
@@ -176,7 +177,7 @@ function Backdrop:paint(rect, covers)
 
   if not Backdrop._has_visible_pixels(bitmap) then return self:release() end
 
-  local bytes = bitmap:crop(0, 0, width - 1, height - 1)
+  local bytes = bitmap:crop(0, 0, width - 1, height - 1).data
   local id = self.ids[self.turn]
 
   graphics.draw(id, bytes, width, height, {

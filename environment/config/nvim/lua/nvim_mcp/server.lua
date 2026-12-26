@@ -209,8 +209,9 @@ function server.connect(addr)
   local editor = vim.rpcrequest(chan, 'nvim_exec_lua', 'return require(\'nvim_mcp.tools\').definitions()', {})
   local caller = vim.env.AGENT_SESSION or ''
 
-  return editor,
-    function(name, args, waited)
+  return {
+    editor = editor,
+    call = function(name, args, waited)
       if next(args) == nil then args = json.empty_object() end
 
       return vim.rpcrequest(
@@ -219,13 +220,15 @@ function server.connect(addr)
         'return require(\'nvim_mcp.tools\').run(...)',
         { name, args, caller, waited or 0 }
       )
-    end
+    end,
+  }
 end
 
 function server.main(addr)
   if not addr or addr == '' then error('usage: run.lua <editor-socket-address>') end
 
-  local protocol = server.new(server.connect(addr))
+  local connection = server.connect(addr)
+  local protocol = server.new(connection.editor, connection.call)
 
   for line in io.lines() do
     local ok, message = pcall(json.decode, line)

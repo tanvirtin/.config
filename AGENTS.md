@@ -33,6 +33,10 @@ This repository is the `tin` environment control plane and Neovim native agent w
 
 ## Engineering & Commit Rules
 
+- Lua functions return at most two values. The second slot is reserved for an
+  error. Group multiple outputs into one table with descriptive fields. Apply
+  this to helpers, tests, benchmarks and scripts too. See `environment/config/AGENTS.md`.
+
 - Follow `environment/config/AGENTS.md` and the `tin-engineering` / `zig` skills:
   - No explanatory prose comments in Lua; only annotations (`---@`) and directives.
   - Action-verb function names, no free-standing module/class helpers, define-before-call, shortest-first requires in `agent_ui/`.

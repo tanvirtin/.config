@@ -119,7 +119,7 @@ function Task:resume(err, res)
 
   current_task = self
 
-  local ok, value, failure = coroutine.resume(self.co, err, res)
+  local ok, value, failure = coroutine.resume(self.co, res, err)
 
   current_task = nil
 
@@ -170,9 +170,8 @@ function async.await(awaitable)
     end)
   end)
 
-  local err, res = coroutine.yield()
-
-  return res, err
+  local result, err = coroutine.yield()
+  return result, err
 end
 
 async.Future = Future

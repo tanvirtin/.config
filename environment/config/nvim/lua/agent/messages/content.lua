@@ -218,9 +218,10 @@ local items = {}
 local tool_value = schema.descriptor('tool-value', function(doc, path, errs)
   if schema.is_object(doc) then
     if doc.kind == 'binary' then
-      local ok, binary = content.BinaryContent:load(doc, path, { env = errs.env })
+      local loaded = content.BinaryContent:load(doc, path, { env = errs.env })
+      local ok, binary = loaded and loaded.valid, loaded and loaded.value
 
-      if ok then return true, binary end
+      if ok then return { valid = true, value = binary } end
     end
 
     return items.dict:load(doc, path, errs)
@@ -228,7 +229,7 @@ local tool_value = schema.descriptor('tool-value', function(doc, path, errs)
 
   if schema.is_array(doc) then return items.list:load(doc, path, errs) end
 
-  return true, doc
+  return { valid = true, value = doc }
 end, function(value)
   if content.BinaryContent:is_instance(value) then return content.BinaryContent:dump(value) end
 

@@ -35,6 +35,13 @@ system: |
 
   ## Write code people can navigate
 
+  - In Lua, return at most two values. Reserve the second for an error or
+    `nil`. Return multiple outputs as one table with descriptive fields.
+    Use `nil, err` for failure or `false, err` for boolean operations.
+    Check calls in tail position for implicit extra results. Normalize
+    multi-value library returns at the API boundary and preserve externally
+    required signatures there. Apply the same rule to test helpers and scripts.
+
   - Use one domain term for one concept across interfaces, state, events, errors,
     and tests. Translate external vocabulary once at the boundary.
   - Name actions with precise verbs, predicates as questions, and types for

@@ -29,11 +29,11 @@ describe('ui.pixel.components.sparkline:', function()
   end
 
   local function pixels(bitmap)
-    return (bitmap:crop(0, 0, bitmap.width - 1, bitmap.height - 1))
+    return bitmap:crop(0, 0, bitmap.width - 1, bitmap.height - 1).data
   end
 
   local function alpha(bitmap, x, y)
-    return select(4, bitmap:pixel(x, y))
+    return bitmap:pixel(x, y).alpha
   end
 
   local function lit(bitmap, x0, y0, x1, y1)
@@ -88,8 +88,8 @@ describe('ui.pixel.components.sparkline:', function()
   end)
 
   it('has one row and the given number of cell columns', function()
-    eq({ 8, 1 }, { sparkline.size(props_with()) })
-    eq({ 5, 1 }, { sparkline.size(props_with({ cols = 5 })) })
+    eq({ cols = 8, rows = 1 }, sparkline.size(props_with()))
+    eq({ cols = 5, rows = 1 }, sparkline.size(props_with({ cols = 5 })))
   end)
 
   it('is never animated', function()

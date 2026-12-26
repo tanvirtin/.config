@@ -5,7 +5,8 @@ local eq = assert.are.same
 describe('agent_ui.transcript.model.tool_label:', function()
   local function label(state, dir)
     state.input = state.input or {}
-    return { tool_label.label(state, 'id1', dir) }
+    local result = tool_label.label(state, 'id1', dir)
+    return { result.label, result.arguments }
   end
 
   it('names a tool and its main argument from the input', function()

@@ -299,12 +299,14 @@ function TurnBuilder:on_prompt(event, i)
   if not event.steered then self.turn = { tools = 0, started = self.times[i] } end
 
   local stripped = context.strip(event.text)
-  local from, body = mail.parse(stripped)
+  local message_parts = mail.parse(stripped)
+  local from, body = message_parts and message_parts.from, message_parts and message_parts.body
   local goal = swarm.parse(body or stripped)
 
   if goal then body = '/' .. swarm.COMMAND.name .. (goal ~= '' and (' ' .. goal) or '') end
 
-  local text, found = context.selections_in(body or stripped)
+  local selection = context.selections_in(body or stripped)
+  local text, found = selection.rest, selection.labels
   local selections = core_list.extend(object.deep_copy(event.selections or {}), found)
   local lines = block_text.quoted(str.trim(text))
 
@@ -338,7 +340,8 @@ function TurnBuilder.body(terminal, output)
   local lines, runs
 
   if terminal then
-    lines, runs = terminal:render()
+    local screen = terminal:render()
+    lines, runs = screen and screen.lines, screen and screen.runs
   end
   if not lines then return output_style.strip(block_text.output(output)) end
 
@@ -346,7 +349,7 @@ function TurnBuilder.body(terminal, output)
 end
 
 function TurnBuilder.tail(terminal, output, count)
-  local lines = terminal and terminal:render() or block_text.split(vt.plain(output))
+  local lines = terminal and (terminal:render() or {}).lines or block_text.split(vt.plain(output))
 
   while #lines > 0 and str.trim(lines[#lines]) == '' do
     lines[#lines] = nil
@@ -362,7 +365,8 @@ end
 function TurnBuilder:on_tool_call(event)
   local opts = self.opts
   local state = self.states[event.id] or { input = {} }
-  local name, argument = tool_label.label(state, event.id, opts.dir)
+  local entry = tool_label.label(state, event.id, opts.dir)
+  local name, argument = entry.label, entry.arguments
   local lines = { '-> ' .. name .. (argument and ' ' .. argument or '') }
   local category = state.category or Block.CATEGORY.other
   local folds = {}
@@ -374,7 +378,8 @@ function TurnBuilder:on_tool_call(event)
     if TurnBuilder.BODY[category] or state.status == Block.STATUS.failed then
       local body
 
-      body, ansi = TurnBuilder.body(terminal, output)
+      local rendered = TurnBuilder.body(terminal, output)
+      body, ansi = rendered.lines, rendered.spans
       lang = not ansi and state.status ~= Block.STATUS.failed and output_style.language(state.input.command, body)
         or nil
 
@@ -444,7 +449,8 @@ end
 function TurnBuilder:on_plan(event, i)
   if not self.plans[i] then return end
 
-  local lines, statuses = block_text.plan(event.entries)
+  local lines_result = block_text.plan(event.entries)
+  local lines, statuses = lines_result.lines, lines_result.statuses
 
   self:_add(Block.KIND.plan, lines, { statuses = statuses, first_event = i, last_event = i })
 end
@@ -579,10 +585,13 @@ function TurnBuilder:_finish()
       if not self.text and has_links then
         local links
 
-        block.lines, links, fence_before_last = link_text.strip(block.lines)
+        local resolved_stripped = link_text.strip(block.lines)
+        block.lines, links, fence_before_last =
+          resolved_stripped.lines, resolved_stripped.links, resolved_stripped.fence
         block.links = #links > 0 and links or nil
       elseif not self.text and tail and not block.depth and block.first_event == block.last_event then
-        local _, _, fence = link_text.strip(block.lines)
+        local resolved_stripped = link_text.strip(block.lines)
+        local fence = resolved_stripped.fence
 
         fence_before_last = fence
       end

@@ -65,17 +65,21 @@ end
 local function detail_of(member, info)
   local state = member and member.state
 
-  if state == STATE.waiting then return member.ask and ('allow ' .. member.ask .. '?') or 'needs you', 'UiWarn' end
-  if state == STATE.working then
-    if member.preview then return member.preview, member.tool and 'UiTerminal' or 'UiToolName' end
-
-    return member.tool or 'thinking', 'UiToolName'
+  if state == STATE.waiting then
+    return { text = member.ask and ('allow ' .. member.ask .. '?') or 'needs you', highlight = 'UiWarn' }
   end
-  if state == STATE.done then return member.result or 'done', 'UiAdded' end
-  if state == STATE.failed then return member.error or member.result or 'failed', 'UiError' end
-  if state == STATE.starting then return info.prompt or 'starting', 'UiMuted' end
+  if state == STATE.working then
+    if member.preview then
+      return { text = member.preview, highlight = member.tool and 'UiTerminal' or 'UiToolName' }
+    end
 
-  return (member and fleet.WORDS[state]) or info.prompt or 'ended', 'UiMuted'
+    return { text = member.tool or 'thinking', highlight = 'UiToolName' }
+  end
+  if state == STATE.done then return { text = member.result or 'done', highlight = 'UiAdded' } end
+  if state == STATE.failed then return { text = member.error or member.result or 'failed', highlight = 'UiError' } end
+  if state == STATE.starting then return { text = info.prompt or 'starting', highlight = 'UiMuted' } end
+
+  return { text = (member and fleet.WORDS[state]) or info.prompt or 'ended', highlight = 'UiMuted' }
 end
 
 local width_of = text.width_of
@@ -164,7 +168,8 @@ end
 local function member_row(block, index, ctx, out)
   local info = block.members[index]
   local member = ctx.fleet and ctx.fleet[info.key]
-  local detail, group = detail_of(member, info)
+  local formatted = detail_of(member, info)
+  local detail, group = formatted.text, formatted.highlight
   local settled = member and FleetMember.SETTLED[member.state]
   local name_group = (settled or not member) and 'UiMuted' or 'UiTitle'
 

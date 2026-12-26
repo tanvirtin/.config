@@ -33,11 +33,12 @@ function quality.evaluate(budgets, measurements)
   end
   assert(#rows > 0, 'empty quality profile')
   table.sort(rows)
-  return passed, rows
+  return { passed = passed, rows = rows }
 end
 
 function quality.check(budgets, measurements)
-  local passed, rows = quality.evaluate(budgets, measurements)
+  local passed_result = quality.evaluate(budgets, measurements)
+  local passed, rows = passed_result.passed, passed_result.rows
   io.stdout:write(table.concat(rows, '\n') .. '\n')
   return passed
 end

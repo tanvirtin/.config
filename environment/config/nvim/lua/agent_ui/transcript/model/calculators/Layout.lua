@@ -112,7 +112,8 @@ function Layout.settled(lines, limit, previous)
   end
   lines = Layout._strip_quotes(lines)
 
-  local spans, unclosed = fences.fences(lines, first)
+  local parsed = fences.fences(lines, first)
+  local spans, unclosed = parsed.spans, parsed.open
 
   if unclosed then spans[#spans + 1] = { unclosed[1], math.huge } end
 

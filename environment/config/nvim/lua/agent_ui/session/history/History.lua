@@ -150,7 +150,7 @@ function History:_prompts(list)
 
   for i, event in ipairs(list) do
     if USER[event.kind] then
-      local stripped = context.selections_in(context.strip(event.text or ''))
+      local stripped = context.selections_in(context.strip(event.text or '')).rest
       out[#out + 1] = { index = i, text = str.trim(stripped) }
     end
   end

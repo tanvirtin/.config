@@ -350,7 +350,7 @@ function Window:get_lnum()
 end
 
 function Window:get_visible_range()
-  return vim.fn.line('w0', self.win_id) - 1, vim.fn.line('w$', self.win_id)
+  return { top = vim.fn.line('w0', self.win_id) - 1, bottom = vim.fn.line('w$', self.win_id) }
 end
 
 function Window:get_height()
@@ -425,13 +425,13 @@ end
 
 function Window.border_sides(border)
   if type(border) == 'string' then
-    if border == '' or border == 'none' then return 0, 0, 0, 0 end
-    if border == 'shadow' then return 0, 1, 1, 0 end
+    if border == '' or border == 'none' then return { top = 0, right = 0, bottom = 0, left = 0 } end
+    if border == 'shadow' then return { top = 0, right = 1, bottom = 1, left = 0 } end
 
-    return 1, 1, 1, 1
+    return { top = 1, right = 1, bottom = 1, left = 1 }
   end
 
-  if type(border) ~= 'table' or #border == 0 then return 0, 0, 0, 0 end
+  if type(border) ~= 'table' or #border == 0 then return { top = 0, right = 0, bottom = 0, left = 0 } end
 
   local function side(position)
     local item = border[(position - 1) % #border + 1]
@@ -441,7 +441,7 @@ function Window.border_sides(border)
     return item ~= nil and item ~= '' and 1 or 0
   end
 
-  return side(2), side(4), side(6), side(8)
+  return { top = side(2), right = side(4), bottom = side(6), left = side(8) }
 end
 
 function Window:get_screen_rect()
@@ -449,7 +449,8 @@ function Window:get_screen_rect()
   local top, right, bottom, left = 0, 0, 0, 0
 
   if config.relative ~= '' then
-    top, right, bottom, left = Window.border_sides(config.border)
+    local bounds = Window.border_sides(config.border)
+    top, right, bottom, left = bounds.top, bounds.right, bounds.bottom, bounds.left
   end
 
   local position = self:get_position()

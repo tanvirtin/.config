@@ -29,7 +29,7 @@ describe('agent_ui.session.Diff:', function()
       edit('1', '/w/a.lua', 'a1', 'a2'),
       edit('2', '/w/a.lua', 'a2', 'a3'),
     }
-    local text = Diff.render(Diff.files(history, log(files), dir), { dir = dir })
+    local text = Diff.render(Diff.files(history, log(files), dir).files, { dir = dir })
 
     eq(Diff.NOTE, text:match('^[^\n]+'))
     assert.is_truthy(text:find('--- a/a.lua', 1, true))
@@ -50,7 +50,7 @@ describe('agent_ui.session.Diff:', function()
 
     files['/w/a.lua'] = { 'a3' }
 
-    local text = Diff.render(Diff.files(history, log(files), dir), { dir = dir })
+    local text = Diff.render(Diff.files(history, log(files), dir).files, { dir = dir })
     local a, b = text:find('--- a/a.lua', 1, true), text:find('--- a/b.lua', 1, true)
 
     assert.is_true(a < b)
@@ -66,7 +66,8 @@ describe('agent_ui.session.Diff:', function()
       edit('1', '/w/a.lua', 'a1', 'a2'),
       edit('2', '/w/a.lua', 'a2', 'a1'),
     }
-    local changes, reverted = Diff.files(history, log(files), dir)
+    local resolved_changes = Diff.files(history, log(files), dir)
+    local changes, reverted = resolved_changes.files, resolved_changes.reverted
 
     eq({}, changes)
     eq(1, #reverted)
@@ -83,7 +84,8 @@ describe('agent_ui.session.Diff:', function()
       edit('1', '/w/a.lua', 'a1', 'a2'),
       edit('2', '/w/b.lua', 'b1', 'b2'),
     }
-    local changes, reverted, unresolved = Diff.files(history, log(files), dir)
+    local resolved_changes = Diff.files(history, log(files), dir)
+    local changes, reverted, unresolved = resolved_changes.files, resolved_changes.reverted, resolved_changes.unresolved
 
     eq(1, #changes)
     eq(1, #unresolved)
@@ -101,7 +103,7 @@ describe('agent_ui.session.Diff:', function()
       edit('1', '/w/a.lua', 'a1', 'a2'),
       edit('2', '/w/b.lua', 'b1', 'b2'),
     }
-    local changes = Diff.files(history, log(files), dir)
+    local changes = Diff.files(history, log(files), dir).files
 
     for _, wanted in ipairs({ 'b.lua', '/w/b.lua' }) do
       local text = Diff.render(changes, { dir = dir, path = wanted })
@@ -121,9 +123,10 @@ describe('agent_ui.session.Diff:', function()
     end
 
     local files = { ['/w/big.lua'] = lines }
-    local text = Diff.render(Diff.files({ edit('1', '/w/big.lua', '', table.concat(lines, '\n')) }, log(files), dir), {
-      dir = dir,
-    })
+    local text =
+      Diff.render(Diff.files({ edit('1', '/w/big.lua', '', table.concat(lines, '\n')) }, log(files), dir).files, {
+        dir = dir,
+      })
 
     assert.is_truthy(text:find('+line 199', 1, true))
     assert.is_falsy(text:find('+line 200', 1, true))
@@ -144,7 +147,7 @@ describe('agent_ui.session.Diff:', function()
       history[#history + 1] = edit(tostring(i), path, '', table.concat(lines, '\n'))
     end
 
-    local text = Diff.render(Diff.files(history, log(files), dir), { dir = dir })
+    local text = Diff.render(Diff.files(history, log(files), dir).files, { dir = dir })
 
     assert.is_true(#text <= Diff.BUDGET)
     assert.is_truthy(text:find('more file', 1, true))

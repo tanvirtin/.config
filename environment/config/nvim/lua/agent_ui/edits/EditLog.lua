@@ -335,7 +335,8 @@ function EditLog:revert_plan(tools)
 
     for d = #diffs, 1, -1 do
       local diff = diffs[d]
-      local reverted, reason, op = Edit.undo(self:_load_revert_target(diff.path, current, original, order), diff)
+      local undo, reason = Edit.undo(self:_load_revert_target(diff.path, current, original, order), diff)
+      local reverted, op = undo and undo.text, undo and undo.op
 
       if reverted then
         current[diff.path] = reverted

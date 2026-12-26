@@ -36,7 +36,8 @@ end
 
 function schema.load(descriptor, doc, env)
   local found = { env = env or default_env }
-  local ok, value = descriptor:load(doc, {}, found)
+  local loaded = descriptor:load(doc, {}, found)
+  local ok, value = loaded and loaded.valid, loaded and loaded.value
 
   if ok then return value end
 

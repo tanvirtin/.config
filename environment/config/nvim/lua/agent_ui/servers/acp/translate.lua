@@ -130,7 +130,8 @@ function translate.permission_request(params, fallback_input, fallback_meta)
     end
   end
 
-  local name, tool_input = updates.resolve_tool(call, fallback_input)
+  local tool_info = updates.resolve_tool(call, fallback_input)
+  local name, tool_input = tool_info.name, tool_info.input
   local fallback_name = type(fallback_meta) == 'table' and type(fallback_meta.name) == 'string' and fallback_meta.name
     or nil
   if not name and fallback_name and type(fallback_meta.input) == 'table' then tool_input = fallback_meta.input end

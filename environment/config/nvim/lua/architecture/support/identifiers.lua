@@ -115,7 +115,8 @@ function identifiers.collect_assigned_strings(root, text, target)
   ast.walk_nodes(root, function(node)
     if node:type() ~= 'assignment_statement' then return end
 
-    local variables, values = ast.get_assignment_sides(node)
+    local sides = ast.get_assignment_sides(node)
+    local variables, values = sides.variables, sides.expressions
 
     if not variables or not values or ast.get_text(variables, text) ~= target then return end
 

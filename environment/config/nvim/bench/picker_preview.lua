@@ -132,12 +132,12 @@ local function measured(tbl, name, key)
 
   tbl[name] = function(...)
     local start = vim.uv.hrtime()
-    local a, b, c = fn(...)
+    local value, err = fn(...)
 
     spent[key] = spent[key] + (vim.uv.hrtime() - start) / 1e6
     calls[key] = calls[key] + 1
 
-    return a, b, c
+    return value, err
   end
 end
 

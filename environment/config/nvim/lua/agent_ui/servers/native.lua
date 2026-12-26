@@ -7,16 +7,23 @@ local workspace_context = require('agent.acp.workspace_context')
 
 local native = { NAME = 'native' }
 
+local DEFAULT_RETRY = { max_attempts = 4, initial_delay = 1, max_delay = 8 }
+
 function native.build_model_options(agent, requested)
   local meta = agent.meta or {}
-  local provider, model = providers.split(agent.model)
+  local ref = providers.split(agent.model)
+  local provider, model = ref.provider, ref.model
   local base = meta.provider or provider
-  local selected, name = providers.split(requested)
+  local requested_ref = providers.split(requested)
+  local selected, name = requested_ref.provider, requested_ref.model
   local target = selected or base
+  local retry = meta.retry
+  if retry == nil then retry = DEFAULT_RETRY end
   return {
     provider = target,
     model = name or (not selected and model or nil),
     discover = true,
+    retry = retry,
     env = agent.get_environment and agent:get_environment() or agent.env,
     base_url = target == base and meta.base_url or nil,
     extra_body = target == base and meta.extra_body or nil,
@@ -28,7 +35,8 @@ function native.spawn(agent, dir, options)
   options = options or {}
 
   local meta = agent.meta or {}
-  local provider, model = providers.split(agent.model)
+  local ref = providers.split(agent.model)
+  local provider, model = ref.provider, ref.model
   local transport = {}
   local worker = Acp({
     tools = function(_, cwd, tool_opts)

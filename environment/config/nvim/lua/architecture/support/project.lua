@@ -5,7 +5,7 @@ local project = {}
 local cache = {}
 
 function project.get_name(path)
-  return path:gsub('^lua/', ''):gsub('%.lua$', ''):gsub('/init$', ''):gsub('/', '.')
+  return (path:gsub('^lua/', ''):gsub('%.lua$', ''):gsub('/init$', ''):gsub('/', '.'))
 end
 
 function project.load(path)

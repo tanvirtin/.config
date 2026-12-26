@@ -2,6 +2,18 @@
 
 ## Code
 
+- A Lua function may return nothing, one result, or `result, err`. The second
+  value must be an error or `nil`. Return `nil, err` on failure, or `false, err`
+  for boolean operations. Success may omit the trailing `nil`.
+- Group multiple outputs in one table with descriptive fields, such as
+  `return { names = names, metadata = metadata }`. Keep warnings, pagination
+  cursors and other successful outputs in that table.
+- Normalize multi-value library calls at the boundary. In Lua a final call can
+  expand into several values. For example, use `return (text:gsub(pattern, replacement))`
+  when only the text is needed. Preserve signatures required by external APIs
+  at their boundary, including test doubles for those APIs.
+- Check the return contract with `make architecture` in `environment/config/nvim`.
+
 - Do not add explanatory comments. Code has to be self-explanatory. The
   architecture suite rejects prose comments; only Lua annotations (`---@`) and
   tool directives (`-- luacheck:`, `-- stylua:`) are allowed.

@@ -49,7 +49,11 @@ function Selection:get(index)
   local entry = self._entries[index]
   local included = entry.state == Selection.STATE.included
 
-  return entry.label, included and entry.text or nil, entry.state == Selection.STATE.over_budget
+  return {
+    label = entry.label,
+    text = included and entry.text or nil,
+    over_budget = entry.state == Selection.STATE.over_budget,
+  }
 end
 
 function Selection:toggle(index)

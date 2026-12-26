@@ -17,7 +17,7 @@ local function tools(handler)
     names[#names + 1] = tool.name
   end
 
-  return by_name, names
+  return { tools = by_name, names = names }
 end
 
 local function call(handler, name, arguments)
@@ -53,7 +53,8 @@ describe('nvim_mcp.server:', function()
 
   describe('tools/list', function()
     it('lists the editor tools and none of the raw API', function()
-      local by_name, names = tools(protocol())
+      local tools_result = tools(protocol())
+      local by_name, names = tools_result.tools, tools_result.names
 
       eq('editor_state', names[1])
       assert.is_truthy(by_name.buffer_edit)
@@ -65,7 +66,7 @@ describe('nvim_mcp.server:', function()
     end)
 
     it('gives every tool a typed schema that rejects unknown arguments', function()
-      local by_name = tools(protocol())
+      local by_name = tools(protocol()).tools
 
       eq(false, by_name.buffer_edit.inputSchema.additionalProperties)
       eq({ 'content' }, by_name.buffer_write.inputSchema.required)
@@ -75,7 +76,7 @@ describe('nvim_mcp.server:', function()
     end)
 
     it('marks tiers in annotations and _meta', function()
-      local by_name = tools(protocol())
+      local by_name = tools(protocol()).tools
 
       eq({ readOnlyHint = true, openWorldHint = false }, by_name.buffer_read.annotations)
       eq('read', by_name.buffer_read._meta.tier)
@@ -87,7 +88,7 @@ describe('nvim_mcp.server:', function()
     end)
 
     it('asks clients that defer tools to load the everyday ones upfront', function()
-      local by_name = tools(protocol())
+      local by_name = tools(protocol()).tools
 
       eq(true, by_name.buffer_edit._meta['anthropic/alwaysLoad'])
       eq(true, by_name.search._meta['anthropic/alwaysLoad'])
@@ -96,7 +97,7 @@ describe('nvim_mcp.server:', function()
     end)
 
     it('raises the result size limit for buffer_read', function()
-      eq(200000, tools(protocol()).buffer_read._meta['anthropic/maxResultSizeChars'])
+      eq(200000, tools(protocol()).tools.buffer_read._meta['anthropic/maxResultSizeChars'])
     end)
 
     it('encodes empty schema objects as JSON objects, not arrays', function()

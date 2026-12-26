@@ -17,7 +17,8 @@ function functions._collect_module_local_function_names(root)
       local assignment = ast.find_child(declaration, 'assignment_statement')
 
       if assignment then
-        local variables, values = ast.get_assignment_sides(assignment)
+        local sides = ast.get_assignment_sides(assignment)
+        local variables, values = sides.variables, sides.expressions
 
         for i = 0, values:named_child_count() - 1 do
           local value, name = values:named_child(i), variables:named_child(i)
@@ -69,7 +70,8 @@ function functions._collect_module_definitions(root, text)
       local name = ast.get_first(node, 'name')
       if name then functions._store_definition(definitions, name, text) end
     elseif node:type() == 'assignment_statement' then
-      local variables, values = ast.get_assignment_sides(node)
+      local sides = ast.get_assignment_sides(node)
+      local variables, values = sides.variables, sides.expressions
       if variables and values then
         for i = 0, values:named_child_count() - 1 do
           local name, value = variables:named_child(i), values:named_child(i)
@@ -97,12 +99,12 @@ function functions._find_function_scope(ancestors, text)
       local explicit_self = parameters and ast.get_text(parameters:named_child(0), text) == 'self'
 
       if name:type() == 'method_index_expression' or (name:type() == 'dot_index_expression' and explicit_self) then
-        return caller, ast.get_text(ast.get_first(name, 'table'), text)
+        return { caller = caller, name = ast.get_text(ast.get_first(name, 'table'), text) }
       end
     end
   end
 
-  return caller or '<module>'
+  return { caller = caller or '<module>' }
 end
 
 function functions.collect_class_calls(root, text)
@@ -126,7 +128,8 @@ function functions.has_class_definition(root, text)
 
   for node in root:iter_children() do
     if node:type() == 'assignment_statement' then
-      local variables, values = ast.get_assignment_sides(node)
+      local sides = ast.get_assignment_sides(node)
+      local variables, values = sides.variables, sides.expressions
       local left = variables and variables:named_child(0)
       local right = values and values:named_child(0)
 
@@ -159,7 +162,8 @@ function functions.collect_extended_classes(root, text)
 
     if not assignment then return end
 
-    local variables, values = ast.get_assignment_sides(assignment)
+    local sides = ast.get_assignment_sides(assignment)
+    local variables, values = sides.variables, sides.expressions
     local value = values and values:named_child(0)
 
     if not value or value:type() ~= 'function_call' then return end
@@ -198,7 +202,8 @@ function functions.is_class_return(root, text)
 
     if not assignment then return end
 
-    local variables, values = ast.get_assignment_sides(assignment)
+    local sides = ast.get_assignment_sides(assignment)
+    local variables, values = sides.variables, sides.expressions
     local value = values and values:named_child(0)
 
     if not variables or not value or not definitions[value] then return end
@@ -295,7 +300,8 @@ function functions.find_unowned_module_functions(root, text)
         out[#out + 1] = { name = ast.get_text(name, text), line = ast.get_line(name) }
       end
     elseif node:type() == 'assignment_statement' then
-      local variables, values = ast.get_assignment_sides(node)
+      local sides = ast.get_assignment_sides(node)
+      local variables, values = sides.variables, sides.expressions
       if variables and values then
         for index = 0, values:named_child_count() - 1 do
           local name, value = variables:named_child(index), values:named_child(index)
@@ -371,7 +377,8 @@ function functions.collect_forward_calls(root, text)
     local name = ast.get_first(node, 'name')
     if not name then return end
     local callee = functions._format_function_key(ast.get_text(name, text))
-    local caller, owner = functions._find_function_scope(ancestors, text)
+    local scope = functions._find_function_scope(ancestors, text)
+    local caller, owner = scope and scope.caller, scope and scope.name
 
     if owner and callee:sub(1, 5) == 'self.' then callee = owner .. callee:sub(5) end
     local declared = definitions[callee]

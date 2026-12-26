@@ -282,7 +282,9 @@ function Renderer:_inline(out, parser, src, first, last)
       local decoration = self.resolve(kind, Renderer._extract_inline_text(src:node_text(node), kind))
 
       if decoration then
-        local row, col, end_row, end_col = src:range(kind == Renderer.INLINE.link and node:parent() or node)
+        local resolved_range = src:range(kind == Renderer.INLINE.link and node:parent() or node)
+        local row, col, end_row, end_col =
+          resolved_range.start_row, resolved_range.start_col, resolved_range.end_row, resolved_range.end_col
 
         nodes.mark(out, row, col, { virt_text = { decoration.icon }, virt_text_pos = 'inline' })
         nodes.mark(out, row, col, {
@@ -457,13 +459,17 @@ function Renderer:inline_at(row, col)
       if type == 'inline_link' then
         for part in node:iter_children() do
           if part:type() == 'link_destination' then
-            return Renderer.INLINE.link,
-              Renderer._extract_inline_text(treesitter.node_text(part, line), Renderer.INLINE.link)
+            return {
+              kind = Renderer.INLINE.link,
+              text = Renderer._extract_inline_text(treesitter.node_text(part, line), Renderer.INLINE.link),
+            }
           end
         end
       elseif type == 'code_span' then
-        return Renderer.INLINE.code,
-          Renderer._extract_inline_text(treesitter.node_text(node, line), Renderer.INLINE.code)
+        return {
+          kind = Renderer.INLINE.code,
+          text = Renderer._extract_inline_text(treesitter.node_text(node, line), Renderer.INLINE.code),
+        }
       end
 
       node = node:parent()
@@ -497,11 +503,11 @@ function Renderer:source_lines(from_row, to_row, context_row)
     if lines[1] and lines[1]:find('^[%s>]*$') then
       table.insert(lines, 1, buffer:get_lines(context_row, context_row + 1)[1] or '')
 
-      return lines, from_row - 2
+      return { lines = lines, offset = from_row - 2 }
     end
   end
 
-  return buffer:get_lines(context_row, to_row), context_row
+  return { lines = buffer:get_lines(context_row, to_row), offset = context_row }
 end
 
 function Renderer:render(from_row, to_row, context_row, opts)
@@ -511,7 +517,8 @@ function Renderer:render(from_row, to_row, context_row, opts)
   context_row = math.min(context_row or from_row, from_row)
   self:clear(from_row, to_row)
 
-  local lines, offset = self:source_lines(from_row, to_row, context_row)
+  local rendered = self:source_lines(from_row, to_row, context_row)
+  local lines, offset = rendered.lines, rendered.offset
   local marks = self:annotate(lines, offset, from_row, opts)
 
   if offset ~= context_row then

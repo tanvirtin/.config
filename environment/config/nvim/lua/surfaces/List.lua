@@ -42,11 +42,12 @@ function List:render()
     lnums[index] = #lines
   end
 
-  return lines, highlights, rows, lnums
+  return { lines = lines, highlights = highlights, rows = rows, lnums = lnums }
 end
 
 function List:_refresh()
-  local lines, highlights, rows, lnums = self:render()
+  local rendered = self:render()
+  local lines, highlights, rows, lnums = rendered.lines, rendered.highlights, rendered.rows, rendered.lnums
 
   self._rows, self._lnums = rows, lnums
 
@@ -79,7 +80,8 @@ function List:_open_current(how)
 end
 
 function List:open()
-  local lines, highlights, rows, lnums = self:render()
+  local rendered = self:render()
+  local lines, highlights, rows, lnums = rendered.lines, rendered.highlights, rendered.rows, rendered.lnums
 
   self._rows, self._lnums = rows, lnums
   self._origin = Window.get_current().win_id
@@ -163,7 +165,7 @@ function List:snapshot(budget)
     head = head .. string.format(', cursor on %s:%d', compact.path(selected.path), selected.line or 0)
   end
 
-  return head .. '\n' .. (compact.locations(self._items, { budget = budget }))
+  return head .. '\n' .. compact.locations(self._items, { budget = budget }).text
 end
 
 return List

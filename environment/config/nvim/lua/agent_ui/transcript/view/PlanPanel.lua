@@ -45,9 +45,9 @@ function PlanPanel:_latest(source)
   if type(source) == 'table' and type(source.get_plan) == 'function' then
     local plan = source:get_plan()
 
-    if not plan then return nil, nil end
+    if not plan then return {} end
 
-    return plan.entries, plan.turn
+    return { entries = plan.entries, turn = plan.turn }
   end
 
   local history = source
@@ -65,7 +65,7 @@ function PlanPanel:_latest(source)
 
   self.scanned, self.tail = #history, history[#history]
 
-  return self.entries, nil
+  return { entries = self.entries }
 end
 
 function PlanPanel:is_shown()
@@ -213,7 +213,8 @@ function PlanPanel:hide()
 end
 
 function PlanPanel:update(history, window)
-  local entries, turn = self:_latest(history)
+  local latest = self:_latest(history)
+  local entries, turn = latest and latest.entries, latest and latest.turn
 
   if turn ~= nil and self.plan_turn ~= nil and turn ~= self.plan_turn then
     self.dismissed = false

@@ -109,7 +109,8 @@ function BackgroundAgents:_ingest(agent, lines)
 end
 
 function BackgroundAgents:_read(agent)
-  local chunk, offset = fs.read_from(agent.path, agent.offset)
+  local read = fs.read_from(agent.path, agent.offset)
+  local chunk, offset = read.chunk, read.offset
 
   if chunk == nil then return end
 
@@ -121,7 +122,8 @@ function BackgroundAgents:_read(agent)
 
   agent.grew = Timer.now()
 
-  local lines, rest = agent_log.split(agent.buffer, chunk)
+  local rendered = agent_log.split(agent.buffer, chunk)
+  local lines, rest = rendered.lines, rendered.remainder
 
   agent.buffer = rest
 
@@ -260,7 +262,8 @@ function BackgroundAgents:scan(event)
 
   if type(output) ~= 'string' or output == '' or self.session:loading() then return end
 
-  local id, path = agent_log.launch(output)
+  local opened = agent_log.launch(output)
+  local id, path = opened and opened.id, opened and opened.path
   local resumed = agent_log.resumed(output)
   local known = self.agents[resumed or id]
 

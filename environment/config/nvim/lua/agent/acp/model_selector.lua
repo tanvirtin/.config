@@ -5,19 +5,24 @@ local providers = require('agent.providers')
 local model_selector = {}
 
 function model_selector.resolve_request(default_provider, requested, current_model_id)
-  local selected, bare = providers.split(requested)
+  local ref = providers.split(requested)
+  local selected, bare = ref.provider, ref.model
 
-  if selected and (not default_provider or selected ~= default_provider) then return requested, true end
-  if selected and (not bare or bare == 'auto') then return current_model_id or 'auto', false end
-  if selected and bare and providers.split(bare) then return requested, false end
+  if selected and (not default_provider or selected ~= default_provider) then
+    return { name = requested, cross_provider = true }
+  end
+  if selected and (not bare or bare == 'auto') then
+    return { name = current_model_id or 'auto', cross_provider = false }
+  end
+  if selected and bare and providers.split(bare).provider then return { name = requested, cross_provider = false } end
 
-  return bare or requested, false
+  return { name = bare or requested, cross_provider = false }
 end
 
 function model_selector.format_id(item, prefix, qualify_all)
   if not prefix or item:sub(1, #prefix) == prefix then return item end
   if qualify_all then return prefix .. item end
-  if providers.split(item) then return prefix .. item end
+  if providers.split(item).provider then return prefix .. item end
 
   return item
 end
@@ -39,7 +44,7 @@ function model_selector.resolve_opened(model, requested_id, discovered, default_
     end
   end
 
-  return resolved_id, session_models
+  return { id = resolved_id, models = session_models }
 end
 
 function model_selector.resolve_switched(session, model, name, discovered, default_models, cross_provider)

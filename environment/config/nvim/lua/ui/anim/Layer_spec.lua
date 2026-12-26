@@ -25,7 +25,7 @@ describe('ui.anim.Layer:', function()
     local layer = Layer.new()
 
     eq({ vim.o.columns * Layer.CELL[1], vim.o.lines * Layer.CELL[2] }, { layer.bitmap.width, layer.bitmap.height })
-    eq({ 16, 48 }, { layer:point(2, 3) })
+    eq({ x = 16, y = 48 }, layer:point(2, 3))
   end)
 
   it('sends only the cells that were drawn on, behind the text', function()

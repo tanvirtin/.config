@@ -52,7 +52,8 @@ end
 
 function File:remove()
   self:close()
-  return os.remove(self._path)
+  local removed, err = os.remove(self._path)
+  return removed, err
 end
 
 return File

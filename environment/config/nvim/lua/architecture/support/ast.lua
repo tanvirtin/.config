@@ -23,7 +23,10 @@ function ast.find_child(node, kind)
 end
 
 function ast.get_assignment_sides(assignment)
-  return ast.find_child(assignment, 'variable_list'), ast.find_child(assignment, 'expression_list')
+  return {
+    variables = ast.find_child(assignment, 'variable_list'),
+    expressions = ast.find_child(assignment, 'expression_list'),
+  }
 end
 
 function ast.get_text(node, text)

@@ -68,8 +68,9 @@ function PromptDestination:submit(text, message, opts)
   local where = context.build_prompt(message.snapshot, notes)
 
   local problems
-  where, problems =
+  local target_result =
     references.attach(where, text, session.dir, { max_lines = settings.composer:get('reference_lines') })
+  where, problems = target_result.target, target_result.problems
 
   if #problems > 0 then PromptDestination.warn(table.concat(problems, '; ')) end
 
@@ -90,7 +91,7 @@ function PromptDestination:submit(text, message, opts)
     end)
   end
 
-  return true, sent.how
+  return sent
 end
 
 return PromptDestination

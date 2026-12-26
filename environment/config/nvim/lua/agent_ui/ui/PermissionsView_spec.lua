@@ -14,7 +14,7 @@ local function write(path, text)
 end
 
 local function first_rule(session)
-  return require('agent_ui.permissions.rules').load(session.agent, session.dir)[1]
+  return require('agent_ui.permissions.rules').load(session.agent, session.dir).rules[1]
 end
 
 local function text(lines)
@@ -53,7 +53,7 @@ describe('agent_ui.ui.PermissionsView:', function()
   end)
 
   it('shows the grants, the saved rules and the decisions, newest first', function()
-    local lines = PermissionsView.render(PermissionsView.model(session))
+    local lines = PermissionsView.render(PermissionsView.model(session)).lines
     local shown = text(lines)
 
     assert.truthy(shown:find('Mode: the agent has none', 1, true))
@@ -68,7 +68,7 @@ describe('agent_ui.ui.PermissionsView:', function()
   it('says when an agent does not say where it saves its rules', function()
     session.agent = {}
 
-    local shown = text(PermissionsView.render(PermissionsView.model(session)))
+    local shown = text(PermissionsView.render(PermissionsView.model(session)).lines)
 
     assert.truthy(shown:find('Saved by the agent (0)\n  this agent does not say where it saves its rules', 1, true))
   end)
@@ -127,7 +127,7 @@ describe('agent_ui.ui.PermissionsView:', function()
     view:delete(first_rule(session))
     console.select = original
 
-    eq(2, #require('agent_ui.permissions.rules').load(session.agent, dir))
+    eq(2, #require('agent_ui.permissions.rules').load(session.agent, dir).rules)
   end)
 
   it('follows the session as decisions arrive', function()

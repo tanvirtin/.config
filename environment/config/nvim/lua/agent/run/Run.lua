@@ -370,11 +370,12 @@ end
 function Run:advance_output_retry()
   self.output_retries_used = self.output_retries_used + 1
 
-  return self.output_retries_used, self.agent.max_retries.output
+  return { attempt = self.output_retries_used, budget = self.agent.max_retries.output }
 end
 
 function Run:_request_output_retry(content, cause)
-  local attempt, budget = self:advance_output_retry()
+  local retry_limit = self:advance_output_retry()
+  local attempt, budget = retry_limit.attempt, retry_limit.budget
   local block = RetryFeedbackBlock({
     content = content,
     retry = FeedbackRetryInfo({ cause = cause, attempt = attempt, max_retries = budget }, self.env),
@@ -573,13 +574,12 @@ end
 
 function Run:_run_with_timeout(scheduler, timeout, expires_at)
   local scope = { scheduler = scheduler, at = expires_at }
-  local expired, task_error, ok, terminal_state =
-    scheduler:await_with_timeout(timeout, deadline.call, scope, self._run_loop, self)
+  local timed, task_error = scheduler:await_with_timeout(timeout, deadline.call, scope, self._run_loop, self)
 
-  if expired then errors.raise('RunTimedOut', 'The agent run timed out.') end
+  if timed.expired then errors.raise('RunTimedOut', 'The agent run timed out.') end
   if task_error then error(task_error, 0) end
-  if not ok then error(terminal_state, 0) end
-  return terminal_state
+  if not timed.result.ok then error(timed.result.value, 0) end
+  return timed.result.value
 end
 
 function Run:_run_with_deadline()
@@ -587,9 +587,9 @@ function Run:_run_with_deadline()
   if self.timeout == nil and not (current_scope and current_scope.at) then
     if current_scope then return self:_run_loop() end
 
-    local ok, terminal_state = deadline.call({}, self._run_loop, self)
-    if not ok then error(terminal_state, 0) end
-    return terminal_state
+    local outcome = deadline.call({}, self._run_loop, self)
+    if not outcome.ok then error(outcome.value, 0) end
+    return outcome.value
   end
 
   local scheduler = current_scope and current_scope.scheduler or self.agent.scheduler

@@ -51,7 +51,7 @@ function markup.parse(line)
 
   push(line:sub(at))
 
-  return table.concat(out), marks
+  return { text = table.concat(out), marks = marks }
 end
 
 local function fetch(embed, id)
@@ -89,7 +89,8 @@ local function chunked(out, chunks)
 end
 
 local function styled(out, line, tick)
-  local plain, marks = markup.parse(widgets.expand(line, tick))
+  local formatted = markup.parse(widgets.expand(line, tick))
+  local plain, marks = formatted.text, formatted.marks
   local at = #out.plain
 
   for _, mark in ipairs(marks) do
@@ -149,7 +150,7 @@ function markup.render(lines, tick, pad, embed)
     end
   end
 
-  return shown, highlights
+  return { lines = shown, highlights = highlights }
 end
 
 function markup.width(lines, tick, embed)

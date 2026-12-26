@@ -81,8 +81,8 @@ function SearchFilter:_index_of(items)
 end
 
 function SearchFilter:match(items, query)
-  if not items then return {}, {} end
-  if not query or query == '' then return items, {} end
+  if not items then return { items = {}, positions = {} } end
+  if not query or query == '' then return { items = items, positions = {} } end
 
   local index = self:_index_of(items)
   local found = vim.fn.matchfuzzypos(index.labels, query:lower(), { limit = SearchFilter.LIMIT })
@@ -113,11 +113,11 @@ function SearchFilter:match(items, query)
     end
   end
 
-  return result, positions
+  return { items = result, positions = positions }
 end
 
 function SearchFilter:filter(items, query)
-  return (self:match(items, query))
+  return self:match(items, query).items
 end
 
 return SearchFilter

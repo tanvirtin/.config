@@ -20,7 +20,7 @@ return {
     period_ms = { 'number', 1400 },
   },
   size = function(props)
-    return props.cols, 1
+    return { cols = props.cols, rows = 1 }
   end,
   fallback = function(props)
     local filled = props.indeterminate and 0 or floor(motion.clamp(props.value) * props.cols + 0.5)

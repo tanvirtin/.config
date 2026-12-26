@@ -60,17 +60,15 @@ local function render(items, args)
   local located = #items > 0 and items[1].line ~= nil
 
   if located and args.source == 'grep' and (args.context or 0) > 0 then
-    return (
-      compact.excerpts(items, {
-        context = args.context,
-        budget = args.budget,
-        offset = args.offset,
-        lines_of = buffers.lines_of,
-      })
-    )
+    return compact.excerpts(items, {
+      context = args.context,
+      budget = args.budget,
+      offset = args.offset,
+      lines_of = buffers.lines_of,
+    }).text
   end
 
-  if located then return (compact.locations(items, { budget = args.budget, offset = args.offset })) end
+  if located then return compact.locations(items, { budget = args.budget, offset = args.offset }).text end
 
   local rows = object.map(function(item)
     return { label = item.label or compact.path(item.path) }

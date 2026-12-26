@@ -49,10 +49,10 @@ function Terminal:text()
   if self.limit ~= nil and self.limit >= 0 and #self.output > self.limit then
     local drop = self:_find_boundary(self.output, #self.output - self.limit)
 
-    return self.output:sub(drop + 1), true
+    return { text = self.output:sub(drop + 1), truncated = true }
   end
 
-  return self.output, self.truncated
+  return { text = self.output, truncated = self.truncated }
 end
 
 function Terminal:finish(code)
@@ -163,7 +163,7 @@ function Terminals:snapshot(id)
 
   if not terminal then return nil end
 
-  local text = terminal:text()
+  local text = terminal:text().text
 
   return {
     id = id,
@@ -176,7 +176,8 @@ end
 
 function Terminals:output(id)
   local terminal = self:_get(id)
-  local text, truncated = terminal:text()
+  local formatted = terminal:text()
+  local text, truncated = formatted.text, formatted.truncated
 
   return { output = text, truncated = truncated, exitStatus = terminal.exit }
 end

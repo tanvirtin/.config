@@ -15,7 +15,8 @@ describe('harness quality checks', function()
 
   it('warns above the goal and fails only above the limit', function()
     for _, case in ipairs({ { 1, 'PASS' }, { 2, 'WARN' }, { 2.01, 'FAIL' } }) do
-      local passed, rows = quality.evaluate(budgets, { redraw = case[1] })
+      local passed_result = quality.evaluate(budgets, { redraw = case[1] })
+      local passed, rows = passed_result.passed, passed_result.rows
       assert.are.equal(case[2] ~= 'FAIL', passed)
       assert.are.equal(case[2], rows[1]:sub(1, 4))
     end
@@ -24,7 +25,7 @@ describe('harness quality checks', function()
   it('rejects missing and invalid measurements even if the other checks pass', function()
     local profile = { redraw = budgets.redraw, open = budgets.redraw }
     for _, value in ipairs({ false, -1, math.huge, 0 / 0, '1' }) do
-      local passed = quality.evaluate(profile, { open = 1, redraw = value or nil })
+      local passed = quality.evaluate(profile, { open = 1, redraw = value or nil }).passed
       assert.is_false(passed)
     end
   end)

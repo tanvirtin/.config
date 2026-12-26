@@ -16,6 +16,17 @@ describe('agent.acp.turn_history:', function()
     eq(false, turn_history.is_client_request_error({ kind = 'ProviderRequestFailed', status = 500 }))
   end)
 
+  it('removes incomplete tool calls before requesting smaller arguments', function()
+    local history = {
+      { kind = 'request', blocks = { { block_kind = 'prompt', content = 'edit' } } },
+      { kind = 'response', finish_reason = 'length', blocks = { { block_kind = 'tool-call', raw_arguments = '{' } } },
+    }
+    local recovered = turn_history.prepare_truncation_recovery(history, 'ToolCallTruncated')
+    eq(1, #recovered)
+    assert.matches('smaller calls', recovered[1].blocks[2].content)
+    eq(1, #history[1].blocks)
+  end)
+
   it('drops thinking-only truncated responses and appends retry feedback to the prior request', function()
     local history = {
       { kind = 'request', blocks = { { block_kind = 'prompt', content = 'hi' } } },

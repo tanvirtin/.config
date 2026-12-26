@@ -65,19 +65,17 @@ describe('async:', function()
       eq(30, result)
     end)
 
-    it('should support multiple return values through callback', function()
-      local r1, r2 = nil, nil
-      local fn = function(cb)
-        cb('first', 'second')
-      end
-      local wrapped = async.wrap(fn, 1)
-
+    it('forwards an error in the second slot', function()
+      local wrapped = async.wrap(function(cb)
+        cb(nil, 'failed')
+      end, 1)
+      local result, err
       async.run(function()
-        r1, r2 = wrapped()
+        result, err = wrapped()
       end)
 
-      eq('first', r1)
-      eq('second', r2)
+      eq(nil, result)
+      eq('failed', err)
     end)
 
     it('should support wrapping vim.schedule', function()
@@ -182,16 +180,16 @@ describe('async:', function()
       eq('hello', cb_result)
     end)
 
-    it('should pass multiple return values to callback', function()
+    it('should pass a composite result to callback', function()
       local results = {}
 
       async.run(function()
-        return 'a', 'b', 'c'
+        return { first = 'a', second = 'b', third = 'c' }
       end, function(...)
         results = { ... }
       end)
 
-      eq({ 'a', 'b', 'c' }, results)
+      eq({ { first = 'a', second = 'b', third = 'c' } }, results)
     end)
 
     it('should work without a callback', function()

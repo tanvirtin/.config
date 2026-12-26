@@ -41,7 +41,9 @@ function session_records.validate_tool_references(history)
       if block.block_kind == 'tool-call' then
         pending[block.tool_call_id] = block.tool_name
       elseif block.block_kind == 'tool-return' then
-        if pending[block.tool_call_id] ~= block.tool_name then return nil, block.tool_call_id end
+        if pending[block.tool_call_id] ~= block.tool_name then
+          return nil, 'unmatched tool return ' .. block.tool_call_id
+        end
         pending[block.tool_call_id] = nil
       end
     end
@@ -54,13 +56,15 @@ function session_records.validate_pause(paused)
   local ok, problem = pcall(pause.validate, paused)
   if ok then return true end
 
-  return nil, errors.is(problem) and problem.message or tostring(problem)
+  local message = errors.is(problem) and problem.message or tostring(problem)
+  return nil, message
 end
 
 function session_records._normalize_pending_tool_calls(history, pending_tool_calls)
   if not list.is_list(pending_tool_calls) then return nil, 'unreadable pending tool calls' end
 
-  local _, response = pause.find_last_response(history)
+  local last_response = pause.find_last_response(history)
+  local response = last_response and last_response.response
   if not response then return nil, 'a pause needs a model response in its history' end
 
   local calls = pause.collect_tool_calls(response)
@@ -171,8 +175,8 @@ function session_records.load(text, id)
 
   if #snapshot.history == 0 then return nil, 'unreadable history for ' .. id end
 
-  local valid, tool_call_id = session_records.validate_tool_references(snapshot.history)
-  if not valid then return nil, 'unmatched tool return ' .. tool_call_id .. ' for ' .. id end
+  local valid, reference_error = session_records.validate_tool_references(snapshot.history)
+  if not valid then return nil, reference_error .. ' for ' .. id end
 
   return snapshot
 end
@@ -207,7 +211,8 @@ function session_records.build_pause_record(paused, batch)
 end
 
 function session_records.build_interrupted_record(paused)
-  local _, response = pause.find_last_response(paused.history)
+  local last_response = pause.find_last_response(paused.history)
+  local response = last_response and last_response.response
   local calls = pause.collect_tool_calls(response)
   local blocks = {}
   for _, pending in ipairs(paused.pending_tool_calls) do

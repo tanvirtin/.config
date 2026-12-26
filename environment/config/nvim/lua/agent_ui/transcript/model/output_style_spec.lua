@@ -37,8 +37,9 @@ describe('agent_ui.transcript.model.output_style:', function()
 
   describe('strip with libghostty-vt', function()
     native('renders the screen a terminal would show, with every colour kept', function()
-      local clean, spans =
+      local stripped =
         output_style.strip({ 'red plain\rXY', '\27[1;38;2;255;128;0mhot\27[0m \27[42mbg\27[0m \27[3mit\27[0m' })
+      local clean, spans = stripped.lines, stripped.spans
 
       eq({ 'XYd plain', 'hot bg it' }, clean)
       eq({
@@ -67,14 +68,16 @@ describe('agent_ui.transcript.model.output_style:', function()
 
     it('leaves lines without escapes as the same table', function()
       local lines = { 'a', 'b' }
-      local clean, spans = output_style.strip(lines)
+      local stripped = output_style.strip(lines)
+      local clean, spans = stripped.lines, stripped.spans
 
       eq(true, clean == lines)
       eq(nil, spans)
     end)
 
     it('removes colour codes and keeps where each colour applied', function()
-      local clean, spans = output_style.strip({ 'ok \27[31mred\27[0m plain', '\27[1;32mbold green\27[m' })
+      local stripped = output_style.strip({ 'ok \27[31mred\27[0m plain', '\27[1;32mbold green\27[m' })
+      local clean, spans = stripped.lines, stripped.spans
 
       eq({ 'ok red plain', 'bold green' }, clean)
       eq({
@@ -85,14 +88,16 @@ describe('agent_ui.transcript.model.output_style:', function()
     end)
 
     it('maps bright and 256-colour codes, drops truecolour and cursor movement', function()
-      local clean, spans = output_style.strip({ '\27[91mA\27[38;5;4mB\27[38;2;1;2;3mC\27[2K\27[1GD' })
+      local stripped = output_style.strip({ '\27[91mA\27[38;5;4mB\27[38;2;1;2;3mC\27[2K\27[1GD' })
+      local clean, spans = stripped.lines, stripped.spans
 
       eq({ 'ABCD' }, clean)
       eq({ { 1, 0, 1, 'UiAnsi9' }, { 1, 1, 2, 'UiAnsi4' } }, spans)
     end)
 
     it('carries a colour onto the next lines until it is reset', function()
-      local clean, spans = output_style.strip({ '\27[33mstart', 'middle', 'end\27[0m', 'after' })
+      local stripped = output_style.strip({ '\27[33mstart', 'middle', 'end\27[0m', 'after' })
+      local clean, spans = stripped.lines, stripped.spans
 
       eq({ 'start', 'middle', 'end', 'after' }, clean)
       eq({ { 1, 0, 5, 'UiAnsi3' }, { 2, 0, 6, 'UiAnsi3' }, { 3, 0, 3, 'UiAnsi3' } }, spans)

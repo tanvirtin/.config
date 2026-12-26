@@ -10,9 +10,9 @@ local ARGS = schema.model({
 })
 
 local function errors(value)
-  local ok, result = schema.validate(ARGS, value)
+  local value_result, result = schema.validate(ARGS, value)
 
-  eq(false, ok)
+  eq(nil, value_result)
 
   return schema.format_errors(result)
 end
@@ -20,14 +20,14 @@ end
 describe('core.schema:', function()
   describe('validate', function()
     it('accepts valid arguments and leaves omitted optionals out', function()
-      eq({ true, { line = 3, names = { 'a' } } }, { schema.validate(ARGS, { line = 3, names = { 'a' } }) })
+      eq({ { line = 3, names = { 'a' } } }, { schema.validate(ARGS, { line = 3, names = { 'a' } }) })
     end)
 
     it('coerces numeric and boolean strings', function()
-      local _, value = schema.validate(ARGS, { line = '7' })
+      local value = schema.validate(ARGS, { line = '7' })
 
       eq(7, value.line)
-      eq({ true, true }, { schema.validate(schema.bool(), 'true') })
+      eq({ true }, { schema.validate(schema.bool(), 'true') })
     end)
 
     it('reports a missing required field', function()
@@ -35,7 +35,7 @@ describe('core.schema:', function()
     end)
 
     it('treats JSON null as missing', function()
-      eq({ true, { line = 1 } }, { schema.validate(ARGS, { line = 1, path = vim.NIL }) })
+      eq({ { line = 1 } }, { schema.validate(ARGS, { line = 1, path = vim.NIL }) })
     end)
 
     it('rejects unknown arguments', function()

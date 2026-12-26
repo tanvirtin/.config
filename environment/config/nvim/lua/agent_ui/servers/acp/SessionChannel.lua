@@ -39,7 +39,7 @@ function SessionChannel:attach(listener)
   self.early_updates = {}
   self.early_requests = {}
 
-  return buffered_updates, buffered_requests
+  return { updates = buffered_updates, requests = buffered_requests }
 end
 
 function SessionChannel:detach()
@@ -55,7 +55,7 @@ function SessionChannel:detach()
   self.early_requests = {}
   self.incoming = {}
 
-  return buffered_requests, open_incoming
+  return { requests = buffered_requests, incoming = open_incoming }
 end
 
 function SessionChannel:enqueue_update(update)
@@ -125,7 +125,8 @@ function SessionChannel:track_tool(update)
   local raw_input = type(update.rawInput) == 'table' and next(update.rawInput) ~= nil and update.rawInput
     or (existing and existing.raw_input)
     or nil
-  local resolved_name, resolved_input = updates.resolve_tool(update, raw_input)
+  local tool_info = updates.resolve_tool(update, raw_input)
+  local resolved_name, resolved_input = tool_info.name, tool_info.input
   local name = resolved_name or (existing and existing.name) or nil
   local input = (resolved_name and resolved_input) or (existing and existing.input) or resolved_input
   local category = type(update.kind) == 'string' and update.kind or (existing and existing.kind) or nil

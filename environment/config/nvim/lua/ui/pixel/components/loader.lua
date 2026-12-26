@@ -27,7 +27,7 @@ return {
   size = function(props)
     check(props.kind)
 
-    return 2, 1
+    return { cols = 2, rows = 1 }
   end,
   fallback = function(props)
     check(props.kind)
@@ -38,7 +38,7 @@ return {
     return props.kind ~= 'idle'
   end,
   frames = function(props)
-    return indicators.FRAMES[props.kind] or 1, indicators.PERIOD[props.kind]
+    return { frames = indicators.FRAMES[props.kind] or 1, period = indicators.PERIOD[props.kind] }
   end,
   commands = function(props, width, height, now)
     local rgb = roles.rgb(colour(props))

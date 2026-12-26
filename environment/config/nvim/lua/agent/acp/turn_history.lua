@@ -49,11 +49,7 @@ function turn_history.format_error(err)
     return detail and (head .. ' — ' .. detail) or head
   end
 
-  if
-    (kind == 'LimitExceeded' or kind == 'ProviderRateLimited')
-    and type(err.message) == 'string'
-    and err.message ~= ''
-  then
+  if type(err.message) == 'string' and err.message ~= '' and err.message ~= kind then
     return kind .. ': ' .. err.message
   end
 
@@ -68,7 +64,7 @@ function turn_history.has_actionable_block(message)
   return false
 end
 
-function turn_history.prepare_truncation_recovery(history)
+function turn_history.prepare_truncation_recovery(history, kind)
   local recovered = {}
   for index, message in ipairs(history or {}) do
     recovered[index] = message
@@ -79,13 +75,15 @@ function turn_history.prepare_truncation_recovery(history)
     tail
     and tail.kind == 'response'
     and tail.finish_reason == 'length'
-    and not turn_history.has_actionable_block(tail)
+    and (kind == 'ToolCallTruncated' or not turn_history.has_actionable_block(tail))
   then
     recovered[#recovered] = nil
   end
 
   local feedback = RetryFeedbackBlock({
-    content = 'Your previous response hit the output token limit while reasoning. Respond concisely now with the required tool call or final answer.',
+    content = kind == 'ToolCallTruncated'
+        and 'The tool arguments were cut off. Split the work into smaller calls with complete JSON arguments.'
+      or 'Your previous response hit the output token limit while reasoning. Respond concisely now with the required tool call or final answer.',
     retry = FeedbackRetryInfo({ cause = 'no_output' }),
   })
   local last = recovered[#recovered]

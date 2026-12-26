@@ -11,7 +11,8 @@ function threads.mail_in(session)
 
   for i, event in ipairs(session.history) do
     if event.kind == EVENT.prompt then
-      local from, body = mail.parse(event.text)
+      local message_parts = mail.parse(event.text)
+      local from, body = message_parts and message_parts.from, message_parts and message_parts.body
 
       if from then
         out[#out + 1] = { from = from, to = session.key, text = body, at = session.times[i] or 0, order = i }

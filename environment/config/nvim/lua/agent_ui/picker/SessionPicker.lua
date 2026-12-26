@@ -271,9 +271,9 @@ function SessionPicker:open()
 end
 
 function SessionPicker:_fold_target(row)
-  if row.subagent then return row.session.key, true end
-  if row.children and row.children > 0 then return row.session.key, false end
-  if row.nested and row.session.parent then return row.session.parent, true end
+  if row.subagent then return { key = row.session.key, folded = true } end
+  if row.children and row.children > 0 then return { key = row.session.key, folded = false } end
+  if row.nested and row.session.parent then return { key = row.session.parent, folded = true } end
 end
 
 function SessionPicker:fold(open)
@@ -285,7 +285,8 @@ function SessionPicker:fold(open)
 
   if not row or not row.session then return self end
 
-  local key, from_inside = self:_fold_target(row)
+  local binding = self:_fold_target(row)
+  local key, from_inside = binding and binding.key, binding and binding.folded
 
   if not key then return self end
   if from_inside and open == true then return self end

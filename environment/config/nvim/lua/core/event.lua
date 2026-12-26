@@ -220,7 +220,7 @@ function event.debounce(fn, ms)
     cooldown = false
   end
 
-  return debounced, cleanup
+  return { run = debounced, cleanup = cleanup }
 end
 
 function event.debounce_trailing(fn, ms)
@@ -254,7 +254,7 @@ function event.debounce_trailing(fn, ms)
     close_timer()
   end
 
-  return debounced, cleanup
+  return { run = debounced, cleanup = cleanup }
 end
 
 return event

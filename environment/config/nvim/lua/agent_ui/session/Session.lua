@@ -581,7 +581,9 @@ end
 function Session:inform_parent(text)
   if not self.parent or not self.notify_parent then return false end
 
-  return pcall(self.notify_parent, text)
+  local ok, err = pcall(self.notify_parent, text)
+  if not ok then return false, err end
+  return true
 end
 
 function Session:record_edit(diff)
