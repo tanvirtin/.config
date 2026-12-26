@@ -17,7 +17,7 @@ inputs:
     sha256: "dd27663a7eccaa32cc44026eb9d6fe38373c514f3301bb6676ec289792b92b99"
   - path: "bin/llama-local"
     origin: repo
-    sha256: "b98e5bb1c3ab13c6ffcf6635ad08d5b9fe086a1368b4de19b3f0cf84fdfbc683"
+    sha256: "91387a9ce1cba51a3c4fba7ce3afeacf238d3c18cb6a8824e45e67319bfc962e"
   - path: "config/.zshrc"
     origin: repo
     sha256: "f9db0ac2fbfe16288bf367aac5472673774697cacfaf7053876db854d92f5ddb"
@@ -32,7 +32,7 @@ inputs:
     sha256: "04c67c980b5553727f447c3ab28d0f02a48e5c0e6570ee0a2970879e83edf5a3"
   - path: "config/nvim/lua/plugins/git.lua"
     origin: repo
-    sha256: "3852675eae7a04b0a0c329f556f83f27787df32774def7fcc3644bf5657e5f22"
+    sha256: "1e232b98aae0ddda646dbd228ff681bf49f7652c98c47aadb02ce42990b6e3c8"
   - path: "config/nvim/lua/plugins/lsp/mason.lua"
     origin: repo
     sha256: "eb8ff4574f71b5dc009e553faef2300548b4850113562b1ab7590cb1597736d1"
