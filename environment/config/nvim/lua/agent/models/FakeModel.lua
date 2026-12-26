@@ -2,7 +2,7 @@ local str = require('core.utils.str')
 local errors = require('agent.errors')
 local tokens = require('agent.tokens')
 local types = require('agent.schema.types')
-local Model = require('agent.models.Model')
+local Object = require('core.Object')
 local object = require('core.utils.object')
 local render = require('agent.messages.render')
 local TextBlock = require('agent.messages.TextBlock')
@@ -15,12 +15,12 @@ local BinaryContent = require('agent.messages.content').BinaryContent
 local NativeToolCallBlock = require('agent.messages.NativeToolCallBlock')
 local NativeToolReturnBlock = require('agent.messages.NativeToolReturnBlock')
 
----@class agent.models.FakeModel : agent.models.Model
+---@class agent.models.FakeModel : core.Object
 ---@field turns table[]
 ---@field script table
 ---@field leader boolean
 ---@field env table
-local FakeModel = Model:extend()
+local FakeModel = Object:extend()
 
 function FakeModel:constructor(options)
   return {
@@ -30,6 +30,30 @@ function FakeModel:constructor(options)
     leader = options.leader == true,
     env = options.env,
   }
+end
+
+function FakeModel:get_model_route()
+  return self.model_route or self.name
+end
+
+function FakeModel:get_model_name()
+  return self:get_model_route()
+end
+
+function FakeModel:get_provider_name()
+  return nil
+end
+
+function FakeModel:is_local()
+  return false
+end
+
+function FakeModel:get_context_window()
+  return nil
+end
+
+function FakeModel:get_endpoint_key()
+  return nil
 end
 
 function FakeModel:begin()

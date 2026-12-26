@@ -11,6 +11,7 @@ local suspend = require('agent.suspend')
 local store = require('agent.store')
 local SessionUpdateEncoder = require('agent.acp.SessionUpdateEncoder')
 local TurnRunner = require('agent.acp.TurnRunner')
+local CompactingModel = require('agent.acp.CompactingModel')
 local compaction = require('agent.acp.compaction')
 local model_selector = require('agent.acp.model_selector')
 local session_store = require('agent.acp.session_store')
@@ -61,7 +62,7 @@ end
 
 function Acp:update(session_id, update)
   local session = self.sessions[session_id]
-  if session and session.turn then session.turn.text:flush() end
+  if session and session.turn then session.turn:flush() end
 
   self:send_update(session_id, update)
 end
@@ -155,7 +156,7 @@ function Acp:_build_compacted_history(history, system, context_window)
 end
 
 function Acp:_build_model(session, system_prompt)
-  return compaction.wrap_model(session.model, system_prompt or session.system_prompt, self:get_context_window(session))
+  return CompactingModel.wrap(session.model, system_prompt or session.system_prompt, self:get_context_window(session))
 end
 
 function Acp:_create_turn(session_id)

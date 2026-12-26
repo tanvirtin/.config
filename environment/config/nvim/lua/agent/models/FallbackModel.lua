@@ -1,32 +1,45 @@
 local errors = require('agent.errors')
 local list = require('core.utils.list')
+local Object = require('core.Object')
 local types = require('agent.schema.types')
 local Model = require('agent.models.Model')
 local attempt = require('agent.messages.attempt')
 local default_env = require('agent.schema.env')
 
----@class agent.models.FallbackModel : agent.models.Model
+---@class agent.models.FallbackModel : core.Object
 ---@field models agent.models.Model[]
 ---@field env table
-local FallbackModel = Model:extend()
+local FallbackModel = Object:extend()
 
 function FallbackModel:constructor(models, env)
   assert(type(models) == 'table' and #models > 0, 'FallbackModel requires at least one model')
   local primary = models[1]
 
-  return { model_route = primary.model_route or primary.name, models = models, env = env or default_env }
+  return { model_route = Model.get_route(primary), models = models, env = env or default_env }
+end
+
+function FallbackModel:get_model_route()
+  return Model.get_route(self.models[1])
 end
 
 function FallbackModel:get_model_name()
-  local primary = self.models[1]
-
-  return primary.get_model_name and primary:get_model_name() or primary.name
+  return Model.get_name(self.models[1])
 end
 
 function FallbackModel:get_provider_name()
-  local primary = self.models[1]
+  return Model.get_provider(self.models[1])
+end
 
-  return primary.get_provider_name and primary:get_provider_name() or nil
+function FallbackModel:is_local()
+  return Model.is_local_model(self.models[1])
+end
+
+function FallbackModel:get_context_window()
+  return Model.get_context_window_of(self.models[1])
+end
+
+function FallbackModel:get_endpoint_key()
+  return Model.get_endpoint_key_of(self.models[1])
 end
 
 function FallbackModel:begin()
@@ -39,8 +52,8 @@ function FallbackModel:_build_failed_attempt(model, err, started)
   local finished = types.now(self.env)
 
   return attempt.ModelRequestAttempt({
-    model_name = model:get_model_name(),
-    provider_name = model:get_provider_name(),
+    model_name = Model.get_name(model),
+    provider_name = Model.get_provider(model),
     outcome = 'error',
     error = errors.describe(err),
     timestamp = finished,

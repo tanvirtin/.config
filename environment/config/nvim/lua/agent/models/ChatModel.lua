@@ -1,12 +1,12 @@
 local object = require('core.utils.object')
 local errors = require('agent.errors')
-local Model = require('agent.models.Model')
+local Object = require('core.Object')
 local render = require('agent.messages.render')
 local ChatCompletions = require('agent.protocols.ChatCompletions')
 local Transport = require('agent.providers.Transport')
 local ResponseAssembler = require('agent.models.ResponseAssembler')
 
----@class agent.models.ChatModel : agent.models.Model
+---@class agent.models.ChatModel : core.Object
 ---@field model_name string
 ---@field provider_name string
 ---@field base_url string
@@ -16,7 +16,7 @@ local ResponseAssembler = require('agent.models.ResponseAssembler')
 ---@field transport table
 ---@field protocol table
 ---@field extra_headers? fun(conversation_id: string): table
-local ChatModel = Model:extend()
+local ChatModel = Object:extend()
 
 function ChatModel:constructor(options)
   return {
@@ -39,6 +39,10 @@ function ChatModel:constructor(options)
 end
 
 function ChatModel:begin() end
+
+function ChatModel:get_model_route()
+  return self.model_route or self.model_name
+end
 
 function ChatModel:get_model_name()
   return self.model_name

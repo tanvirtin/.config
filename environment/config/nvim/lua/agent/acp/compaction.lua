@@ -199,45 +199,4 @@ function compaction.build_history(history, system, context_window, opts)
   return compact
 end
 
-function compaction.wrap_model(model, system_prompt, context_window)
-  if not context_window and not system_prompt then return model end
-
-  local is_local = type(model) == 'table' and type(model.is_local) == 'function' and model:is_local() == true
-  local replay_reasoning = type(model) == 'table'
-    and type(model.protocol) == 'table'
-    and model.protocol.replay_reasoning == true
-
-  return setmetatable({
-    begin = function()
-      return model:begin()
-    end,
-    request = function(_, history, ...)
-      local view = context_window
-          and compaction.build_history(history, system_prompt, context_window, {
-            is_local = is_local,
-            replay_reasoning = replay_reasoning,
-          })
-        or history
-      local head = view[1]
-      if system_prompt and head and head.kind == 'request' then
-        local block = head.blocks[1]
-        if not block or block.block_kind ~= 'system-prompt' or block.content ~= system_prompt then
-          if view == history then
-            local copied = {}
-            for i = 1, #history do
-              copied[i] = history[i]
-            end
-            view = copied
-          end
-          local request = object.deep_copy(head)
-          if block and block.block_kind == 'system-prompt' then table.remove(request.blocks, 1) end
-          table.insert(request.blocks, 1, SystemPromptBlock({ content = system_prompt }))
-          view[1] = request
-        end
-      end
-      return model:request(view, ...)
-    end,
-  }, { __index = model })
-end
-
 return compaction

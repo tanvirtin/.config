@@ -160,6 +160,19 @@ describe('models.RetryModel:', function()
     eq(false, scheduler:advance())
   end)
 
+  it('forwards primary model metadata through FallbackModel and RetryModel', function()
+    local scheduler = VirtualScheduler()
+    local primary = build_target(scheduler, 'primary', {}, {})
+    local backup = build_target(scheduler, 'backup', {}, {})
+    local fallback = FallbackModel({ primary, backup }, env.freeze())
+
+    eq(primary:get_model_name(), fallback:get_model_name())
+    eq(primary:get_provider_name(), fallback:get_provider_name())
+    eq(primary:is_local(), fallback:is_local())
+    eq(primary:get_context_window(), fallback:get_context_window())
+    eq(primary:get_endpoint_key(), fallback:get_endpoint_key())
+  end)
+
   it('does not replay a response already shown by the text callback', function()
     local scheduler = VirtualScheduler()
     local requests, chunks = {}, {}

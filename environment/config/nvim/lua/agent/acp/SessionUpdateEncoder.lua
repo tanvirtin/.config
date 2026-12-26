@@ -101,18 +101,18 @@ function SessionUpdateEncoder:_encode_tool_return(block)
   }
 end
 
+SessionUpdateEncoder.BLOCK_ENCODERS = {
+  prompt = SessionUpdateEncoder._encode_prompt,
+  text = SessionUpdateEncoder._encode_response_text,
+  thinking = SessionUpdateEncoder._encode_response_text,
+  ['tool-call'] = SessionUpdateEncoder._encode_tool_call,
+  ['tool-return'] = SessionUpdateEncoder._encode_tool_return,
+}
+
 function SessionUpdateEncoder:encode_block(block, message_id)
-  local kind = block.block_kind
+  local encode = SessionUpdateEncoder.BLOCK_ENCODERS[block.block_kind]
 
-  if kind == 'prompt' then return self:_encode_prompt(block, message_id) end
-
-  if kind == 'text' or kind == 'thinking' then return self:_encode_response_text(block) end
-
-  if kind == 'tool-call' then return self:_encode_tool_call(block) end
-
-  if kind == 'tool-return' then return self:_encode_tool_return(block) end
-
-  return nil
+  return encode and encode(self, block, message_id) or nil
 end
 
 function SessionUpdateEncoder:_encode_usage(message)

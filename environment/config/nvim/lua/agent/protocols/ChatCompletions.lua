@@ -108,29 +108,40 @@ function ChatCompletions:_encode_prompt_content(value)
   return parts
 end
 
+function ChatCompletions:_encode_speech_block(block)
+  local role = block.speaker == 'assistant' and 'assistant' or 'user'
+  local text = block.transcript ~= nil and block.transcript or block.content
+
+  return { role = role, content = self:_format_text(text) }
+end
+
+function ChatCompletions:_encode_prompt_block(block)
+  return { role = 'user', content = self:_encode_prompt_content(block.content) }
+end
+
+function ChatCompletions:_encode_tool_return_block(block)
+  return { role = 'tool', tool_call_id = block.tool_call_id, content = tokens.format_value(block.content) }
+end
+
+function ChatCompletions:_encode_file_block(block)
+  local part = self:_extract_image(block)
+
+  return part and { role = 'user', content = { part } } or nil
+end
+
+ChatCompletions.REQUEST_ENCODERS = {
+  speech = ChatCompletions._encode_speech_block,
+  prompt = ChatCompletions._encode_prompt_block,
+  ['tool-return'] = ChatCompletions._encode_tool_return_block,
+  file = ChatCompletions._encode_file_block,
+}
+
 function ChatCompletions:_encode_request_block(block)
-  local kind = block.block_kind
+  local encode = ChatCompletions.REQUEST_ENCODERS[block.block_kind]
+  if encode then return encode(self, block) end
 
-  if kind == 'speech' then
-    local role = block.speaker == 'assistant' and 'assistant' or 'user'
-    local text = block.transcript ~= nil and block.transcript or block.content
-
-    return { role = role, content = self:_format_text(text) }
-  end
-
-  if kind == 'prompt' then return { role = 'user', content = self:_encode_prompt_content(block.content) } end
-
-  local role = REQUEST_ROLES[kind]
+  local role = REQUEST_ROLES[block.block_kind]
   if role then return { role = role, content = self:_format_text(block.content) } end
-
-  if kind == 'tool-return' then
-    return { role = 'tool', tool_call_id = block.tool_call_id, content = tokens.format_value(block.content) }
-  end
-
-  if kind == 'file' then
-    local part = self:_extract_image(block)
-    if part then return { role = 'user', content = { part } } end
-  end
 end
 
 function ChatCompletions:_append_request_messages(message, out)

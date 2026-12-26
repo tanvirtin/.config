@@ -1,6 +1,6 @@
 return {
   FORWARD_CALLS = {
-    ['lua/agent'] = 6,
+    ['lua/agent'] = 1,
     ['lua/agent_ui'] = 109,
     ['lua/core'] = 44,
     ['lua/features'] = 1,
@@ -33,7 +33,7 @@ return {
     ['lua/ui'] = 82,
   },
   NESTED_HELPERS = {
-    ['lua/agent'] = 12,
+    ['lua/agent'] = 11,
     ['lua/agent_ui'] = 68,
     ['lua/compact.lua'] = 1,
     ['lua/core'] = 26,

@@ -1,4 +1,5 @@
 local list = require('core.utils.list')
+local Object = require('core.Object')
 local Model = require('agent.models.Model')
 local errors = require('agent.errors')
 local types = require('agent.schema.types')
@@ -8,14 +9,14 @@ local deadline = require('agent.run.deadline')
 local Scheduler = require('agent.Scheduler')
 local default_env = require('agent.schema.env')
 
----@class agent.models.RetryModel : agent.models.Model
+---@class agent.models.RetryModel : core.Object
 ---@field model agent.models.Model
 ---@field max_attempts integer
 ---@field initial_delay number
 ---@field max_delay number
 ---@field scheduler agent.Scheduler
 ---@field env? table
-local RetryModel = Model:extend()
+local RetryModel = Object:extend()
 
 function RetryModel:constructor(model, options)
   options = options or {}
@@ -26,7 +27,7 @@ function RetryModel:constructor(model, options)
   assert(initial_delay >= 0 and max_delay >= 0, 'retry delays must be nonnegative')
 
   return {
-    model_route = model.model_route or model.name,
+    model_route = Model.get_route(model),
     model = model,
     max_attempts = max_attempts,
     initial_delay = initial_delay,
@@ -36,24 +37,28 @@ function RetryModel:constructor(model, options)
   }
 end
 
+function RetryModel:get_model_route()
+  return Model.get_route(self.model)
+end
+
 function RetryModel:get_model_name()
-  return self.model:get_model_name()
+  return Model.get_name(self.model)
 end
 
 function RetryModel:get_provider_name()
-  return self.model:get_provider_name()
+  return Model.get_provider(self.model)
 end
 
 function RetryModel:is_local()
-  return self.model:is_local()
+  return Model.is_local_model(self.model)
 end
 
 function RetryModel:get_context_window()
-  return type(self.model.get_context_window) == 'function' and self.model:get_context_window() or nil
+  return Model.get_context_window_of(self.model)
 end
 
 function RetryModel:get_endpoint_key()
-  return self.model:get_endpoint_key()
+  return Model.get_endpoint_key_of(self.model)
 end
 
 function RetryModel:begin()
@@ -98,8 +103,8 @@ function RetryModel:request(history, settings, options)
     end
 
     failures[#failures + 1] = attempt.ModelRequestAttempt({
-      model_name = self.model:get_model_name(),
-      provider_name = self.model:get_provider_name(),
+      model_name = Model.get_name(self.model),
+      provider_name = Model.get_provider(self.model),
       kind = 'retry',
       outcome = 'error',
       error = errors.describe(outcome),

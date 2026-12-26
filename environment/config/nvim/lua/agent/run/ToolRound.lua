@@ -54,6 +54,10 @@ function ToolRound:_is_eligible(index)
   return self.resolutions[self.calls[index].tool_call_id] ~= nil
 end
 
+function ToolRound:_is_answered(index)
+  return self.answered_call_ids[self.calls[index].tool_call_id] == true
+end
+
 function ToolRound:_is_function(index)
   local route = self.call_routes[index]
   local can_execute = route == 'function' or route == 'unknown'
@@ -61,10 +65,6 @@ function ToolRound:_is_function(index)
   if self.resolutions then can_execute = can_execute or route == 'external_result' or route == 'approval' end
 
   return can_execute and self:_is_eligible(index) and not self:_is_answered(index)
-end
-
-function ToolRound:_is_answered(index)
-  return self.answered_call_ids[self.calls[index].tool_call_id] == true
 end
 
 function ToolRound:_is_output(index)
@@ -199,40 +199,6 @@ function ToolRound:_run_output(index)
   end
 end
 
-function ToolRound:_run_early()
-  for _, index in ipairs(self.output_call_indices) do
-    self:_run_output(index)
-  end
-
-  if self.selected_output then
-    for _, index in ipairs(self.function_call_indices) do
-      self:_skip_function(self.calls[index])
-    end
-
-    return
-  end
-
-  self:_run_function_calls(self.function_call_indices)
-end
-
-function ToolRound:_run_graceful()
-  local function_call_batch = {}
-
-  for index = 1, #self.calls do
-    if self:_is_output(index) then
-      local batch = function_call_batch
-
-      function_call_batch = {}
-      self:_run_function_calls(batch)
-      self:_run_output(index)
-    elseif self:_is_function(index) then
-      function_call_batch[#function_call_batch + 1] = index
-    end
-  end
-
-  self:_run_function_calls(function_call_batch)
-end
-
 function ToolRound:_find_duplicates(calls)
   local seen, found = {}, {}
 
@@ -306,30 +272,6 @@ function ToolRound:_validate_function_calls(indices, validated)
   end
 end
 
-function ToolRound:_run_function_calls(indices)
-  if #indices == 0 then return end
-
-  local validated = {}
-
-  self:_validate_function_calls(indices, validated)
-
-  local before = #self.request_blocks
-
-  self:_call_tools(indices, validated)
-
-  for position = before + 1, #self.request_blocks do
-    local part = self.request_blocks[position]
-
-    if
-      part.block_kind == 'tool-return'
-      and part.outcome == 'retried'
-      and self.run.manager:get_tool_call_route(part.tool_name) == 'function'
-    then
-      self.has_function_tool_retry = true
-    end
-  end
-end
-
 function ToolRound:_is_barrier(index)
   return self.run.agent.tool_execution_mode == 'sequential'
     or self.run.manager:is_sequential(self.calls[index].tool_name)
@@ -395,6 +337,37 @@ function ToolRound:_create_results()
   return { request_blocks_by_index = {}, prompt_blocks_by_index = {}, settled = {}, deferrals = {}, outputs = {} }
 end
 
+function ToolRound._abort_segment(segment, outcomes, settle)
+  for _, index in ipairs(segment) do
+    local outcome = outcomes[index]
+
+    if outcome and not outcome.error then
+      outcome.aborted = true
+      settle(index, outcome)
+    end
+  end
+end
+
+function ToolRound:_process_segment(segment, settle, group)
+  local outcomes, order = group.outcomes, group.order
+  local ordered = self.run.agent.tool_execution_mode == 'ordered'
+  if ordered then group.wait_for(#segment) end
+
+  for position = 1, #segment do
+    if not ordered then group.wait_for(position) end
+
+    local index = ordered and segment[position] or order[position]
+    local outcome = outcomes[index]
+
+    if outcome.error then
+      ToolRound._abort_segment(segment, outcomes, settle)
+      error(outcome.error, 0)
+    end
+
+    settle(index, outcome)
+  end
+end
+
 function ToolRound:_run_segment(segment, runner, settle)
   local scheduler = self.run.agent.scheduler
   local scope = deadline.get_current()
@@ -410,38 +383,6 @@ function ToolRound:_run_segment(segment, runner, settle)
 
   if not self.stop.stopped then group.cancel() end
   error(err, 0)
-end
-
-function ToolRound:_process_segment(segment, settle, group)
-  local outcomes, order = group.outcomes, group.order
-
-  local function abort()
-    for _, index in ipairs(segment) do
-      local outcome = outcomes[index]
-
-      if outcome and not outcome.error then
-        outcome.aborted = true
-        settle(index, outcome)
-      end
-    end
-  end
-
-  local ordered = self.run.agent.tool_execution_mode == 'ordered'
-  if ordered then group.wait_for(#segment) end
-
-  for position = 1, #segment do
-    if not ordered then group.wait_for(position) end
-
-    local index = ordered and segment[position] or order[position]
-    local outcome = outcomes[index]
-
-    if outcome.error then
-      abort()
-      error(outcome.error, 0)
-    end
-
-    settle(index, outcome)
-  end
 end
 
 function ToolRound:_append_remaining(results)
@@ -506,6 +447,64 @@ function ToolRound:_call_tools(indices, validated)
   if not ok then error(err, 0) end
 
   self:_append_execution_deferrals(results, validated)
+end
+
+function ToolRound:_run_function_calls(indices)
+  if #indices == 0 then return end
+
+  local validated = {}
+
+  self:_validate_function_calls(indices, validated)
+
+  local before = #self.request_blocks
+
+  self:_call_tools(indices, validated)
+
+  for position = before + 1, #self.request_blocks do
+    local part = self.request_blocks[position]
+
+    if
+      part.block_kind == 'tool-return'
+      and part.outcome == 'retried'
+      and self.run.manager:get_tool_call_route(part.tool_name) == 'function'
+    then
+      self.has_function_tool_retry = true
+    end
+  end
+end
+
+function ToolRound:_run_early()
+  for _, index in ipairs(self.output_call_indices) do
+    self:_run_output(index)
+  end
+
+  if self.selected_output then
+    for _, index in ipairs(self.function_call_indices) do
+      self:_skip_function(self.calls[index])
+    end
+
+    return
+  end
+
+  self:_run_function_calls(self.function_call_indices)
+end
+
+function ToolRound:_run_graceful()
+  local function_call_batch = {}
+
+  for index = 1, #self.calls do
+    if self:_is_output(index) then
+      local batch = function_call_batch
+
+      function_call_batch = {}
+      self:_run_function_calls(batch)
+      self:_run_output(index)
+    elseif self:_is_function(index) then
+      function_call_batch[#function_call_batch + 1] = index
+    end
+  end
+
+  self:_run_function_calls(function_call_batch)
 end
 
 function ToolRound:_run_exhaustive_call(index, validated)
@@ -632,6 +631,12 @@ function ToolRound:_run_exhaustive()
   self:_append_execution_deferrals(results, validated)
 end
 
+ToolRound.STRATEGIES = {
+  early = ToolRound._run_early,
+  graceful = ToolRound._run_graceful,
+  exhaustive = ToolRound._run_exhaustive,
+}
+
 function ToolRound:_prefer_function_tool_retry()
   if not (self.has_function_tool_retry and self.selected_output and not self.has_preselected_output) then return end
 
@@ -745,15 +750,9 @@ function ToolRound:_process()
     run.limits:check_before_tool_calls(run.usage.tool_calls + #self.function_call_indices)
   end
 
-  local strategy = run.agent.end_strategy
+  local run_strategy = ToolRound.STRATEGIES[run.agent.end_strategy] or ToolRound._run_graceful
 
-  if strategy == 'exhaustive' then
-    self:_run_exhaustive()
-  elseif strategy == 'early' then
-    self:_run_early()
-  else
-    self:_run_graceful()
-  end
+  run_strategy(self)
 
   self:_prefer_function_tool_retry()
   self:_finalize_pending_calls()

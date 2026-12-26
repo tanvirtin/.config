@@ -3,7 +3,6 @@ local str = require('core.utils.str')
 local object = require('core.utils.object')
 local async = require('core.async')
 local Object = require('core.Object')
-local TextBatch = require('core.TextBatch')
 local jsonrpc = require('acp.jsonrpc')
 local policy = require('acp.policy')
 local Agent = require('agent.Agent')
@@ -16,8 +15,9 @@ local PromptBlock = require('agent.messages.PromptBlock')
 local RetryFeedbackBlock = require('agent.messages.RetryFeedbackBlock')
 local FeedbackRetryInfo = require('agent.messages.retry').FeedbackRetryInfo
 local LoopGuard = require('agent.acp.LoopGuard')
+local StreamRelay = require('agent.acp.StreamRelay')
+local CompactingModel = require('agent.acp.CompactingModel')
 local SessionUpdateEncoder = require('agent.acp.SessionUpdateEncoder')
-local compaction = require('agent.acp.compaction')
 local tool_guard = require('agent.acp.tool_guard')
 local session_store = require('agent.acp.session_store')
 
@@ -89,7 +89,15 @@ end
 function TurnRunner:constructor(session_id, session, server)
   local tools, by_name = tool_guard.build_tools(server.tools, session_id, session)
   local encoder = SessionUpdateEncoder(by_name, server:get_context_window(session))
-  local instance = {
+  local relay = StreamRelay(encoder, function(update, raw)
+    if raw then
+      server:send_update(session_id, update)
+    else
+      server:update(session_id, update)
+    end
+  end)
+
+  return {
     session_id = session_id,
     session = session,
     server = server,
@@ -101,16 +109,14 @@ function TurnRunner:constructor(session_id, session, server)
     approved_calls = {},
     steering = {},
     initial_request = true,
-    blocks = {},
-    next_block = 0,
     encoder = encoder,
+    relay = relay,
     loop_guard = LoopGuard(),
   }
-  instance.text = TextBatch(function(chunk)
-    server:send_update(session_id, encoder:build_text_chunk(instance.chunk_kind, chunk))
-  end)
+end
 
-  return instance
+function TurnRunner:flush()
+  self.relay:flush()
 end
 
 function TurnRunner:is_cancelled()
@@ -138,7 +144,7 @@ function TurnRunner:sync_tools()
 end
 
 function TurnRunner:_send_request_updates(request)
-  self.blocks, self.next_block = {}, 0
+  self.relay:reset()
 
   for _, block in ipairs(request.blocks) do
     if not self.initial_request or block.block_kind ~= 'prompt' then
@@ -150,57 +156,10 @@ function TurnRunner:_send_request_updates(request)
   self.initial_request = false
 end
 
-function TurnRunner:_drain_stream()
-  while self.blocks[self.next_block] do
-    local entry = self.blocks[self.next_block]
-    local update = entry.update
-
-    if entry.parts then
-      if #entry.parts > 0 then
-        local text = table.concat(entry.parts)
-        entry.parts = {}
-        if self.chunk_kind ~= entry.chunk_kind then
-          self.text:flush()
-          self.chunk_kind = entry.chunk_kind
-        end
-        self.text:push(text)
-      end
-    elseif update and entry.complete then
-      self.server:update(self.session_id, update)
-    end
-
-    if not entry.complete then return end
-
-    self.blocks[self.next_block] = nil
-    self.next_block = self.next_block + 1
-  end
-end
-
 function TurnRunner:_handle_stream_event(event)
-  if self:is_cancelled() or event.index == nil then return end
+  if self:is_cancelled() then return end
 
-  local index = event.index
-  local kind = event.event_kind
-  if kind == 'block_started' then
-    local block = event.block
-    local block_kind = block.block_kind
-    local chunk_kind = self.encoder:get_text_chunk_kind(block_kind)
-    self.blocks[index] = {
-      chunk_kind = chunk_kind,
-      parts = chunk_kind and (block.content ~= '' and { block.content } or {}) or nil,
-      complete = not chunk_kind and block_kind ~= 'tool-call',
-    }
-  elseif self.blocks[index] then
-    local entry = self.blocks[index]
-    if kind == 'block_ended' then
-      if not entry.parts then entry.update = self.encoder:encode_block(event.block) end
-      entry.complete = true
-    elseif kind == 'block_updated' and entry.parts and event.delta.content_delta then
-      entry.parts[#entry.parts + 1] = event.delta.content_delta
-    end
-  end
-
-  self:_drain_stream()
+  self.relay:handle(event)
 end
 
 function TurnRunner._append_nudge(request, message)
@@ -415,7 +374,7 @@ end
 
 function TurnRunner:_build_agent(system_prompt, context_window, thinking_override)
   return Agent({
-    model = compaction.wrap_model(self.session.model, system_prompt or self.session.system_prompt, context_window),
+    model = CompactingModel.wrap(self.session.model, system_prompt or self.session.system_prompt, context_window),
     system_prompt = system_prompt,
     tools = self.tools,
     settings = self:_build_settings(thinking_override),
@@ -565,9 +524,9 @@ function TurnRunner:_finish(id, err, result)
   local awaiting = self:is_awaiting()
 
   if discarded then
-    self.text:close()
+    self.relay:close()
   else
-    self.text:flush()
+    self.relay:flush()
   end
   self.session.turn = nil
 
@@ -645,7 +604,7 @@ function TurnRunner:cancel(discard)
   local already_cancelled = self:is_cancelled()
   if discard then
     self.state = TurnRunner.STATE.discarded
-    self.text:close()
+    self.relay:close()
   end
 
   if already_cancelled then return end
