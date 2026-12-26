@@ -25,6 +25,7 @@ make_stub_tin() {
     cat > "$1" <<'STUB'
 #!/bin/sh
 if [ -n "${TIN_TEST_TIN_LOG:-}" ]; then printf '%s\n' "$*" >> "$TIN_TEST_TIN_LOG"; fi
+if [ "${1:-}" = "help" ]; then printf 'Usage: tin <command>\n'; fi
 exit 0
 STUB
     chmod +x "$1"
@@ -124,6 +125,7 @@ if [ -n "${ZIG_LOG:-}" ]; then printf 'cwd=%s args=%s\n' "$PWD" "$*" >> "$ZIG_LO
 mkdir -p zig-out/bin
 cat > zig-out/bin/tin <<'INNER'
 #!/bin/sh
+if [ "${1:-}" = "help" ]; then printf 'Usage: tin <command>\n'; fi
 exit 0
 INNER
 chmod +x zig-out/bin/tin
@@ -520,6 +522,25 @@ test_blocked_binary_preserved() {
     expect_exists "$CUR_TIN/bin/tin" "blocked install kept the existing binary"
 }
 
+test_empty_binary_rejected() {
+    reset_env emptybin
+    empty_zig="$TMPROOT/empty-zig-bin"
+    mkdir -p "$empty_zig"
+    cp "$BIN_STUB/curl" "$empty_zig/curl"
+    cat > "$empty_zig/zig" <<'STUB'
+#!/bin/sh
+mkdir -p zig-out/bin
+: > zig-out/bin/tin
+chmod +x zig-out/bin/tin
+exit 0
+STUB
+    chmod +x "$empty_zig/zig"
+    run_sh "$empty_zig:/usr/bin:/bin" --from-source
+    expect_rc 1 "empty built binary is rejected"
+    expect_out_has "non-empty" "empty built binary reports a clear error"
+    expect_missing "$CUR_TIN/bin/tin" "empty built binary is not installed"
+}
+
 main() {
     printf '[tin] installer tests\n'
     if [ ! -f "$INSTALL_SH" ]; then
@@ -561,6 +582,7 @@ main() {
     test_personal_config_preserved
     test_prior_install_preserved_on_promote_failure
     test_blocked_binary_preserved
+    test_empty_binary_rejected
 
     printf '\n[tin] Results: %d passed, %d failed\n' "$PASS" "$FAIL"
     if [ "$FAIL" -gt 0 ]; then exit 1; fi

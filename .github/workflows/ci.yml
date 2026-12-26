@@ -8,7 +8,7 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
@@ -40,6 +40,10 @@ jobs:
         working-directory: .tin/engine
         run: zig build test
 
+      - name: Discard Zig cache on failure or cancellation
+        if: failure() || cancelled()
+        run: rm -rf "${ZIG_GLOBAL_CACHE_DIR:-$GITHUB_WORKSPACE/.zig-cache}"
+
   cross-compile:
     runs-on: ubuntu-latest
     steps:
@@ -57,3 +61,7 @@ jobs:
           zig build -Dtarget=x86_64-linux-gnu -Doptimize=ReleaseSafe
           zig build -Dtarget=aarch64-linux-gnu -Doptimize=ReleaseSafe
           zig build -Dtarget=aarch64-macos -Doptimize=ReleaseSafe
+
+      - name: Discard Zig cache on failure or cancellation
+        if: failure() || cancelled()
+        run: rm -rf "${ZIG_GLOBAL_CACHE_DIR:-$GITHUB_WORKSPACE/.zig-cache}"

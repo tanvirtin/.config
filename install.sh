@@ -251,7 +251,7 @@ stage_package() {
         die "unsupported package layout: missing root directory '$ARTIFACT/'"
     fi
 
-    [ -f "$root/bin/tin" ] || die "package missing bin/tin"
+    [ -s "$root/bin/tin" ] || die "package missing or empty bin/tin"
     [ -f "$root/.tin-revision" ] || die "package missing .tin-revision"
     [ -d "$root/engine/src/schemas" ] || die "package missing engine/src/schemas/"
     [ -d "$root/environment" ] || die "package missing environment/"
@@ -340,8 +340,8 @@ build_source() {
 stage_source() {
     src="$1"
     commit="$2"
-    if [ ! -f "$src/engine/zig-out/bin/tin" ]; then
-        die "source build did not produce engine/zig-out/bin/tin"
+    if [ ! -s "$src/engine/zig-out/bin/tin" ]; then
+        die "source build did not produce a non-empty engine/zig-out/bin/tin"
     fi
     [ -d "$src/engine/src/schemas" ] || die "source tree missing engine/src/schemas"
     [ -d "$src/environment" ] || die "source tree missing environment/"
@@ -435,7 +435,8 @@ promote() {
             die "could not install $rel"
         }
     done
-    if ! "$TIN_DIR/bin/tin" help >/dev/null 2>&1; then
+    help_out="$("$TIN_DIR/bin/tin" help 2>/dev/null)" || help_out=""
+    if [ ! -s "$TIN_DIR/bin/tin" ] || [ -z "$help_out" ]; then
         IN_PROMOTE=0
         restore
         die "installed tin failed to run: $TIN_DIR/bin/tin help"
