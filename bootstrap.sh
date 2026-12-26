@@ -144,6 +144,10 @@ symlinks:
     - source: environment/bin/llama-local
       target: ~/.local/bin/llama-local
 
+  skills:
+    - source: environment/config/tin/skills
+      target: ~/.config/tin/artifacts/skills
+
 fonts: environment/config/fonts
 
 exports:
@@ -184,19 +188,22 @@ seed_skills() {
   src_root="$TIN_DIR/environment/config/tin/skills"
   dst_root="$HOME/.config/tin/artifacts/skills"
   [ -d "$src_root" ] || return 0
+  [ ! -L "$dst_root" ] || return 0
 
   (
     cd "$src_root"
     find . -type f -name '*.yml' | while IFS= read -r rel; do
       rel="${rel#./}"
       dst="$dst_root/$rel"
-      if [ ! -e "$dst" ]; then
+      if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
         mkdir -p "$(dirname "$dst")"
-        cp "$src_root/$rel" "$dst"
+        ln -s "$src_root/$rel" "$dst"
+      elif [ -f "$dst" ] && [ ! -L "$dst" ] && cmp -s "$src_root/$rel" "$dst"; then
+        ln -sf "$src_root/$rel" "$dst"
       fi
     done
   )
-  info "Seeded tracked skills into $dst_root"
+  info "Linked tracked skills into $dst_root"
 }
 
 has_local_model() {

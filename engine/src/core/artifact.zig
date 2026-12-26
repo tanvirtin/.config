@@ -193,6 +193,8 @@ fn processArtifactFile(ctx: *ValidateCtx, file_path: []const u8) anyerror!void {
     }
 }
 
+const max_walk_depth: u8 = 16;
+
 fn walkYmlFiles(
     allocator: std.mem.Allocator,
     dir: std.Io.Dir,
@@ -200,15 +202,32 @@ fn walkYmlFiles(
     ctx: anytype,
     comptime onFile: anytype,
 ) anyerror!void {
+    try walkYmlFilesBounded(allocator, dir, current_dir, 0, ctx, onFile);
+}
+
+fn walkYmlFilesBounded(
+    allocator: std.mem.Allocator,
+    dir: std.Io.Dir,
+    current_dir: []const u8,
+    depth: u8,
+    ctx: anytype,
+    comptime onFile: anytype,
+) anyerror!void {
+    if (depth >= max_walk_depth) return;
+
     var iter = dir.iterate();
     while (try iter.next(runtime.io())) |entry| {
-        if (entry.kind == .directory) {
+        const kind = switch (entry.kind) {
+            .sym_link => (dir.statFile(runtime.io(), entry.name, .{ .follow_symlinks = true }) catch continue).kind,
+            else => entry.kind,
+        };
+        if (kind == .directory) {
             const sub_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ current_dir, entry.name });
             defer allocator.free(sub_path);
             var sub_dir = dir.openDir(runtime.io(), entry.name, .{ .iterate = true }) catch continue;
             defer sub_dir.close(runtime.io());
-            try walkYmlFiles(allocator, sub_dir, sub_path, ctx, onFile);
-        } else if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".yml")) {
+            try walkYmlFilesBounded(allocator, sub_dir, sub_path, depth + 1, ctx, onFile);
+        } else if (kind == .file and std.mem.endsWith(u8, entry.name, ".yml")) {
             const file_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ current_dir, entry.name });
             defer allocator.free(file_path);
             try onFile(ctx, file_path);
@@ -483,4 +502,33 @@ test "discoverStrict propagates failures and records source_path" {
 
     try fs.writeFile(try std.fs.path.join(a, &.{ skills_dir, "bad.yml" }), "description: [unterminated\n");
     try std.testing.expectError(Error.ParseFailed, discoverStrict(Skill, a, skills_dir, true));
+}
+
+test "discoverStrict follows symlinked skill files and directories" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const base = try fs.realPathAlloc(std.testing.allocator, tmp.parent_dir, &tmp.sub_path);
+    defer std.testing.allocator.free(base);
+
+    const tracked = try std.fs.path.join(a, &.{ base, "tracked" });
+    const tracked_sub = try std.fs.path.join(a, &.{ tracked, "nested" });
+    const skills_dir = try std.fs.path.join(a, &.{ base, "skills" });
+    try fs.ensureDirectoryExists(tracked_sub);
+    try fs.ensureDirectoryExists(skills_dir);
+
+    const src_file = try std.fs.path.join(a, &.{ tracked, "direct.yml" });
+    try fs.writeFile(src_file, "description: d\nsystem: s\n");
+    try fs.writeFile(try std.fs.path.join(a, &.{ tracked_sub, "deep.yml" }), "description: n\nsystem: s\n");
+
+    const dst_file = try std.fs.path.join(a, &.{ skills_dir, "direct.yml" });
+    const dst_sub = try std.fs.path.join(a, &.{ skills_dir, "nested" });
+    try std.Io.Dir.symLinkAbsolute(runtime.io(), src_file, dst_file, .{});
+    try std.Io.Dir.symLinkAbsolute(runtime.io(), tracked_sub, dst_sub, .{ .is_directory = true });
+
+    const found = try discoverStrict(Skill, a, skills_dir, true);
+    try std.testing.expectEqual(@as(usize, 2), found.len);
 }
