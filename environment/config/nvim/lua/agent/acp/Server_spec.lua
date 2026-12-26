@@ -169,7 +169,7 @@ describe('agent.acp.Server sessions:', function()
       },
     })
     vim.wait(1000, function()
-      return next(acp.permissions) ~= nil
+      return acp:has_pending_permissions()
     end)
 
     call('session/set_mode', { sessionId = id, modeId = 'auto' })
@@ -231,7 +231,7 @@ describe('agent.acp.Server sessions:', function()
       },
     })
     vim.wait(1000, function()
-      return next(acp.permissions) ~= nil
+      return acp:has_pending_permissions()
     end)
 
     call('session/set_mode', { sessionId = id, modeId = 'plan' })

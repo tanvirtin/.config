@@ -7,8 +7,8 @@ local Object = require('core.Object')
 local jsonrpc = require('acp.jsonrpc')
 local policy = require('acp.policy')
 local paused_turn = require('acp.paused_turn')
-local suspend = require('agent.suspend')
 local store = require('agent.store')
+local PermissionBroker = require('agent.acp.PermissionBroker')
 local SessionUpdateEncoder = require('agent.acp.SessionUpdateEncoder')
 local TurnRunner = require('agent.acp.TurnRunner')
 local CompactingModel = require('agent.acp.CompactingModel')
@@ -39,7 +39,7 @@ function Acp:constructor(options)
     context_window = type(options.context_window) == 'number' and options.context_window > 0 and options.context_window
       or nil,
     sessions = {},
-    permissions = {},
+    permission_broker = PermissionBroker(options.send),
     pending_tasks = {},
     closed = false,
     tools = options.tools,
@@ -49,7 +49,6 @@ function Acp:constructor(options)
     default_thinking = options.thinking,
     request_limit = limit,
     default_mode = policy.is_valid_mode(options.mode) and options.mode or Acp.DEFAULT_MODE,
-    next_permission = 0,
     next_listing = 0,
     listings = {},
     initialized = false,
@@ -78,35 +77,12 @@ function Acp:get_context_window(session)
   return self.context_window
 end
 
+function Acp:has_pending_permissions()
+  return self.permission_broker:has_pending()
+end
+
 function Acp:request_permission(session_id, tool_call_id, request, tool)
-  request.toolCallId = tool_call_id
-  request.status = 'pending'
-
-  return suspend.wait(function(done)
-    self.next_permission = self.next_permission + 1
-    local id = 'permission-' .. self.next_permission
-
-    self.permissions[id] = { done = done, session_id = session_id, tool = tool }
-    self.send(jsonrpc.request(id, 'session/request_permission', {
-      sessionId = session_id,
-      toolCall = request,
-      options = {
-        { optionId = 'allow', name = 'Allow once', kind = 'allow_once' },
-        { optionId = 'reject', name = 'Reject', kind = 'reject_once' },
-      },
-    }))
-
-    return {
-      close = function(_, closed)
-        if self.permissions[id] then
-          self.permissions[id] = nil
-          self.send(jsonrpc.notification('$/cancel_request', { requestId = id }))
-        end
-
-        closed()
-      end,
-    }
-  end)
+  return self.permission_broker:request(session_id, tool_call_id, request, tool)
 end
 
 function Acp:_extract_prompt_text(blocks)
@@ -211,25 +187,7 @@ function Acp:_initialize(id, params)
 end
 
 function Acp:_reconcile_permissions(session_id, session)
-  local pending = {}
-  for id, entry in pairs(self.permissions) do
-    if entry.session_id == session_id then pending[#pending + 1] = { id = id, entry = entry } end
-  end
-
-  for _, item in ipairs(pending) do
-    if self.permissions[item.id] == item.entry then
-      local action = tool_guard.evaluate(item.entry.tool, session)
-      if action == policy.ACTION.deny then
-        self.permissions[item.id] = nil
-        self.send(jsonrpc.notification('$/cancel_request', { requestId = item.id }))
-        item.entry.done('denied')
-      elseif action == policy.ACTION.allow then
-        self.permissions[item.id] = nil
-        self.send(jsonrpc.notification('$/cancel_request', { requestId = item.id }))
-        item.entry.done('allow')
-      end
-    end
-  end
+  self.permission_broker:reconcile(session_id, session)
 end
 
 function Acp:_set_model(id, params)
@@ -431,6 +389,27 @@ function Acp:_handle_prompt(id, params)
   self:_create_turn(session_id):start(id, text)
 end
 
+function Acp:_apply_system_prompt(session, system_prompt)
+  if system_prompt == nil then return true end
+
+  local system, err = self:_resolve_prompt(system_prompt)
+  if err then return false, err end
+
+  session.system_prompt = system
+  return true
+end
+
+function Acp:_reload_stored_history(session_id, session)
+  if not session.stored then return true, nil end
+
+  local history, problem, saved_pause = store.read_history(session_id)
+  if not history then return false, problem end
+
+  session.history = history
+  session.persisted_history_length = #history
+  return true, saved_pause
+end
+
 function Acp:_load(id, params)
   self:_run_request(id, function()
     local session_id = params.sessionId
@@ -440,12 +419,7 @@ function Acp:_load(id, params)
     if session and session.turn then return self.send(jsonrpc.error(id, -32602, 'A turn is already running')) end
 
     local paused
-    if session and params.systemPrompt ~= nil then
-      local system, err = self:_resolve_prompt(params.systemPrompt)
-      if err then return self.send(jsonrpc.error(id, -32602, err)) end
-      session.system_prompt = system
-    end
-
+    local loaded_from_store = false
     if not session then
       session = self:_open(id, params)
       if not session or self.closed then return end
@@ -454,19 +428,6 @@ function Acp:_load(id, params)
       if existing then
         if existing.turn then return self.send(jsonrpc.error(id, -32602, 'A turn is already running')) end
         session = existing
-        if params.systemPrompt ~= nil then
-          local system, err = self:_resolve_prompt(params.systemPrompt)
-          if err then return self.send(jsonrpc.error(id, -32602, err)) end
-          session.system_prompt = system
-        end
-        if session.stored then
-          local history, problem, saved_pause = store.read_history(session_id)
-          if not history then return self.send(jsonrpc.error(id, -32602, problem)) end
-
-          session.history = history
-          session.persisted_history_length = #history
-          paused = saved_pause
-        end
       else
         local meta, history, saved_pause = store.load_session(session_id, params.cwd)
         if not meta then return self.send(jsonrpc.error(id, -32602, history)) end
@@ -476,13 +437,16 @@ function Acp:_load(id, params)
         session.persisted_history_length = #history
         self.sessions[session_id] = session
         paused = saved_pause
+        loaded_from_store = true
       end
-    elseif session.stored then
-      local history, problem, saved_pause = store.read_history(session_id)
-      if not history then return self.send(jsonrpc.error(id, -32602, problem)) end
+    end
 
-      session.history = history
-      session.persisted_history_length = #history
+    if not loaded_from_store then
+      local applied, prompt_err = self:_apply_system_prompt(session, params.systemPrompt)
+      if not applied then return self.send(jsonrpc.error(id, -32602, prompt_err)) end
+
+      local reloaded, saved_pause = self:_reload_stored_history(session_id, session)
+      if not reloaded then return self.send(jsonrpc.error(id, -32602, saved_pause)) end
       paused = saved_pause
     end
 
@@ -509,22 +473,7 @@ function Acp:_load(id, params)
 end
 
 function Acp:_resolve_permission_response(id, result)
-  local entry = self.permissions[id]
-  if not entry then return end
-
-  self.permissions[id] = nil
-  local resolve = entry.done
-
-  if type(result) ~= 'table' then return resolve('cancelled') end
-
-  local outcome = result.outcome
-  if type(outcome) ~= 'table' then return resolve('invalid') end
-  if outcome.outcome == 'cancelled' then return resolve('cancelled') end
-  if outcome.outcome == 'selected' and (outcome.optionId == 'allow' or outcome.optionId == 'reject') then
-    return resolve(outcome.optionId)
-  end
-
-  resolve('invalid')
+  self.permission_broker:resolve_response(id, result)
 end
 
 function Acp:_close_session(id, params)

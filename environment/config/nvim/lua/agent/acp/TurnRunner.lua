@@ -1,5 +1,4 @@
 local json = require('core.utils.json')
-local str = require('core.utils.str')
 local object = require('core.utils.object')
 local async = require('core.async')
 local Object = require('core.Object')
@@ -10,7 +9,6 @@ local errors = require('agent.errors')
 local outputs = require('agent.output')
 local pause = require('agent.run.pause')
 local store = require('agent.store')
-local ModelRequest = require('agent.messages.ModelRequest')
 local PromptBlock = require('agent.messages.PromptBlock')
 local RetryFeedbackBlock = require('agent.messages.RetryFeedbackBlock')
 local FeedbackRetryInfo = require('agent.messages.retry').FeedbackRetryInfo
@@ -20,6 +18,7 @@ local CompactingModel = require('agent.acp.CompactingModel')
 local SessionUpdateEncoder = require('agent.acp.SessionUpdateEncoder')
 local tool_guard = require('agent.acp.tool_guard')
 local session_store = require('agent.acp.session_store')
+local turn_history = require('agent.acp.turn_history')
 
 local TurnRunner = Object:extend()
 
@@ -33,58 +32,9 @@ TurnRunner.STATE = {
   discarded = 'discarded',
 }
 
-function TurnRunner.extract_provider_body(detail, response_body)
-  local body = type(response_body) == 'string' and response_body ~= '' and response_body
-    or (type(detail) == 'string' and detail:match(', body: (.+)$'))
-  if not body or body == '' or body == 'None' then return nil end
-
-  local ok, decoded = pcall(json.decode, body)
-  if ok and type(decoded) == 'table' then
-    local inner = type(decoded.error) == 'table' and decoded.error.message
-      or type(decoded.error) == 'string' and decoded.error
-      or decoded.message
-    if type(inner) == 'string' and inner ~= '' then body = inner end
-  end
-
-  local compact = str.clean_utf8(body):gsub('%s+', ' '):gsub('^%s+', ''):gsub('%s+$', '')
-  if compact == '' then return nil end
-  if #compact > 200 then
-    local last = 197
-    while last > 0 and compact:byte(last + 1) >= 128 and compact:byte(last + 1) < 192 do
-      last = last - 1
-    end
-    compact = compact:sub(1, last) .. '...'
-  end
-
-  return compact
-end
-
-function TurnRunner.is_client_request_error(err)
-  return type(err) == 'table'
-    and err.kind == 'ProviderRequestFailed'
-    and type(err.status) == 'number'
-    and err.status >= 400
-    and err.status < 500
-end
-
-function TurnRunner.format_error(err)
-  local kind = err.kind
-  if kind == 'ProviderRequestFailed' or kind == 'ProviderConnectionFailed' then
-    local head = kind .. ': ' .. err.message
-    local detail = TurnRunner.extract_provider_body(err.detail, err.response_body)
-    return detail and (head .. ' — ' .. detail) or head
-  end
-
-  if
-    (kind == 'LimitExceeded' or kind == 'ProviderRateLimited')
-    and type(err.message) == 'string'
-    and err.message ~= ''
-  then
-    return kind .. ': ' .. err.message
-  end
-
-  return kind
-end
+TurnRunner.extract_provider_body = turn_history.extract_provider_body
+TurnRunner.is_client_request_error = turn_history.is_client_request_error
+TurnRunner.format_error = turn_history.format_error
 
 function TurnRunner:constructor(session_id, session, server)
   local tools, by_name = tool_guard.build_tools(server.tools, session_id, session)
@@ -383,50 +333,6 @@ function TurnRunner:_build_agent(system_prompt, context_window, thinking_overrid
   })
 end
 
-function TurnRunner:_has_actionable_block(message)
-  for _, block in ipairs(message and message.blocks or {}) do
-    if block.block_kind ~= 'thinking' and not (block.block_kind == 'text' and block.content == '') then return true end
-  end
-
-  return false
-end
-
-function TurnRunner:_prepare_truncation_recovery(history)
-  local recovered = {}
-  for index, message in ipairs(history or self.history or {}) do
-    recovered[index] = message
-  end
-
-  local tail = recovered[#recovered]
-  if tail and tail.kind == 'response' and tail.finish_reason == 'length' and not self:_has_actionable_block(tail) then
-    recovered[#recovered] = nil
-  end
-
-  local feedback = RetryFeedbackBlock({
-    content = 'Your previous response hit the output token limit while reasoning. Respond concisely now with the required tool call or final answer.',
-    retry = FeedbackRetryInfo({ cause = 'no_output' }),
-  })
-  local last = recovered[#recovered]
-  if last and last.kind == 'request' then
-    local blocks = {}
-    for index, block in ipairs(last.blocks or {}) do
-      blocks[index] = block
-    end
-    blocks[#blocks + 1] = feedback
-    recovered[#recovered] = ModelRequest({
-      blocks = blocks,
-      run_id = last.run_id,
-      conversation_id = last.conversation_id,
-      metadata = last.metadata,
-    })
-  else
-    recovered[#recovered + 1] = ModelRequest({ blocks = { feedback } })
-  end
-
-  self.history = recovered
-  return recovered
-end
-
 function TurnRunner:_drive(text, paused)
   local system_prompt = self:_build_system_prompt()
   local context_window = self.server:get_context_window(self.session)
@@ -449,7 +355,8 @@ function TurnRunner:_drive(text, paused)
     elseif result.error and result.error.kind == 'OutputTruncated' and not recovered_truncation then
       recovered_truncation = true
       self.initial_request = false
-      options.history = self:_prepare_truncation_recovery(result.history)
+      self.history = turn_history.prepare_truncation_recovery(result.history or self.history)
+      options.history = self.history
       local recovery_agent = self:_build_agent(system_prompt, context_window, false)
       result = recovery_agent:run(nil, options)
     elseif not result.error and #self.steering > 0 then
@@ -478,46 +385,6 @@ function TurnRunner:_reply(id, stop_reason, problem)
   end
 end
 
-function TurnRunner:_finalize_interrupted_history(history, persisted_history_length)
-  local partial = self.stream and self.stream.response
-  if partial then
-    local already_appended = history[#history] == partial
-    if #partial.blocks > 0 and not already_appended then
-      history[#history + 1] = partial
-    elseif #partial.blocks == 0 and already_appended then
-      history[#history] = nil
-    end
-  end
-
-  if #history > persisted_history_length then
-    local last = object.deep_copy(history[#history])
-    last.state = 'interrupted'
-    history[#history] = last
-  end
-end
-
-function TurnRunner:_has_tool_return(message)
-  for _, block in ipairs(type(message) == 'table' and message.blocks or {}) do
-    if block.block_kind == 'tool-return' then return true end
-  end
-
-  return false
-end
-
-function TurnRunner:_trim_failed_request(history, persisted_history_length)
-  while #history > persisted_history_length do
-    local last = history[#history]
-    if last.kind == 'response' and #(last.blocks or {}) == 0 then
-      history[#history] = nil
-    elseif last.kind == 'request' and not self:_has_tool_return(last) then
-      history[#history] = nil
-      break
-    else
-      break
-    end
-  end
-end
-
 function TurnRunner:_finish(id, err, result)
   local discarded = self:is_discarded()
   local cancelled = self:is_cancelled()
@@ -530,12 +397,12 @@ function TurnRunner:_finish(id, err, result)
   end
   self.session.turn = nil
 
-  local failed_request = not cancelled and result and TurnRunner.is_client_request_error(result.error)
+  local failed_request = not cancelled and result and turn_history.is_client_request_error(result.error)
   local history = self.history
   if not discarded and not awaiting and history then
     local persisted = self.session.persisted_history_length
-    if failed_request then self:_trim_failed_request(history, persisted) end
-    if cancelled then self:_finalize_interrupted_history(history, persisted) end
+    if failed_request then turn_history.trim_failed_request(history, persisted) end
+    if cancelled then turn_history.finalize_interrupted(history, self.stream and self.stream.response, persisted) end
     if #history > persisted then
       self.session.history = history
       local saved, save_error = session_store.persist(self.session_id, self.session)
