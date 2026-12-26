@@ -3,6 +3,7 @@ local object = require('core.utils.object')
 local env = require('core.system.env')
 local async = require('core.async')
 local json = require('core.utils.json')
+local errors = require('agent.errors')
 local catalog = require('agent.providers.catalog')
 local ChatModel = require('agent.models.ChatModel')
 local Transport = require('agent.providers.Transport')
@@ -193,8 +194,21 @@ function providers.fetch_models(options)
   if options.max_time ~= nil then request.max_time = options.max_time end
 
   local transport = options.transport or Transport()
-  local stream_ok, result = pcall(transport.stream, transport, request)
-  if not stream_ok then return nil, 'model discovery failed: ' .. tostring(result) end
+  local policy = options.retry and RetryModel.build_policy(options.retry)
+  local result
+  for index = 1, policy and policy.max_attempts or 1 do
+    local ok, response = pcall(transport.stream, transport, request)
+    if not ok then return nil, 'model discovery failed: ' .. tostring(response) end
+    result = response
+    if not policy or (result.status and result.status < 400 and (result.code or 0) == 0) then break end
+    local failure = errors.build_provider_error({
+      kind = (not result.status or (result.code or 0) ~= 0) and 'connection' or nil,
+      status = result.status,
+    }, endpoint.id)
+    local delay = RetryModel.calculate_delay(policy, failure, index)
+    if not delay then break end
+    policy.scheduler:sleep(delay)
+  end
   if (result.code and result.code ~= 0) or not result.status then return nil, 'model discovery connection failed' end
   if result.status >= 400 then return nil, 'model discovery failed (HTTP ' .. result.status .. ')' end
 
@@ -209,7 +223,8 @@ function providers.fetch_models(options)
       ids[model.id] = true
       local status = type(model.status) == 'table' and type(model.status.value) == 'string' and model.status.value
         or nil
-      local ctx = (type(model.meta) == 'table' and tonumber(model.meta.n_ctx))
+      local ctx = type(model.meta) == 'table' and tonumber(model.meta.n_ctx)
+      ctx = (ctx and ctx > 0 and ctx)
         or (type(model.status) == 'table' and providers._extract_ctx_from_args(model.status.args))
         or tonumber(model.context_length)
         or tonumber(model.max_model_len)
@@ -265,6 +280,7 @@ end
 
 function providers._find_local_models(options)
   local fetch_options = {
+    retry = options.retry,
     provider = options.provider,
     api_key = options.api_key,
     base_url = options.base_url,
@@ -337,6 +353,7 @@ function providers.build_model(options)
           env = options.env,
           transport = options.transport,
           connect_timeout = options.connect_timeout,
+          retry = endpoint.local_server and not model and options.retry,
         })
         if found and #found.ids > 0 then
           discovered = found.ids

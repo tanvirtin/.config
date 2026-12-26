@@ -18,8 +18,8 @@ local default_env = require('agent.schema.env')
 ---@field env? table
 local RetryModel = Object:extend()
 
-function RetryModel:constructor(model, options)
-  options = options or {}
+function RetryModel.build_policy(options)
+  if not options or options == true then options = {} end
   local max_attempts = options.max_attempts or 3
   local initial_delay = options.initial_delay or 1
   local max_delay = options.max_delay or 30
@@ -27,14 +27,19 @@ function RetryModel:constructor(model, options)
   assert(initial_delay >= 0 and max_delay >= 0, 'retry delays must be nonnegative')
 
   return {
-    model_route = Model.get_route(model),
-    model = model,
     max_attempts = max_attempts,
     initial_delay = initial_delay,
     max_delay = max_delay,
     scheduler = options.scheduler or Scheduler(),
     env = options.env or default_env,
   }
+end
+
+function RetryModel:constructor(model, options)
+  local policy = RetryModel.build_policy(options)
+  policy.model_route = Model.get_route(model)
+  policy.model = model
+  return policy
 end
 
 function RetryModel:get_model_route()
@@ -65,14 +70,16 @@ function RetryModel:begin()
   self.model:begin()
 end
 
-function RetryModel:_calculate_delay(failure, index)
-  if not errors.is_transient(failure) or failure.should_retry == false then return nil end
+function RetryModel.calculate_delay(policy, failure, index)
+  if index >= policy.max_attempts or not errors.is_transient(failure) or failure.should_retry == false then
+    return nil
+  end
   if failure.retry_after then
-    if failure.retry_after > self.max_delay then return nil end
+    if failure.retry_after > policy.max_delay then return nil end
     return failure.retry_after
   end
 
-  return math.min(self.max_delay, self.initial_delay * 2 ^ (index - 1))
+  return math.min(policy.max_delay, policy.initial_delay * 2 ^ (index - 1))
 end
 
 function RetryModel:request(history, settings, options)
@@ -91,7 +98,7 @@ function RetryModel:request(history, settings, options)
 
     local finished = types.now(self.env)
     local partial = stream and #stream.response.blocks > 0
-    local delay = not partial and index < self.max_attempts and self:_calculate_delay(outcome, index) or nil
+    local delay = not partial and RetryModel.calculate_delay(self, outcome, index) or nil
     local remaining = context.remaining_time()
     if delay == nil or (remaining and delay >= remaining) then
       if #failures > 0 and errors.is_provider(outcome) then

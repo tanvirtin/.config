@@ -3,6 +3,59 @@ local providers = require('agent.providers')
 local eq = assert.are.same
 
 describe('providers:', function()
+  it('backs off during local startup and keeps the context advertised by the router', function()
+    local calls = 0
+    local delays = {}
+    local built, err = providers.build_model({
+      model = 'llama-cpp/auto',
+      retry = {
+        max_attempts = 3,
+        scheduler = {
+          sleep = function(_, delay)
+            delays[#delays + 1] = delay
+          end,
+        },
+      },
+      transport = {
+        stream = function()
+          calls = calls + 1
+          if calls == 1 then return { code = 7 } end
+          if calls == 2 then return { status = 503 } end
+          return {
+            status = 200,
+            body = '{"data":[{"id":"q","meta":{"n_ctx":0},"status":{"value":"sleeping","args":["-c","8192"]}}]}',
+          }
+        end,
+      },
+    })
+    eq(nil, err)
+    eq({ 1, 2 }, delays)
+    eq(8192, built.model:get_context_window())
+  end)
+
+  it('bounds local discovery retries and stops immediately on permanent errors or opt-out', function()
+    for _, case in ipairs({
+      { status = 503, expected = 2 },
+      { status = 401, expected = 1 },
+      { status = 503, disabled = true, expected = 1 },
+    }) do
+      local calls = 0
+      local built, err = providers.build_model({
+        model = 'llama-cpp',
+        retry = not case.disabled and { max_attempts = 2, initial_delay = 0 },
+        transport = {
+          stream = function()
+            calls = calls + 1
+            return { status = case.status }
+          end,
+        },
+      })
+      eq(nil, built)
+      eq(case.expected, calls)
+      assert.is_truthy(err:find('HTTP ' .. case.status))
+    end
+  end)
+
   it('knows the providers it ships with', function()
     eq('https://api.openai.com/v1', providers.get('openai').base_url)
     eq('https://generativelanguage.googleapis.com/v1beta/openai', providers.get('google').base_url)
