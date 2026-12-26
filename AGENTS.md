@@ -10,7 +10,7 @@ This repository is the `tin` environment control plane and Neovim native agent w
 - `environment/config/nvim/` — Neovim config, `lua/agent/` native LLM runtime + ACP server, `lua/agent_ui/` multi-agent UI & orchestration, `lua/nvim_mcp/` editor MCP tools, `lua/architecture/` static architectural checks.
 - `environment/recipes/` — declarative tool installers (`neovim`, `libgit2`, `libghostty-vt`, `antigravity-cli`, `llama-cpp`, `zsh`, `starship`, `git`, `gh`, `ripgrep`).
 - `environment/bin/llama-local` — raw-file-first loopback `llama-server` launcher and model manager (`fetch`, `import`, `list`, `verify`, offline `-m` launch from `~/models/*.gguf` with `.sha256` sidecars, `--alias`, `--fit on`, `--flash-attn on`, `q8_0` KV cache, Qwen sampling defaults, auto-sized context: 128K on 48 GB+ Macs, 64K on 24 GB+, 16K below).
-- `environment/config/tin/skills/` — tracked `tin` skill definitions (`tin-engineering`, `design-patterns`, `zig`), exported to `~/.agents/skills/` for Antigravity.
+- `environment/config/tin/skills/` — tracked `tin` skill definitions (`tin-engineering`, `zig`), exported to `~/.agents/skills/` for Antigravity.
 
 ## Active Agent Setup
 

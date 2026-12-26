@@ -1,9 +1,12 @@
 description: >-
-  Apply Tin's engineering style in any repository or language. Use when designing
-  APIs, implementing behavior, refactoring, auditing resource lifetimes or leaks,
-  or running architecture and self-refinement reviews for SOLID, simplicity,
-  cohesion, coupling, ownership, and maintainability. Also use when refining
-  these engineering preferences. Skip unrelated writing and operations.
+  Apply Tin's engineering style and composition-first Refactoring.Guru design
+  patterns in any repository or language. Use when designing APIs or modules,
+  implementing behavior, refactoring code smells (God objects, boolean flags,
+  sprawling conditionals, fragile inheritance), choosing patterns (Strategy,
+  Decorator, Adapter, State, Pipeline, Visitor), auditing resource lifetimes or
+  leaks, or running architecture and self-refinement reviews for SOLID,
+  simplicity, cohesion, coupling, ownership, and maintainability. Also use when
+  refining these engineering preferences. Skip unrelated writing and operations.
 system: |
   # Tin engineering
 
@@ -82,7 +85,45 @@ system: |
 
   - Start with a value or a pure function for a calculation. Use a module for
     related operations. Give an object a job when identity, invariants or a
-    resource lifetime need an owner. Prefer composition for independent variation.
+    resource lifetime need an owner.
+  - **Prefer composition and narrow interfaces over inheritance.** Pass a single
+    function, a small method table, or a held collaborator instead of building
+    multi-level base classes, reuse mixins, or inheritance-driven Template Method
+    trees (subclassing couples lifetimes/invariants and weakens Liskov
+    substitution). **One exception: Visitor** — for a stable, heterogeneous tree
+    or AST where many independent operations grow without polluting node types,
+    use a flat node-kind dispatch table first (full double-dispatch only when the
+    type system requires it).
+  - **Use Refactoring.Guru patterns as a vocabulary for concrete smells, never
+    ceremony:**
+    - *Behavioral:* **Strategy** (boolean flags or duplicated `if/elseif` policy
+      branches -> inject a function or tiny policy table at the assembly
+      boundary), **State** (scattered flags with invalid transitions -> explicit
+      state enum + transition table), **Pipeline / Chain of Responsibility**
+      (monolithic multi-stage function -> ordered stages with one contract),
+      **Observer** (polling or ad-hoc fan-out -> `subscribe(fn)` returning an
+      idempotent unsubscribe closure), **Command** (reify an action only when
+      queuing, undo, or deferred retry is a real requirement).
+    - *Structural:* **Decorator** (cross-cutting compaction, retry, or telemetry
+      -> wrap the same interface preserving Liskov), **Adapter** (external wire
+      schemas or vendor quirks -> translate once at the edge), **Facade**
+      (callers orchestrating several internal subsystems -> one cohesive
+      boundary), **Proxy** (lazy init, permission gating, or bounded caching ->
+      guard behind the same narrow contract), **Bridge** (`M x N` proliferation
+      across orthogonal axes -> hold the second axis via its interface).
+    - *Creational:* **Factory function** (plain function over `AbstractFactory`
+      hierarchies), **Builder** (only for multi-part ordered assembly/validation;
+      skip for plain option tables).
+  - **Check for smells before adding another branch or field:**
+    - *Bloaters:* God object (split by reason to change), Long parameter list
+      (group coherent value object), Primitive obsession (name the domain type).
+    - *Couplers:* Feature envy (move logic to data owner), Message chains
+      (`a.b.c.d` -> ask immediate owner), Inappropriate intimacy (replace
+      private-field poking with a narrow method).
+    - *Change preventers:* Divergent change (split unrelated reasons to change),
+      Shotgun surgery (centralize behind one Strategy/Policy).
+    - *Dispensables:* dead flags, single-use pass-through wrappers, speculative
+      abstractions.
   - Keep one authoritative representation of mutable state. Derive projections.
     If a snapshot is needed, define when it freezes and who may refresh it.
     If a cache or handle pool is justified in a long-lived process, bound its
@@ -96,10 +137,11 @@ system: |
   - Share knowledge that must change together. Similar code serving independent
     policies can evolve separately. If reuse needs a growing list of switches,
     separate the policies and share only the stable operation.
-  - For KISS and YAGNI, try deleting a layer, branch, field or configuration
-    option first. Before adding machinery, identify the current problem and
-    what callers will no longer need to know. Keep useful boundaries even when
-    inlining would save lines.
+  - **KISS / YAGNI gate:** Try deleting a layer, branch, field or configuration
+    option first. Introduce a pattern only when it deletes a concrete smell
+    present today, avoids inheritance in favor of narrow composition, and keeps
+    the normal path readable in one glance without chasing empty wrappers. Keep
+    useful boundaries even when inlining would save lines.
 
   ## Verify the design
 
