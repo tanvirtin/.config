@@ -106,26 +106,104 @@ function SessionPicker:height()
   return math.max(10, Window.screen_height() - 1)
 end
 
-function SessionPicker:open()
-  self._origin = Window.get_current()
-  self._stored = stored_cache.get(self._dir, client.agents()) or {}
-  self._body = SessionPickerBody({ picker = self })
-  self:_render_view({ component = self._body, mode = 'popup' })
-  self:set_state('ready')
+function SessionPicker:_focus_input()
+  local body = self._body
 
-  self._unsubscribe = client.on({ 'start', 'event', 'close' }, function()
-    self._dirty = true
-  end)
-  self._beat = 'agent_ui.picker.SessionPicker:' .. tostring(self)
-  self._next_refresh = Timer.now() + SessionPicker.REFRESH_MS
-  clock.add(self._beat, function(now)
-    return self:_tick(now)
-  end, { rate = clock.RATE.step })
+  if not body or not body.elements.input then return end
 
-  self:_begin_listing()
-  Timer.schedule(function()
-    if self:is_open() then self:_load_stored() end
-  end)
+  local input = body.elements.input
+
+  if input:is_valid() then
+    input:focus()
+    input:start_insert()
+  end
+end
+
+function SessionPicker:_select_default()
+  local rows = self._filtered
+
+  if self._mode == 'agents' then
+    for i, row in ipairs(rows) do
+      if row.action == 'agent' then
+        self._selected = i
+        return
+      end
+    end
+  else
+    local current = display.view()
+
+    for i, row in ipairs(rows) do
+      if row.session and current and row.session == current.session then
+        self._selected = i
+        return
+      end
+    end
+
+    local wanted = SessionPicker._find_active_agent(self._dir)
+
+    if wanted then
+      for i, row in ipairs(rows) do
+        if row.session and row.session.agent and row.session.agent.name == wanted then
+          self._selected = i
+          return
+        end
+      end
+    end
+
+    for i, row in ipairs(rows) do
+      if row.session then
+        self._selected = i
+        return
+      end
+    end
+  end
+
+  self._selected = 1
+end
+
+function SessionPicker:refresh()
+  local body = self._body
+
+  if not self:is_open() or not body or not body:is_mounted() then return self end
+
+  self._dirty = false
+  local keep = self._keep
+    or (not self._select_pending and SessionPicker._resolve_row_id(self._filtered[self._selected]))
+    or nil
+
+  self._keep = nil
+  self._live = self:_live_sessions()
+  self._rows = self._mode == 'agents' and self:_agent_rows() or self:_session_rows()
+  self._filtered = self:_filter_rows()
+
+  if keep and self._query == '' then
+    for i, row in ipairs(self._filtered) do
+      if SessionPicker._resolve_row_id(row) == keep then
+        self._selected = i
+        break
+      end
+    end
+  end
+
+  if self._selected > #self._filtered then self._selected = math.max(1, #self._filtered) end
+  if self._selected < 1 then self._selected = 1 end
+
+  if self._select_pending then
+    self._select_pending = false
+    self:_select_default()
+  end
+
+  if self._loading then
+    self:_draw_loading_title()
+  else
+    self:_draw_tabs()
+  end
+
+  self:_draw_list()
+  self:_draw_detail()
+
+  self:_draw_footer()
+  self:_draw_count()
 
   return self
 end
@@ -166,6 +244,30 @@ function SessionPicker:_tick(now)
   end
 
   return true
+end
+
+function SessionPicker:open()
+  self._origin = Window.get_current()
+  self._stored = stored_cache.get(self._dir, client.agents()) or {}
+  self._body = SessionPickerBody({ picker = self })
+  self:_render_view({ component = self._body, mode = 'popup' })
+  self:set_state('ready')
+
+  self._unsubscribe = client.on({ 'start', 'event', 'close' }, function()
+    self._dirty = true
+  end)
+  self._beat = 'agent_ui.picker.SessionPicker:' .. tostring(self)
+  self._next_refresh = Timer.now() + SessionPicker.REFRESH_MS
+  clock.add(self._beat, function(now)
+    return self:_tick(now)
+  end, { rate = clock.RATE.step })
+
+  self:_begin_listing()
+  Timer.schedule(function()
+    if self:is_open() then self:_load_stored() end
+  end)
+
+  return self
 end
 
 function SessionPicker:_fold_target(row)
@@ -269,15 +371,6 @@ function SessionPicker:move(direction)
   return self
 end
 
-function SessionPicker:select()
-  if self._loading then return self end
-  if self._compose then return self:send() end
-
-  if self._listing then self:_end_listing() end
-
-  return self:choose(self._filtered[self._selected])
-end
-
 function SessionPicker:choose(row)
   if self._listing then self:_end_listing() end
   if not row then return self end
@@ -291,106 +384,13 @@ function SessionPicker:choose(row)
   return self
 end
 
-function SessionPicker:_focus_input()
-  local body = self._body
+function SessionPicker:select()
+  if self._loading then return self end
+  if self._compose then return self:send() end
 
-  if not body or not body.elements.input then return end
+  if self._listing then self:_end_listing() end
 
-  local input = body.elements.input
-
-  if input:is_valid() then
-    input:focus()
-    input:start_insert()
-  end
-end
-
-function SessionPicker:_select_default()
-  local rows = self._filtered
-
-  if self._mode == 'agents' then
-    for i, row in ipairs(rows) do
-      if row.action == 'agent' then
-        self._selected = i
-        return
-      end
-    end
-  else
-    local current = display.view()
-
-    for i, row in ipairs(rows) do
-      if row.session and current and row.session == current.session then
-        self._selected = i
-        return
-      end
-    end
-
-    local wanted = SessionPicker._find_active_agent(self._dir)
-
-    if wanted then
-      for i, row in ipairs(rows) do
-        if row.session and row.session.agent and row.session.agent.name == wanted then
-          self._selected = i
-          return
-        end
-      end
-    end
-
-    for i, row in ipairs(rows) do
-      if row.session then
-        self._selected = i
-        return
-      end
-    end
-  end
-
-  self._selected = 1
-end
-
-function SessionPicker:refresh()
-  local body = self._body
-
-  if not self:is_open() or not body or not body:is_mounted() then return self end
-
-  self._dirty = false
-  local keep = self._keep
-    or (not self._select_pending and SessionPicker._resolve_row_id(self._filtered[self._selected]))
-    or nil
-
-  self._keep = nil
-  self._live = self:_live_sessions()
-  self._rows = self._mode == 'agents' and self:_agent_rows() or self:_session_rows()
-  self._filtered = self:_filter_rows()
-
-  if keep and self._query == '' then
-    for i, row in ipairs(self._filtered) do
-      if SessionPicker._resolve_row_id(row) == keep then
-        self._selected = i
-        break
-      end
-    end
-  end
-
-  if self._selected > #self._filtered then self._selected = math.max(1, #self._filtered) end
-  if self._selected < 1 then self._selected = 1 end
-
-  if self._select_pending then
-    self._select_pending = false
-    self:_select_default()
-  end
-
-  if self._loading then
-    self:_draw_loading_title()
-  else
-    self:_draw_tabs()
-  end
-
-  self:_draw_list()
-  self:_draw_detail()
-
-  self:_draw_footer()
-  self:_draw_count()
-
-  return self
+  return self:choose(self._filtered[self._selected])
 end
 
 function SessionPicker:close_layer()

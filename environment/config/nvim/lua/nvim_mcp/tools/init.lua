@@ -79,19 +79,7 @@ local function check(set, entry)
   assert(type(entry.fn) == 'function', where .. ': fn must be a function')
 end
 
-local function load()
-  if sets then return end
-
-  sets, order = {}, {}
-
-  for _, name in ipairs(tools.BUILTIN) do
-    tools.register(name, require('nvim_mcp.tools.' .. name))
-  end
-end
-
-function tools.register(set, entries)
-  load()
-
+function tools._register_set(set, entries)
   local names = {}
   local stored = {}
 
@@ -113,6 +101,21 @@ function tools.register(set, entries)
 
   sets[set] = stored
   by_name = nil
+end
+
+local function load()
+  if sets then return end
+
+  sets, order = {}, {}
+
+  for _, name in ipairs(tools.BUILTIN) do
+    tools._register_set(name, require('nvim_mcp.tools.' .. name))
+  end
+end
+
+function tools.register(set, entries)
+  load()
+  tools._register_set(set, entries)
 end
 
 function tools.unregister(set)

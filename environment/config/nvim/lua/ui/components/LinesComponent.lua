@@ -41,10 +41,6 @@ function LinesComponent:get_layout_spec()
   return LayoutSpec.view(self._element, { flex = 1, focus = self.props.focus ~= false })
 end
 
-function LinesComponent:on_mount()
-  if self.props.lines then self:set_content(self.props.lines, self.props.highlights) end
-end
-
 function LinesComponent:set_content(lines, highlights)
   local multiline = false
 
@@ -72,6 +68,10 @@ function LinesComponent:set_content(lines, highlights)
       element:place_extmark_highlight({ hl = mark.hl, row = mark.row, col_range = { from = mark.from, to = mark.to } })
     end
   end)
+end
+
+function LinesComponent:on_mount()
+  if self.props.lines then self:set_content(self.props.lines, self.props.highlights) end
 end
 
 function LinesComponent:get_bufnr()

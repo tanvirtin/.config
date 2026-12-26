@@ -115,28 +115,6 @@ function Session:constructor(opts)
   return session
 end
 
-function Session:attach()
-  self.connection:attach(self.id, {
-    event = function(event)
-      self:_on_event(event)
-    end,
-    permission = function(request)
-      return self.permissions:request(request)
-    end,
-    elicitation = function(request)
-      return self.elicitations:request(request)
-    end,
-    elicitation_complete = function(id)
-      self.elicitations:complete(id)
-    end,
-    close = function(reason)
-      self:_on_close(reason)
-    end,
-  })
-
-  return self
-end
-
 function Session:subscribe(fn)
   local listener = { fn = fn }
 
@@ -251,6 +229,30 @@ function Session:is_steer_waiting(event)
   return current ~= nil and type(current.is_waiting) == 'function' and current:is_waiting(event) == true
 end
 
+function Session:handle(event)
+  if events.TOOL[event.kind] and event.id then self.attribution:settle_soon() end
+
+  if event.kind == K.tool_call then
+    self._tools[event.id] = event.name
+
+    if not event.parent then self.watch:open(Watch.KIND.tool, event.id, { name = event.name, title = event.title }) end
+  elseif event.kind == K.tool_update then
+    event.name = event.name or self._tools[event.id]
+
+    if not event.parent and events.TOOL_FINISHED[event.status] then
+      self.watch:settle(Watch.KIND.tool, event.id, { status = event.status, output = event.output })
+    end
+  elseif event.kind == K.title then
+    self.title = session_types.title(event.title) or self.title
+  elseif event.kind == K.message and self._turn and not event.parent then
+    self._turn:append_text(event.text)
+  end
+
+  self:emit(event)
+
+  if self.background and events.TOOL[event.kind] then self.background:scan(event) end
+end
+
 function Session:_on_event(event)
   if self.state == Session.STATE.closed then return end
   if
@@ -276,30 +278,6 @@ function Session:_on_event(event)
   if event.kind == K.user and event.text then event.text = editor_context.strip_echoed(event.text) end
 
   self:handle(event)
-end
-
-function Session:handle(event)
-  if events.TOOL[event.kind] and event.id then self.attribution:settle_soon() end
-
-  if event.kind == K.tool_call then
-    self._tools[event.id] = event.name
-
-    if not event.parent then self.watch:open(Watch.KIND.tool, event.id, { name = event.name, title = event.title }) end
-  elseif event.kind == K.tool_update then
-    event.name = event.name or self._tools[event.id]
-
-    if not event.parent and events.TOOL_FINISHED[event.status] then
-      self.watch:settle(Watch.KIND.tool, event.id, { status = event.status, output = event.output })
-    end
-  elseif event.kind == K.title then
-    self.title = session_types.title(event.title) or self.title
-  elseif event.kind == K.message and self._turn and not event.parent then
-    self._turn:append_text(event.text)
-  end
-
-  self:emit(event)
-
-  if self.background and events.TOOL[event.kind] then self.background:scan(event) end
 end
 
 function Session:record_permission(tool, allowed)
@@ -429,6 +407,28 @@ function Session:_on_close(reason)
     detach = true,
     note = not running and reason or nil,
   })
+end
+
+function Session:attach()
+  self.connection:attach(self.id, {
+    event = function(event)
+      self:_on_event(event)
+    end,
+    permission = function(request)
+      return self.permissions:request(request)
+    end,
+    elicitation = function(request)
+      return self.elicitations:request(request)
+    end,
+    elicitation_complete = function(id)
+      self.elicitations:complete(id)
+    end,
+    close = function(reason)
+      self:_on_close(reason)
+    end,
+  })
+
+  return self
 end
 
 function Session:_active_content()

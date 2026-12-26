@@ -127,14 +127,14 @@ function notifier.setup(opts)
 
   if original then return notifier end
 
-  original = vim.notify
-  vim.notify = notifier.notify
+  original = console.get_notify()
+  console.set_notify(notifier.notify)
 
   return notifier
 end
 
 function notifier.uninstall()
-  if original then vim.notify = original end
+  if original then console.set_notify(original) end
 
   original = nil
 

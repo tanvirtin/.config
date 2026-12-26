@@ -36,6 +36,12 @@ function Bitmap:bounds()
   return self.left, self.top, self.right, self.bottom
 end
 
+function Bitmap:unclip()
+  self.clip_left, self.clip_top, self.clip_right, self.clip_bottom = 0, 0, self.width, self.height
+
+  return self
+end
+
 function Bitmap:clear()
   if self:dirty() then
     local span = (self.right - self.left + 1) * 4
@@ -53,12 +59,6 @@ end
 function Bitmap:clip(x, y, width, height)
   self.clip_left, self.clip_top = max(0, floor(x)), max(0, floor(y))
   self.clip_right, self.clip_bottom = min(self.width, ceil(x + width)), min(self.height, ceil(y + height))
-
-  return self
-end
-
-function Bitmap:unclip()
-  self.clip_left, self.clip_top, self.clip_right, self.clip_bottom = 0, 0, self.width, self.height
 
   return self
 end

@@ -22,6 +22,21 @@ function Buffer:constructor(bufnr)
   }
 end
 
+function Buffer:is_valid()
+  local bufnr = self.bufnr
+  return vim.api.nvim_buf_is_valid(bufnr) and vim.api.nvim_buf_is_loaded(bufnr)
+end
+
+function Buffer:get_option(key)
+  return vim.api.nvim_get_option_value(key, { buf = self.bufnr })
+end
+
+function Buffer:set_option(key, value)
+  local ok = pcall(vim.api.nvim_set_option_value, key, value, { buf = self.bufnr })
+  if ok and key == 'modifiable' then self._modifiable = value end
+  return self
+end
+
 function Buffer:break_undo()
   self:set_option('undolevels', self:get_option('undolevels'))
 
@@ -252,11 +267,6 @@ function Buffer:clear_namespace(namespace, from, to)
   return self
 end
 
-function Buffer:is_valid()
-  local bufnr = self.bufnr
-  return vim.api.nvim_buf_is_valid(bufnr) and vim.api.nvim_buf_is_loaded(bufnr)
-end
-
 function Buffer:save()
   self:call(function()
     vim.cmd('update')
@@ -322,16 +332,6 @@ function Buffer:get_lines(top, bot)
   bot = bot or -1
 
   return vim.api.nvim_buf_get_lines(self.bufnr, top, bot, false)
-end
-
-function Buffer:get_option(key)
-  return vim.api.nvim_get_option_value(key, { buf = self.bufnr })
-end
-
-function Buffer:set_option(key, value)
-  local ok = pcall(vim.api.nvim_set_option_value, key, value, { buf = self.bufnr })
-  if ok and key == 'modifiable' then self._modifiable = value end
-  return self
 end
 
 function Buffer:set_lines(lines, top, bot)

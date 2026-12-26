@@ -24,68 +24,6 @@ function BackgroundAgents:constructor(session)
   return { session = session, agents = {}, order = {}, timer = Timer() }
 end
 
-function BackgroundAgents:scan(event)
-  if event.parent or not events.TOOL[event.kind] then return end
-
-  local output = event.output
-
-  if type(output) ~= 'string' or output == '' or self.session:loading() then return end
-
-  local id, path = agent_log.launch(output)
-  local resumed = agent_log.resumed(output)
-  local known = self.agents[resumed or id]
-
-  if known and event.id ~= known.tool then return self:resume(known) end
-  if known then return end
-  if id then return self:_start(id, event.id, path) end
-  if resumed then return self:_adopt(resumed, event.id) end
-end
-
-function BackgroundAgents:_start(id, tool, path)
-  local agent = {
-    id = id,
-    tool = tool,
-    path = path,
-    offset = 0,
-    buffer = '',
-    pending = {},
-    emitted = {},
-    calls = 0,
-    role = nil,
-    grew = Timer.now(),
-    active = true,
-  }
-
-  self.agents[id] = agent
-  self.order[#self.order + 1] = agent
-
-  self:_status(agent, events.TOOL_STATUS.in_progress)
-  self:_run()
-
-  return agent
-end
-
-function BackgroundAgents:_adopt(id, tool)
-  local last = self.order[#self.order]
-
-  if not last then return end
-
-  return self:_start(id, tool, agent_log.sibling(last.path, id))
-end
-
-function BackgroundAgents:resume(agent)
-  if agent.active then return agent end
-
-  agent.active = true
-  agent.role = nil
-  agent.grew = Timer.now()
-
-  self:_status(agent, events.TOOL_STATUS.in_progress)
-  self:_run()
-
-  return agent
-end
-
 function BackgroundAgents:_status(agent, status)
   self.session:emit(events.new({ kind = K.tool_update, id = agent.tool, status = status }))
 end
@@ -132,6 +70,14 @@ function BackgroundAgents:_result(agent, item)
   })
 end
 
+function BackgroundAgents:_flush(agent, held)
+  if not held.text then return end
+
+  self:_emit_child(agent, { kind = K.message, text = held.text })
+
+  held.text = nil
+end
+
 function BackgroundAgents:_entry(agent, entry, held)
   for _, item in ipairs(entry.items) do
     if entry.role == 'assistant' and item.kind == 'text' then
@@ -148,14 +94,6 @@ function BackgroundAgents:_entry(agent, entry, held)
   end
 
   if #entry.items == 0 and entry.role == 'assistant' then agent.role = 'assistant' end
-end
-
-function BackgroundAgents:_flush(agent, held)
-  if not held.text then return end
-
-  self:_emit_child(agent, { kind = K.message, text = held.text })
-
-  held.text = nil
 end
 
 function BackgroundAgents:_ingest(agent, lines)
@@ -219,29 +157,6 @@ function BackgroundAgents:poll(agent)
   if self:_done(agent, Timer.now()) then self:_finish(agent) end
 end
 
-function BackgroundAgents:tick()
-  if self.session.state == 'closed' then return self:stop() end
-  if self.session:loading() then return end
-
-  for _, agent in ipairs(self.order) do
-    if agent.active then self:poll(agent) end
-  end
-
-  if not self:following() then self.timer:stop() end
-end
-
-function BackgroundAgents:_run()
-  for _, agent in ipairs(self.order) do
-    if agent.active then self:poll(agent) end
-  end
-
-  if self:following() and not self.timer:is_active() then
-    self.timer:every(BackgroundAgents.POLL_MS, function()
-      self:tick()
-    end)
-  end
-end
-
 function BackgroundAgents:following()
   for _, agent in ipairs(self.order) do
     if agent.active then return true end
@@ -268,6 +183,91 @@ function BackgroundAgents:stop()
   end
 
   return self
+end
+
+function BackgroundAgents:tick()
+  if self.session.state == 'closed' then return self:stop() end
+  if self.session:loading() then return end
+
+  for _, agent in ipairs(self.order) do
+    if agent.active then self:poll(agent) end
+  end
+
+  if not self:following() then self.timer:stop() end
+end
+
+function BackgroundAgents:_run()
+  for _, agent in ipairs(self.order) do
+    if agent.active then self:poll(agent) end
+  end
+
+  if self:following() and not self.timer:is_active() then
+    self.timer:every(BackgroundAgents.POLL_MS, function()
+      self:tick()
+    end)
+  end
+end
+
+function BackgroundAgents:_start(id, tool, path)
+  local agent = {
+    id = id,
+    tool = tool,
+    path = path,
+    offset = 0,
+    buffer = '',
+    pending = {},
+    emitted = {},
+    calls = 0,
+    role = nil,
+    grew = Timer.now(),
+    active = true,
+  }
+
+  self.agents[id] = agent
+  self.order[#self.order + 1] = agent
+
+  self:_status(agent, events.TOOL_STATUS.in_progress)
+  self:_run()
+
+  return agent
+end
+
+function BackgroundAgents:_adopt(id, tool)
+  local last = self.order[#self.order]
+
+  if not last then return end
+
+  return self:_start(id, tool, agent_log.sibling(last.path, id))
+end
+
+function BackgroundAgents:resume(agent)
+  if agent.active then return agent end
+
+  agent.active = true
+  agent.role = nil
+  agent.grew = Timer.now()
+
+  self:_status(agent, events.TOOL_STATUS.in_progress)
+  self:_run()
+
+  return agent
+end
+
+function BackgroundAgents:scan(event)
+  if event.parent or not events.TOOL[event.kind] then return end
+
+  local output = event.output
+
+  if type(output) ~= 'string' or output == '' or self.session:loading() then return end
+
+  local id, path = agent_log.launch(output)
+  local resumed = agent_log.resumed(output)
+  local known = self.agents[resumed or id]
+
+  if known and event.id ~= known.tool then return self:resume(known) end
+  if known then return end
+  if id then return self:_start(id, event.id, path) end
+  if resumed then return self:_adopt(resumed, event.id) end
 end
 
 return BackgroundAgents

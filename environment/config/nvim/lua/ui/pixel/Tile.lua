@@ -157,6 +157,14 @@ function Tile:paint(draw)
   return self:show(self:_render(draw))
 end
 
+function Tile:unbake()
+  for _, id in ipairs(self.baked or {}) do
+    Tile._drop_frame(id)
+  end
+
+  self.baked = nil
+end
+
 function Tile:bake(n, draw)
   self:unbake()
 
@@ -180,14 +188,6 @@ function Tile:bake(n, draw)
   self.baked = ids
 
   return ids
-end
-
-function Tile:unbake()
-  for _, id in ipairs(self.baked or {}) do
-    Tile._drop_frame(id)
-  end
-
-  self.baked = nil
 end
 
 function Tile:destroy()

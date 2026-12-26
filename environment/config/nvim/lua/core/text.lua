@@ -34,6 +34,14 @@ function text.width(value)
   return vim.fn.strdisplaywidth(value)
 end
 
+function text.get_char_count(value)
+  return vim.fn.strchars(value)
+end
+
+function text.slice_chars(value, start, length)
+  return vim.fn.strcharpart(value, start, length)
+end
+
 function text.width_of(chunks)
   local width = 0
 

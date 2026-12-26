@@ -11,6 +11,10 @@ local LISTING_MAX_MS = 5000
 
 local loading = {}
 
+function loading:_end_listing()
+  self._listing = nil
+end
+
 function loading:_listed()
   if self._listing then
     self._listing.pending = math.max(0, self._listing.pending - 1)
@@ -43,8 +47,24 @@ function loading:_cancel_listing()
   self._drawn, self._detail_drawn = nil, nil
 end
 
-function loading:_end_listing()
-  self._listing = nil
+function loading:_draw_loading_title()
+  local title = self._body.elements.title
+
+  if not title:is_valid() then return end
+
+  local prefix = ' loading '
+  local line = prefix .. shorten(self._loading.title or 'untitled', self:width() - #prefix - 2)
+
+  title:set_lines({ line })
+  title:clear_extmark_highlights()
+  title:clear_extmark_texts()
+  title:place_extmark_highlight({ hl = 'UiAccent', row = 0, col_range = { from = 1, to = #prefix - 1 } })
+  title:place_extmark_highlight({ hl = 'UiTitle', row = 0, col_range = { from = #prefix, to = #line } })
+
+  if theme.reduced() or (self._shimmer and self._shimmer:running()) then return end
+
+  self._shimmer = shimmer.Shimmer(title:get_buffer(), { row = 0, from = 1, to = #prefix - 1, tint = 'Accent' })
+  self._shimmer:start(Timer.now())
 end
 
 function loading:_begin_loading(entry)
@@ -69,26 +89,6 @@ function loading:_end_loading()
   self._drawn, self._detail_drawn = nil, nil
 
   if self:is_open() then self:refresh() end
-end
-
-function loading:_draw_loading_title()
-  local title = self._body.elements.title
-
-  if not title:is_valid() then return end
-
-  local prefix = ' loading '
-  local line = prefix .. shorten(self._loading.title or 'untitled', self:width() - #prefix - 2)
-
-  title:set_lines({ line })
-  title:clear_extmark_highlights()
-  title:clear_extmark_texts()
-  title:place_extmark_highlight({ hl = 'UiAccent', row = 0, col_range = { from = 1, to = #prefix - 1 } })
-  title:place_extmark_highlight({ hl = 'UiTitle', row = 0, col_range = { from = #prefix, to = #line } })
-
-  if theme.reduced() or (self._shimmer and self._shimmer:running()) then return end
-
-  self._shimmer = shimmer.Shimmer(title:get_buffer(), { row = 0, from = 1, to = #prefix - 1, tint = 'Accent' })
-  self._shimmer:start(Timer.now())
 end
 
 return loading

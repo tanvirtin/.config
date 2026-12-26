@@ -232,6 +232,21 @@ function Stack:_remove(entry)
   self:_close(entry)
 end
 
+function Stack:layout()
+  local row = Window.screen_height() - Window.command_rows() - Window.split_rows()
+  local col = Window.screen_width() - 1
+
+  for index = #self.entries, 1, -1 do
+    local entry = self.entries[index]
+
+    if entry.window and entry.window:is_valid() then
+      entry.window:set_config({ relative = 'editor', anchor = 'SE', row = row, col = col })
+
+      row = row - entry.height - 1
+    end
+  end
+end
+
 function Stack:_watch()
   if self.watched then return end
 
@@ -263,23 +278,6 @@ function Stack:_shutdown()
 
   self:_unsubscribe()
   self:_unwatch()
-end
-
-function Stack:_ensure()
-  if not clock.has(self.key) then
-    clock.add(self.key, function(now)
-      return self:_tick(now)
-    end, {
-      rate = clock.RATE.frame,
-      on_error = function()
-        self:_shutdown()
-      end,
-    })
-  end
-
-  self.subscribed = true
-
-  self:_watch()
 end
 
 function Stack:_leave(entry, now)
@@ -379,19 +377,21 @@ function Stack:_tick(now)
   return true
 end
 
-function Stack:layout()
-  local row = Window.screen_height() - Window.command_rows() - Window.split_rows()
-  local col = Window.screen_width() - 1
-
-  for index = #self.entries, 1, -1 do
-    local entry = self.entries[index]
-
-    if entry.window and entry.window:is_valid() then
-      entry.window:set_config({ relative = 'editor', anchor = 'SE', row = row, col = col })
-
-      row = row - entry.height - 1
-    end
+function Stack:_ensure()
+  if not clock.has(self.key) then
+    clock.add(self.key, function(now)
+      return self:_tick(now)
+    end, {
+      rate = clock.RATE.frame,
+      on_error = function()
+        self:_shutdown()
+      end,
+    })
   end
+
+  self.subscribed = true
+
+  self:_watch()
 end
 
 function Stack:show(item)

@@ -76,30 +76,6 @@ function Connection.permission_outcome(options, value)
   return { outcome = 'selected', optionId = chosen }
 end
 
-function Connection:constructor(transport, dir)
-  local conn = {
-    transport = transport,
-    dir = dir,
-    _next_id = 0,
-    _pending = {},
-    _channels = {},
-    _incoming = {},
-    _terminal_manager = Terminals(),
-    closed = false,
-    agent_capabilities = {},
-  }
-
-  transport:on_message(function(message)
-    Connection._dispatch(conn, message)
-  end)
-
-  transport:on_close(function(out)
-    Connection._closed(conn, out)
-  end)
-
-  return conn
-end
-
 function Connection:_get_channel(session_id)
   if not session_id then return nil end
 
@@ -575,6 +551,30 @@ function Connection:_dispatch(message)
       channel:enqueue_update(params.update or {})
     end
   end
+end
+
+function Connection:constructor(transport, dir)
+  local conn = {
+    transport = transport,
+    dir = dir,
+    _next_id = 0,
+    _pending = {},
+    _channels = {},
+    _incoming = {},
+    _terminal_manager = Terminals(),
+    closed = false,
+    agent_capabilities = {},
+  }
+
+  transport:on_message(function(message)
+    Connection._dispatch(conn, message)
+  end)
+
+  transport:on_close(function(out)
+    Connection._closed(conn, out)
+  end)
+
+  return conn
 end
 
 function Connection:attach(session_id, delegate)

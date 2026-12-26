@@ -11,6 +11,13 @@ function File:constructor(path)
   }
 end
 
+function File:close()
+  if self._fd then
+    self._fd:close()
+    self._fd = nil
+  end
+end
+
 function File:open(mode)
   self:close()
   self._fd = io.open(self._path, mode or 'ab')
@@ -33,13 +40,6 @@ function File:append(lines)
     if not self:open('ab') then return nil, 'could not open file' end
   end
   return self:write(lines)
-end
-
-function File:close()
-  if self._fd then
-    self._fd:close()
-    self._fd = nil
-  end
 end
 
 function File:is_open()

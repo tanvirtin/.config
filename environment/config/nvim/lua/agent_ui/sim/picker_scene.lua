@@ -51,6 +51,11 @@ function Scene.open(look, size)
   })
 end
 
+function Scene.launch(terminal)
+  terminal:exec([[PICKER = require('agent_ui.picker.SessionPicker').launch({ dir = '/w' })]])
+  terminal:settle()
+end
+
 function Scene.boot(look, size)
   local terminal = Scene.open(look, size)
 
@@ -59,11 +64,6 @@ function Scene.boot(look, size)
   Scene.launch(terminal)
 
   return terminal
-end
-
-function Scene.launch(terminal)
-  terminal:exec([[PICKER = require('agent_ui.picker.SessionPicker').launch({ dir = '/w' })]])
-  terminal:settle()
 end
 
 function Scene.state(terminal, name)

@@ -16,6 +16,19 @@ function bridge.disconnect(channel)
   worker:close()
 end
 
+function bridge._watch_channel(channel, worker)
+  if connections[channel] ~= worker then return end
+
+  if vim.api.nvim_get_chan_info(channel).mode ~= 'rpc' then
+    bridge.disconnect(channel)
+    return
+  end
+
+  vim.defer_fn(function()
+    bridge._watch_channel(channel, worker)
+  end, 1000)
+end
+
 function bridge.open(channel, options)
   assert(type(channel) == 'number' and vim.api.nvim_get_chan_info(channel).mode == 'rpc', 'Expected an RPC channel')
   assert(not connections[channel], 'The native agent is already attached to this channel')
@@ -42,18 +55,9 @@ function bridge.open(channel, options)
 
   connections[channel] = worker
 
-  local function check()
-    if connections[channel] ~= worker then return end
-
-    if vim.api.nvim_get_chan_info(channel).mode ~= 'rpc' then
-      bridge.disconnect(channel)
-      return
-    end
-
-    vim.defer_fn(check, 1000)
-  end
-
-  vim.defer_fn(check, 1000)
+  vim.defer_fn(function()
+    bridge._watch_channel(channel, worker)
+  end, 1000)
 
   return true
 end

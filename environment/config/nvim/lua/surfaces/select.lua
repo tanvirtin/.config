@@ -7,19 +7,18 @@ local surfaces = lazy('surfaces')
 
 local select = {}
 
+function select._deliver_once(state, on_choice, item, index)
+  if state.answered then return end
+
+  state.answered = true
+  on_choice(item, index)
+end
+
 function select.ui_select(items, opts, on_choice)
   opts = opts or {}
 
   local format = opts.format_item or tostring
-  local answered = false
-
-  local function answer(item, index)
-    if answered then return end
-
-    answered = true
-    on_choice(item, index)
-  end
-
+  local state = { answered = false }
   local entries = {}
 
   for index, item in ipairs(items) do
@@ -31,14 +30,16 @@ function select.ui_select(items, opts, on_choice)
     items = entries,
     hints = { { '<CR>', 'choose' }, { '<C-n>/<C-p>', 'move' }, { '<Esc>', 'close' } },
     on_select = function(entry)
-      answer(items[entry.value], entry.value)
+      select._deliver_once(state, on_choice, items[entry.value], entry.value)
     end,
   })
 
   picker:on('close', function()
-    if picker:chosen() == nil then Timer.schedule(function()
-      answer(nil, nil)
-    end) end
+    if picker:chosen() == nil then
+      Timer.schedule(function()
+        select._deliver_once(state, on_choice, nil, nil)
+      end)
+    end
   end)
 
   return picker

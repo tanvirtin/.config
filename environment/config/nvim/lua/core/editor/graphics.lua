@@ -29,6 +29,12 @@ local function file(bytes)
   return vim.base64.encode(path)
 end
 
+function graphics.id()
+  images = images + 1
+
+  return graphics.BASE + images
+end
+
 local function probe()
   if not (vim.tty and vim.tty.query_apc and vim.api.nvim_ui_send) then return false end
   if #vim.api.nvim_list_uis() == 0 then return false end
@@ -51,12 +57,6 @@ local function probe()
   end, 10)
 
   return answer == true
-end
-
-function graphics.id()
-  images = images + 1
-
-  return graphics.BASE + images
 end
 
 function graphics.supported()

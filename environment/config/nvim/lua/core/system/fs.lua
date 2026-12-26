@@ -109,6 +109,10 @@ function fs.filetype(buffer)
   return buffer:get_option('filetype')
 end
 
+function fs.exists(filepath)
+  return vim.uv.fs_stat(filepath) ~= nil
+end
+
 function fs.read_file(filepath)
   if not fs.exists(filepath) then return nil, { 'file not found' } end
   return vim.fn.readfile(filepath), nil
@@ -216,10 +220,6 @@ end
 
 function fs.get_state_path(namespace, key)
   return fs.joinpath(fs.state_dir(), namespace, vim.fn.sha256(key))
-end
-
-function fs.exists(filepath)
-  return vim.uv.fs_stat(filepath) ~= nil
 end
 
 function fs.dirname(filepath)

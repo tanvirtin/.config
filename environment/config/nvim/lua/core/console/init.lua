@@ -72,6 +72,14 @@ function console.notify_now(msg, level)
   vim.notify(msg, console.LEVEL[level or 'info'])
 end
 
+function console.get_notify()
+  return vim.notify
+end
+
+function console.set_notify(fn)
+  vim.notify = fn
+end
+
 function console.select(items, opts, on_choice)
   return vim.ui.select(items, opts, on_choice)
 end

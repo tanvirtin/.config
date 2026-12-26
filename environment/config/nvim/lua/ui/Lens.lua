@@ -52,6 +52,12 @@ function Lens:constructor(window, line)
   }
 end
 
+function Lens:current()
+  local row = self.mark and self.buffer:get_extmark_row(Lens.NAMESPACE, self.mark)
+
+  return (row or self.line - 1) + 1
+end
+
 function Lens:_draw()
   local lines = { self.title or { { '' } } }
 
@@ -87,12 +93,6 @@ function Lens:header(chunks, body)
   if body then self.body = body end
 
   return self:_draw()
-end
-
-function Lens:current()
-  local row = self.mark and self.buffer:get_extmark_row(Lens.NAMESPACE, self.mark)
-
-  return (row or self.line - 1) + 1
 end
 
 function Lens:config()

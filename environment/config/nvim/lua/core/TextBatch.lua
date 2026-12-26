@@ -12,6 +12,17 @@ function TextBatch:constructor(deliver)
   return { chunks = {}, deliver = deliver }
 end
 
+function TextBatch:flush()
+  if not self.timer then return end
+
+  self.timer:close()
+  self.timer = nil
+
+  local text = table.concat(self.chunks)
+  self.chunks = {}
+  self.deliver(text)
+end
+
 function TextBatch:push(text)
   if text == '' then return end
 
@@ -23,17 +34,6 @@ function TextBatch:push(text)
   timer:after(FRAME_MS, function()
     if self.timer == timer then self:flush() end
   end)
-end
-
-function TextBatch:flush()
-  if not self.timer then return end
-
-  self.timer:close()
-  self.timer = nil
-
-  local text = table.concat(self.chunks)
-  self.chunks = {}
-  self.deliver(text)
 end
 
 function TextBatch:close()

@@ -212,6 +212,10 @@ function SessionHub:_new_key()
   return 'h' .. self._next_key
 end
 
+function SessionHub:send(session, text, context, opts)
+  return session:submit(text, context, opts)
+end
+
 function SessionHub:_open(key, opts)
   local parent = opts.parent and self.store.get(opts.parent)
   if opts.parent and not parent then return nil, 'Parent session is closed' end
@@ -467,10 +471,6 @@ function SessionHub:prompt(session, text, context)
   end
 
   return session:prompt(text, context)
-end
-
-function SessionHub:send(session, text, context, opts)
-  return session:submit(text, context, opts)
 end
 
 function SessionHub:reload(session)

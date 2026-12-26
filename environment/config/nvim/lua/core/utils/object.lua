@@ -40,6 +40,13 @@ function object.assign(o, ...)
   return o
 end
 
+function object.each(o, callback)
+  for key, value in pairs(o) do
+    local break_loop = callback(value, key)
+    if break_loop then return end
+  end
+end
+
 function object.pick(o, keys)
   o = o or {}
   local picked_o = {}
@@ -91,13 +98,6 @@ end
 
 function object.clone(config_object)
   return vim.tbl_extend('force', {}, config_object)
-end
-
-function object.each(o, callback)
-  for key, value in pairs(o) do
-    local break_loop = callback(value, key)
-    if break_loop then return end
-  end
 end
 
 return object

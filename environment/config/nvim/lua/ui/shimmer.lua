@@ -115,6 +115,13 @@ function Shimmer:paint(now)
   return true
 end
 
+function Shimmer:stop()
+  clock.remove(self.key)
+  self.buffer:clear_namespace(shimmer.NAMESPACE, self.row, self.row + 1)
+
+  return self
+end
+
 function Shimmer:start(now)
   if not self:paint(now) then return self end
 
@@ -138,13 +145,6 @@ end
 
 function Shimmer:running()
   return clock.has(self.key)
-end
-
-function Shimmer:stop()
-  clock.remove(self.key)
-  self.buffer:clear_namespace(shimmer.NAMESPACE, self.row, self.row + 1)
-
-  return self
 end
 
 shimmer.Shimmer = Shimmer

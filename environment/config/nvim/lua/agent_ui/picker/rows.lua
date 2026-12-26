@@ -220,61 +220,6 @@ local function rollup(summary)
   return glyph.join(parts)
 end
 
-function rows:_tree_rows(out)
-  local roots, children, urgency = self:_forest(self._live)
-  local folded = self._folded or {}
-
-  local function walk(session, branch, rails, nested)
-    local row = self:_live_row(session)
-    local kids = {}
-
-    for _, child in ipairs(children[session.key] or {}) do
-      kids[#kids + 1] = { session = child }
-    end
-
-    for _, entry in ipairs(self:_subagents_of(session)) do
-      kids[#kids + 1] = { subagent = entry }
-    end
-
-    row.branch, row.nested, row.children = branch, nested or nil, #kids
-    row.folded = #kids > 0 and folded[session.key] == true or nil
-
-    if row.folded and urgency[session.key].inside > 0 then
-      row.meta = glyph.join({ rollup(urgency[session.key]), row.meta })
-    end
-
-    out[#out + 1] = row
-
-    if row.folded then return end
-
-    for i, kid in ipairs(kids) do
-      local last = i == #kids
-      local fork = rails .. (last and glyph.TREE.branch_end or glyph.TREE.branch) .. ' '
-      local below = rails .. (last and ' ' or glyph.TREE.gutter) .. ' '
-
-      if kid.session then
-        walk(kid.session, fork, below, true)
-      else
-        out[#out + 1] = self:_subagent_row(session, kid.subagent, fork)
-      end
-    end
-  end
-
-  local first = #out + 1
-
-  for _, root in ipairs(roots) do
-    walk(root, '', '', false)
-  end
-
-  for i = first, #out do
-    if out[i].children > 0 then return end
-  end
-
-  for i = first, #out do
-    out[i].children = nil
-  end
-end
-
 function rows:_live_facts(session, status, agent_name)
   local parts = { agent_name }
   local now = Timer.now()
@@ -338,6 +283,61 @@ function rows:_live_row(session)
     meta = unread and glyph.join({ 'new reply', self:_live_facts(session, status, agent_name) })
       or self:_live_facts(session, status, agent_name),
   }
+end
+
+function rows:_tree_rows(out)
+  local roots, children, urgency = self:_forest(self._live)
+  local folded = self._folded or {}
+
+  local function walk(session, branch, rails, nested)
+    local row = self:_live_row(session)
+    local kids = {}
+
+    for _, child in ipairs(children[session.key] or {}) do
+      kids[#kids + 1] = { session = child }
+    end
+
+    for _, entry in ipairs(self:_subagents_of(session)) do
+      kids[#kids + 1] = { subagent = entry }
+    end
+
+    row.branch, row.nested, row.children = branch, nested or nil, #kids
+    row.folded = #kids > 0 and folded[session.key] == true or nil
+
+    if row.folded and urgency[session.key].inside > 0 then
+      row.meta = glyph.join({ rollup(urgency[session.key]), row.meta })
+    end
+
+    out[#out + 1] = row
+
+    if row.folded then return end
+
+    for i, kid in ipairs(kids) do
+      local last = i == #kids
+      local fork = rails .. (last and glyph.TREE.branch_end or glyph.TREE.branch) .. ' '
+      local below = rails .. (last and ' ' or glyph.TREE.gutter) .. ' '
+
+      if kid.session then
+        walk(kid.session, fork, below, true)
+      else
+        out[#out + 1] = self:_subagent_row(session, kid.subagent, fork)
+      end
+    end
+  end
+
+  local first = #out + 1
+
+  for _, root in ipairs(roots) do
+    walk(root, '', '', false)
+  end
+
+  for i = first, #out do
+    if out[i].children > 0 then return end
+  end
+
+  for i = first, #out do
+    out[i].children = nil
+  end
 end
 
 function rows:_session_rows()

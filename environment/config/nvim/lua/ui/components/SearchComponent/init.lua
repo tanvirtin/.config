@@ -191,6 +191,50 @@ function SearchComponent:set_keymap(mode_or_opts, key_or_callback, handler, desc
   if self.elements.input then self.elements.input:set_keymap(mode_or_opts, key_or_callback, handler, desc) end
 end
 
+function SearchComponent:_fire_on_move()
+  if not self.props.on_move then return end
+
+  local item = self.state.filtered_items[self.state.selected_index]
+  if item then self.props.on_move(item) end
+end
+
+function SearchComponent:_apply_filter()
+  local items = self.props.items or {}
+  local query = self.state.query
+
+  if self._forced_query and query == '' then
+    query = self._forced_query
+    self.state.query = query
+  end
+
+  if self.props.on_search_async then
+    self._exhausted = false
+    self.props.on_search_async(query)
+    return
+  end
+
+  local filtered_items, positions
+  if self.props.on_search then
+    filtered_items = self.props.on_search(query, items)
+  else
+    filtered_items, positions = self._filter:match(items, query)
+  end
+
+  self._positions = positions or {}
+
+  filtered_items = filtered_items or {}
+  local page_size = self.props.page_size
+
+  self._exhausted = false
+
+  self:set_state({
+    filtered_items = filtered_items,
+    selected_index = 1,
+    visible_count = page_size and math.min(page_size, #filtered_items) or #filtered_items,
+  })
+  self:_fire_on_move()
+end
+
 function SearchComponent:set_items(items)
   self._loading = false
   self.props.items = items or {}
@@ -280,48 +324,145 @@ function SearchComponent:update_items(items)
   if count > 0 and selected > 1 then self:set_state({ selected_index = math.min(selected, count) }) end
 end
 
-function SearchComponent:_fire_on_move()
-  if not self.props.on_move then return end
+function SearchComponent:render()
+  if not self.elements.list or not self.elements.list:is_valid() then return end
 
-  local item = self.state.filtered_items[self.state.selected_index]
-  if item then self.props.on_move(item) end
-end
+  local items = self.state.filtered_items
+  local max_height = self.props.max_height or 20
+  local visible_count = math.min(self.state.visible_count or #items, #items)
+  local padding = ' '
 
-function SearchComponent:_apply_filter()
-  local items = self.props.items or {}
-  local query = self.state.query
+  local lines = {}
+  local description_hls = {}
+  local icon_hls = {}
+  local match_hls = {}
+  local positions = self._positions or {}
 
-  if self._forced_query and query == '' then
-    query = self._forced_query
-    self.state.query = query
+  for i = 1, visible_count do
+    local item = items[i]
+    local line = padding
+
+    if item.icon then
+      local icon_start = #line
+      line = line .. item.icon .. ' '
+      icon_hls[#icon_hls + 1] = {
+        row = i - 1,
+        col_from = icon_start,
+        col_to = icon_start + #item.icon,
+        hl = item.icon_hl or 'UiAccent',
+      }
+    end
+
+    local label_start = #line
+
+    for _, range in ipairs(positions[i] or {}) do
+      match_hls[#match_hls + 1] = { row = i - 1, col_from = label_start + range[1], col_to = label_start + range[2] }
+    end
+
+    line = line .. (item.label or '')
+
+    if item.description then
+      local desc_start = #line
+      line = line .. '  ' .. item.description
+      description_hls[#description_hls + 1] = {
+        row = i - 1,
+        col_from = desc_start + 2,
+        col_to = #line,
+      }
+    end
+
+    lines[#lines + 1] = line
   end
 
-  if self.props.on_search_async then
-    self._exhausted = false
-    self.props.on_search_async(query)
-    return
+  if self._loading then
+    local loading_line = padding .. 'Loading...'
+    lines[#lines + 1] = loading_line
+    description_hls[#description_hls + 1] = {
+      row = #lines - 1,
+      col_from = 0,
+      col_to = #loading_line,
+    }
+  elseif visible_count < #items then
+    local remaining = #items - visible_count
+    local more_line = padding .. string.format('... %d more', remaining)
+    lines[#lines + 1] = more_line
+    description_hls[#description_hls + 1] = {
+      row = #lines - 1,
+      col_from = 0,
+      col_to = #more_line,
+    }
   end
 
-  local filtered_items, positions
-  if self.props.on_search then
-    filtered_items = self.props.on_search(query, items)
-  else
-    filtered_items, positions = self._filter:match(items, query)
+  self.elements.list:set_lines(lines)
+  self.elements.list:clear_extmark_highlights()
+
+  for i = 1, #description_hls do
+    local hl = description_hls[i]
+    self.elements.list:place_extmark_highlight({
+      hl = 'UiMuted',
+      row = hl.row,
+      col_range = {
+        from = hl.col_from,
+        to = hl.col_to,
+      },
+    })
   end
 
-  self._positions = positions or {}
+  for i = 1, #match_hls do
+    local hl = match_hls[i]
+    self.elements.list:place_extmark_highlight({
+      hl = 'UiMatch',
+      row = hl.row,
+      col_range = {
+        from = hl.col_from,
+        to = hl.col_to,
+      },
+    })
+  end
 
-  filtered_items = filtered_items or {}
-  local page_size = self.props.page_size
+  for i = 1, #icon_hls do
+    local hl = icon_hls[i]
+    self.elements.list:place_extmark_highlight({
+      hl = hl.hl,
+      row = hl.row,
+      col_range = {
+        from = hl.col_from,
+        to = hl.col_to,
+      },
+    })
+  end
 
-  self._exhausted = false
+  if self.elements.list:is_valid() then
+    if self.props.popup ~= false then
+      local list_height = math.min(max_height, math.max(1, #lines))
+      self.elements.list:set_height(list_height)
+    end
 
-  self:set_state({
-    filtered_items = filtered_items,
-    selected_index = 1,
-    visible_count = page_size and math.min(page_size, #filtered_items) or #filtered_items,
-  })
-  self:_fire_on_move()
+    local selected = self.state.selected_index
+    if selected >= 1 and selected <= visible_count then self.elements.list:set_cursor({ selected, 0 }) end
+  end
+
+  if #items == 0 then
+    local placeholder = self.props.placeholder or 'Search...'
+    self.elements.list:set_lines({ '' })
+    self.elements.list:place_extmark_text({
+      text = padding .. placeholder,
+      hl = 'UiMuted',
+      row = 0,
+      col = 0,
+    })
+  end
+
+  if self.elements.input and self.elements.input:is_valid() then
+    local count_text = tostring(#(self.props.items or {}))
+    self.elements.input:place_extmark_text({
+      text = count_text,
+      hl = 'UiMuted',
+      row = 0,
+      col = 0,
+      pos = 'right_align',
+    })
+  end
 end
 
 function SearchComponent:_load_more_items()
@@ -507,147 +648,6 @@ function SearchComponent:_setup_keymaps()
   input_element:set_keymap('n', 'q', function()
     self:close()
   end, 'Close')
-end
-
-function SearchComponent:render()
-  if not self.elements.list or not self.elements.list:is_valid() then return end
-
-  local items = self.state.filtered_items
-  local max_height = self.props.max_height or 20
-  local visible_count = math.min(self.state.visible_count or #items, #items)
-  local padding = ' '
-
-  local lines = {}
-  local description_hls = {}
-  local icon_hls = {}
-  local match_hls = {}
-  local positions = self._positions or {}
-
-  for i = 1, visible_count do
-    local item = items[i]
-    local line = padding
-
-    if item.icon then
-      local icon_start = #line
-      line = line .. item.icon .. ' '
-      icon_hls[#icon_hls + 1] = {
-        row = i - 1,
-        col_from = icon_start,
-        col_to = icon_start + #item.icon,
-        hl = item.icon_hl or 'UiAccent',
-      }
-    end
-
-    local label_start = #line
-
-    for _, range in ipairs(positions[i] or {}) do
-      match_hls[#match_hls + 1] = { row = i - 1, col_from = label_start + range[1], col_to = label_start + range[2] }
-    end
-
-    line = line .. (item.label or '')
-
-    if item.description then
-      local desc_start = #line
-      line = line .. '  ' .. item.description
-      description_hls[#description_hls + 1] = {
-        row = i - 1,
-        col_from = desc_start + 2,
-        col_to = #line,
-      }
-    end
-
-    lines[#lines + 1] = line
-  end
-
-  if self._loading then
-    local loading_line = padding .. 'Loading...'
-    lines[#lines + 1] = loading_line
-    description_hls[#description_hls + 1] = {
-      row = #lines - 1,
-      col_from = 0,
-      col_to = #loading_line,
-    }
-  elseif visible_count < #items then
-    local remaining = #items - visible_count
-    local more_line = padding .. string.format('... %d more', remaining)
-    lines[#lines + 1] = more_line
-    description_hls[#description_hls + 1] = {
-      row = #lines - 1,
-      col_from = 0,
-      col_to = #more_line,
-    }
-  end
-
-  self.elements.list:set_lines(lines)
-  self.elements.list:clear_extmark_highlights()
-
-  for i = 1, #description_hls do
-    local hl = description_hls[i]
-    self.elements.list:place_extmark_highlight({
-      hl = 'UiMuted',
-      row = hl.row,
-      col_range = {
-        from = hl.col_from,
-        to = hl.col_to,
-      },
-    })
-  end
-
-  for i = 1, #match_hls do
-    local hl = match_hls[i]
-    self.elements.list:place_extmark_highlight({
-      hl = 'UiMatch',
-      row = hl.row,
-      col_range = {
-        from = hl.col_from,
-        to = hl.col_to,
-      },
-    })
-  end
-
-  for i = 1, #icon_hls do
-    local hl = icon_hls[i]
-    self.elements.list:place_extmark_highlight({
-      hl = hl.hl,
-      row = hl.row,
-      col_range = {
-        from = hl.col_from,
-        to = hl.col_to,
-      },
-    })
-  end
-
-  if self.elements.list:is_valid() then
-    if self.props.popup ~= false then
-      local list_height = math.min(max_height, math.max(1, #lines))
-      self.elements.list:set_height(list_height)
-    end
-
-    local selected = self.state.selected_index
-    if selected >= 1 and selected <= visible_count then self.elements.list:set_cursor({ selected, 0 }) end
-  end
-
-  if #items == 0 then
-    local placeholder = self.props.placeholder or 'Search...'
-    self.elements.list:set_lines({ '' })
-    self.elements.list:place_extmark_text({
-      text = padding .. placeholder,
-      hl = 'UiMuted',
-      row = 0,
-      col = 0,
-    })
-  end
-
-  if self.elements.input and self.elements.input:is_valid() then
-    local count_text = tostring(#(self.props.items or {}))
-    self.elements.input:place_extmark_text({
-      text = count_text,
-      hl = 'UiMuted',
-      row = 0,
-      col = 0,
-      pos = 'right_align',
-    })
-  end
 end
 
 return SearchComponent

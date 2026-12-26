@@ -361,6 +361,20 @@ function ComposerView:_ease_open()
   return self
 end
 
+function ComposerView:_insert(text)
+  local cursor = self.element:get_cursor()
+  local row, col = cursor[1], cursor[2]
+  local line = self.element:get_lines()[row] or ''
+  local before, after = line:sub(1, col), line:sub(col + 1)
+  local lead = before ~= '' and before:sub(-1):match('%s') == nil and ' ' or ''
+  local trail = (after == '' or after:sub(1, 1) ~= ' ') and ' ' or ''
+  local skip = after:match('^%s+') or ''
+  local written = lead .. text .. trail
+
+  self.element:set_text(row - 1, col, written)
+  self.element:set_cursor({ row, col + #lead + #text + #trail + #skip })
+end
+
 function ComposerView:attach(buf, range)
   if not self.destination:can_prompt() then return false, 'finish answering the question first' end
   if buf == self.element:get_buffer().bufnr or not Buffer.exists(buf) then return false end
@@ -375,20 +389,6 @@ function ComposerView:attach(buf, range)
   Window.redraw_bars()
 
   return true
-end
-
-function ComposerView:_insert(text)
-  local cursor = self.element:get_cursor()
-  local row, col = cursor[1], cursor[2]
-  local line = self.element:get_lines()[row] or ''
-  local before, after = line:sub(1, col), line:sub(col + 1)
-  local lead = before ~= '' and before:sub(-1):match('%s') == nil and ' ' or ''
-  local trail = (after == '' or after:sub(1, 1) ~= ' ') and ' ' or ''
-  local skip = after:match('^%s+') or ''
-  local written = lead .. text .. trail
-
-  self.element:set_text(row - 1, col, written)
-  self.element:set_cursor({ row, col + #lead + #text + #trail + #skip })
 end
 
 function ComposerView:save_draft(defer)

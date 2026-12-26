@@ -122,19 +122,6 @@ function actions:_selected_row()
   return self._filtered[self._selected]
 end
 
-function actions:fork()
-  if self._compose or self._loading then return self end
-
-  if self._listing then self:_end_listing() end
-
-  local row = self:_selected_row()
-
-  if row and row.session then return self:_fork_live(row.session) end
-  if row and row.stored then return self:_fork_stored(row.stored) end
-
-  return self
-end
-
 function actions:_fork_live(session)
   if not session:can('fork') then
     notice.info('this agent cannot fork sessions')
@@ -183,6 +170,34 @@ function actions:_fork_stored(entry)
   return self
 end
 
+function actions:fork()
+  if self._compose or self._loading then return self end
+
+  if self._listing then self:_end_listing() end
+
+  local row = self:_selected_row()
+
+  if row and row.session then return self:_fork_live(row.session) end
+  if row and row.stored then return self:_fork_stored(row.stored) end
+
+  return self
+end
+
+function actions:_confirm_delete(entry)
+  local pending = { entry = entry }
+  self._pending_delete = pending
+  self:refresh()
+
+  Timer.defer(confirm:get('confirm_ms'), function()
+    if self._pending_delete ~= pending then return end
+
+    self._pending_delete = nil
+    self:refresh()
+  end)
+
+  return self
+end
+
 function actions:delete()
   if self._compose or self._loading then return self end
 
@@ -220,21 +235,6 @@ function actions:delete()
     end)
   end)
   async.drain()
-
-  return self
-end
-
-function actions:_confirm_delete(entry)
-  local pending = { entry = entry }
-  self._pending_delete = pending
-  self:refresh()
-
-  Timer.defer(confirm:get('confirm_ms'), function()
-    if self._pending_delete ~= pending then return end
-
-    self._pending_delete = nil
-    self:refresh()
-  end)
 
   return self
 end

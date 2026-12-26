@@ -33,22 +33,6 @@ function LayoutSpec.container(child)
   }
 end
 
-function LayoutSpec.horizontal(children, opts)
-  opts = opts or {}
-  return LayoutSpec.flex(object.extend(opts, {
-    direction = LayoutSpec.Direction.HORIZONTAL,
-    children = children or {},
-  }))
-end
-
-function LayoutSpec.vertical(children, opts)
-  opts = opts or {}
-  return LayoutSpec.flex(object.extend(opts, {
-    direction = LayoutSpec.Direction.VERTICAL,
-    children = children or {},
-  }))
-end
-
 function LayoutSpec.flex(opts)
   opts = opts or {}
   return {
@@ -64,6 +48,22 @@ function LayoutSpec.flex(opts)
     min_height = opts.min_height,
     max_height = opts.max_height,
   }
+end
+
+function LayoutSpec.horizontal(children, opts)
+  opts = opts or {}
+  return LayoutSpec.flex(object.extend(opts, {
+    direction = LayoutSpec.Direction.HORIZONTAL,
+    children = children or {},
+  }))
+end
+
+function LayoutSpec.vertical(children, opts)
+  opts = opts or {}
+  return LayoutSpec.flex(object.extend(opts, {
+    direction = LayoutSpec.Direction.VERTICAL,
+    children = children or {},
+  }))
 end
 
 function LayoutSpec.absolute(child, opts)

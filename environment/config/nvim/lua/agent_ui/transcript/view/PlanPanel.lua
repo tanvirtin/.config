@@ -135,28 +135,6 @@ function PlanPanel:_paint(summary)
   self.flash_marks = {}
 end
 
-function PlanPanel:_watch(entries)
-  local previous = self.statuses
-
-  self.statuses = {}
-
-  for i, entry in ipairs(entries) do
-    self.statuses[i] = entry.status
-  end
-
-  if not previous or not self.animator or theme.reduced() then return end
-
-  local now = Timer.now()
-
-  for i, status in ipairs(self.statuses) do
-    if status == Block.STATUS.completed and previous[i] and previous[i] ~= status then self.flashes[i] = now end
-  end
-
-  if next(self.flashes) then self.animator:add('plan_flash', function(at)
-    return self:_step(at)
-  end) end
-end
-
 function PlanPanel:_step(now)
   if not self:is_shown() or not self.summary then
     self.flashes = {}
@@ -205,6 +183,35 @@ function PlanPanel:_step(now)
   return next(alive) ~= nil
 end
 
+function PlanPanel:_watch(entries)
+  local previous = self.statuses
+
+  self.statuses = {}
+
+  for i, entry in ipairs(entries) do
+    self.statuses[i] = entry.status
+  end
+
+  if not previous or not self.animator or theme.reduced() then return end
+
+  local now = Timer.now()
+
+  for i, status in ipairs(self.statuses) do
+    if status == Block.STATUS.completed and previous[i] and previous[i] ~= status then self.flashes[i] = now end
+  end
+
+  if next(self.flashes) then self.animator:add('plan_flash', function(at)
+    return self:_step(at)
+  end) end
+end
+
+function PlanPanel:hide()
+  if self.element then self.element:unmount() end
+
+  self.element, self.anchor, self.lines, self.painted, self.summary, self.plotted = nil, nil, nil, false, nil, nil
+  self.statuses, self.flashes, self.flash_marks = nil, {}, {}
+end
+
 function PlanPanel:update(history, window)
   local entries, turn = self:_latest(history)
 
@@ -237,13 +244,6 @@ function PlanPanel:update(history, window)
     self:_paint(summary)
     self.painted = true
   end
-end
-
-function PlanPanel:hide()
-  if self.element then self.element:unmount() end
-
-  self.element, self.anchor, self.lines, self.painted, self.summary, self.plotted = nil, nil, nil, false, nil, nil
-  self.statuses, self.flashes, self.flash_marks = nil, {}, {}
 end
 
 function PlanPanel:reset()

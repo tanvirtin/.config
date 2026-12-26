@@ -84,26 +84,6 @@ function Terminal.open(opts)
   return terminal
 end
 
-function Terminal:receive(data)
-  local at = 1
-
-  while at <= #data do
-    local message, next_at = self.unpacker(data, at)
-
-    if message == nil then break end
-
-    at = next_at
-
-    if message[1] == REPLY then
-      self.replies[message[2]] = message
-    elseif message[1] == NOTIFY and message[2] == 'redraw' then
-      for _, event in ipairs(message[3]) do
-        self:_apply(event)
-      end
-    end
-  end
-end
-
 function Terminal:_blank()
   return { char = ' ', hl = 0 }
 end
@@ -117,6 +97,27 @@ function Terminal:_resize(width, height)
 
     for col = 1, width do
       self.cells[row][col] = self:_blank()
+    end
+  end
+end
+
+function Terminal:_scroll(args)
+  local top, bot, left, right, rows = args[2] + 1, args[3], args[4] + 1, args[5], args[7]
+  local first, last, step = top, bot, 1
+
+  if rows < 0 then
+    first, last, step = bot, top, -1
+  end
+
+  for row = first, last, step do
+    local from = row + rows
+
+    for col = left, right do
+      if from >= top and from <= bot then
+        self.cells[row][col] = self.cells[from][col]
+      else
+        self.cells[row][col] = self:_blank()
+      end
     end
   end
 end
@@ -157,22 +158,21 @@ function Terminal:_apply(event)
   end
 end
 
-function Terminal:_scroll(args)
-  local top, bot, left, right, rows = args[2] + 1, args[3], args[4] + 1, args[5], args[7]
-  local first, last, step = top, bot, 1
+function Terminal:receive(data)
+  local at = 1
 
-  if rows < 0 then
-    first, last, step = bot, top, -1
-  end
+  while at <= #data do
+    local message, next_at = self.unpacker(data, at)
 
-  for row = first, last, step do
-    local from = row + rows
+    if message == nil then break end
 
-    for col = left, right do
-      if from >= top and from <= bot then
-        self.cells[row][col] = self.cells[from][col]
-      else
-        self.cells[row][col] = self:_blank()
+    at = next_at
+
+    if message[1] == REPLY then
+      self.replies[message[2]] = message
+    elseif message[1] == NOTIFY and message[2] == 'redraw' then
+      for _, event in ipairs(message[3]) do
+        self:_apply(event)
       end
     end
   end

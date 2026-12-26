@@ -22,7 +22,7 @@ local BUILTIN = { 'files', 'grep', 'lsp', 'diagnostics', 'buffers' }
 
 local loaded = false
 
-local function load()
+function sources._load_builtin()
   if loaded then return end
 
   loaded = true
@@ -33,13 +33,13 @@ local function load()
 end
 
 function sources.get(name)
-  load()
+  sources._load_builtin()
 
   return registry[name]
 end
 
 function sources.names()
-  load()
+  sources._load_builtin()
 
   local names = object.keys(registry)
 
@@ -85,41 +85,40 @@ function sources.filter(items, query)
   end)
 end
 
-function sources.lines(cmd, opts, parse, emit, done)
-  local pending = ''
-  local cancelled = false
+function sources._flush_lines(state, chunk, final, parse, emit)
+  local buffered = state.pending .. (chunk or '')
+  local lines = str.split(buffered, '\n', { plain = true })
 
-  local function flush(chunk, final)
-    local buffered = pending .. (chunk or '')
-    local lines = str.split(buffered, '\n', { plain = true })
+  state.pending = final and '' or table.remove(lines)
 
-    pending = final and '' or table.remove(lines)
+  local batch = {}
 
-    local batch = {}
-
-    for _, line in ipairs(lines) do
-      if line ~= '' then
-        local item = parse(line)
-        if item then batch[#batch + 1] = item end
-      end
+  for _, line in ipairs(lines) do
+    if line ~= '' then
+      local item = parse(line)
+      if item then batch[#batch + 1] = item end
     end
-
-    if #batch > 0 then Timer.schedule(function()
-      if not cancelled then emit(batch) end
-    end) end
   end
+
+  if #batch > 0 then Timer.schedule(function()
+    if not state.cancelled then emit(batch) end
+  end) end
+end
+
+function sources.lines(cmd, opts, parse, emit, done)
+  local state = { pending = '', cancelled = false }
 
   local ok, proc = pcall(process.system, cmd, {
     cwd = opts.cwd,
     stdin = false,
     text = true,
     stdout = function(_, chunk)
-      if chunk then flush(chunk, false) end
+      if chunk then sources._flush_lines(state, chunk, false, parse, emit) end
     end,
   }, function(out)
-    flush(nil, true)
+    sources._flush_lines(state, nil, true, parse, emit)
     Timer.schedule(function()
-      if cancelled then return end
+      if state.cancelled then return end
       done((out.code ~= 0 and out.code ~= 1 and out.signal == 0) and str.trim(out.stderr or '') or nil)
     end)
   end)
@@ -132,7 +131,7 @@ function sources.lines(cmd, opts, parse, emit, done)
   end
 
   return function()
-    cancelled = true
+    state.cancelled = true
     pcall(proc.kill, proc, 15)
   end
 end

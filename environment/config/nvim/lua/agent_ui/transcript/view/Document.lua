@@ -108,24 +108,28 @@ function Document:text_width()
   return width
 end
 
-function Document:resize()
-  local width = self:text_width()
+Document.COMMAND_LANG = { [Block.CATEGORY.execute] = 'bash' }
 
-  if not width or width == self.width then return end
+function Document:_links(marks, block)
+  local resolve = self.renderer.resolve
 
-  self.width = width
+  for _, link in ipairs(block.links or {}) do
+    local row = block.start + link.row - 1
+    local decoration = resolve and resolve(Renderer.INLINE.link, link.target)
 
-  for i in ipairs(self.blocks) do
-    self.pending[i] = true
+    if decoration then
+      MarkSpec.add(marks, row, link.col, { virt_text = { decoration.icon }, virt_text_pos = 'inline' })
+    end
+
+    MarkSpec.add(marks, row, link.col, {
+      end_col = link.end_col,
+      hl_group = 'UiMarkdownLink',
+      priority = Renderer.LINK_PRIORITY,
+    })
   end
 
-  self.partial = {}
-  self.deferred = {}
-
-  self:decorate_visible()
+  return marks
 end
-
-Document.COMMAND_LANG = { [Block.CATEGORY.execute] = 'bash' }
 
 function Document:_decorate(block, ctx, conceal_from)
   local decorate_ctx = ctx or self:_context()
@@ -180,27 +184,6 @@ function Document:redecorate_kind(kind)
   for _, block in ipairs(self.blocks) do
     if block.kind == kind then self:_decorate(block, ctx) end
   end
-end
-
-function Document:_links(marks, block)
-  local resolve = self.renderer.resolve
-
-  for _, link in ipairs(block.links or {}) do
-    local row = block.start + link.row - 1
-    local decoration = resolve and resolve(Renderer.INLINE.link, link.target)
-
-    if decoration then
-      MarkSpec.add(marks, row, link.col, { virt_text = { decoration.icon }, virt_text_pos = 'inline' })
-    end
-
-    MarkSpec.add(marks, row, link.col, {
-      end_col = link.end_col,
-      hl_group = 'UiMarkdownLink',
-      priority = Renderer.LINK_PRIORITY,
-    })
-  end
-
-  return marks
 end
 
 function Document:_live(block)
@@ -268,28 +251,6 @@ function Document:toggle_reveal(block)
   return open
 end
 
-function Document:_set_lines(lines, from, to, old_lines)
-  local buffer = self.buffer
-  local modifiable = buffer:get_option('modifiable')
-
-  buffer:set_option('modifiable', true)
-
-  if to then
-    buffer:set_lines(lines, from, to)
-  else
-    local current = old_lines or self.buffer:get_lines(from, -1)
-
-    for _, edit in ipairs(Document.edits(current, lines, from, self:_watched_below(from))) do
-      buffer:set_lines(edit.lines, edit.from, edit.to)
-    end
-
-    if buffer:get_line_count() ~= from + #lines then buffer:set_lines(lines, from, -1) end
-  end
-
-  buffer:set_option('modifiable', modifiable)
-  buffer:set_option('modified', false)
-end
-
 function Document:_watched_below(row)
   for _, window in ipairs(self.buffer:get_windows()) do
     if window:get_cursor()[1] > row + 1 then return true end
@@ -320,6 +281,28 @@ function Document.edits(old, new, offset, splice)
   return out
 end
 
+function Document:_set_lines(lines, from, to, old_lines)
+  local buffer = self.buffer
+  local modifiable = buffer:get_option('modifiable')
+
+  buffer:set_option('modifiable', true)
+
+  if to then
+    buffer:set_lines(lines, from, to)
+  else
+    local current = old_lines or self.buffer:get_lines(from, -1)
+
+    for _, edit in ipairs(Document.edits(current, lines, from, self:_watched_below(from))) do
+      buffer:set_lines(edit.lines, edit.from, edit.to)
+    end
+
+    if buffer:get_line_count() ~= from + #lines then buffer:set_lines(lines, from, -1) end
+  end
+
+  buffer:set_option('modifiable', modifiable)
+  buffer:set_option('modified', false)
+end
+
 function Document:folded(block)
   if #block.lines < 2 then return false end
 
@@ -330,6 +313,291 @@ function Document:folded(block)
   end
 
   return true
+end
+
+function Document:_restyle(blocks)
+  if #blocks == 0 then return end
+
+  local ctx = self:_context()
+
+  for _, block in ipairs(blocks) do
+    if self.decorated[block.index] then self:_decorate(block, ctx) end
+  end
+end
+
+function Document.growing(list, i)
+  local block = list[i]
+
+  if i ~= #list then return false end
+  if content.option(block, 'live') then return block.live == true end
+
+  return Layout.streaming(list, i)
+end
+
+function Document:_settled(old, list, changed, first)
+  local block, previous = list[changed], old[changed]
+
+  if not block then return nil end
+  if not previous or previous.start ~= block.start or previous.kind ~= block.kind then
+    self.settled_lines[changed] = nil
+    return block.start
+  end
+  if not Document.growing(list, changed) or not Document.growing(old, changed) then
+    self.settled_lines[changed] = nil
+    return block.start
+  end
+
+  local settled = Layout.settled(block.lines, first, self.settled_lines[changed])
+  self.settled_lines[changed] = settled
+  local row = block.start + settled
+
+  if self.pending[changed] or self.deferred[changed] then row = math.min(row, self.partial[changed] or block.start) end
+
+  return row
+end
+
+function Document:visible_ranges(extra)
+  local ranges = {}
+  local screens = settings:get('margin_screens') + (extra or 0)
+
+  for _, window in ipairs(self.buffer:get_windows()) do
+    local top, bottom = window:get_visible_range()
+    local margin = window:get_height() * screens
+
+    ranges[#ranges + 1] = { math.max(top - margin, 0), bottom + margin }
+  end
+
+  return ranges
+end
+
+function Document:_overlaps(block, ranges)
+  for _, range in ipairs(ranges) do
+    if block.finish > range[1] and block.start < range[2] then return true end
+  end
+
+  return false
+end
+
+function Document:_redecorate(lang)
+  if not self.buffer:is_valid() then return end
+
+  local ctx, ranges = self:_context(), self:visible_ranges()
+
+  for i, block in ipairs(self.blocks) do
+    local command = block.kind == Block.KIND.tool and Document.COMMAND_LANG[block.category] == lang
+
+    if command and not self.pending[i] and self:_overlaps(block, ranges) then self:_decorate(block, ctx) end
+  end
+end
+
+function Document:redecorate(index)
+  local block = self.blocks[index]
+
+  if not block or not self.buffer:is_valid() then return end
+  if self.pending[index] or not self.decorated[index] then return end
+
+  self:_decorate(block)
+end
+
+function Document:has_pending(top, bottom)
+  local first = Layout.block_at(self.blocks, top)
+
+  if not first then return false end
+
+  for i = first.index or 1, #self.blocks do
+    local block = self.blocks[i]
+
+    if block.start > bottom then break end
+    if block.finish > top and (self.pending[i] or self.deferred[i] or not self.decorated[i]) then return true end
+  end
+
+  return false
+end
+
+function Document:_undecorate(from, to)
+  self.buffer:clear_namespace(Document.NAMESPACE, from, to)
+  self.buffer:clear_namespace(Renderer.NAMESPACE, from, to)
+end
+
+function Document:_trim(ranges)
+  local stale = {}
+
+  for i in pairs(self.decorated) do
+    local block = self.blocks[i]
+
+    if not block or not self:_overlaps(block, ranges) then stale[#stale + 1] = i end
+  end
+
+  if #stale == 0 then return end
+
+  table.sort(stale)
+
+  local from, to
+
+  local function flush()
+    if from then self:_undecorate(from, to) end
+    from, to = nil, nil
+  end
+
+  for _, i in ipairs(stale) do
+    local block = self.blocks[i]
+
+    self.decorated[i] = nil
+
+    if block and from and block.start == to then
+      to = block.finish
+    else
+      flush()
+
+      if block then
+        from, to = block.start, block.finish
+      end
+    end
+  end
+
+  flush()
+end
+
+function Document:_undecorated(ranges)
+  for _, range in ipairs(ranges) do
+    local first = Layout.block_at(self.blocks, range[1])
+
+    for i = first and first.index or 1, #self.blocks do
+      local block = self.blocks[i]
+
+      if block.start >= range[2] then break end
+      if not self.decorated[i] and block.finish > range[1] then return true end
+    end
+  end
+
+  return false
+end
+
+function Document:_draw(ranges)
+  if #ranges == 0 then return false end
+
+  if not next(self.pending) and not next(self.deferred) and not self:_undecorated(ranges) then return false end
+
+  local group
+
+  local function flush()
+    if group then self.renderer:render(group[1], group[2], group[3], { live = group[4] }) end
+    group = nil
+  end
+
+  local due = {}
+
+  local first, last = #self.blocks + 1, 0
+  for _, range in ipairs(ranges) do
+    local top = Layout.block_at(self.blocks, range[1])
+    local bottom = Layout.block_at(self.blocks, range[2] - 1)
+    if top and bottom then
+      first = math.min(first, top.index)
+      last = math.max(last, bottom.index)
+    end
+  end
+
+  for i = first, last do
+    local block = self.blocks[i]
+    local waiting = self.pending[i] or self.deferred[i] or not self.decorated[i]
+
+    if waiting and self:_overlaps(block, ranges) and content.option(block, 'quote') and self:folded(block) then
+      flush()
+
+      if self.pending[i] or not self.decorated[i] then
+        self.renderer:render(block.start, block.start + 1)
+        self.decorated[i] = true
+        due[#due + 1] = block
+        self.pending[i], self.partial[i], self.deferred[i] = nil, nil, true
+      end
+    elseif waiting and self:_overlaps(block, ranges) then
+      local top = self.partial[i] or block.start
+
+      due[#due + 1] = block
+      self.pending[i], self.partial[i], self.deferred[i] = nil, nil, nil
+
+      if content.mode(block) == 'raw' then
+        flush()
+      elseif group and group[2] == block.start then
+        group[2] = block.finish
+        group[4] = group[4] or Document.growing(self.blocks, i)
+      else
+        flush()
+        group = {
+          top,
+          block.finish,
+          content.option(block, 'quote') and block.start or top,
+          Document.growing(self.blocks, i),
+        }
+      end
+    else
+      flush()
+    end
+  end
+
+  flush()
+
+  local ctx = self:_context()
+
+  for _, block in ipairs(due) do
+    self:_decorate(block, ctx)
+  end
+
+  return #due > 0
+end
+
+function Document:decorate_visible()
+  if not self.buffer:is_valid() then return end
+
+  self:_trim(self:visible_ranges(Document.TRIM_EXTRA))
+
+  return self:_draw(self:visible_ranges())
+end
+
+function Document:resize()
+  local width = self:text_width()
+
+  if not width or width == self.width then return end
+
+  self.width = width
+
+  for i in ipairs(self.blocks) do
+    self.pending[i] = true
+  end
+
+  self.partial = {}
+  self.deferred = {}
+
+  self:decorate_visible()
+end
+
+function Document:refresh_status()
+  local buffer = self.buffer
+  local shown = self.status
+  local lines = status_line.lines(self.state, Timer.now())
+
+  if not lines then
+    buffer:clear_namespace(Document.STATUS_NAMESPACE)
+    self.status = nil
+
+    return
+  end
+
+  local last = math.max(buffer:get_line_count() - 1, 0)
+
+  if not shown then buffer:clear_namespace(Document.STATUS_NAMESPACE) end
+
+  if
+    shown
+    and buffer:get_extmark_row(Document.STATUS_NAMESPACE, shown.id) == last
+    and object.deep_equal(shown.lines, lines)
+  then
+    return
+  end
+
+  local id = buffer:set_extmark(Document.STATUS_NAMESPACE, last, 0, { id = shown and shown.id, virt_lines = lines })
+
+  self.status = id and { id = id, lines = lines } or nil
 end
 
 function Document:write(list, state, opts)
@@ -495,245 +763,6 @@ function Document:write(list, state, opts)
   self:refresh_status()
 end
 
-function Document:_restyle(blocks)
-  if #blocks == 0 then return end
-
-  local ctx = self:_context()
-
-  for _, block in ipairs(blocks) do
-    if self.decorated[block.index] then self:_decorate(block, ctx) end
-  end
-end
-
-function Document.growing(list, i)
-  local block = list[i]
-
-  if i ~= #list then return false end
-  if content.option(block, 'live') then return block.live == true end
-
-  return Layout.streaming(list, i)
-end
-
-function Document:_settled(old, list, changed, first)
-  local block, previous = list[changed], old[changed]
-
-  if not block then return nil end
-  if not previous or previous.start ~= block.start or previous.kind ~= block.kind then
-    self.settled_lines[changed] = nil
-    return block.start
-  end
-  if not Document.growing(list, changed) or not Document.growing(old, changed) then
-    self.settled_lines[changed] = nil
-    return block.start
-  end
-
-  local settled = Layout.settled(block.lines, first, self.settled_lines[changed])
-  self.settled_lines[changed] = settled
-  local row = block.start + settled
-
-  if self.pending[changed] or self.deferred[changed] then row = math.min(row, self.partial[changed] or block.start) end
-
-  return row
-end
-
-function Document:visible_ranges(extra)
-  local ranges = {}
-  local screens = settings:get('margin_screens') + (extra or 0)
-
-  for _, window in ipairs(self.buffer:get_windows()) do
-    local top, bottom = window:get_visible_range()
-    local margin = window:get_height() * screens
-
-    ranges[#ranges + 1] = { math.max(top - margin, 0), bottom + margin }
-  end
-
-  return ranges
-end
-
-function Document:_overlaps(block, ranges)
-  for _, range in ipairs(ranges) do
-    if block.finish > range[1] and block.start < range[2] then return true end
-  end
-
-  return false
-end
-
-function Document:_redecorate(lang)
-  if not self.buffer:is_valid() then return end
-
-  local ctx, ranges = self:_context(), self:visible_ranges()
-
-  for i, block in ipairs(self.blocks) do
-    local command = block.kind == Block.KIND.tool and Document.COMMAND_LANG[block.category] == lang
-
-    if command and not self.pending[i] and self:_overlaps(block, ranges) then self:_decorate(block, ctx) end
-  end
-end
-
-function Document:redecorate(index)
-  local block = self.blocks[index]
-
-  if not block or not self.buffer:is_valid() then return end
-  if self.pending[index] or not self.decorated[index] then return end
-
-  self:_decorate(block)
-end
-
-function Document:has_pending(top, bottom)
-  local first = Layout.block_at(self.blocks, top)
-
-  if not first then return false end
-
-  for i = first.index or 1, #self.blocks do
-    local block = self.blocks[i]
-
-    if block.start > bottom then break end
-    if block.finish > top and (self.pending[i] or self.deferred[i] or not self.decorated[i]) then return true end
-  end
-
-  return false
-end
-
-function Document:_undecorate(from, to)
-  self.buffer:clear_namespace(Document.NAMESPACE, from, to)
-  self.buffer:clear_namespace(Renderer.NAMESPACE, from, to)
-end
-
-function Document:_trim(ranges)
-  local stale = {}
-
-  for i in pairs(self.decorated) do
-    local block = self.blocks[i]
-
-    if not block or not self:_overlaps(block, ranges) then stale[#stale + 1] = i end
-  end
-
-  if #stale == 0 then return end
-
-  table.sort(stale)
-
-  local from, to
-
-  local function flush()
-    if from then self:_undecorate(from, to) end
-    from, to = nil, nil
-  end
-
-  for _, i in ipairs(stale) do
-    local block = self.blocks[i]
-
-    self.decorated[i] = nil
-
-    if block and from and block.start == to then
-      to = block.finish
-    else
-      flush()
-
-      if block then
-        from, to = block.start, block.finish
-      end
-    end
-  end
-
-  flush()
-end
-
-function Document:_undecorated(ranges)
-  for _, range in ipairs(ranges) do
-    local first = Layout.block_at(self.blocks, range[1])
-
-    for i = first and first.index or 1, #self.blocks do
-      local block = self.blocks[i]
-
-      if block.start >= range[2] then break end
-      if not self.decorated[i] and block.finish > range[1] then return true end
-    end
-  end
-
-  return false
-end
-
-function Document:decorate_visible()
-  if not self.buffer:is_valid() then return end
-
-  self:_trim(self:visible_ranges(Document.TRIM_EXTRA))
-
-  return self:_draw(self:visible_ranges())
-end
-
-function Document:_draw(ranges)
-  if #ranges == 0 then return false end
-
-  if not next(self.pending) and not next(self.deferred) and not self:_undecorated(ranges) then return false end
-
-  local group
-
-  local function flush()
-    if group then self.renderer:render(group[1], group[2], group[3], { live = group[4] }) end
-    group = nil
-  end
-
-  local due = {}
-
-  local first, last = #self.blocks + 1, 0
-  for _, range in ipairs(ranges) do
-    local top = Layout.block_at(self.blocks, range[1])
-    local bottom = Layout.block_at(self.blocks, range[2] - 1)
-    if top and bottom then
-      first = math.min(first, top.index)
-      last = math.max(last, bottom.index)
-    end
-  end
-
-  for i = first, last do
-    local block = self.blocks[i]
-    local waiting = self.pending[i] or self.deferred[i] or not self.decorated[i]
-
-    if waiting and self:_overlaps(block, ranges) and content.option(block, 'quote') and self:folded(block) then
-      flush()
-
-      if self.pending[i] or not self.decorated[i] then
-        self.renderer:render(block.start, block.start + 1)
-        self.decorated[i] = true
-        due[#due + 1] = block
-        self.pending[i], self.partial[i], self.deferred[i] = nil, nil, true
-      end
-    elseif waiting and self:_overlaps(block, ranges) then
-      local top = self.partial[i] or block.start
-
-      due[#due + 1] = block
-      self.pending[i], self.partial[i], self.deferred[i] = nil, nil, nil
-
-      if content.mode(block) == 'raw' then
-        flush()
-      elseif group and group[2] == block.start then
-        group[2] = block.finish
-        group[4] = group[4] or Document.growing(self.blocks, i)
-      else
-        flush()
-        group = {
-          top,
-          block.finish,
-          content.option(block, 'quote') and block.start or top,
-          Document.growing(self.blocks, i),
-        }
-      end
-    else
-      flush()
-    end
-  end
-
-  flush()
-
-  local ctx = self:_context()
-
-  for _, block in ipairs(due) do
-    self:_decorate(block, ctx)
-  end
-
-  return #due > 0
-end
-
 function Document:tick(state)
   if not self.buffer:is_valid() then return end
 
@@ -751,35 +780,6 @@ function Document:tick(state)
   end
 
   self:refresh_status()
-end
-
-function Document:refresh_status()
-  local buffer = self.buffer
-  local shown = self.status
-  local lines = status_line.lines(self.state, Timer.now())
-
-  if not lines then
-    buffer:clear_namespace(Document.STATUS_NAMESPACE)
-    self.status = nil
-
-    return
-  end
-
-  local last = math.max(buffer:get_line_count() - 1, 0)
-
-  if not shown then buffer:clear_namespace(Document.STATUS_NAMESPACE) end
-
-  if
-    shown
-    and buffer:get_extmark_row(Document.STATUS_NAMESPACE, shown.id) == last
-    and object.deep_equal(shown.lines, lines)
-  then
-    return
-  end
-
-  local id = buffer:set_extmark(Document.STATUS_NAMESPACE, last, 0, { id = shown and shown.id, virt_lines = lines })
-
-  self.status = id and { id = id, lines = lines } or nil
 end
 
 return Document

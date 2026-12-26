@@ -193,6 +193,24 @@ function Backdrop:paint(rect, covers)
   return self
 end
 
+function Backdrop.available()
+  return graphics.supported()
+end
+
+function Backdrop:hide()
+  self:release()
+  self.signature = nil
+
+  return self
+end
+
+function Backdrop:destroy()
+  self:hide()
+  registry[self.serial] = nil
+
+  return self
+end
+
 function Backdrop:refresh()
   if not self.window:is_valid() then return self:destroy() end
   if not self.window:is_visible() then return self:hide() end
@@ -214,24 +232,6 @@ function Backdrop:invalidate()
   self.content = self.content + 1
 
   return self
-end
-
-function Backdrop:hide()
-  self:release()
-  self.signature = nil
-
-  return self
-end
-
-function Backdrop:destroy()
-  self:hide()
-  registry[self.serial] = nil
-
-  return self
-end
-
-function Backdrop.available()
-  return graphics.supported()
 end
 
 function Backdrop.count()

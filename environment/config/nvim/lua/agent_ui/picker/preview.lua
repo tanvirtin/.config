@@ -127,22 +127,6 @@ function preview:_preview_document(element)
   return self._document
 end
 
-function preview:_watch_preview(session)
-  if self._watched == session then return end
-
-  self:_unwatch_preview()
-  self._watched = session
-  self._preview_cache = {}
-
-  if not session then return end
-
-  self._revision = 0
-  self._unwatch = session:subscribe(function()
-    self._revision = self._revision + 1
-    self:_schedule_preview()
-  end)
-end
-
 function preview:_unwatch_preview()
   if self._unwatch then self._unwatch() end
   if self._pacer then self._pacer:stop() end
@@ -171,6 +155,22 @@ function preview:_schedule_preview()
   else
     Timer.schedule(draw)
   end
+end
+
+function preview:_watch_preview(session)
+  if self._watched == session then return end
+
+  self:_unwatch_preview()
+  self._watched = session
+  self._preview_cache = {}
+
+  if not session then return end
+
+  self._revision = 0
+  self._unwatch = session:subscribe(function()
+    self._revision = self._revision + 1
+    self:_schedule_preview()
+  end)
 end
 
 function preview:_draw_preview()

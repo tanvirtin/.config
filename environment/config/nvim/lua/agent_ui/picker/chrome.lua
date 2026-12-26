@@ -9,6 +9,22 @@ local FleetMember = lazy('agent_ui.transcript.model.FleetMember')
 
 local chrome = {}
 
+function chrome:_draw_count()
+  local body = self._body
+
+  if not body or not body.elements.input then return end
+
+  local input = body.elements.input
+
+  input:clear_extmark_texts()
+
+  if not self._compose then return end
+
+  local label = self._compose:running() and 'steers its turn' or 'starts a turn'
+
+  input:place_extmark_text({ text = label, hl = 'UiMuted', row = 0, col = 0, pos = 'right_align' })
+end
+
 function chrome:draw_input(value)
   local body = self._body
 
@@ -28,20 +44,31 @@ function chrome:draw_input(value)
   self:_draw_count()
 end
 
-function chrome:_draw_count()
-  local body = self._body
+function chrome:_swarm_parts()
+  local live = {}
 
-  if not body or not body.elements.input then return end
+  for _, session in ipairs(client.sessions()) do
+    if session.state ~= 'closed' then live[#live + 1] = session end
+  end
 
-  local input = body.elements.input
+  local working, waiting, cost = 0, 0, 0
 
-  input:clear_extmark_texts()
+  for _, session in ipairs(live) do
+    local member = FleetMember.of(session)
 
-  if not self._compose then return end
+    if member.state == FleetMember.STATE.working then working = working + 1 end
+    if member.state == FleetMember.STATE.waiting then waiting = waiting + 1 end
+    if member.cost then cost = cost + member.cost end
+  end
 
-  local label = self._compose:running() and 'steers its turn' or 'starts a turn'
+  local parts = { #live .. ' live' }
 
-  input:place_extmark_text({ text = label, hl = 'UiMuted', row = 0, col = 0, pos = 'right_align' })
+  if working > 0 then parts[#parts + 1] = working .. ' working' end
+  if waiting > 0 then parts[#parts + 1] = waiting .. ' need you' end
+  if cost > 0 then parts[#parts + 1] = string.format('$%.3f', cost) end
+  if type(self._dir) == 'string' and self._dir ~= '' then parts[#parts + 1] = fs.display(self._dir) end
+
+  return parts
 end
 
 function chrome:_draw_tabs()
@@ -101,33 +128,6 @@ function chrome:_draw_tabs()
     col = 0,
     pos = 'right_align',
   })
-end
-
-function chrome:_swarm_parts()
-  local live = {}
-
-  for _, session in ipairs(client.sessions()) do
-    if session.state ~= 'closed' then live[#live + 1] = session end
-  end
-
-  local working, waiting, cost = 0, 0, 0
-
-  for _, session in ipairs(live) do
-    local member = FleetMember.of(session)
-
-    if member.state == FleetMember.STATE.working then working = working + 1 end
-    if member.state == FleetMember.STATE.waiting then waiting = waiting + 1 end
-    if member.cost then cost = cost + member.cost end
-  end
-
-  local parts = { #live .. ' live' }
-
-  if working > 0 then parts[#parts + 1] = working .. ' working' end
-  if waiting > 0 then parts[#parts + 1] = waiting .. ' need you' end
-  if cost > 0 then parts[#parts + 1] = string.format('$%.3f', cost) end
-  if type(self._dir) == 'string' and self._dir ~= '' then parts[#parts + 1] = fs.display(self._dir) end
-
-  return parts
 end
 
 chrome.HINT_GAP = 2

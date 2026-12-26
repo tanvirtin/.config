@@ -113,6 +113,10 @@ function M.add()
   vim.notify('selection ' .. count .. ': ' .. M.format(s), vim.log.levels.INFO)
 end
 
+function M.clear()
+  _selections = {}
+end
+
 function M.flush()
   if #_selections == 0 then
     vim.notify('no selections to flush', vim.log.levels.WARN)
@@ -124,10 +128,6 @@ function M.flush()
   local count = #_selections
   M.clear()
   vim.notify(count .. ' selection(s) copied', vim.log.levels.INFO)
-end
-
-function M.clear()
-  _selections = {}
 end
 
 function M.peek()

@@ -126,6 +126,16 @@ function ThreadPanel:get_bufnr()
   return self._body:get_bufnr()
 end
 
+function ThreadPanel:close()
+  if self._unwatch then self._unwatch() end
+
+  self._unwatch = nil
+
+  if self.state == 'closed' then return self end
+
+  return Panel.close(self)
+end
+
 function ThreadPanel:jump(lnum)
   local key = self:target_at(lnum or self._body:get_lnum())
   local session = key and client.session(key)
@@ -166,16 +176,6 @@ function ThreadPanel:open()
   end)
 
   return self
-end
-
-function ThreadPanel:close()
-  if self._unwatch then self._unwatch() end
-
-  self._unwatch = nil
-
-  if self.state == 'closed' then return self end
-
-  return Panel.close(self)
 end
 
 function ThreadPanel.launch(opts)

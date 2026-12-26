@@ -64,17 +64,7 @@ function Float:set_content(lines, tick)
   return self
 end
 
-function Float:resize(width, height)
-  width, height = math.max(1, width), math.max(1, height)
-
-  if width == self.width and height == self.height then return self end
-
-  self.width, self.height = width, height
-
-  return self:_config({ width = width, height = height })
-end
-
-function Float:_config(config)
+function Float:_config()
   if not self:is_valid() then return self end
 
   local current = self.window:get_config()
@@ -94,6 +84,16 @@ function Float:_config(config)
   })
 
   return self
+end
+
+function Float:resize(width, height)
+  width, height = math.max(1, width), math.max(1, height)
+
+  if width == self.width and height == self.height then return self end
+
+  self.width, self.height = width, height
+
+  return self:_config()
 end
 
 function Float:place(x, y, hidden)

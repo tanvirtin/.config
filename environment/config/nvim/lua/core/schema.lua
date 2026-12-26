@@ -52,7 +52,13 @@ local function child(path, key)
   return path == '' and tostring(key) or (path .. '.' .. tostring(key))
 end
 
-local VALIDATORS = {
+local VALIDATORS
+
+function schema._validate_value(t, value, path, errors)
+  return VALIDATORS[t.kind](t, value, path, errors)
+end
+
+VALIDATORS = {
   any = function(_, value)
     return true, value
   end,
@@ -150,10 +156,6 @@ local VALIDATORS = {
   end,
 }
 
-function schema._validate_value(t, value, path, errors)
-  return VALIDATORS[t.kind](t, value, path, errors)
-end
-
 function schema.validate(t, value)
   local errors = {}
   local ok, coerced = schema._validate_value(t, value, '', errors)
@@ -170,15 +172,6 @@ function schema.format_errors(errors)
     end, errors),
     '; '
   )
-end
-
-local EMPTY =
-  { type = 'object', properties = vim.empty_dict(), required = vim.empty_dict(), additionalProperties = false }
-
-function schema.parameters(fields)
-  if fields == nil or #fields == 0 then return EMPTY end
-
-  return schema.json_schema(schema.model(fields))
 end
 
 local JSON_TYPES = { bool = 'boolean', int = 'integer', float = 'number', str = 'string' }
@@ -211,6 +204,15 @@ function schema.json_schema(t)
   out.description = t.description
 
   return out
+end
+
+local EMPTY =
+  { type = 'object', properties = vim.empty_dict(), required = vim.empty_dict(), additionalProperties = false }
+
+function schema.parameters(fields)
+  if fields == nil or #fields == 0 then return EMPTY end
+
+  return schema.json_schema(schema.model(fields))
 end
 
 return schema

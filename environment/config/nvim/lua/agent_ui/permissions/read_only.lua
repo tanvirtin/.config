@@ -253,11 +253,6 @@ local PROGRAMS = {
 
     return group ~= nil and group[args[2] or ''] == true
   end,
-  rtk = function(args)
-    if args[1] == 'proxy' then args = { unpack(args, 2) } end
-
-    return #args > 0 and read_only._check_command(args)
-  end,
 }
 
 function read_only._check_command(words)
@@ -280,6 +275,14 @@ function read_only._check_command(words)
 
   return rule({ unpack(words, i + 1) }) == true
 end
+
+function read_only._check_rtk(args)
+  if args[1] == 'proxy' then args = { unpack(args, 2) } end
+
+  return #args > 0 and read_only._check_command(args)
+end
+
+PROGRAMS.rtk = read_only._check_rtk
 
 local function parse(command)
   local segments, redirects, words = {}, {}, {}

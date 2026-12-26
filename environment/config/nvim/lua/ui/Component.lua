@@ -13,16 +13,16 @@ function Component.clean_nil_values(props)
   end
 end
 
+function Component:get_initial_state()
+  return {}
+end
+
 function Component:constructor(props)
   return {
     props = props or {},
     state = self:get_initial_state() or {},
     _mounted = false,
   }
-end
-
-function Component:get_initial_state()
-  return {}
 end
 
 function Component:mount()

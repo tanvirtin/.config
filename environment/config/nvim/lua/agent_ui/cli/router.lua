@@ -30,6 +30,14 @@ function router.execute(name, args)
   return command.execute(args or { args = '', range = 0 })
 end
 
+function router.teardown()
+  for _, dispose in ipairs(disposers) do
+    dispose()
+  end
+
+  disposers = {}
+end
+
 function router.setup()
   router.teardown()
 
@@ -44,14 +52,6 @@ function router.setup()
   end)
 
   disposers[#disposers + 1] = group.dispose
-end
-
-function router.teardown()
-  for _, dispose in ipairs(disposers) do
-    dispose()
-  end
-
-  disposers = {}
 end
 
 return router

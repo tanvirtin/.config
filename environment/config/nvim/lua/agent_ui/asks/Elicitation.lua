@@ -211,6 +211,96 @@ function Elicitation:choice(key)
   end
 end
 
+function Elicitation:content()
+  local content = {}
+
+  for key, value in pairs(self.values) do
+    content[key] = value
+  end
+
+  return content
+end
+
+function Elicitation:_settle(answer)
+  if self.future.done then return end
+
+  self.phase = Elicitation.PHASE.settled
+  self.writing_key = nil
+  self.future:set_result(answer)
+  async.drain()
+end
+
+function Elicitation:decline()
+  self:_settle(elicitation.decline())
+
+  return self
+end
+
+function Elicitation:dismiss()
+  self:_settle(elicitation.cancel())
+
+  return self
+end
+
+function Elicitation:_advance()
+  self.step = self.step + 1
+
+  if self.step > #self.steps then self:_settle(elicitation.accept(self:content())) end
+end
+
+function Elicitation:_count(field)
+  local count = 0
+
+  for _ in pairs(self.picked[field.key] or {}) do
+    count = count + 1
+  end
+
+  return count + (field.other and self.values[field.other] ~= nil and 1 or 0)
+end
+
+function Elicitation:_done(field)
+  local least = field.min or (field.required and 1) or 0
+
+  if self:_count(field) < least then
+    self.error = string.format('pick at least %d', least)
+    return
+  end
+
+  local picked, list = self.picked[field.key] or {}, {}
+
+  for _, option in ipairs(field.options) do
+    if picked[option.value] then list[#list + 1] = option.value end
+  end
+
+  self.values[field.key] = list
+  self:_advance()
+end
+
+function Elicitation:pick(value)
+  local field = self:current()
+
+  if not field or not self:is_open() then return false end
+
+  if field.kind ~= FIELD.multi then
+    self.values[field.key] = value
+    if field.other then self.values[field.other] = nil end
+    self:_advance()
+    return true
+  end
+
+  local picked = self.picked[field.key] or {}
+
+  if not picked[value] and field.max and self:_count(field) >= field.max then
+    self.error = string.format('pick at most %d', field.max)
+    return false
+  end
+
+  picked[value] = not picked[value] or nil
+  self.picked[field.key] = picked
+
+  return true
+end
+
 function Elicitation:answer(key)
   local chosen = self:choice(key)
 
@@ -244,63 +334,10 @@ function Elicitation:answer(key)
   return action
 end
 
-function Elicitation:pick(value)
-  local field = self:current()
-
-  if not field or not self:is_open() then return false end
-
-  if field.kind ~= FIELD.multi then
-    self.values[field.key] = value
-    if field.other then self.values[field.other] = nil end
-    self:_advance()
-    return true
-  end
-
-  local picked = self.picked[field.key] or {}
-
-  if not picked[value] and field.max and self:_count(field) >= field.max then
-    self.error = string.format('pick at most %d', field.max)
-    return false
-  end
-
-  picked[value] = not picked[value] or nil
-  self.picked[field.key] = picked
-
-  return true
-end
-
 function Elicitation:options()
   local field = self:current()
 
   return field and self:_options(field) or {}
-end
-
-function Elicitation:_count(field)
-  local count = 0
-
-  for _ in pairs(self.picked[field.key] or {}) do
-    count = count + 1
-  end
-
-  return count + (field.other and self.values[field.other] ~= nil and 1 or 0)
-end
-
-function Elicitation:_done(field)
-  local least = field.min or (field.required and 1) or 0
-
-  if self:_count(field) < least then
-    self.error = string.format('pick at least %d', least)
-    return
-  end
-
-  local picked, list = self.picked[field.key] or {}, {}
-
-  for _, option in ipairs(field.options) do
-    if picked[option.value] then list[#list + 1] = option.value end
-  end
-
-  self.values[field.key] = list
-  self:_advance()
 end
 
 function Elicitation:_length(text)
@@ -358,43 +395,6 @@ end
 function Elicitation:stop_writing()
   self.writing_key = nil
   if self:is_open() then self.phase = Elicitation.PHASE.selecting end
-
-  return self
-end
-
-function Elicitation:_advance()
-  self.step = self.step + 1
-
-  if self.step > #self.steps then self:_settle(elicitation.accept(self:content())) end
-end
-
-function Elicitation:content()
-  local content = {}
-
-  for key, value in pairs(self.values) do
-    content[key] = value
-  end
-
-  return content
-end
-
-function Elicitation:_settle(answer)
-  if self.future.done then return end
-
-  self.phase = Elicitation.PHASE.settled
-  self.writing_key = nil
-  self.future:set_result(answer)
-  async.drain()
-end
-
-function Elicitation:decline()
-  self:_settle(elicitation.decline())
-
-  return self
-end
-
-function Elicitation:dismiss()
-  self:_settle(elicitation.cancel())
 
   return self
 end

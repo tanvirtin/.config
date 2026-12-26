@@ -245,6 +245,45 @@ function View:_render_layout()
   self._component_group:call_did_mount()
 end
 
+function View:destroy()
+  if self._destroyed then return end
+  self._destroyed = true
+
+  for _, cleanup in ipairs(self._debounce_cleanups) do
+    cleanup()
+  end
+  self._debounce_cleanups = {}
+
+  if self._lifecycle_cleanup then
+    self._lifecycle_cleanup()
+    self._lifecycle_cleanup = nil
+  end
+
+  self._component_group:unmount()
+
+  for _, el in ipairs(self._tracked_elements) do
+    if el:is_mounted() then el:unmount() end
+  end
+
+  self._tracked_elements = {}
+  self._split_windows = {}
+  self._split_window_index = 0
+
+  if self._context then self._context:restore_window_options() end
+
+  local on_destroy = self._on_destroy
+  self._on_destroy = nil
+  if on_destroy then on_destroy() end
+end
+
+function View:on(event_name, callback)
+  self._component_group:on(event_name, callback)
+
+  for _, el in ipairs(self._tracked_elements) do
+    if el:is_valid() then el:on(event_name, callback) end
+  end
+end
+
 function View:_register_lifecycle_events()
   if self._context:is_floating_mode() then
     self._lifecycle_cleanup = event.disposable_on('WinLeave', function()
@@ -305,47 +344,8 @@ function View:render(layout_config)
   self:_register_lifecycle_events()
 end
 
-function View:destroy()
-  if self._destroyed then return end
-  self._destroyed = true
-
-  for _, cleanup in ipairs(self._debounce_cleanups) do
-    cleanup()
-  end
-  self._debounce_cleanups = {}
-
-  if self._lifecycle_cleanup then
-    self._lifecycle_cleanup()
-    self._lifecycle_cleanup = nil
-  end
-
-  self._component_group:unmount()
-
-  for _, el in ipairs(self._tracked_elements) do
-    if el:is_mounted() then el:unmount() end
-  end
-
-  self._tracked_elements = {}
-  self._split_windows = {}
-  self._split_window_index = 0
-
-  if self._context then self._context:restore_window_options() end
-
-  local on_destroy = self._on_destroy
-  self._on_destroy = nil
-  if on_destroy then on_destroy() end
-end
-
 function View:is_destroyed()
   return self._destroyed
-end
-
-function View:on(event_name, callback)
-  self._component_group:on(event_name, callback)
-
-  for _, el in ipairs(self._tracked_elements) do
-    if el:is_valid() then el:on(event_name, callback) end
-  end
 end
 
 function View:set_keymap(configs)

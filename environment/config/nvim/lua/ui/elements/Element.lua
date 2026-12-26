@@ -48,6 +48,94 @@ function Element:constructor(props)
   }
 end
 
+function Element:_is_float()
+  local mode = self._config.window_mode
+
+  return mode == 'floating' or mode == 'popup' or mode == 'lens'
+end
+
+function Element:_is_split()
+  local plot = self._plot.win_plot or {}
+
+  return not self:_is_float() and (plot.relative or '') == ''
+end
+
+function Element:_resolve_surface()
+  if not self._surface_prop or not Backdrop.available() then return nil end
+  if not self:_is_float() and not self:_is_split() then return nil end
+
+  return surface.resolve(self._surface_prop)
+end
+
+function Element:_window_options()
+  local options = self._config.win_options
+
+  if not self._surface then return options end
+
+  if self:_is_float() then return object.extend(options, { winhl = surface.winhl(options.winhl) }) end
+
+  local extra = {}
+
+  if options.winbar and options.winbar ~= '' then
+    for _, group in ipairs(surface.winbar_groups) do
+      extra[#extra + 1] = group .. ':' .. group
+    end
+  end
+
+  local winhl = table.concat(list.extend({ options.winhl or '' }, extra), ',')
+
+  return object.extend(options, { winhl = surface.winhl(winhl), statuscolumn = ' ' })
+end
+
+function Element:_apply_win_options()
+  if not self._window or not self._window:is_valid() then return self end
+
+  for key, value in pairs(self:_window_options()) do
+    self._window:set_option(key, value)
+  end
+
+  return self
+end
+
+function Element:_mount_backdrop()
+  if not self._surface then return self end
+
+  local card = self._surface
+  local window = self._window
+
+  self._backdrop = Backdrop({
+    window = window,
+    key = card.focus and function()
+      return tostring(window:is_focused())
+    end or nil,
+    draw = function(bitmap, size)
+      surface.draw(bitmap, size, card, window:is_focused())
+    end,
+  })
+  self._backdrop:refresh()
+
+  return self
+end
+
+function Element:_destroy_backdrop()
+  if self._backdrop then self._backdrop:destroy() end
+  self._backdrop = nil
+
+  return self
+end
+
+function Element:_refresh_backdrop()
+  if self._backdrop then self._backdrop:refresh() end
+
+  return self
+end
+
+function Element:detach_from_renderer()
+  if self._buffer then renderer.detach(self._buffer) end
+  self._is_attached_to_renderer = false
+  return self
+end
+
 function Element:mount()
   if self._mounted then return self end
 
@@ -93,58 +181,6 @@ function Element:forget()
   self._surface = nil
 
   self._mounted = false
-
-  return self
-end
-
-function Element:_is_float()
-  local mode = self._config.window_mode
-
-  return mode == 'floating' or mode == 'popup' or mode == 'lens'
-end
-
-function Element:_is_split()
-  local plot = self._plot.win_plot or {}
-
-  return not self:_is_float() and (plot.relative or '') == ''
-end
-
-function Element:_resolve_surface()
-  if not self._surface_prop or not Backdrop.available() then return nil end
-  if not self:_is_float() and not self:_is_split() then return nil end
-
-  return surface.resolve(self._surface_prop)
-end
-
-function Element:_mount_backdrop()
-  if not self._surface then return self end
-
-  local card = self._surface
-  local window = self._window
-
-  self._backdrop = Backdrop({
-    window = window,
-    key = card.focus and function()
-      return tostring(window:is_focused())
-    end or nil,
-    draw = function(bitmap, size)
-      surface.draw(bitmap, size, card, window:is_focused())
-    end,
-  })
-  self._backdrop:refresh()
-
-  return self
-end
-
-function Element:_destroy_backdrop()
-  if self._backdrop then self._backdrop:destroy() end
-  self._backdrop = nil
-
-  return self
-end
-
-function Element:_refresh_backdrop()
-  if self._backdrop then self._backdrop:refresh() end
 
   return self
 end
@@ -454,42 +490,6 @@ function Element:attach_to_renderer(on_render)
     renderer.register_module()
     renderer.attach(self._buffer)
     self._is_attached_to_renderer = true
-  end
-
-  return self
-end
-
-function Element:detach_from_renderer()
-  if self._buffer then renderer.detach(self._buffer) end
-  self._is_attached_to_renderer = false
-  return self
-end
-
-function Element:_window_options()
-  local options = self._config.win_options
-
-  if not self._surface then return options end
-
-  if self:_is_float() then return object.extend(options, { winhl = surface.winhl(options.winhl) }) end
-
-  local extra = {}
-
-  if options.winbar and options.winbar ~= '' then
-    for _, group in ipairs(surface.winbar_groups) do
-      extra[#extra + 1] = group .. ':' .. group
-    end
-  end
-
-  local winhl = table.concat(list.extend({ options.winhl or '' }, extra), ',')
-
-  return object.extend(options, { winhl = surface.winhl(winhl), statuscolumn = ' ' })
-end
-
-function Element:_apply_win_options()
-  if not self._window or not self._window:is_valid() then return self end
-
-  for key, value in pairs(self:_window_options()) do
-    self._window:set_option(key, value)
   end
 
   return self

@@ -66,6 +66,80 @@ local function match_ranges(positions, limit)
   return ranges
 end
 
+local function selected_as(window, group)
+  local winhl = window:get_option('winhl') or ''
+  local next_winhl = winhl:gsub('CursorLine:[%w_]+', 'CursorLine:' .. group)
+
+  if next_winhl ~= winhl then window:set_option('winhl', next_winhl) end
+end
+
+function list:_ease_selection(window, row)
+  if not window or self._eased_row == row then return end
+
+  local first = self._eased_row == nil
+
+  self._eased_row = row
+
+  if first or theme.reduced() then return end
+
+  local started = Timer.now()
+  local ms = motion.DURATION.fast
+  local last_group
+
+  local function paint(now)
+    if not window:is_valid() then return false end
+
+    local progress = (now - started) / ms
+
+    if progress >= 1 then
+      if last_group ~= 'UiSelected' then
+        last_group = 'UiSelected'
+        selected_as(window, 'UiSelected')
+      end
+
+      return false
+    end
+
+    local group = 'UiSelectedEase' .. motion.steps(hl.EASE_STEPS, progress)
+
+    if group ~= last_group then
+      last_group = group
+      selected_as(window, group)
+    end
+
+    return true
+  end
+
+  if paint(started) then clock.add('agent_ui.picker.ease:' .. tostring(self), paint) end
+end
+
+function list:_draw_indicators()
+  local body = self._body
+  local list = body and body.elements.list
+
+  if not list or not list:is_valid() then return end
+
+  local chunks, groups = {}, {}
+
+  for index, mark in ipairs(self._marks or {}) do
+    chunks[index] = indicators.chunk(mark.kind, mark.role)
+    groups[index] = chunks[index] and chunks[index][2] or ''
+  end
+
+  local drawn = table.concat(groups, ';')
+
+  if drawn == self._marks_drawn then return end
+
+  self._marks_drawn = drawn
+  list:clear_extmark_texts()
+
+  for index, mark in ipairs(self._marks or {}) do
+    if chunks[index] then
+      list:place_extmark_text({ texts = { chunks[index] }, row = mark.row, col = mark.col or 1, pos = 'overlay' })
+    end
+  end
+end
+
 function list:_draw_list()
   local body = self._body
 
@@ -222,80 +296,6 @@ function list:_draw_list()
   body.drawing = false
 
   self:_ease_selection(window, row)
-end
-
-local function selected_as(window, group)
-  local winhl = window:get_option('winhl') or ''
-  local next_winhl = winhl:gsub('CursorLine:[%w_]+', 'CursorLine:' .. group)
-
-  if next_winhl ~= winhl then window:set_option('winhl', next_winhl) end
-end
-
-function list:_ease_selection(window, row)
-  if not window or self._eased_row == row then return end
-
-  local first = self._eased_row == nil
-
-  self._eased_row = row
-
-  if first or theme.reduced() then return end
-
-  local started = Timer.now()
-  local ms = motion.DURATION.fast
-  local last_group
-
-  local function paint(now)
-    if not window:is_valid() then return false end
-
-    local progress = (now - started) / ms
-
-    if progress >= 1 then
-      if last_group ~= 'UiSelected' then
-        last_group = 'UiSelected'
-        selected_as(window, 'UiSelected')
-      end
-
-      return false
-    end
-
-    local group = 'UiSelectedEase' .. motion.steps(hl.EASE_STEPS, progress)
-
-    if group ~= last_group then
-      last_group = group
-      selected_as(window, group)
-    end
-
-    return true
-  end
-
-  if paint(started) then clock.add('agent_ui.picker.ease:' .. tostring(self), paint) end
-end
-
-function list:_draw_indicators()
-  local body = self._body
-  local list = body and body.elements.list
-
-  if not list or not list:is_valid() then return end
-
-  local chunks, groups = {}, {}
-
-  for index, mark in ipairs(self._marks or {}) do
-    chunks[index] = indicators.chunk(mark.kind, mark.role)
-    groups[index] = chunks[index] and chunks[index][2] or ''
-  end
-
-  local drawn = table.concat(groups, ';')
-
-  if drawn == self._marks_drawn then return end
-
-  self._marks_drawn = drawn
-  list:clear_extmark_texts()
-
-  for index, mark in ipairs(self._marks or {}) do
-    if chunks[index] then
-      list:place_extmark_text({ texts = { chunks[index] }, row = mark.row, col = mark.col or 1, pos = 'overlay' })
-    end
-  end
 end
 
 return list

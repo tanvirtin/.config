@@ -32,6 +32,8 @@ function LayoutCalculator.apply_mode_wrapping(spec, context)
   return spec
 end
 
+local CALCULATORS
+
 function LayoutCalculator.calculate(spec, parent_bounds, context)
   if not spec then error('LayoutCalculator.calculate() requires a spec') end
 
@@ -39,18 +41,11 @@ function LayoutCalculator.calculate(spec, parent_bounds, context)
   if context then spec = LayoutCalculator.apply_mode_wrapping(spec, context) end
 
   local spec_type = spec.type
+  local calculator = CALCULATORS[spec_type]
 
-  if spec_type == LayoutSpec.Type.CONTAINER then
-    return LayoutCalculator.calculate_container(spec, parent_bounds)
-  elseif spec_type == LayoutSpec.Type.FLEX then
-    return LayoutCalculator.calculate_flex(spec, parent_bounds)
-  elseif spec_type == LayoutSpec.Type.ABSOLUTE then
-    return LayoutCalculator.calculate_absolute(spec, parent_bounds)
-  elseif spec_type == LayoutSpec.Type.VIEW then
-    return LayoutCalculator.calculate_view(spec, parent_bounds)
-  else
-    error('Unknown layout type: ' .. tostring(spec_type))
-  end
+  if not calculator then error('Unknown layout type: ' .. tostring(spec_type)) end
+
+  return calculator(spec, parent_bounds)
 end
 
 function LayoutCalculator.calculate_container(spec, parent_bounds)
@@ -248,5 +243,12 @@ function LayoutCalculator.calculate_absolute(spec, parent_bounds)
     children = children,
   }
 end
+
+CALCULATORS = {
+  container = LayoutCalculator.calculate_container,
+  flex = LayoutCalculator.calculate_flex,
+  absolute = LayoutCalculator.calculate_absolute,
+  view = LayoutCalculator.calculate_view,
+}
 
 return LayoutCalculator

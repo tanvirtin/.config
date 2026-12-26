@@ -19,22 +19,6 @@ LayoutContext.WINDOW_OPTIONS = {
   'relativenumber',
 }
 
-function LayoutContext:constructor(config)
-  config = config or {}
-
-  local captured = LayoutContext.capture_window_options()
-
-  return {
-    ['$mode'] = config.mode or 'popup',
-    ['$width'] = config.width,
-    ['$height'] = config.height,
-    ['$zindex'] = config.zindex or 2,
-    ['$original_win_options'] = captured and captured.options,
-    ['$original_win_id'] = captured and captured.win_id,
-    ['$original_bufnr'] = captured and captured.bufnr,
-  }
-end
-
 function LayoutContext.capture_window_options()
   local win = Window.get_current()
   if not win or not win:is_valid() then return nil end
@@ -49,6 +33,22 @@ function LayoutContext.capture_window_options()
     options = win_options,
     win_id = win.win_id,
     bufnr = Window(win.win_id):get_buffer().bufnr,
+  }
+end
+
+function LayoutContext:constructor(config)
+  config = config or {}
+
+  local captured = LayoutContext.capture_window_options()
+
+  return {
+    ['$mode'] = config.mode or 'popup',
+    ['$width'] = config.width,
+    ['$height'] = config.height,
+    ['$zindex'] = config.zindex or 2,
+    ['$original_win_options'] = captured and captured.options,
+    ['$original_win_id'] = captured and captured.win_id,
+    ['$original_bufnr'] = captured and captured.bufnr,
   }
 end
 
@@ -87,24 +87,6 @@ function LayoutContext:get_props_for_component()
   }
 end
 
-function LayoutContext:create_parent_bounds()
-  local viewport_bounds = LayoutBounds.from_viewport()
-
-  if self:is_lens_mode() then
-    return self:create_lens_bounds(viewport_bounds)
-  elseif self:is_split_mode() then
-    local dims = self:get_dimensions()
-    return LayoutBounds({
-      row = 0,
-      col = 0,
-      width = dims.width or viewport_bounds.width,
-      height = dims.height or viewport_bounds.height,
-    })
-  else
-    return viewport_bounds
-  end
-end
-
 function LayoutContext:create_lens_bounds(viewport_bounds)
   local cursor_row = Window.get_current():get_screen_line() - 1
 
@@ -130,6 +112,24 @@ function LayoutContext:create_lens_bounds(viewport_bounds)
     width = viewport_bounds.width,
     height = final_height,
   })
+end
+
+function LayoutContext:create_parent_bounds()
+  local viewport_bounds = LayoutBounds.from_viewport()
+
+  if self:is_lens_mode() then
+    return self:create_lens_bounds(viewport_bounds)
+  elseif self:is_split_mode() then
+    local dims = self:get_dimensions()
+    return LayoutBounds({
+      row = 0,
+      col = 0,
+      width = dims.width or viewport_bounds.width,
+      height = dims.height or viewport_bounds.height,
+    })
+  else
+    return viewport_bounds
+  end
 end
 
 function LayoutContext:restore_window_options()

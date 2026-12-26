@@ -188,20 +188,20 @@ function LiveReload:diff_disk(buffer)
   window:split_right(disk):diff_this()
 end
 
-function LiveReload:register_events()
-  local function each(names, fn)
-    self._disposers[#self._disposers + 1] = event.disposable_on(names, function(args)
-      fn(Buffer(args.buf))
-    end)
-  end
+function LiveReload:_register_buffer_events(names, fn)
+  self._disposers[#self._disposers + 1] = event.disposable_on(names, function(args)
+    fn(Buffer(args.buf))
+  end)
+end
 
-  each({ 'BufReadPost', 'BufWritePost', 'BufFilePost', 'BufEnter' }, function(buffer)
+function LiveReload:register_events()
+  self:_register_buffer_events({ 'BufReadPost', 'BufWritePost', 'BufFilePost', 'BufEnter' }, function(buffer)
     self:start(buffer)
   end)
-  each({ 'BufUnload', 'BufDelete', 'BufWipeout', 'BufFilePre' }, function(buffer)
+  self:_register_buffer_events({ 'BufUnload', 'BufDelete', 'BufWipeout', 'BufFilePre' }, function(buffer)
     self:stop(buffer)
   end)
-  each('FileChangedShell', function(buffer)
+  self:_register_buffer_events('FileChangedShell', function(buffer)
     self:on_file_changed(buffer)
   end)
 

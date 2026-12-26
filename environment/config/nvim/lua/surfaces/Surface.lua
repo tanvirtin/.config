@@ -18,15 +18,19 @@ function Surface:constructor(opts)
   }
 end
 
-Surface.COMMANDS = {
-  close = {
-    summary = 'Close it.',
-    params = {},
-    run = function(self)
-      self:close()
-    end,
-  },
-}
+function Surface:emit(event, ...)
+  for _, fn in ipairs(self._listeners[event] or {}) do
+    local ok, err = pcall(fn, ...)
+
+    if not ok then
+      console.notify_now('surface ' .. tostring(self.id) .. ' ' .. event .. ': ' .. tostring(err), 'warn')
+    end
+  end
+end
+
+function Surface:is_open()
+  return self._view ~= nil and not self._view:is_destroyed()
+end
 
 function Surface:set_state(state)
   if self.state == state then return end
@@ -107,10 +111,6 @@ function Surface:snapshot()
   error('Surface:snapshot() must be implemented by ' .. tostring(self.kind))
 end
 
-function Surface:is_open()
-  return self._view ~= nil and not self._view:is_destroyed()
-end
-
 function Surface:close()
   if self.state == 'closed' then return end
 
@@ -118,6 +118,16 @@ function Surface:close()
   if self._view then self._view:destroy() end
   self:emit('close')
 end
+
+Surface.COMMANDS = {
+  close = {
+    summary = 'Close it.',
+    params = {},
+    run = function(self)
+      self:close()
+    end,
+  },
+}
 
 function Surface:_render_view(config)
   self._view = View()
@@ -133,16 +143,6 @@ function Surface:on(event, fn)
   table.insert(self._listeners[event], fn)
 
   return self
-end
-
-function Surface:emit(event, ...)
-  for _, fn in ipairs(self._listeners[event] or {}) do
-    local ok, err = pcall(fn, ...)
-
-    if not ok then
-      console.notify_now('surface ' .. tostring(self.id) .. ' ' .. event .. ': ' .. tostring(err), 'warn')
-    end
-  end
 end
 
 function Surface:describe()

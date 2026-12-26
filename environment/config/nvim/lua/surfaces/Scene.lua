@@ -14,6 +14,16 @@ function Scene:constructor(opts)
   return instance
 end
 
+function Scene:close()
+  if self._closing then return end
+
+  self._closing = true
+
+  if self._stage then self._stage:stop() end
+
+  Surface.close(self)
+end
+
 function Scene:open()
   self._stage = spec.build(self._scene, {
     on_done = function(err)
@@ -33,16 +43,6 @@ end
 
 function Scene:is_open()
   return self._stage ~= nil and self._stage:is_running()
-end
-
-function Scene:close()
-  if self._closing then return end
-
-  self._closing = true
-
-  if self._stage then self._stage:stop() end
-
-  Surface.close(self)
 end
 
 function Scene:snapshot()

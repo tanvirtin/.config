@@ -13,6 +13,12 @@ function assertion.assert_type(value, t)
   return assertion
 end
 
+function assertion.assert_list(value)
+  assertion.assert(vim.islist(value), 'type error :: expected list')
+
+  return assertion
+end
+
 function assertion.assert_types(value, types)
   assertion.assert_list(types)
   local passed = false
@@ -59,12 +65,6 @@ end
 
 function assertion.assert_table(value)
   assertion.assert_type(value, 'table')
-
-  return assertion
-end
-
-function assertion.assert_list(value)
-  assertion.assert(vim.islist(value), 'type error :: expected list')
 
   return assertion
 end

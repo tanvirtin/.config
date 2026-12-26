@@ -36,6 +36,25 @@ function Animation:frame_ms()
   return math.max(1, (self.period_ms or self.frames * clock.STEP_MS) / self.frames)
 end
 
+function Animation:elapsed(now)
+  if self.started == nil then return 0 end
+
+  return now - self.started
+end
+
+function Animation:stop()
+  clock.remove(self.key)
+
+  if self.tile then self.tile:release() end
+
+  self.tile, self.ids = nil, nil
+
+  if self.seeded then
+    self.started = nil
+    self.seeded = false
+  end
+end
+
 function Animation:index(now)
   local n = self.frames
 
@@ -104,25 +123,6 @@ end
 
 function Animation:active()
   return self.tile ~= nil
-end
-
-function Animation:elapsed(now)
-  if self.started == nil then return 0 end
-
-  return now - self.started
-end
-
-function Animation:stop()
-  clock.remove(self.key)
-
-  if self.tile then self.tile:release() end
-
-  self.tile, self.ids = nil, nil
-
-  if self.seeded then
-    self.started = nil
-    self.seeded = false
-  end
 end
 
 return Animation

@@ -126,6 +126,37 @@ function Picker:_collect(query)
   end)
 end
 
+function Picker:hints()
+  if self._opts.hints then return self._opts.hints end
+
+  local hints = object.deep_copy(HINTS)
+
+  for _, action in ipairs(self._opts.actions or {}) do
+    table.insert(hints, #hints, { action.key, action.desc })
+  end
+
+  return hints
+end
+
+function Picker:selected()
+  local selected = self._search and self._search:get_selected_item()
+
+  return selected and selected.value
+end
+
+function Picker:close()
+  self._collect_id = self._collect_id + 1
+  if self._delay then self._delay:close() end
+  self._delay = nil
+  if self._cancel then
+    local cancel = self._cancel
+    self._cancel = nil
+    pcall(cancel)
+  end
+
+  Surface.close(self)
+end
+
 function Picker:_choose(how)
   local selected = self._search and self._search:get_selected_item()
   local item = selected and selected.value
@@ -251,18 +282,6 @@ Picker.COMMANDS = {
   },
 }
 
-function Picker:hints()
-  if self._opts.hints then return self._opts.hints end
-
-  local hints = object.deep_copy(HINTS)
-
-  for _, action in ipairs(self._opts.actions or {}) do
-    table.insert(hints, #hints, { action.key, action.desc })
-  end
-
-  return hints
-end
-
 function Picker:has_window(win)
   if not self._search or not self._search:is_mounted() then return false end
 
@@ -273,12 +292,6 @@ function Picker:has_window(win)
   return false
 end
 
-function Picker:selected()
-  local selected = self._search and self._search:get_selected_item()
-
-  return selected and selected.value
-end
-
 function Picker:set_items(items)
   self._opts.items = items
   self:_show(items, false)
@@ -286,19 +299,6 @@ end
 
 function Picker:chosen()
   return self._chosen
-end
-
-function Picker:close()
-  self._collect_id = self._collect_id + 1
-  if self._delay then self._delay:close() end
-  self._delay = nil
-  if self._cancel then
-    local cancel = self._cancel
-    self._cancel = nil
-    pcall(cancel)
-  end
-
-  Surface.close(self)
 end
 
 function Picker:snapshot(budget)

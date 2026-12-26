@@ -40,6 +40,29 @@ function Animator:fail(err)
   if self.on_error then self.on_error(err) end
 end
 
+function Animator:cancel(key)
+  if self.animations[key] == nil then return end
+
+  self.animations[key] = nil
+
+  for i, name in ipairs(self.order) do
+    if name == key then
+      table.remove(self.order, i)
+      break
+    end
+  end
+
+  if #self.order == 0 then clock.remove(self.key) end
+end
+
+function Animator:step(now)
+  for _, key in ipairs(list.slice(self.order)) do
+    local animation = self.animations[key]
+
+    if animation and not animation(now) and self.animations[key] == animation then self:cancel(key) end
+  end
+end
+
 function Animator:add(key, step)
   if self.animations[key] == nil then self.order[#self.order + 1] = key end
 
@@ -75,29 +98,6 @@ function Animator:start(key, step, now)
   end
 
   return self
-end
-
-function Animator:cancel(key)
-  if self.animations[key] == nil then return end
-
-  self.animations[key] = nil
-
-  for i, name in ipairs(self.order) do
-    if name == key then
-      table.remove(self.order, i)
-      break
-    end
-  end
-
-  if #self.order == 0 then clock.remove(self.key) end
-end
-
-function Animator:step(now)
-  for _, key in ipairs(list.slice(self.order)) do
-    local animation = self.animations[key]
-
-    if animation and not animation(now) and self.animations[key] == animation then self:cancel(key) end
-  end
 end
 
 function Animator:close()

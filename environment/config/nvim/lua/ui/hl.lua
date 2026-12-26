@@ -489,16 +489,6 @@ end
 
 local overrides = {}
 
-function hl.override(groups)
-  overrides = object.extend(overrides, groups or {})
-  hl.define()
-end
-
-function hl.clear_overrides()
-  overrides = {}
-  hl.define()
-end
-
 local function apply(group, spec)
   if spec == false then
     highlight.set(group, {})
@@ -631,6 +621,16 @@ function hl.define()
   for group, spec in pairs(overrides) do
     apply(group, spec)
   end
+end
+
+function hl.override(groups)
+  overrides = object.extend(overrides, groups or {})
+  hl.define()
+end
+
+function hl.clear_overrides()
+  overrides = {}
+  hl.define()
 end
 
 hl.define()

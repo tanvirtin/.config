@@ -152,13 +152,12 @@ return {
       if not render or (_G.__tabline_cache and _G.__tabline_cache.render == render) then return end
 
       local cache
-      local wrapped = function()
+
+      _G.__tabline_cache = { render = render }
+      _G.nvim_bufferline = function()
         if not cache then cache = render() end
         return cache
       end
-
-      _G.__tabline_cache = { render = render }
-      _G.nvim_bufferline = wrapped
 
       vim.api.nvim_create_autocmd({
         'BufAdd',

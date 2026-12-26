@@ -316,6 +316,188 @@ function TranscriptView:state(active, snapshot)
   }
 end
 
+function TranscriptView:land(window)
+  motion.cancel_scroll(self)
+  self.following:land(window, function()
+    self.document:decorate_visible()
+  end)
+end
+
+function TranscriptView:adopt(windows)
+  for _, window in ipairs(windows) do
+    if not self.following:settled(window) then self:land(window) end
+  end
+end
+
+function TranscriptView:sync(windows)
+  if self.session:loading() then return end
+
+  windows = windows or self:windows()
+
+  self:adopt(windows)
+
+  for _, window in ipairs(windows) do
+    if not self.following:resized(window) then self.following:observe(window) end
+    self.following:sync(window)
+  end
+
+  if self.document:decorate_visible() then self.following:sync_all(windows) end
+end
+
+function TranscriptView:hold_end()
+  self:sync()
+end
+
+function TranscriptView:watch(windows)
+  windows = windows or self:windows()
+
+  for _, window in ipairs(windows) do
+    self:set_winbar(window)
+  end
+
+  self:sync(windows)
+end
+
+function TranscriptView:touch_fleet(id)
+  self.fleet_folds[id] = 'user'
+end
+
+function TranscriptView:fold_fleets(state)
+  local folds = self.fleet_folds
+  local windows
+
+  for _, block in ipairs(self.document.blocks) do
+    local fold = block.kind == Block.KIND.fleet and block.folds and block.folds[1]
+
+    if fold and folds[block.id] ~= 'user' then
+      local wanted = state.active and state.active[block.id] and 'open' or 'closed'
+      local seen = folds[block.id]
+
+      folds[block.id] = wanted
+
+      if seen ~= wanted and (seen ~= nil or wanted == 'open') then
+        windows = windows or self:windows()
+
+        for _, window in ipairs(windows) do
+          window:set_fold(block.start + fold[1] + 1, wanted == 'closed')
+        end
+      end
+    end
+  end
+end
+
+function TranscriptView:cluster_at(row)
+  local block = self.document:block_at(row)
+
+  if not block or not block.parent or not block.depth or not block.sibling or not block.index then return nil end
+
+  local first = self.document.blocks[block.index - block.sibling + 1]
+
+  if not first or first.parent ~= block.parent then return nil end
+
+  return first.parent, first
+end
+
+function TranscriptView:remember_fold(row, open)
+  local parent, first = self:cluster_at(row - 1)
+
+  if first and row == first.start + 1 then self.subagent_folds[parent] = open and 'open' or 'closed' end
+end
+
+function TranscriptView:remember_closed(window, row)
+  local parent, first = self:cluster_at(row - 1)
+
+  if first and window:fold_closed(first.start + 1) then self.subagent_folds[parent] = 'closed' end
+end
+
+function TranscriptView:fold_subagents()
+  if not next(self.subagent_folds) then return end
+
+  local windows
+
+  for _, block in ipairs(self.document.blocks) do
+    local wanted = block.depth and block.sibling == 1 and self.subagent_folds[block.parent]
+
+    if wanted then
+      local closed = wanted == 'closed'
+
+      windows = windows or self:windows()
+
+      for _, window in ipairs(windows) do
+        if window:fold_closed(block.start + 1) ~= closed then window:set_fold(block.start + 1, closed) end
+      end
+    end
+  end
+end
+
+function TranscriptView:diff_layout()
+  local layout = vgit.layout(settings.transcript:get('diff_layout'))
+
+  if layout ~= 'split' then return layout end
+
+  return layout .. ':' .. tostring(self.document:text_width())
+end
+
+function TranscriptView:write(history, state, stream)
+  local session = self.session
+  local layout = self:diff_layout()
+
+  if layout ~= self.layout then
+    self.cache = {}
+    self.layout = layout
+    stream = nil
+  end
+
+  local list = BlockBuilder.build(history, session.title, {
+    log = session.log,
+    times = session.times,
+    dir = session.dir,
+    running = state.running,
+    loading = state.loading,
+    waiting = state.waiting,
+    cache = self.cache,
+    index = session.log and session.log.turns,
+    edits = self.edits,
+    groups = true,
+    is_steer_waiting = function(event)
+      return session.is_steer_waiting ~= nil and session:is_steer_waiting(event)
+    end,
+    live_turns = not self.expanded and settings.transcript:get('live_turns') or nil,
+    width = state.width,
+    previous = stream
+        and stream == history[#history]
+        and state.width == self.document.width
+        and #(state.queue or {}) == 0
+        and self.document.blocks
+      or nil,
+  })
+
+  local fleet_keys = {}
+
+  for i, block in ipairs(list) do
+    if block.kind == Block.KIND.fleet then
+      for _, member in ipairs(block.members or {}) do
+        fleet_keys[member.key] = true
+      end
+
+      list[i] = Block.clone(block, { digest = fleet.digest(block, state.fleet) })
+    end
+  end
+
+  self._fleet_keys = fleet_keys
+
+  core_list.extend(list, BlockBuilder.queued(state.queue, self.session.queue))
+
+  self.document:write(list, state, { defer_draw = true })
+  self.stream_event = history[#history]
+  self:fold_fleets(state)
+  self:fold_subagents()
+end
+
+function TranscriptView:pause()
+  clock.remove(self.beat_key)
+end
+
 function TranscriptView:render()
   if self.disposed then return end
   local stream = self.scheduled and self.stream_event
@@ -395,142 +577,6 @@ function TranscriptView:toggle_reveal(block)
   return self.document:toggle_reveal(block)
 end
 
-function TranscriptView:diff_layout()
-  local layout = vgit.layout(settings.transcript:get('diff_layout'))
-
-  if layout ~= 'split' then return layout end
-
-  return layout .. ':' .. tostring(self.document:text_width())
-end
-
-function TranscriptView:write(history, state, stream)
-  local session = self.session
-  local layout = self:diff_layout()
-
-  if layout ~= self.layout then
-    self.cache = {}
-    self.layout = layout
-    stream = nil
-  end
-
-  local list = BlockBuilder.build(history, session.title, {
-    log = session.log,
-    times = session.times,
-    dir = session.dir,
-    running = state.running,
-    loading = state.loading,
-    waiting = state.waiting,
-    cache = self.cache,
-    index = session.log and session.log.turns,
-    edits = self.edits,
-    groups = true,
-    is_steer_waiting = function(event)
-      return session.is_steer_waiting ~= nil and session:is_steer_waiting(event)
-    end,
-    live_turns = not self.expanded and settings.transcript:get('live_turns') or nil,
-    width = state.width,
-    previous = stream
-        and stream == history[#history]
-        and state.width == self.document.width
-        and #(state.queue or {}) == 0
-        and self.document.blocks
-      or nil,
-  })
-
-  local fleet_keys = {}
-
-  for i, block in ipairs(list) do
-    if block.kind == Block.KIND.fleet then
-      for _, member in ipairs(block.members or {}) do
-        fleet_keys[member.key] = true
-      end
-
-      list[i] = Block.clone(block, { digest = fleet.digest(block, state.fleet) })
-    end
-  end
-
-  self._fleet_keys = fleet_keys
-
-  core_list.extend(list, BlockBuilder.queued(state.queue, self.session.queue))
-
-  self.document:write(list, state, { defer_draw = true })
-  self.stream_event = history[#history]
-  self:fold_fleets(state)
-  self:fold_subagents()
-end
-
-function TranscriptView:touch_fleet(id)
-  self.fleet_folds[id] = 'user'
-end
-
-function TranscriptView:fold_fleets(state)
-  local folds = self.fleet_folds
-  local windows
-
-  for _, block in ipairs(self.document.blocks) do
-    local fold = block.kind == Block.KIND.fleet and block.folds and block.folds[1]
-
-    if fold and folds[block.id] ~= 'user' then
-      local wanted = state.active and state.active[block.id] and 'open' or 'closed'
-      local seen = folds[block.id]
-
-      folds[block.id] = wanted
-
-      if seen ~= wanted and (seen ~= nil or wanted == 'open') then
-        windows = windows or self:windows()
-
-        for _, window in ipairs(windows) do
-          window:set_fold(block.start + fold[1] + 1, wanted == 'closed')
-        end
-      end
-    end
-  end
-end
-
-function TranscriptView:cluster_at(row)
-  local block = self.document:block_at(row)
-
-  if not block or not block.parent or not block.depth or not block.sibling or not block.index then return nil end
-
-  local first = self.document.blocks[block.index - block.sibling + 1]
-
-  if not first or first.parent ~= block.parent then return nil end
-
-  return first.parent, first
-end
-
-function TranscriptView:remember_fold(row, open)
-  local parent, first = self:cluster_at(row - 1)
-
-  if first and row == first.start + 1 then self.subagent_folds[parent] = open and 'open' or 'closed' end
-end
-
-function TranscriptView:remember_closed(window, row)
-  local parent, first = self:cluster_at(row - 1)
-
-  if first and window:fold_closed(first.start + 1) then self.subagent_folds[parent] = 'closed' end
-end
-
-function TranscriptView:fold_subagents()
-  if not next(self.subagent_folds) then return end
-
-  local windows
-
-  for _, block in ipairs(self.document.blocks) do
-    local wanted = block.depth and block.sibling == 1 and self.subagent_folds[block.parent]
-
-    if wanted then
-      local closed = wanted == 'closed'
-
-      windows = windows or self:windows()
-
-      for _, window in ipairs(windows) do
-        if window:fold_closed(block.start + 1) ~= closed then window:set_fold(block.start + 1, closed) end
-      end
-    end
-  end
-end
-
 function TranscriptView:reserve(window)
   local status = self.document and self.document.status
   local needed = status and #status.lines + 1 or 0
@@ -538,57 +584,6 @@ function TranscriptView:reserve(window)
   if self.composer and self.composer.is_open(self.session) then return needed end
 
   return math.max(sticky_bottom.margin(window), needed)
-end
-
-function TranscriptView:sync(windows)
-  if self.session:loading() then return end
-
-  windows = windows or self:windows()
-
-  self:adopt(windows)
-
-  for _, window in ipairs(windows) do
-    if not self.following:resized(window) then self.following:observe(window) end
-    self.following:sync(window)
-  end
-
-  if self.document:decorate_visible() then self.following:sync_all(windows) end
-end
-
-function TranscriptView:hold_end()
-  self:sync()
-end
-
-function TranscriptView:resume()
-  if self.disposed or clock.has(self.beat_key) or not self:is_shown() then return end
-
-  clock.add(self.beat_key, function()
-    if self.disposed or not self:is_shown() then
-      self:pause()
-
-      return false
-    end
-
-    self:beat()
-
-    return self.live
-  end, {
-    rate = clock.RATE.step,
-    on_error = function(err)
-      self.live = false
-      console.notify_now('Agent: the transcript stopped animating: ' .. tostring(err), 'warn')
-    end,
-  })
-end
-
-function TranscriptView:pause()
-  clock.remove(self.beat_key)
-end
-
-function TranscriptView:beat()
-  if self.live then return self:_step() end
-
-  self:watch()
 end
 
 function TranscriptView:_step()
@@ -619,6 +614,34 @@ function TranscriptView:_step()
   self:sync()
 end
 
+function TranscriptView:beat()
+  if self.live then return self:_step() end
+
+  self:watch()
+end
+
+function TranscriptView:resume()
+  if self.disposed or clock.has(self.beat_key) or not self:is_shown() then return end
+
+  clock.add(self.beat_key, function()
+    if self.disposed or not self:is_shown() then
+      self:pause()
+
+      return false
+    end
+
+    self:beat()
+
+    return self.live
+  end, {
+    rate = clock.RATE.step,
+    on_error = function(err)
+      self.live = false
+      console.notify_now('Agent: the transcript stopped animating: ' .. tostring(err), 'warn')
+    end,
+  })
+end
+
 function TranscriptView:tick()
   local ok, err = pcall(self._step, self)
 
@@ -630,22 +653,6 @@ end
 
 function TranscriptView:announce_waiting()
   self.notice:announce()
-end
-
-function TranscriptView:adopt(windows)
-  for _, window in ipairs(windows) do
-    if not self.following:settled(window) then self:land(window) end
-  end
-end
-
-function TranscriptView:watch(windows)
-  windows = windows or self:windows()
-
-  for _, window in ipairs(windows) do
-    self:set_winbar(window)
-  end
-
-  self:sync(windows)
 end
 
 function TranscriptView:reset_projections(opts)
@@ -660,6 +667,31 @@ function TranscriptView:reset_projections(opts)
   if opts and opts.reset_plan then self.plan:reset() end
 
   return self
+end
+
+function TranscriptView:schedule(update)
+  if self.disposed then return end
+  if update ~= self.stream_event then self.stream_event = nil end
+  self.dirty = true
+
+  if self.scheduled then return end
+
+  local function render()
+    if self.pending_frame == render then self:render() end
+  end
+
+  self.scheduled = true
+  self.pending_frame = render
+
+  local frame = math.max(settings.transcript:get('frame_ms'), (self.cost or 0) * 2)
+  if self:_is_hydrating() then frame = math.max(frame, 100) end
+  local wait = self.rendered and frame - (Timer.now() - self.rendered) or 0
+
+  if wait > 0 then
+    self.pacer:after(wait, render)
+  else
+    Timer.schedule(render)
+  end
 end
 
 function TranscriptView:on_event(update)
@@ -686,28 +718,14 @@ function TranscriptView:on_event(update)
   self:schedule(update)
 end
 
-function TranscriptView:schedule(update)
-  if self.disposed then return end
-  if update ~= self.stream_event then self.stream_event = nil end
-  self.dirty = true
+function TranscriptView:enter(window)
+  self.landing = window.win_id
 
-  if self.scheduled then return end
-
-  local function render()
-    if self.pending_frame == render then self:render() end
-  end
-
-  self.scheduled = true
-  self.pending_frame = render
-
-  local frame = math.max(settings.transcript:get('frame_ms'), (self.cost or 0) * 2)
-  if self:_is_hydrating() then frame = math.max(frame, 100) end
-  local wait = self.rendered and frame - (Timer.now() - self.rendered) or 0
-
-  if wait > 0 then
-    self.pacer:after(wait, render)
+  if self.dirty then
+    self:render()
   else
-    Timer.schedule(render)
+    self.landing = nil
+    self:land(window)
   end
 end
 
@@ -740,27 +758,9 @@ function TranscriptView:on_show()
   end
 end
 
-function TranscriptView:enter(window)
-  self.landing = window.win_id
-
-  if self.dirty then
-    self:render()
-  else
-    self.landing = nil
-    self:land(window)
-  end
-end
-
 function TranscriptView:follow(window)
   self.following:follow(window)
   self.document:decorate_visible()
-end
-
-function TranscriptView:land(window)
-  motion.cancel_scroll(self)
-  self.following:land(window, function()
-    self.document:decorate_visible()
-  end)
 end
 
 function TranscriptView:scroll(direction, page)
@@ -916,6 +916,34 @@ function TranscriptView:bindings()
   return bindings.bindings(self)
 end
 
+function TranscriptView:dispose()
+  if self.disposed then return end
+
+  self.disposed = true
+  self.scheduled = false
+  self.pending_frame = nil
+  self.stream_event = nil
+
+  if self.unsubscribe then self.unsubscribe() end
+  if self.unfleet then self.unfleet() end
+  if self.unwatch then self.unwatch() end
+
+  client.unfollow(self.session)
+  self.plan:hide()
+  if self.notice then self.notice:dismiss() end
+  self:pause()
+  self.pacer:close()
+  self.animator:close()
+
+  if self.group then self.group.dispose() end
+
+  local buffer = self.buffer
+
+  Timer.schedule(function()
+    if Buffer.exists(buffer.bufnr) then pcall(buffer.delete, buffer, { force = true }) end
+  end)
+end
+
 function TranscriptView:mount(callbacks)
   callbacks = callbacks or {}
 
@@ -1022,34 +1050,6 @@ function TranscriptView:mount(callbacks)
   self:render()
 
   return self
-end
-
-function TranscriptView:dispose()
-  if self.disposed then return end
-
-  self.disposed = true
-  self.scheduled = false
-  self.pending_frame = nil
-  self.stream_event = nil
-
-  if self.unsubscribe then self.unsubscribe() end
-  if self.unfleet then self.unfleet() end
-  if self.unwatch then self.unwatch() end
-
-  client.unfollow(self.session)
-  self.plan:hide()
-  if self.notice then self.notice:dismiss() end
-  self:pause()
-  self.pacer:close()
-  self.animator:close()
-
-  if self.group then self.group.dispose() end
-
-  local buffer = self.buffer
-
-  Timer.schedule(function()
-    if Buffer.exists(buffer.bufnr) then pcall(buffer.delete, buffer, { force = true }) end
-  end)
 end
 
 return TranscriptView

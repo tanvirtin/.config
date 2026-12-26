@@ -44,24 +44,6 @@ function Fades:_clear_mark(chunk)
   end
 end
 
-function Fades:observe()
-  local view = self.view
-  local touched = view.document.touched
-
-  if theme.reduced() or not touched or not view.session:running() or view.session:loading() then return false end
-
-  local from, to = touched.from, touched.to
-
-  self.seen = self.seen or {}
-
-  local col = self:grown(from)
-  local fading = self:touch(from, to, Timer.now(), nil, col)
-
-  self:remember(from, to)
-
-  return fading
-end
-
 function Fades:grown(row)
   local previous = self.seen[row]
 
@@ -88,21 +70,6 @@ function Fades:remember(from, to)
   for index, line in ipairs(self.buffer:get_lines(from, to + 1)) do
     self.seen[from + index - 1] = line
   end
-end
-
-function Fades:reveal(row)
-  if theme.reduced() then return false end
-
-  local document = self.view.document
-  local block = document:block_at(row - 1)
-
-  for _, fold in ipairs(block and block.folds or {}) do
-    local from, to = block.start + fold[1], block.start + fold[2]
-
-    if row - 1 >= from and row - 1 <= to then return self:touch(from, to, Timer.now(), true) end
-  end
-
-  return false
 end
 
 function Fades:group(row)
@@ -178,6 +145,39 @@ function Fades:touch(from, to, now, any_size, col)
   end
 
   return true
+end
+
+function Fades:observe()
+  local view = self.view
+  local touched = view.document.touched
+
+  if theme.reduced() or not touched or not view.session:running() or view.session:loading() then return false end
+
+  local from, to = touched.from, touched.to
+
+  self.seen = self.seen or {}
+
+  local col = self:grown(from)
+  local fading = self:touch(from, to, Timer.now(), nil, col)
+
+  self:remember(from, to)
+
+  return fading
+end
+
+function Fades:reveal(row)
+  if theme.reduced() then return false end
+
+  local document = self.view.document
+  local block = document:block_at(row - 1)
+
+  for _, fold in ipairs(block and block.folds or {}) do
+    local from, to = block.start + fold[1], block.start + fold[2]
+
+    if row - 1 >= from and row - 1 <= to then return self:touch(from, to, Timer.now(), true) end
+  end
+
+  return false
 end
 
 function Fades:step(now)

@@ -111,6 +111,34 @@ function Window:get_tab()
   return vim.api.nvim_win_get_tabpage(self.win_id)
 end
 
+function Window:call(callback)
+  pcall(vim.api.nvim_win_call, self.win_id, callback)
+  return self
+end
+
+function Window:is_valid()
+  return vim.api.nvim_win_is_valid(self.win_id)
+end
+
+function Window:focus()
+  vim.api.nvim_set_current_win(self.win_id)
+  return self
+end
+
+function Window:get_position()
+  return vim.api.nvim_win_get_position(self.win_id)
+end
+
+function Window:get_width()
+  return vim.api.nvim_win_get_width(self.win_id)
+end
+
+function Window:set_cursor(cursor)
+  return self:call(function()
+    pcall(vim.api.nvim_win_set_cursor, self.win_id, cursor)
+  end)
+end
+
 function Window:neighbour(direction)
   local win_id
 
@@ -321,10 +349,6 @@ function Window:get_lnum()
   return self:get_cursor()[1]
 end
 
-function Window:get_position()
-  return vim.api.nvim_win_get_position(self.win_id)
-end
-
 function Window:get_visible_range()
   return vim.fn.line('w0', self.win_id) - 1, vim.fn.line('w$', self.win_id)
 end
@@ -351,20 +375,10 @@ function Window:has_scrolled()
   return scrolled[tostring(self.win_id)] ~= nil
 end
 
-function Window:get_width()
-  return vim.api.nvim_win_get_width(self.win_id)
-end
-
 function Window:get_text_width()
   local info = vim.fn.getwininfo(self.win_id)[1]
 
   return self:get_width() - (info and info.textoff or 0)
-end
-
-function Window:set_cursor(cursor)
-  return self:call(function()
-    pcall(vim.api.nvim_win_set_cursor, self.win_id, cursor)
-  end)
 end
 
 function Window:set_lnum(lnum)
@@ -469,10 +483,6 @@ function Window:assign_options(options)
   return self
 end
 
-function Window:is_valid()
-  return vim.api.nvim_win_is_valid(self.win_id)
-end
-
 function Window:is_shown()
   return self:is_valid() and vim.api.nvim_win_get_tabpage(self.win_id) == vim.api.nvim_get_current_tabpage()
 end
@@ -489,11 +499,6 @@ end
 
 function Window:is_focused()
   return self.win_id == vim.api.nvim_get_current_win()
-end
-
-function Window:focus()
-  vim.api.nvim_set_current_win(self.win_id)
-  return self
 end
 
 function Window:is_same(window)
@@ -539,11 +544,6 @@ function Window:scroll_up(rows)
   return self:call(function()
     vim.cmd(string.format('norm! %d\25', rows))
   end)
-end
-
-function Window:call(callback)
-  pcall(vim.api.nvim_win_call, self.win_id, callback)
-  return self
 end
 
 function Window:start_insert()

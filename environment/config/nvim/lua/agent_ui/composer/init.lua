@@ -195,41 +195,6 @@ function composer.set_chooser(fn)
   chooser = fn
 end
 
-function composer.retarget(view, session)
-  if not view:is_open() or composer.view(view.session) ~= view then return end
-  if not view.destination:can_prompt() then return view:focus(true) end
-  if session.key == view.session.key then return view:focus(true) end
-  if session.state == 'closed' then return notice.info('this session has ended') end
-
-  local lines, source, display = view:lines(), view.source, view.display
-  local inline = view.place and view.place:request() or nil
-
-  composer.close(true, view.session)
-
-  if ComposerView.has_text(lines) then
-    local target_view = composer.view(session)
-
-    if target_view then target_view:save_draft() end
-
-    local existing = store:draft(session)
-
-    if existing and ComposerView.has_text(existing) then
-      lines = list.extend(list.extend(object.deep_copy(existing), { '' }), lines)
-    end
-
-    store:set_draft(session, lines)
-  end
-
-  return composer.open(session, {
-    display = display,
-    insert = true,
-    source = source,
-    selection = view.selection,
-    inline = inline,
-    from = ComposerView.has_text(lines) and view.session.key or nil,
-  })
-end
-
 composer.delegate = {
   interrupt = composer.interrupt,
   model = composer.model,
@@ -293,6 +258,41 @@ function composer.open(session, opts)
   if opts.from then view.moved_from = opts.from end
 
   return view.element
+end
+
+function composer.retarget(view, session)
+  if not view:is_open() or composer.view(view.session) ~= view then return end
+  if not view.destination:can_prompt() then return view:focus(true) end
+  if session.key == view.session.key then return view:focus(true) end
+  if session.state == 'closed' then return notice.info('this session has ended') end
+
+  local lines, source, display = view:lines(), view.source, view.display
+  local inline = view.place and view.place:request() or nil
+
+  composer.close(true, view.session)
+
+  if ComposerView.has_text(lines) then
+    local target_view = composer.view(session)
+
+    if target_view then target_view:save_draft() end
+
+    local existing = store:draft(session)
+
+    if existing and ComposerView.has_text(existing) then
+      lines = list.extend(list.extend(object.deep_copy(existing), { '' }), lines)
+    end
+
+    store:set_draft(session, lines)
+  end
+
+  return composer.open(session, {
+    display = display,
+    insert = true,
+    source = source,
+    selection = view.selection,
+    inline = inline,
+    from = ComposerView.has_text(lines) and view.session.key or nil,
+  })
 end
 
 function composer.complete(findstart, base)

@@ -15,14 +15,6 @@ function AgentFeature:constructor()
   return { buf = nil, pending = '', task = nil }
 end
 
-function AgentFeature:setup()
-  vim.api.nvim_create_user_command('AgentNative', function(command)
-    self:start(command.args)
-  end, { nargs = '*', desc = 'Run the native agent on a prompt' })
-
-  return self
-end
-
 function AgentFeature:parse(args)
   local options, words = { args = {} }, {}
   local list = type(args) == 'string' and str.split(args, '%s+', { trimempty = true }) or args
@@ -168,6 +160,14 @@ function AgentFeature:start(args)
       self:_finish(ok, result)
     end)
   end)
+end
+
+function AgentFeature:setup()
+  vim.api.nvim_create_user_command('AgentNative', function(command)
+    self:start(command.args)
+  end, { nargs = '*', desc = 'Run the native agent on a prompt' })
+
+  return self
 end
 
 return AgentFeature

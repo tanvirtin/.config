@@ -56,6 +56,12 @@ function theme.beat()
   return design.motion.DURATION.deliberate
 end
 
+function theme.breath(tint, now, rest)
+  if theme.reduced() or not now then return rest end
+
+  return breath.group(tint, now)
+end
+
 function theme.working(now, _, mood)
   local kind = mood == 'wait' and 'waiting' or 'busy'
   local clock = not theme.reduced() and now or nil
@@ -115,12 +121,6 @@ function theme.shimmer(value, tint, now, base)
   if theme.reduced() or not now then return { { value, base } } end
 
   return shimmer.chunks(value, tint, now, base)
-end
-
-function theme.breath(tint, now, rest)
-  if theme.reduced() or not now then return rest end
-
-  return breath.group(tint, now)
 end
 
 function theme.rule_width(ctx)

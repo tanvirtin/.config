@@ -88,6 +88,12 @@ function agent_tools.build_lua_request(args)
   }
 end
 
+function agent_tools._make_title_request(name)
+  return function()
+    return { title = name }
+  end
+end
+
 function agent_tools.build(options)
   options = options or {}
 
@@ -120,13 +126,9 @@ function agent_tools.build(options)
         or 'execute'
       tool.requires_approval = entry.risk ~= 'read'
       tool.always_ask = tools.always_ask(entry.name)
-      tool.build_permission_request = function()
-        return { title = entry.name }
-      end
-      if entry.name == 'lua' then
-        tool.declined = 'Lua script declined'
-        tool.build_permission_request = agent_tools.build_lua_request
-      end
+      tool.build_permission_request = entry.name == 'lua' and agent_tools.build_lua_request
+        or agent_tools._make_title_request(entry.name)
+      if entry.name == 'lua' then tool.declined = 'Lua script declined' end
       out[#out + 1] = tool
     end
   end

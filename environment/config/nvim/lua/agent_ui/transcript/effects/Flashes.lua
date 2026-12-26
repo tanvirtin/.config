@@ -28,10 +28,6 @@ function Flashes._is_failed(block)
   return block.status == Block.STATUS.failed or (block.kind == Block.KIND.stop and block.reason ~= 'end_turn')
 end
 
-function Flashes:observe()
-  return self:scan(self.view.document.blocks, Timer.now())
-end
-
 function Flashes:scan(blocks, now)
   if theme.reduced() then return false end
 
@@ -52,6 +48,10 @@ function Flashes:scan(blocks, now)
   end
 
   return next(self.active) ~= nil
+end
+
+function Flashes:observe()
+  return self:scan(self.view.document.blocks, Timer.now())
 end
 
 function Flashes:_read_line(row)

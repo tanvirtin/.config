@@ -67,6 +67,17 @@ function List:item_at(lnum)
   return self._rows[lnum]
 end
 
+function List:_open(item, how)
+  self:emit('select', item, how)
+  surfaces.jump(item, how, self._origin)
+end
+
+function List:_open_current(how)
+  local item = self:item_at(self._body:get_lnum())
+
+  if item then self:_open(item, how) end
+end
+
 function List:open()
   local lines, highlights, rows, lnums = self:render()
 
@@ -79,20 +90,14 @@ function List:open()
     split_height = self._height or math.min(#lines, 15),
   })
 
-  local function open_current(how)
-    local item = self:item_at(self._body:get_lnum())
-
-    if item then self:_open(item, how) end
-  end
-
   self._body:set_keymap('n', '<CR>', function()
-    open_current('edit')
+    self:_open_current('edit')
   end, 'Open')
   self._body:set_keymap('n', '<2-LeftMouse>', function()
-    open_current('edit')
+    self:_open_current('edit')
   end, 'Open')
   self._body:set_keymap('n', '<C-v>', function()
-    open_current('vsplit')
+    self:_open_current('vsplit')
   end, 'Open in a vertical split')
   self._body:set_keymap('n', 'q', function()
     self:close()
@@ -108,11 +113,6 @@ function List:open()
   self:set_state('ready')
 
   return self
-end
-
-function List:_open(item, how)
-  self:emit('select', item, how)
-  surfaces.jump(item, how, self._origin)
 end
 
 local LOCATION = schema.model({

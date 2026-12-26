@@ -122,92 +122,15 @@ function Presence:constructor(session, request)
   }
 end
 
-function Presence:start()
-  local window = Window.find(self.request.win)
+function Presence:dispose()
+  if active[self.session.key] == self then active[self.session.key] = nil end
 
-  if not window then return nil end
+  clock.remove(self.beat)
 
-  self.lens = Lens(window, self.request.line):reserve(1)
-  self.held = self.lens:follow('presence.' .. self.session.key, nil, function()
-    Timer.schedule(function()
-      self:dispose()
-    end)
-  end)
-  self.unsubscribe = self.session:subscribe(function(event)
-    self:observe(event)
-  end)
+  if self.unsubscribe then self.unsubscribe() end
+  if self.held then self.held.dispose() end
 
-  if not self:safely(Timer.now()) then return nil end
-
-  clock.add(self.beat, function()
-    self:tick()
-
-    return true
-  end, {
-    rate = clock.RATE.step,
-    visible = function()
-      local window = Window.find(self.request.win)
-
-      return window ~= nil and window:is_shown()
-    end,
-  })
-
-  return self
-end
-
-function Presence:safely(now)
-  local ok, err = pcall(self.draw, self, now)
-
-  if ok then return true end
-
-  self:dispose()
-  console.warn('Agent: the progress line stopped: ' .. tostring(err))
-
-  return false
-end
-
-function Presence:finish(phase)
-  if self.phase ~= 'working' then return end
-
-  self.phase = phase
-  self.finished = Timer.now()
-  self:safely(self.finished)
-end
-
-function Presence:observe(event)
-  local K = events.KIND
-  local kind = event.kind
-
-  if kind == K.tool_call or kind == K.tool_update then
-    if event.id and not self.steps[event.id] then
-      self.steps[event.id] = true
-      self.step_count = self.step_count + 1
-    end
-
-    if event.title and event.title ~= '' then self.activity = event.title end
-
-    local detail = Presence.detail(event)
-
-    if detail ~= '' then
-      self.stream, self.stream_group = detail, 'UiPath'
-    end
-  elseif kind == K.thought then
-    self.activity = 'thinking'
-    self.stream, self.stream_group = event.text or '', 'UiThought'
-  elseif kind == K.message then
-    self.activity = 'writing the answer'
-    self.reply = event.text or self.reply
-    self.stream, self.stream_group = self.reply, 'UiNormal'
-  elseif kind == K.stop then
-    if #self.session.queue == 0 then self:finish(event.reason == 'cancelled' and 'stopped' or 'done') end
-  elseif kind == K.error then
-    self.failure = event.message
-    self:finish('failed')
-  elseif kind == K.prompt and self.phase ~= 'working' then
-    self:dispose()
-  elseif kind == K.prompt and not event.steered then
-    self:restart()
-  end
+  self.unsubscribe, self.held, self.lens = nil, nil, nil
 end
 
 function Presence:restart()
@@ -296,14 +219,6 @@ function Presence:width()
   return math.max(20, self.lens.window:get_text_width() - 4)
 end
 
-function Presence:rows()
-  local queued = self.phase == 'working' and self:queued() or {}
-
-  if #queued > 0 then return Presence.queue_rows(queued, self:width()) end
-
-  return { self:body() }
-end
-
 function Presence:body()
   local width = self:width()
 
@@ -318,6 +233,14 @@ function Presence:body()
   end
 
   return { { '   ' }, { Presence.tail(self.stream, width), self.phase == 'working' and self.stream_group or 'UiMuted' } }
+end
+
+function Presence:rows()
+  local queued = self.phase == 'working' and self:queued() or {}
+
+  if #queued > 0 then return Presence.queue_rows(queued, self:width()) end
+
+  return { self:body() }
 end
 
 function Presence:draw(now)
@@ -346,15 +269,59 @@ function Presence:draw(now)
   return true
 end
 
-function Presence:dispose()
-  if active[self.session.key] == self then active[self.session.key] = nil end
+function Presence:safely(now)
+  local ok, err = pcall(self.draw, self, now)
 
-  clock.remove(self.beat)
+  if ok then return true end
 
-  if self.unsubscribe then self.unsubscribe() end
-  if self.held then self.held.dispose() end
+  self:dispose()
+  console.warn('Agent: the progress line stopped: ' .. tostring(err))
 
-  self.unsubscribe, self.held, self.lens = nil, nil, nil
+  return false
+end
+
+function Presence:finish(phase)
+  if self.phase ~= 'working' then return end
+
+  self.phase = phase
+  self.finished = Timer.now()
+  self:safely(self.finished)
+end
+
+function Presence:observe(event)
+  local K = events.KIND
+  local kind = event.kind
+
+  if kind == K.tool_call or kind == K.tool_update then
+    if event.id and not self.steps[event.id] then
+      self.steps[event.id] = true
+      self.step_count = self.step_count + 1
+    end
+
+    if event.title and event.title ~= '' then self.activity = event.title end
+
+    local detail = Presence.detail(event)
+
+    if detail ~= '' then
+      self.stream, self.stream_group = detail, 'UiPath'
+    end
+  elseif kind == K.thought then
+    self.activity = 'thinking'
+    self.stream, self.stream_group = event.text or '', 'UiThought'
+  elseif kind == K.message then
+    self.activity = 'writing the answer'
+    self.reply = event.text or self.reply
+    self.stream, self.stream_group = self.reply, 'UiNormal'
+  elseif kind == K.stop then
+    if #self.session.queue == 0 then self:finish(event.reason == 'cancelled' and 'stopped' or 'done') end
+  elseif kind == K.error then
+    self.failure = event.message
+    self:finish('failed')
+  elseif kind == K.prompt and self.phase ~= 'working' then
+    self:dispose()
+  elseif kind == K.prompt and not event.steered then
+    self:restart()
+  end
 end
 
 function Presence:tick()
@@ -366,6 +333,39 @@ function Presence:tick()
 
   self.frame = self.frame + 1
   self:safely(now)
+end
+
+function Presence:start()
+  local window = Window.find(self.request.win)
+
+  if not window then return nil end
+
+  self.lens = Lens(window, self.request.line):reserve(1)
+  self.held = self.lens:follow('presence.' .. self.session.key, nil, function()
+    Timer.schedule(function()
+      self:dispose()
+    end)
+  end)
+  self.unsubscribe = self.session:subscribe(function(event)
+    self:observe(event)
+  end)
+
+  if not self:safely(Timer.now()) then return nil end
+
+  clock.add(self.beat, function()
+    self:tick()
+
+    return true
+  end, {
+    rate = clock.RATE.step,
+    visible = function()
+      local window = Window.find(self.request.win)
+
+      return window ~= nil and window:is_shown()
+    end,
+  })
+
+  return self
 end
 
 local presence = {}

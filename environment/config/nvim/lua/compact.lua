@@ -1,3 +1,5 @@
+local fs = require('core.system.fs')
+local text_util = require('core.text')
 local str = require('core.utils.str')
 local list = require('core.utils.list')
 local object = require('core.utils.object')
@@ -13,7 +15,7 @@ local CHARS_PER_TOKEN = 4
 function compact.path(path)
   if not path or path == '' then return '[No Name]' end
 
-  return vim.fn.fnamemodify(path, ':~:.')
+  return fs.display(path)
 end
 
 function compact.raw(text)
@@ -25,12 +27,12 @@ function compact.line(text, width)
 
   local line = compact.raw(text)
 
-  if vim.fn.strchars(line) > width then line = vim.fn.strcharpart(line, 0, width - 1) .. '─' end
+  if text_util.get_char_count(line) > width then line = text_util.slice_chars(line, 0, width - 1) .. '─' end
 
   return line
 end
 
-local function more(hidden, files, next_offset)
+function compact._format_more(hidden, files, next_offset)
   local where = files > 1 and string.format(' in %d files', files) or ''
 
   return string.format('─ %d more%s (offset=%d)', hidden, where, next_offset)
@@ -62,6 +64,11 @@ function compact.order(items)
   return out, groups
 end
 
+function compact._push_line(out, size, line)
+  out[#out + 1] = line
+  return size + #line + 1
+end
+
 function compact.locations(items, opts)
   opts = opts or {}
 
@@ -73,13 +80,8 @@ function compact.locations(items, opts)
   local current, last_line
   local stopped_at
 
-  local function add(line)
-    out[#out + 1] = line
-    size = size + #line + 1
-  end
-
-  if opts.title then add(string.format('%s (%d)', opts.title, total)) end
-  if total == 0 then add(opts.empty or 'no results') end
+  if opts.title then size = compact._push_line(out, size, string.format('%s (%d)', opts.title, total)) end
+  if total == 0 then size = compact._push_line(out, size, opts.empty or 'no results') end
 
   for i = offset + 1, total do
     local item = ordered[i]
@@ -99,11 +101,11 @@ function compact.locations(items, opts)
     end
 
     if header then
-      add(header)
+      size = compact._push_line(out, size, header)
       current, last_line = key, nil
     end
 
-    if line ~= last_line then add(line) end
+    if line ~= last_line then size = compact._push_line(out, size, line) end
 
     last_line = line
     shown = shown + 1
@@ -116,16 +118,16 @@ function compact.locations(items, opts)
       files[ordered[i].path or '[No Name]'] = true
     end
 
-    add(more(total - stopped_at + 1, object.size(files), stopped_at - 1))
+    compact._push_line(out, size, compact._format_more(total - stopped_at + 1, object.size(files), stopped_at - 1))
   end
 
   return table.concat(out, '\n'), { shown = shown, total = total }
 end
 
-local function excerpt_line(number, text, hit, width)
+function compact._format_excerpt_line(number, text, hit, width)
   text = (text or ''):gsub('%s+$', '')
 
-  if vim.fn.strchars(text) > width then text = vim.fn.strcharpart(text, 0, width - 1) .. '─' end
+  if text_util.get_char_count(text) > width then text = text_util.slice_chars(text, 0, width - 1) .. '─' end
 
   return string.format('  %d%s %s', number, hit and ':' or '-', text)
 end
@@ -164,7 +166,7 @@ function compact.excerpts(items, opts)
     if covered > 0 and first > covered + 1 then chunk[#chunk + 1] = '  ─' end
 
     for number = first, last do
-      chunk[#chunk + 1] = excerpt_line(number, lines[number] or item.text, hits[number], width)
+      chunk[#chunk + 1] = compact._format_excerpt_line(number, lines[number] or item.text, hits[number], width)
     end
 
     local cost = #table.concat(chunk, '\n') + 1
@@ -187,7 +189,7 @@ function compact.excerpts(items, opts)
       files[ordered[i].path or '[No Name]'] = true
     end
 
-    out[#out + 1] = more(total - stopped_at + 1, object.size(files), stopped_at - 1)
+    out[#out + 1] = compact._format_more(total - stopped_at + 1, object.size(files), stopped_at - 1)
   end
 
   return table.concat(out, '\n'), { shown = shown, total = total }

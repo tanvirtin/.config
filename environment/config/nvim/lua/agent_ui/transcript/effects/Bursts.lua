@@ -13,10 +13,6 @@ function Bursts:constructor(view)
   return { view = view, active = {} }
 end
 
-function Bursts:observe()
-  return self:scan(self.view.document.blocks, Timer.now())
-end
-
 function Bursts:scan(blocks, now)
   if theme.reduced() or not Tile.available() then return false end
 
@@ -34,6 +30,10 @@ function Bursts:scan(blocks, now)
   end
 
   return next(self.active) ~= nil
+end
+
+function Bursts:observe()
+  return self:scan(self.view.document.blocks, Timer.now())
 end
 
 function Bursts:step(now)

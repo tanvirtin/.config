@@ -22,6 +22,12 @@ function Config:get(key)
   return value
 end
 
+function Config:_changed()
+  for callback in pairs(listeners[self] or {}) do
+    callback(self)
+  end
+end
+
 function Config:set(key, value)
   if self.data[key] == nil then error(string.format('key "%s" does not exist', tostring(key))) end
   if type(self.data[key]) ~= type(value) then
@@ -40,12 +46,6 @@ function Config:on_change(callback)
 
   return function()
     if listeners[self] then listeners[self][callback] = nil end
-  end
-end
-
-function Config:_changed()
-  for callback in pairs(listeners[self] or {}) do
-    callback(self)
   end
 end
 

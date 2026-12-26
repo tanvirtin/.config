@@ -27,6 +27,12 @@ function Panel:_content()
   return list.extend({ '# ' .. self.title, '' }, object.deep_copy(self._lines))
 end
 
+function Panel:_render()
+  if self._filetype ~= Panel.MARKDOWN or not (self._body and self._body:is_valid()) then return end
+
+  Renderer(self._body:get_bufnr()):render(0)
+end
+
 function Panel:open()
   local lines = self:_content()
 
@@ -55,12 +61,6 @@ function Panel:open()
   self:set_state('ready')
 
   return self
-end
-
-function Panel:_render()
-  if self._filetype ~= Panel.MARKDOWN or not (self._body and self._body:is_valid()) then return end
-
-  Renderer(self._body:get_bufnr()):render(0)
 end
 
 function Panel:set_markdown(lines)

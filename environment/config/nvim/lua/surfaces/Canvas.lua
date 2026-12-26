@@ -195,6 +195,20 @@ function Canvas:_paint(lines, tick)
   self._body:set_content(shown, highlights)
 end
 
+function Canvas:_release_all()
+  for _, component in pairs(self._components) do
+    Canvas._release_component(component)
+  end
+end
+
+function Canvas:close()
+  self._timer:close()
+  self._ttl:close()
+  self:_release_all()
+
+  if self.state ~= 'closed' then Surface.close(self) end
+end
+
 function Canvas:_step()
   if not self:is_open() then return self:close() end
 
@@ -225,12 +239,6 @@ end
 function Canvas:_build_all()
   for _, id in ipairs(self._ids) do
     Canvas._build_component(self._components[id])
-  end
-end
-
-function Canvas:_release_all()
-  for _, component in pairs(self._components) do
-    Canvas._release_component(component)
   end
 end
 
@@ -336,14 +344,6 @@ Canvas.COMMANDS = {
     end,
   },
 }
-
-function Canvas:close()
-  self._timer:close()
-  self._ttl:close()
-  self:_release_all()
-
-  if self.state ~= 'closed' then Surface.close(self) end
-end
 
 function Canvas:snapshot(budget)
   local shown = markup.render(self._lines, self._tick, Canvas.PAD, self:_placeholders())

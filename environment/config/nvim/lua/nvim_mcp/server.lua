@@ -94,6 +94,67 @@ function server._resolve_handoff(entry)
   return type(entry) == 'table' and type(entry.handoffs) == 'table' and entry.handoffs or nil
 end
 
+function server._call_tool(by_name, call_editor, now, max_wait, sleep, name, arguments)
+  local entry = by_name[name]
+
+  if not entry then return text_result('unknown tool: ' .. tostring(name), true) end
+
+  local started = now()
+
+  while true do
+    local elapsed = now() - started
+    local ok, value = pcall(call_editor, name, arguments, elapsed)
+
+    if not ok then return text_result(server.error_text(value), true) end
+
+    local retry = retry_of(value)
+
+    if not retry then return text_result(value, false) end
+    if elapsed >= max_wait then return text_result(string.format('%s timed out after %d ms', name, max_wait), true) end
+
+    local allowed_handoff = server._resolve_handoff(entry)
+    local next_tool = value[server.RETRY_TOOL]
+    local next_args = value[server.RETRY_ARGS]
+    if allowed_handoff and type(next_tool) == 'string' and allowed_handoff[next_tool] and by_name[next_tool] then
+      name = next_tool
+      entry = by_name[next_tool]
+      if type(next_args) == 'table' then arguments = next_args end
+    end
+
+    sleep(retry)
+  end
+end
+
+function server._handle_message(handlers, message)
+  if type(message) ~= 'table' or message.method == nil then return nil end
+  if type(message.method) ~= 'string' then
+    return {
+      jsonrpc = '2.0',
+      id = message.id,
+      error = { code = -32600, message = 'invalid request: method must be a string' },
+    }
+  end
+  if message.method:sub(1, 14) == 'notifications/' then return nil end
+
+  local handler = handlers[message.method]
+  local reply = { jsonrpc = '2.0', id = message.id }
+
+  if not handler then
+    reply.error = { code = METHOD_NOT_FOUND, message = 'unknown method: ' .. message.method }
+    return reply
+  end
+
+  local ok, value = pcall(handler, message.params)
+
+  if ok then
+    reply.result = value
+  else
+    reply.error = { code = INVALID_PARAMS, message = tostring(value) }
+  end
+
+  return reply
+end
+
 function server.new(entries, call_editor, opts)
   opts = opts or {}
 
@@ -106,39 +167,6 @@ function server.new(entries, call_editor, opts)
 
   for _, entry in ipairs(entries) do
     by_name[entry.name] = entry
-  end
-
-  local function call(name, arguments)
-    local entry = by_name[name]
-
-    if not entry then return text_result('unknown tool: ' .. tostring(name), true) end
-
-    local started = now()
-
-    while true do
-      local elapsed = now() - started
-      local ok, value = pcall(call_editor, name, arguments, elapsed)
-
-      if not ok then return text_result(server.error_text(value), true) end
-
-      local retry = retry_of(value)
-
-      if not retry then return text_result(value, false) end
-      if elapsed >= max_wait then
-        return text_result(string.format('%s timed out after %d ms', name, max_wait), true)
-      end
-
-      local allowed_handoff = server._resolve_handoff(entry)
-      local next_tool = value[server.RETRY_TOOL]
-      local next_args = value[server.RETRY_ARGS]
-      if allowed_handoff and type(next_tool) == 'string' and allowed_handoff[next_tool] and by_name[next_tool] then
-        name = next_tool
-        entry = by_name[next_tool]
-        if type(next_args) == 'table' then arguments = next_args end
-      end
-
-      sleep(retry)
-    end
   end
 
   local handlers = {
@@ -162,43 +190,15 @@ function server.new(entries, call_editor, opts)
     ['tools/call'] = function(params)
       params = params or {}
 
-      return call(params.name, params.arguments or {})
+      return server._call_tool(by_name, call_editor, now, max_wait, sleep, params.name, params.arguments or {})
     end,
   }
 
-  local self = {}
-
-  function self:handle(message)
-    if type(message) ~= 'table' or message.method == nil then return nil end
-    if type(message.method) ~= 'string' then
-      return {
-        jsonrpc = '2.0',
-        id = message.id,
-        error = { code = -32600, message = 'invalid request: method must be a string' },
-      }
-    end
-    if message.method:sub(1, 14) == 'notifications/' then return nil end
-
-    local handler = handlers[message.method]
-    local reply = { jsonrpc = '2.0', id = message.id }
-
-    if not handler then
-      reply.error = { code = METHOD_NOT_FOUND, message = 'unknown method: ' .. message.method }
-      return reply
-    end
-
-    local ok, value = pcall(handler, message.params)
-
-    if ok then
-      reply.result = value
-    else
-      reply.error = { code = INVALID_PARAMS, message = tostring(value) }
-    end
-
-    return reply
-  end
-
-  return self
+  return {
+    handle = function(_, message)
+      return server._handle_message(handlers, message)
+    end,
+  }
 end
 
 function server.connect(addr)
@@ -209,18 +209,17 @@ function server.connect(addr)
   local editor = vim.rpcrequest(chan, 'nvim_exec_lua', 'return require(\'nvim_mcp.tools\').definitions()', {})
   local caller = vim.env.AGENT_SESSION or ''
 
-  local function call_editor(name, args, waited)
-    if next(args) == nil then args = json.empty_object() end
+  return editor,
+    function(name, args, waited)
+      if next(args) == nil then args = json.empty_object() end
 
-    return vim.rpcrequest(
-      chan,
-      'nvim_exec_lua',
-      'return require(\'nvim_mcp.tools\').run(...)',
-      { name, args, caller, waited or 0 }
-    )
-  end
-
-  return editor, call_editor
+      return vim.rpcrequest(
+        chan,
+        'nvim_exec_lua',
+        'return require(\'nvim_mcp.tools\').run(...)',
+        { name, args, caller, waited or 0 }
+      )
+    end
 end
 
 function server.main(addr)

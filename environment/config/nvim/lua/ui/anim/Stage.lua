@@ -30,6 +30,22 @@ function Stage.new(actors, opts)
   }, Stage)
 end
 
+function Stage:stop(err)
+  if self.stopped then return end
+
+  self.stopped = true
+  self.error = err
+  self.timer:close()
+
+  for _, actor in ipairs(self.actors) do
+    pcall(actor.destroy, actor)
+  end
+
+  if self.layer then pcall(self.layer.destroy, self.layer) end
+
+  if self.on_done then self.on_done(err) end
+end
+
 function Stage:update(ms)
   if self.stopped then return end
 
@@ -59,22 +75,6 @@ function Stage:start()
   end)
 
   return self
-end
-
-function Stage:stop(err)
-  if self.stopped then return end
-
-  self.stopped = true
-  self.error = err
-  self.timer:close()
-
-  for _, actor in ipairs(self.actors) do
-    pcall(actor.destroy, actor)
-  end
-
-  if self.layer then pcall(self.layer.destroy, self.layer) end
-
-  if self.on_done then self.on_done(err) end
 end
 
 function Stage:is_running()

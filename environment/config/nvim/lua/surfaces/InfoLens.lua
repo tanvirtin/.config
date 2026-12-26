@@ -116,65 +116,35 @@ function InfoLens._request_lsp(window, method, extend, handler)
   end)
 end
 
-function InfoLens:begin()
-  local window = self._window
+function InfoLens:is_open()
+  return self._element ~= nil and self._element:is_valid()
+end
 
-  if #lsp.clients({ bufnr = window:get_buffer().bufnr }) == 0 then
-    console.notify_now('Info lens: no language server is attached to this buffer', 'info')
+function InfoLens:close()
+  local was_open = self:is_open()
 
-    return self:close()
-  end
+  if self._contained then self._contained.dispose() end
+  if self._element then self._element:unmount() end
 
-  local hover, refs, pending = {}, {}, 2
+  self._contained, self._element, self._lens = nil, nil, nil
 
-  local function arrive()
-    pending = pending - 1
+  if was_open and self._window:is_valid() then self._window:focus() end
 
-    if pending == 0 then self:_ready(hover, refs) end
-  end
-
-  self:set_state('loading')
-
-  InfoLens._request_lsp(window, 'textDocument/hover', nil, function(results)
-    hover = InfoLens._extract_hover(results)
-    arrive()
-  end)
-
-  InfoLens._request_lsp(window, 'textDocument/references', function(params)
-    params.context = { includeDeclaration = false }
-  end, function(results)
-    refs = InfoLens._collect_references(results)
-    arrive()
-  end)
-
-  Timer.defer(InfoLens.WAIT_MS, function()
-    if pending > 0 then
-      pending = 0
-      self:_ready(hover, refs)
-    end
-  end)
+  self:set_state('closed')
+  self:emit('close')
 
   return self
 end
 
-function InfoLens:_ready(hover, refs)
-  if self._arrived or self.state == 'closed' then return end
+function InfoLens:_open_under_cursor()
+  local target = self._composed.targets[self._element:get_cursor()[1]]
 
-  self._arrived = true
+  if not target then return end
 
-  if not self._window:is_valid() then return self:close() end
+  local origin = self._window.win_id
 
-  self._composed = InfoLens.compose(hover, refs)
-
-  local height = math.min(#self._composed.lines, InfoLens.MAX_ROWS)
-
-  if not Lens.fits(self._window, height + Lens.CHROME_ROWS) then
-    surfaces.panel({ title = self.title, lines = self._composed.lines })
-
-    return self:close()
-  end
-
-  return self:open()
+  self:close()
+  surfaces.jump(target, 'edit', origin)
 end
 
 function InfoLens:open()
@@ -241,33 +211,63 @@ function InfoLens:open()
   return self
 end
 
-function InfoLens:_open_under_cursor()
-  local target = self._composed.targets[self._element:get_cursor()[1]]
+function InfoLens:_ready(hover, refs)
+  if self._arrived or self.state == 'closed' then return end
 
-  if not target then return end
+  self._arrived = true
 
-  local origin = self._window.win_id
+  if not self._window:is_valid() then return self:close() end
 
-  self:close()
-  surfaces.jump(target, 'edit', origin)
+  self._composed = InfoLens.compose(hover, refs)
+
+  local height = math.min(#self._composed.lines, InfoLens.MAX_ROWS)
+
+  if not Lens.fits(self._window, height + Lens.CHROME_ROWS) then
+    surfaces.panel({ title = self.title, lines = self._composed.lines })
+
+    return self:close()
+  end
+
+  return self:open()
 end
 
-function InfoLens:is_open()
-  return self._element ~= nil and self._element:is_valid()
+function InfoLens:_complete_lsp_request(state)
+  state.pending = state.pending - 1
+
+  if state.pending == 0 then self:_ready(state.hover, state.refs) end
 end
 
-function InfoLens:close()
-  local was_open = self:is_open()
+function InfoLens:begin()
+  local window = self._window
 
-  if self._contained then self._contained.dispose() end
-  if self._element then self._element:unmount() end
+  if #lsp.clients({ bufnr = window:get_buffer().bufnr }) == 0 then
+    console.notify_now('Info lens: no language server is attached to this buffer', 'info')
 
-  self._contained, self._element, self._lens = nil, nil, nil
+    return self:close()
+  end
 
-  if was_open and self._window:is_valid() then self._window:focus() end
+  local state = { hover = {}, refs = {}, pending = 2 }
 
-  self:set_state('closed')
-  self:emit('close')
+  self:set_state('loading')
+
+  InfoLens._request_lsp(window, 'textDocument/hover', nil, function(results)
+    state.hover = InfoLens._extract_hover(results)
+    self:_complete_lsp_request(state)
+  end)
+
+  InfoLens._request_lsp(window, 'textDocument/references', function(params)
+    params.context = { includeDeclaration = false }
+  end, function(results)
+    state.refs = InfoLens._collect_references(results)
+    self:_complete_lsp_request(state)
+  end)
+
+  Timer.defer(InfoLens.WAIT_MS, function()
+    if state.pending > 0 then
+      state.pending = 0
+      self:_ready(state.hover, state.refs)
+    end
+  end)
 
   return self
 end

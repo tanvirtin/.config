@@ -25,18 +25,7 @@ local function wanted()
   return clock.STEP_MS
 end
 
-local function pace()
-  if #order == 0 then return close() end
-
-  local ms = wanted()
-
-  if timer and ms == interval then return end
-
-  timer, interval = timer or Timer(), ms
-  timer:every(ms, function()
-    clock.step(Timer.now())
-  end)
-end
+local pace
 
 local function shown(subscriber)
   if not subscriber.visible then return true end
@@ -44,25 +33,6 @@ local function shown(subscriber)
   local ok, visible = pcall(subscriber.visible)
 
   return ok and visible == true
-end
-
-function clock.add(key, step, opts)
-  opts = opts or {}
-
-  if not subscribers[key] then order[#order + 1] = key end
-
-  subscribers[key] = {
-    step = step,
-    rate = opts.rate or clock.RATE.frame,
-    visible = opts.visible,
-    on_error = opts.on_error,
-  }
-
-  pace()
-end
-
-function clock.has(key)
-  return subscribers[key] ~= nil
 end
 
 function clock.remove(key)
@@ -78,22 +48,6 @@ function clock.remove(key)
   end
 
   pace()
-end
-
-function clock.count()
-  return #order
-end
-
-function clock.running()
-  return timer ~= nil
-end
-
-function clock.interval()
-  return interval
-end
-
-function clock.beats()
-  return beats
 end
 
 function clock.step(now)
@@ -128,6 +82,54 @@ function clock.step(now)
       end
     end
   end
+end
+
+pace = function()
+  if #order == 0 then return close() end
+
+  local ms = wanted()
+
+  if timer and ms == interval then return end
+
+  timer, interval = timer or Timer(), ms
+  timer:every(ms, function()
+    clock.step(Timer.now())
+  end)
+end
+
+function clock.add(key, step, opts)
+  opts = opts or {}
+
+  if not subscribers[key] then order[#order + 1] = key end
+
+  subscribers[key] = {
+    step = step,
+    rate = opts.rate or clock.RATE.frame,
+    visible = opts.visible,
+    on_error = opts.on_error,
+  }
+
+  pace()
+end
+
+function clock.has(key)
+  return subscribers[key] ~= nil
+end
+
+function clock.count()
+  return #order
+end
+
+function clock.running()
+  return timer ~= nil
+end
+
+function clock.interval()
+  return interval
+end
+
+function clock.beats()
+  return beats
 end
 
 function clock.stop()

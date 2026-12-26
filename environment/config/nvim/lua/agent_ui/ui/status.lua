@@ -96,14 +96,6 @@ function status.current_text()
   return glyph.STATUS.current .. ' ' .. session.key .. ' ' .. title .. glyph.SEPARATOR .. state
 end
 
-function status.open_current()
-  local session = status.current()
-
-  if session then return display.open(session) end
-
-  return status.jump()
-end
-
 function status.visible(list)
   local counts = status.summary(list or status.list())
 
@@ -120,6 +112,14 @@ function status.jump()
   if #active_sessions == 1 then return display.open(active_sessions[1]) end
 
   return SessionPicker.launch({ dir = client.dir() })
+end
+
+function status.open_current()
+  local session = status.current()
+
+  if session then return display.open(session) end
+
+  return status.jump()
 end
 
 function status.to_waiting()
