@@ -136,23 +136,20 @@ function ToolRound:_process_output_call(call)
 
   result.args_valid = true
 
-  local executed, output, retry = pcall(manager.execute_output, manager, validated, run)
+  local executed, outcome = pcall(manager.execute_output, manager, validated, run)
 
   if not executed then
-    if not (errors.is(output) and output.kind == 'ModelMisbehaved') then error(output, 0) end
-
-    result.error = errors.new('ModelMisbehaved', string.format('Exceeded maximum output retries (%d)', budget))
-
+    if not (errors.is(outcome) and outcome.kind == 'ModelMisbehaved') then error(outcome, 0) end
+    result.error = outcome
     return result
   end
 
-  if retry then
-    result.retry_block = retry
-
+  if outcome.retry_block then
+    result.retry_block = outcome.retry_block
     return result
   end
 
-  result.selected_output = { output = output, tool_name = call.tool_name, tool_call_id = call.tool_call_id }
+  result.selected_output = { output = outcome.output, tool_name = call.tool_name, tool_call_id = call.tool_call_id }
 
   return result
 end

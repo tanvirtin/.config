@@ -137,14 +137,13 @@ function FoldText.get_level()
 end
 
 function FoldText.get_text()
-  local first_result = Fold.range()
-  local first, last = first_result.first, first_result.last
+  local range = Fold.range()
   local document = Document.get_current()
-  if document then return FoldText(document):text(first, last) end
+  if document then return FoldText(document):text(range.first, range.last) end
 
   return {
     { '  ', 'UiMuted' },
-    { glyph.STATUS.more .. ' ' .. core_text.plural(last - first + 1, 'more line'), 'UiMuted' },
+    { glyph.STATUS.more .. ' ' .. core_text.plural(range.last - range.first + 1, 'more line'), 'UiMuted' },
   }
 end
 

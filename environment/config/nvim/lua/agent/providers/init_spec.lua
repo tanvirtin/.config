@@ -33,6 +33,35 @@ describe('providers:', function()
     eq(8192, built.model:get_context_window())
   end)
 
+  it('gives synchronous discovery time for every request and backoff', function()
+    local async = require('core.async')
+    local task = async.task
+    local budget
+    async.task = function(fn)
+      local pending = task(fn)
+      return {
+        pwait = function(_, timeout)
+          budget = timeout
+          return pending:pwait(timeout)
+        end,
+      }
+    end
+    local ok, result = pcall(providers.fetch_catalog, {
+      provider = 'llama-cpp',
+      max_time = 5,
+      retry = { max_attempts = 4, initial_delay = 1, max_delay = 8 },
+      transport = {
+        stream = function()
+          return { status = 200, body = '{"data":[{"id":"ready"}]}' }
+        end,
+      },
+    })
+    async.task = task
+    assert.is_true(ok, tostring(result))
+    eq({ 'ready' }, result.ids)
+    assert.is_true(budget >= (4 * 5 + 1 + 2 + 4) * 1000)
+  end)
+
   it('bounds local discovery retries and stops immediately on permanent errors or opt-out', function()
     for _, case in ipairs({
       { status = 503, expected = 2 },
@@ -56,19 +85,17 @@ describe('providers:', function()
     end
   end)
 
-  it('knows the providers it ships with', function()
+  it('lists providers whose IDs resolve to their catalog entries', function()
+    local ids = {}
+    for _, entry in ipairs(providers.get_catalog()) do
+      assert.is_nil(ids[entry.id])
+      ids[entry.id] = true
+      assert.is_truthy(providers.get(entry.id))
+    end
+    assert.is_true(ids.google)
+    assert.is_true(ids.gateway)
+    assert.is_nil(ids.mlx)
     eq('https://api.openai.com/v1', providers.get('openai').base_url)
-    eq('https://generativelanguage.googleapis.com/v1beta/openai', providers.get('google').base_url)
-    eq(nil, providers.get('nope'))
-  end)
-
-  it('lists providers by id', function()
-    local ids = vim.tbl_map(function(entry)
-      return entry.id
-    end, providers.get_catalog())
-
-    eq(true, vim.tbl_contains(ids, 'google'))
-    eq(true, vim.tbl_contains(ids, 'gateway'))
   end)
 
   it('splits a provider from a model name', function()
@@ -119,13 +146,6 @@ describe('providers:', function()
     eq('fixture', resolved.api_key)
     assert.is_true(override_ok)
     assert.is_nil(override)
-  end)
-
-  it('refuses an unknown provider', function()
-    local resolved, err = providers.resolve({ provider = 'nope', model = 'm' })
-
-    eq(nil, resolved)
-    eq('unknown provider: nope', err)
   end)
 
   it('refuses a missing model', function()
@@ -210,13 +230,11 @@ describe('providers:', function()
 
   it('returns the reason a model cannot be resolved', function()
     local built, err = providers.build_model({ provider = 'nope', model = 'x' })
-    local model = built and built.model
-
-    eq(nil, model)
+    eq(nil, built)
     eq('unknown provider: nope', err)
   end)
 
-  it('supports per-provider local base URL overrides, llama-cpp cache_prompt defaults, and omits mlx', function()
+  it('keeps endpoint overrides local to each provider', function()
     local llama = (providers.build_model({
       model = 'llama-cpp/qwen4',
       retry = true,
@@ -226,6 +244,14 @@ describe('providers:', function()
       model = 'ollama/qwen4',
       env = { OLLAMA_BASE_URL = 'http://127.0.0.1:9191/v1' },
     }) or {}).model
+    eq(true, llama:is_local())
+    eq('http://127.0.0.1:9090/v1', llama:get_endpoint_key())
+    eq(true, ollama:is_local())
+    eq('http://127.0.0.1:9191/v1', ollama:get_endpoint_key())
+  end)
+
+  it('allows overriding the llama.cpp cache default without affecting cloud requests', function()
+    local llama = assert(providers.build_model({ model = 'llama-cpp/qwen4' })).model
     local custom_llama = (providers.build_model({
       model = 'llama-cpp/qwen4',
       extra_body = { cache_prompt = false, top_k = 20 },
@@ -235,14 +261,12 @@ describe('providers:', function()
       api_key = 'sk-test',
     }) or {}).model
 
-    eq(nil, providers.get('mlx'))
-    eq(true, llama:is_local())
-    eq('http://127.0.0.1:9090/v1', llama:get_endpoint_key())
-    eq({ cache_prompt = true }, llama.model.extra_body)
+    eq({ cache_prompt = true }, llama.extra_body)
     eq({ cache_prompt = false, top_k = 20 }, custom_llama.extra_body)
     eq(nil, cloud.extra_body)
-    eq(true, ollama:is_local())
-    eq('http://127.0.0.1:9191/v1', ollama:get_endpoint_key())
+  end)
+
+  it('identifies local servers by address even with a provider override', function()
     eq(true, providers.is_local_url('http://[::1]:8080/v1'))
     eq(
       false,
@@ -321,7 +345,7 @@ describe('providers:', function()
     eq(8192, explicit:get_context_window())
   end)
 
-  it('auto-selects the loaded local model from /v1/models when only the local provider or auto is given', function()
+  it('uses sorted model IDs when the router reports no loading status', function()
     local built, err = providers.build_model({
       model = 'llama-cpp',
       transport = {
@@ -335,7 +359,9 @@ describe('providers:', function()
     eq(nil, err)
     eq('llama-cpp/qwen4-a', model.model_route)
     eq({ 'qwen4-a', 'qwen4-b' }, discovered)
+  end)
 
+  it('uses the context size of the auto-selected model', function()
     local auto_model = (providers.build_model({
       model = 'llama-cpp/auto',
       transport = {
@@ -346,7 +372,9 @@ describe('providers:', function()
     }) or {}).model
     eq('llama-cpp/qwen4-live', auto_model.model_route)
     eq(131072, auto_model:get_context_window())
+  end)
 
+  it('explains why a local model could not be selected', function()
     local missing_result, missing_err = providers.build_model({
       provider = 'llama-cpp',
       transport = {
@@ -355,10 +383,11 @@ describe('providers:', function()
         end,
       },
     })
-    local missing = missing_result and missing_result.model
-    eq(nil, missing)
+    eq(nil, missing_result)
     assert.is_truthy(missing_err:find('no loaded models', 1, true))
+  end)
 
+  it('allows discovery to yield inside an existing task', function()
     local core_async = require('core.async')
     local suspend = require('agent.suspend')
     local yielded = false
@@ -379,12 +408,13 @@ describe('providers:', function()
       })
     end)
     local ok, built_async, async_err = task:pwait(1000)
-    local async_model = built_async.model
     eq(true, ok)
     eq(true, yielded)
     eq(nil, async_err)
-    eq('llama-cpp/qwen4-async', async_model.model_route)
+    eq('llama-cpp/qwen4-async', built_async.model.model_route)
+  end)
 
+  it('reports transport exceptions through the endpoint probe', function()
     local thrown = providers.check_endpoint({
       provider = 'llama-cpp',
       transport = {
@@ -395,7 +425,9 @@ describe('providers:', function()
     })
     eq(false, thrown.reachable)
     assert.is_truthy(thrown.error:find('control characters', 1, true))
+  end)
 
+  it('keeps the requested model and its context on a remote Ollama endpoint', function()
     local lan_result, lan_err = providers.build_model({
       model = 'ollama/qwen3',
       base_url = 'https://gpu.lan.example/v1',

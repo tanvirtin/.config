@@ -176,8 +176,7 @@ function providers._select_preferred_model(catalog_result)
   return best_id or (catalog_result.ids and catalog_result.ids[1])
 end
 
-function providers.fetch_models(options)
-  options = options or {}
+function providers._fetch_models(options, policy)
   local endpoint, err = providers._resolve_endpoint(options.provider, options)
   if not endpoint then return nil, err end
 
@@ -194,7 +193,6 @@ function providers.fetch_models(options)
   if options.max_time ~= nil then request.max_time = options.max_time end
 
   local transport = options.transport or Transport()
-  local policy = options.retry and RetryModel.build_policy(options.retry)
   local result
   for index = 1, policy and policy.max_attempts or 1 do
     local ok, response = pcall(transport.stream, transport, request)
@@ -241,6 +239,23 @@ function providers.fetch_models(options)
   return { names = names, metadata = metadata }
 end
 
+function providers.fetch_models(options)
+  options = options or {}
+  local policy = options.retry and RetryModel.build_policy(options.retry)
+  if async.is_in_task() then return providers._fetch_models(options, policy) end
+
+  local timeout = options.max_time or 5
+  if policy then timeout = timeout * policy.max_attempts + policy.max_delay * (policy.max_attempts - 1) end
+  local task = async.task(function()
+    return providers._fetch_models(options, policy)
+  end)
+  local ok, result, err = task:pwait(math.ceil(timeout * 1000) + 500)
+  if ok then return result, err end
+  if task:completed() then return nil, 'model discovery failed: ' .. tostring(result) end
+  task:close()
+  return nil, 'model discovery timed out'
+end
+
 function providers.check_endpoint(options)
   options = options or {}
   local endpoint, err = providers._resolve_endpoint(options.provider, options)
@@ -278,37 +293,14 @@ function providers.check_endpoint(options)
   }
 end
 
-function providers._find_local_models(options)
-  local fetch_options = {
-    retry = options.retry,
-    provider = options.provider,
-    api_key = options.api_key,
-    base_url = options.base_url,
-    protocol = options.protocol,
-    headers = options.headers,
-    env = options.env,
-    transport = options.transport,
+function providers.fetch_catalog(options)
+  options = options or {}
+  local catalog_result, err = providers.fetch_models(object.extend({}, options, {
     connect_timeout = options.connect_timeout or 2,
     max_time = options.max_time or 5,
-  }
-  if async.is_in_task() then return providers.fetch_models(fetch_options) end
-
-  local task = async.task(function()
-    return providers.fetch_models(fetch_options)
-  end)
-  local ok, result, err = task:pwait(5500)
-  if not ok then
-    if not task:completed() then task:close() end
-    return nil, 'model discovery timed out'
-  end
-
-  return result, err
-end
-
-function providers.fetch_catalog(options)
-  local resolved_catalog, err = providers._find_local_models(options or {})
-  local names, metadata = resolved_catalog and resolved_catalog.names, resolved_catalog and resolved_catalog.metadata
-  if not names then return nil, err end
+  }))
+  if not catalog_result then return nil, err end
+  local names, metadata = catalog_result.names, catalog_result.metadata
 
   local models = {}
   for _, id in ipairs(names) do
@@ -323,66 +315,50 @@ function providers.fetch_catalog(options)
   return { ids = names, models = models, metadata = metadata or {} }
 end
 
-function providers.build_model(options)
-  options = options or {}
-
+function providers._select_model(options, retry)
   local ref = providers.parse_model_ref(
     options.provider or env.global('agent_provider'),
     options.model or env.global('agent_model')
   )
-  local provider, model = ref.provider, ref.model
-  local resolved_ref = providers.split(providers.DEFAULT_MODEL)
-  local default_provider, default_model = resolved_ref.provider, resolved_ref.model
-  local configured_provider = provider or providers._read_env('DEFAULT_PROVIDER', options.env)
-  local discovered, discovered_meta
+  if options.discover ~= true and (ref.model or providers._read_env('DEFAULT_MODEL', options.env)) then return ref end
 
-  if (not model and not providers._read_env('DEFAULT_MODEL', options.env)) or options.discover == true then
-    if not model and not configured_provider then
-      model = providers.DEFAULT_MODEL
-    elseif not model and configured_provider == default_provider then
-      model = default_model
-    elseif configured_provider then
-      local endpoint = providers._resolve_endpoint(configured_provider, options)
-      if endpoint and endpoint.supports_discovery then
-        local found, fetch_err = providers.fetch_catalog({
-          provider = endpoint.id,
-          api_key = endpoint.api_key,
-          base_url = endpoint.base_url,
-          protocol = endpoint.protocol,
-          headers = options.headers,
-          env = options.env,
-          transport = options.transport,
-          connect_timeout = options.connect_timeout,
-          retry = endpoint.local_server and not model and options.retry,
-        })
-        if found and #found.ids > 0 then
-          discovered = found.ids
-          discovered_meta = found.metadata
-          if not model then model = providers._select_preferred_model(found) end
-        elseif not model then
-          return nil,
-            string.format(
-              '%s has no loaded models (%s): start the server or pass provider/model',
-              endpoint.display_name,
-              tostring(fetch_err or 'empty /models response')
-            )
-        end
-      end
-    end
+  local provider = ref.provider or providers._read_env('DEFAULT_PROVIDER', options.env)
+  local default = providers.split(providers.DEFAULT_MODEL)
+  if not ref.model and (not provider or provider == default.provider) then
+    ref.model = provider and default.model or providers.DEFAULT_MODEL
+    return ref
   end
+  if not provider then return ref end
 
-  local resolved, err = providers.resolve({
-    provider = provider,
-    model = model,
-    api_key = options.api_key,
-    base_url = options.base_url,
+  local endpoint = providers._resolve_endpoint(provider, options)
+  if not endpoint or not endpoint.supports_discovery then return ref end
+
+  local found, err = providers.fetch_catalog({
+    provider = endpoint.id,
+    api_key = endpoint.api_key,
+    base_url = endpoint.base_url,
+    protocol = endpoint.protocol,
     headers = options.headers,
-    protocol = options.protocol,
     env = options.env,
+    transport = options.transport,
+    connect_timeout = options.connect_timeout,
+    retry = endpoint.local_server and not ref.model and retry,
   })
+  if found and #found.ids > 0 then
+    ref.catalog = found
+    ref.model = ref.model or providers._select_preferred_model(found)
+  elseif not ref.model then
+    return nil,
+      string.format(
+        '%s has no loaded models (%s): start the server or pass provider/model',
+        endpoint.display_name,
+        tostring(err or 'empty /models response')
+      )
+  end
+  return ref
+end
 
-  if not resolved then return nil, err end
-
+function providers._create_model(resolved, options, model_meta)
   local codec_options = resolved.model_protocol_options and resolved.model_protocol_options[resolved.model]
   local merged_protocol_options =
     object.extend({}, resolved.protocol_options or {}, codec_options or {}, options.protocol_options or {})
@@ -391,8 +367,7 @@ function providers.build_model(options)
   if resolved.extra_body or options.extra_body then
     extra_body = object.extend({}, resolved.extra_body or {}, options.extra_body or {})
   end
-  local model_meta = discovered_meta and discovered_meta[resolved.model] or nil
-  local target = protocol.model({
+  return protocol.model({
     model_route = resolved.id .. '/' .. resolved.model,
     provider_name = resolved.id,
     model_name = resolved.model,
@@ -408,10 +383,30 @@ function providers.build_model(options)
     transport = options.transport,
     env = default_env,
   })
+end
+
+function providers.build_model(options)
+  options = options or {}
   local retry = options.retry
   if retry == nil then retry = env.global('agent_retry') end
-  if retry then return { model = RetryModel(target, retry == true and {} or retry), discovered = discovered } end
-  return { model = target, discovered = discovered }
+  local selection, err = providers._select_model(options, retry)
+  if not selection then return nil, err end
+
+  local resolved, resolve_err = providers.resolve({
+    provider = selection.provider,
+    model = selection.model,
+    api_key = options.api_key,
+    base_url = options.base_url,
+    headers = options.headers,
+    protocol = options.protocol,
+    env = options.env,
+  })
+  if not resolved then return nil, resolve_err end
+
+  local found = selection.catalog
+  local model = providers._create_model(resolved, options, found and found.metadata[resolved.model])
+  if retry then model = RetryModel(model, retry) end
+  return { model = model, discovered = found and found.ids }
 end
 
 return providers

@@ -102,16 +102,13 @@ end
 function workspace_context.build(cwd)
   if type(cwd) ~= 'string' or cwd == '' then return nil end
 
-  local branch_result = workspace_context.read_git_branch(cwd)
-  local branch, repo_root = branch_result and branch_result.branch, branch_result and branch_result.root
+  local repo = workspace_context.read_git_branch(cwd)
   local header = 'Workspace: ' .. cwd
-  if branch then header = header .. ' (git branch: ' .. branch .. ')' end
+  if repo and repo.branch then header = header .. ' (git branch: ' .. repo.branch .. ')' end
 
-  local formatted = workspace_context.read_instructions(cwd, repo_root)
-  local instructions, source_name = formatted and formatted.text, formatted and formatted.name
-  if not instructions then return header end
-
-  return header .. '\n\nProject instructions (' .. source_name .. '):\n' .. instructions
+  local instructions = workspace_context.read_instructions(cwd, repo and repo.root)
+  if not instructions or not instructions.text then return header end
+  return header .. '\n\nProject instructions (' .. instructions.name .. '):\n' .. instructions.text
 end
 
 return workspace_context

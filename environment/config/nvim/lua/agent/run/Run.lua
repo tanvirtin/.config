@@ -417,10 +417,10 @@ function Run:_validate_structured_text(response, text)
       end
     end
 
-    return nil, self:_request_output_retry(details, 'validation_error')
+    return self:_request_output_retry(details, 'validation_error')
   end
 
-  return processor:execute(instance), nil
+  return self:_validate_final_output(processor:execute(instance))
 end
 
 function Run:_find_image_output(files)
@@ -441,13 +441,7 @@ function Run:_finish_response_without_tools(response, text, files)
   end
 
   if schema.text and text ~= '' then
-    if schema:is_structured_text() then
-      local output, retry = self:_validate_structured_text(response, text)
-
-      if retry then return retry end
-
-      return self:_validate_final_output(output)
-    end
+    if schema:is_structured_text() then return self:_validate_structured_text(response, text) end
 
     return self:_validate_final_output(schema.text:process(text))
   end

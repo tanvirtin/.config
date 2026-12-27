@@ -449,10 +449,8 @@ end
 function TurnBuilder:on_plan(event, i)
   if not self.plans[i] then return end
 
-  local lines_result = block_text.plan(event.entries)
-  local lines, statuses = lines_result.lines, lines_result.statuses
-
-  self:_add(Block.KIND.plan, lines, { statuses = statuses, first_event = i, last_event = i })
+  local plan = block_text.plan(event.entries)
+  self:_add(Block.KIND.plan, plan.lines, { statuses = plan.statuses, first_event = i, last_event = i })
 end
 
 function TurnBuilder:on_permission(event)

@@ -39,8 +39,8 @@ function lsp_source.collect(query, opts, emit, done)
     return function() end
   end
 
-  local buffer_result = lsp_source._resolve_position(opts)
-  local buf, row, col = buffer_result.buffer, buffer_result.row, buffer_result.col
+  local position = lsp_source._resolve_position(opts)
+  local buf = position.buffer
 
   if #lsp.clients({ bufnr = buf, method = method }) == 0 then
     Timer.schedule(function()
@@ -53,7 +53,7 @@ function lsp_source.collect(query, opts, emit, done)
   local cancel = lsp.request_all(buf, method, function(client)
     local params = lsp.position_params(client.offset_encoding)
 
-    params.position = { line = row, character = col }
+    params.position = { line = position.row, character = position.col }
     params.textDocument = { uri = lsp.uri_from_bufnr(buf) }
     if method == METHODS.references then params.context = { includeDeclaration = true } end
 

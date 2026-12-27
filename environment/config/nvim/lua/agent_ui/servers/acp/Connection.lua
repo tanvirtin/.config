@@ -593,14 +593,13 @@ end
 
 function Connection:detach(session_id)
   local channel = self:_get_channel(session_id)
-  local requests_result = channel:detach()
-  local early_requests, open_incoming = requests_result.requests, requests_result.incoming
+  local detached = channel:detach()
 
-  for _, message in ipairs(early_requests) do
+  for _, message in ipairs(detached.requests) do
     self:_refuse(message, session_id)
   end
 
-  for _, entry in pairs(open_incoming) do
+  for _, entry in pairs(detached.incoming) do
     self:_cancel_incoming_entry(entry)
   end
 
@@ -777,25 +776,21 @@ function Connection:_finish_turn_state(session_id)
   channel:clear_tools()
 end
 
+function Connection:_request_turn(method, params)
+  local result, err = async.await(self:request(method, params))
+  self:_finish_turn_state(params.sessionId)
+  if err then return nil, err end
+  return type(result) == 'table' and result.stopReason or nil
+end
+
 function Connection:prompt(session_id, prompt)
   local blocks = translate.prompt(prompt, self:prompt_capabilities())
-  local result, err = async.await(self:request('session/prompt', { sessionId = session_id, prompt = blocks }))
-  self:_finish_turn_state(session_id)
-
-  if err then return nil, err end
-
-  return type(result) == 'table' and result.stopReason or nil
+  return self:_request_turn('session/prompt', { sessionId = session_id, prompt = blocks })
 end
 
 function Connection:continue_paused_turn(session_id)
   if not self:can_continue_paused_turn() then return nil, 'this agent cannot continue paused turns' end
-
-  local result, err = async.await(self:request(paused_turn.METHOD, { sessionId = session_id }))
-  self:_finish_turn_state(session_id)
-
-  if err then return nil, err end
-
-  return type(result) == 'table' and result.stopReason or nil
+  return self:_request_turn(paused_turn.METHOD, { sessionId = session_id })
 end
 
 function Connection:set_config(session_id, config_id, value)
@@ -814,6 +809,12 @@ function Connection:set_mode(session_id, mode_id)
   return async.await(self:request('session/set_mode', { sessionId = session_id, modeId = mode_id }))
 end
 
+function Connection:_track_options(channel, result)
+  local options = type(result) == 'table' and acp_config.options(result.configOptions) or {}
+  if channel and #options > 0 then options = channel:track_options(options, false) end
+  return #options > 0 and options or nil
+end
+
 function Connection:set_option(session_id, option_id, value)
   local channel = self._channels[session_id]
   if channel and channel:is_legacy_mode(option_id) then
@@ -827,10 +828,7 @@ function Connection:set_option(session_id, option_id, value)
 
   if err then return nil, err end
 
-  local options = type(result) == 'table' and acp_config.options(result.configOptions) or {}
-  if channel and #options > 0 then options = channel:track_options(options, false) end
-
-  return #options > 0 and options or nil
+  return self:_track_options(channel, result)
 end
 
 function Connection:use_model(session_id, model)
@@ -852,10 +850,7 @@ function Connection:use_model(session_id, model)
   local result, why = self:set_model(session_id, model)
   if why then return nil, string.format('could not use model %s: %s', model, tostring(why)) end
 
-  local options = type(result) == 'table' and acp_config.options(result.configOptions) or {}
-  if channel and #options > 0 then options = channel:track_options(options, false) end
-
-  return #options > 0 and options or nil
+  return self:_track_options(channel, result)
 end
 
 function Connection:cancel(session_id)

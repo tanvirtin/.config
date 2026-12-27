@@ -828,16 +828,14 @@ function TranscriptView:bind(actions)
 
   for _, key in ipairs(keys) do
     self:map(key, function()
-      local choice_result = asks.choice(session, key)
-      local choice, current = choice_result and choice_result.choice, choice_result and choice_result.pending
-      if not choice then return key end
+      local choice = asks.choice(session, key)
+      if not choice or not choice.choice then return key end
 
       Timer.schedule(function()
-        if asks.first(session) ~= current then return end
-        local answer_result = asks.answer(session, key)
-        local action, prompt = answer_result and answer_result.answer, answer_result and answer_result.pending
-
-        if prompt and prompt.follow then prompt:follow(self, action) end
+        if asks.first(session) ~= choice.pending then return end
+        local answer = asks.answer(session, key)
+        local prompt = answer and answer.pending
+        if prompt and prompt.follow then prompt:follow(self, answer.answer) end
       end)
 
       return ''

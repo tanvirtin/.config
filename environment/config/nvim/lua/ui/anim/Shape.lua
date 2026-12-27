@@ -33,10 +33,9 @@ function DRAW.rect(self, bitmap, v, x, y, rgb, alpha)
 end
 
 function DRAW.line(self, bitmap, v, x, y, rgb, alpha)
-  local x_result = self.layer:point(v.x2 or 0, v.y2 or 0)
-  local x2, y2 = x_result.x, x_result.y
+  local endpoint = self.layer:point(v.x2 or 0, v.y2 or 0)
 
-  bitmap:line(x, y, x2, y2, v.thick, rgb, alpha)
+  bitmap:line(x, y, endpoint.x, endpoint.y, v.thick, rgb, alpha)
 end
 
 function Shape.new(spec, tracks, layer)
@@ -102,10 +101,9 @@ function Shape:update(ms)
 
   if alpha <= 0 then return end
 
-  local x_result = self.layer:point(self:_value('x', ms) or self.at[1], self:_value('y', ms) or self.at[2])
-  local x, y = x_result.x, x_result.y
+  local point = self.layer:point(self:_value('x', ms) or self.at[1], self:_value('y', ms) or self.at[2])
 
-  DRAW[self.kind](self, self.layer.bitmap, values, x, y, self.rgb, alpha)
+  DRAW[self.kind](self, self.layer.bitmap, values, point.x, point.y, self.rgb, alpha)
 end
 
 function Shape:destroy() end

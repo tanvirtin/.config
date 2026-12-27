@@ -87,8 +87,8 @@ function edits.scoped(view, scope)
   if scope == edits.SCOPE.session then return client.edit_tools(history) end
 
   if scope == edits.SCOPE.edit then
-    local files_result = edits.at(view)
-    local id = files_result and files_result.id
+    local current = edits.at(view)
+    local id = current and current.id
 
     return object.filter(function(edit)
       return edit.id == id
@@ -96,9 +96,7 @@ function edits.scoped(view, scope)
   end
 
   local span = edits.turn_range(view)
-  local from, to = span and span.first, span and span.last
-
-  return from and client.edit_tools(history, from, to) or {}
+  return span and span.first and client.edit_tools(history, span.first, span.last) or {}
 end
 
 function edits.scope_at(view)

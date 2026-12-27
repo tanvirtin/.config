@@ -67,14 +67,12 @@ function PromptDestination:submit(text, message, opts)
   local notes = scene.notes(session, { win = source.win, from = message.from })
   local where = context.build_prompt(message.snapshot, notes)
 
-  local problems
-  local target_result =
-    references.attach(where, text, session.dir, { max_lines = settings.composer:get('reference_lines') })
-  where, problems = target_result.target, target_result.problems
+  local attached = references.attach(where, text, session.dir, { max_lines = settings.composer:get('reference_lines') })
 
-  if #problems > 0 then PromptDestination.warn(table.concat(problems, '; ')) end
+  if #attached.problems > 0 then PromptDestination.warn(table.concat(attached.problems, '; ')) end
 
-  local sent, err = client.send(session, swarm.expand(text) or text, where, object.extend(opts, { draft = text }))
+  local sent, err =
+    client.send(session, swarm.expand(text) or text, attached.target, object.extend(opts, { draft = text }))
 
   if err then return false, tostring(err) end
 

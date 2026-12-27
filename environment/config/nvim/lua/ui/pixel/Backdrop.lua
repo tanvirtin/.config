@@ -95,11 +95,9 @@ end
 function Backdrop._has_visible_pixels(bitmap)
   if not bitmap:dirty() then return false end
 
-  local left_result = bitmap:bounds()
-  local left, top, right, bottom = left_result.left, left_result.top, left_result.right, left_result.bottom
-
-  for y = top, bottom do
-    for x = left, right do
+  local bounds = bitmap:bounds()
+  for y = bounds.top, bounds.bottom do
+    for x = bounds.left, bounds.right do
       if bitmap:pixel(x, y).alpha > 0 then return true end
     end
   end

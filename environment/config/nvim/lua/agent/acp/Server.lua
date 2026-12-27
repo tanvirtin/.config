@@ -219,15 +219,14 @@ function Acp:_set_model(id, params)
     end
 
     local built, err = self:_resolve_model(name)
-    local model, discovered = built and built.model, built and built.discovered
     if self.closed then return end
     if self.sessions[params.sessionId] ~= session or session.turn then
       return self.send(jsonrpc.error(id, -32602, 'Expected an idle session'))
     end
-    if not model then return self.send(jsonrpc.error(id, Acp.MODEL_UNAVAILABLE, err)) end
+    if not built or not built.model then return self.send(jsonrpc.error(id, Acp.MODEL_UNAVAILABLE, err)) end
 
-    name = model_selector.resolve_switched(session, model, name, discovered, self.models, cross_provider)
-    session.model, session.model_id = model, name
+    name = model_selector.resolve_switched(session, built.model, name, built.discovered, self.models, cross_provider)
+    session.model, session.model_id = built.model, name
     session_store.sync_meta(params.sessionId, session)
     self.send(jsonrpc.result(id, { configOptions = self:_build_config(session) }))
   end)
@@ -262,6 +261,14 @@ function Acp:_set_config_option(id, params)
   return self.send(jsonrpc.error(id, -32602, 'Unsupported configuration option'))
 end
 
+function Acp:_select_initial_model(saved_model)
+  local default = self.model_id or self.models[1]
+  if type(saved_model) ~= 'string' or saved_model == '' or saved_model == 'auto' then return default end
+  if #self.models > 0 and not object.contains(self.models, saved_model) then return default end
+  if model_selector.resolve_request(self.default_provider, saved_model).cross_provider then return default end
+  return saved_model
+end
+
 function Acp:_open(id, params, saved_model)
   local cwd = params.cwd
   local mcp = params.mcpServers or {}
@@ -280,22 +287,12 @@ function Acp:_open(id, params, saved_model)
   local parsed_meta, meta_problem = session_store.parse_meta(params._meta, self.default_thinking)
   if meta_problem then return self.send(jsonrpc.error(id, -32602, meta_problem)) end
 
-  local name = self.model_id or self.models[1]
-  if type(saved_model) == 'string' and saved_model ~= '' and saved_model ~= 'auto' then
-    local selection = model_selector.resolve_request(self.default_provider, saved_model)
-    local cross_provider = selection.cross_provider
-    if not cross_provider and (#self.models == 0 or object.contains(self.models, saved_model)) then
-      name = saved_model
-    end
-  end
+  local name = self:_select_initial_model(saved_model)
   local built, err = self:_resolve_model(name)
-  local model, discovered = built and built.model, built and built.discovered
-
   if self.closed then return end
-  if not model then return self.send(jsonrpc.error(id, Acp.MODEL_UNAVAILABLE, err)) end
+  if not built or not built.model then return self.send(jsonrpc.error(id, Acp.MODEL_UNAVAILABLE, err)) end
 
-  local selection = model_selector.resolve_opened(model, name, discovered, self.models)
-  local resolved_id, session_models = selection.id, selection.models
+  local selection = model_selector.resolve_opened(built.model, name, built.discovered, self.models)
   local ceiling = parsed_meta.ceiling and policy.clip(policy.DEFAULT_CEILING, parsed_meta.ceiling)
     or policy.DEFAULT_CEILING
   if parsed_meta.read_only == true then ceiling = policy.clip(ceiling, policy.PRESETS.plan) end
@@ -303,9 +300,9 @@ function Acp:_open(id, params, saved_model)
   local mode = policy.is_read_only(ceiling) and policy.MODE.plan or parsed_meta.mode or self.default_mode
 
   return {
-    model = model,
-    model_id = resolved_id,
-    models = session_models,
+    model = built.model,
+    model_id = selection.id,
+    models = selection.models,
     system_prompt = system,
     workspace_context = type(self.context_provider) == 'function' and self.context_provider(cwd) or nil,
     ceiling = ceiling,

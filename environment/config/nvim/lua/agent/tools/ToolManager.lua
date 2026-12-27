@@ -266,10 +266,10 @@ function ToolManager:execute_output(validated, run)
     return run:apply_output_validators(validated.entry.processor:execute(validated.value))
   end)
 
-  if ok then return result, nil end
+  if ok then return { output = result } end
 
   if errors.is(result) and result.kind == 'RetryRequested' then
-    return nil, self:_build_output_retry(run, call, result.message, 'model_retry')
+    return { retry_block = self:_build_output_retry(run, call, result.message, 'model_retry') }
   end
 
   error(result, 0)

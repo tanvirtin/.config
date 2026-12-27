@@ -36,13 +36,13 @@ function fences.fences(lines, first)
   local spans, open, start = {}, nil, nil
 
   for i = first or 1, #lines do
-    local marks_result = fence_marks(lines[i])
-    local marks, rest = marks_result.marks, marks_result.rest
+    local fence = fence_marks(lines[i])
+    local marks = fence.marks
 
     if marks then
       if not open then
         open, start = marks, i
-      elseif marks:sub(1, 1) == open:sub(1, 1) and #marks >= #open and vim.trim(rest) == '' then
+      elseif marks:sub(1, 1) == open:sub(1, 1) and #marks >= #open and vim.trim(fence.rest) == '' then
         spans[#spans + 1] = { start, i }
         open = nil
       end

@@ -123,8 +123,8 @@ function LayoutBounds:child_bounds(spec, allocated)
   child_height = LayoutBounds.apply_constraints(child_height, spec.min_height, spec.max_height, self.height)
 
   if spec.anchor then
-    local row_result = self:calculate_anchor_position(spec.anchor, child_width, child_height, spec.offset)
-    child_row, child_col = row_result.row, row_result.col
+    local position = self:calculate_anchor_position(spec.anchor, child_width, child_height, spec.offset)
+    child_row, child_col = position.row, position.col
   end
 
   return LayoutBounds({

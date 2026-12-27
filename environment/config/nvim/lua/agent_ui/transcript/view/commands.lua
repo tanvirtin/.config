@@ -46,11 +46,9 @@ function commands.target_at(view, window)
 
   if link then return links.resolve(Renderer.INLINE.link, link.target, dir) end
 
-  local kind_result = document.renderer:inline_at(row, col)
-  local kind, text = kind_result and kind_result.kind, kind_result and kind_result.text
-
-  if kind then
-    local target = links.resolve(kind, text, dir)
+  local inline = document.renderer:inline_at(row, col)
+  if inline and inline.kind then
+    local target = links.resolve(inline.kind, inline.text, dir)
 
     if target then return target end
   end

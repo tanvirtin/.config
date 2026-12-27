@@ -132,16 +132,12 @@ end
 
 function references.scan(text)
   local out = {}
-  local token_result = references.find_next(text, 1)
-  local token, at, start =
-    token_result and token_result.token, token_result and token_result.next_index, token_result and token_result.start
-
-  while token do
-    if references.parse(token) then out[#out + 1] = { token = token, start = start, finish = start + #token - 1 } end
-
-    token_result = references.find_next(text, at)
-    token, at, start =
-      token_result and token_result.token, token_result and token_result.next_index, token_result and token_result.start
+  local match = references.find_next(text, 1)
+  while match do
+    if references.parse(match.token) then
+      out[#out + 1] = { token = match.token, start = match.start, finish = match.start + #match.token - 1 }
+    end
+    match = references.find_next(text, match.next_index)
   end
 
   return out

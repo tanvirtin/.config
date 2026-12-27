@@ -206,21 +206,19 @@ function LayoutCalculator.calculate_absolute(spec, parent_bounds)
   local row, col
 
   if spec.anchor then
+    local reference = parent_bounds
     if spec.row or spec.col then
       local ref_row = parent_bounds.row + (LayoutBounds.convert_dimension(spec.row, parent_bounds.height) or 0)
       local ref_col = parent_bounds.col + (LayoutBounds.convert_dimension(spec.col, parent_bounds.width) or 0)
-      local ref_bounds = LayoutBounds({
+      reference = LayoutBounds({
         row = ref_row,
         col = ref_col,
         width = 1,
         height = 1,
       })
-      local row_result = ref_bounds:calculate_anchor_position(spec.anchor, width, height, spec.offset)
-      row, col = row_result.row, row_result.col
-    else
-      local row_result = parent_bounds:calculate_anchor_position(spec.anchor, width, height, spec.offset)
-      row, col = row_result.row, row_result.col
     end
+    local position = reference:calculate_anchor_position(spec.anchor, width, height, spec.offset)
+    row, col = position.row, position.col
   else
     row = parent_bounds.row + (LayoutBounds.convert_dimension(spec.row, parent_bounds.height) or 0)
     col = parent_bounds.col + (LayoutBounds.convert_dimension(spec.col, parent_bounds.width) or 0)

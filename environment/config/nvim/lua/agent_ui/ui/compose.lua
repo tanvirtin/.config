@@ -99,11 +99,10 @@ function compose.open(from)
     request.inline = { win = window.win_id, line = range and range[1] or window:get_cursor()[1] }
   end
 
-  local view_result = display.target()
-  local view, shown = view_result and view_result.view, view_result and view_result.choices
-  if range and shown then
+  local displayed = display.target()
+  if range and displayed and displayed.choices then
     local sessions = {}
-    for _, candidate in ipairs(shown) do
+    for _, candidate in ipairs(displayed.choices) do
       sessions[#sessions + 1] = candidate.session
     end
     keymap.feed('<Esc>', 'nx')
@@ -112,6 +111,7 @@ function compose.open(from)
     end)
   end
 
+  local view = displayed and displayed.view
   local target_info = target.resolve(view and view.session, client.sessions(client.dir()))
   local session, choices = target_info.session, target_info.choices
   if session then return compose._open(session, request) end

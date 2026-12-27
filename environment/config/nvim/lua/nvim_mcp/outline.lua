@@ -66,17 +66,16 @@ local function walk(node, depth, source, lines, out)
     local inner = depth
 
     if child:named() and defines(child:type()) then
-      local first_result = span(child)
-      local first, last = first_result and first_result.first, first_result and first_result.last
+      local range = span(child)
       local previous = out[#out]
 
-      if last > first and not (previous and previous.first == first) then
+      if range and range.last > range.first and not (previous and previous.first == range.first) then
         out[#out + 1] = {
-          first = first,
-          last = last,
+          first = range.first,
+          last = range.last,
           depth = depth,
           name = name_of(child, source),
-          label = compact.line(lines[first] or '', WIDTH),
+          label = compact.line(lines[range.first] or '', WIDTH),
         }
         inner = depth + 1
       end

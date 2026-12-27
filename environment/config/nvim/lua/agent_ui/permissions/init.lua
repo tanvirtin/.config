@@ -293,17 +293,12 @@ function Policy:__call(request)
     local decision = permission.decision(value)
 
     if decision.kind ~= DECISION.allow_always then return decision end
-    local verdict_result = permissions.evaluate(request, opts, self.own)
-    local verdict, subject = verdict_result.verdict, verdict_result.subject
-    if subject.risk == policy.RISK.destructive then return allow_once end
-    if offered then
-      if decision.option or permissions.offers(request, decision.kind) then return decision end
-      if not verdict.can_grant_session then return permission.decision(DECISION.cancelled) end
-    elseif not verdict.can_grant_session then
-      return permission.decision(DECISION.cancelled)
-    end
+    local evaluation = permissions.evaluate(request, opts, self.own)
+    if evaluation.subject.risk == policy.RISK.destructive then return allow_once end
+    if offered and (decision.option or permissions.offers(request, decision.kind)) then return decision end
+    if not evaluation.verdict.can_grant_session then return permission.decision(DECISION.cancelled) end
 
-    local key = subject.grant_key
+    local key = evaluation.subject.grant_key
     if request.defer_grant then
       request.defer_grant(key)
     else

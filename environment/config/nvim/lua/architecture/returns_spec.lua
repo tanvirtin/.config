@@ -34,7 +34,16 @@ local function is_error(first, second, source)
   if kind == 'dot_index_expression' and named_error(text) then return true end
   if first:type() ~= 'nil' and first:type() ~= 'false' then return false end
   if kind == 'dot_index_expression' then return text:match('%.[A-Z_]+$') or text:match('%.REASON%.%w+$') end
-  return kind == 'string' or kind == 'table_constructor' or kind == 'function_call' or kind == 'binary_expression'
+  if kind == 'function_call' then
+    local name = ast.get_text(second:named_child(0), source)
+    return name == 'string.format'
+      or name == 'tostring'
+      or name == 'table.concat'
+      or name:match('^errors%.')
+      or name:match('_details?$')
+      or named_error(name)
+  end
+  return kind == 'string' or kind == 'table_constructor' or kind == 'binary_expression'
 end
 
 local function is_icon_provider_stub(module, node)
@@ -100,6 +109,8 @@ describe('Lua return values:', function()
       'true, 1',
       'value, {}',
       'nil, metadata',
+      'nil, self:_request_output_retry(details)',
+      'nil, select_model(options)',
       's:gsub(\'a\', \'b\')',
       'pcall(f)',
       'unpack(t)',

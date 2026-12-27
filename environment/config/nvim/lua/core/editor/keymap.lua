@@ -23,28 +23,22 @@ local function resolve_opts(opts)
 end
 
 function keymap.set(opts, callback)
-  local key_result = resolve_opts(opts)
-  local key, mode, desc, silent, noremap =
-    key_result.key, key_result.mode, key_result.desc, key_result.silent, key_result.noremap
-
-  vim.keymap.set(mode, key, callback, {
-    desc = desc,
-    silent = silent,
-    noremap = noremap,
+  local mapping = resolve_opts(opts)
+  vim.keymap.set(mapping.mode, mapping.key, callback, {
+    desc = mapping.desc,
+    silent = mapping.silent,
+    noremap = mapping.noremap,
   })
 
   return keymap
 end
 
 function keymap.buffer_set(buffer, opts, callback)
-  local key_result = resolve_opts(opts)
-  local key, mode, desc, silent, noremap =
-    key_result.key, key_result.mode, key_result.desc, key_result.silent, key_result.noremap
-
-  vim.keymap.set(mode, key, callback, {
-    desc = desc,
-    silent = silent,
-    noremap = noremap,
+  local mapping = resolve_opts(opts)
+  vim.keymap.set(mapping.mode, mapping.key, callback, {
+    desc = mapping.desc,
+    silent = mapping.silent,
+    noremap = mapping.noremap,
     nowait = true,
     buffer = buffer.bufnr,
     expr = opts.expr,
@@ -54,10 +48,8 @@ function keymap.buffer_set(buffer, opts, callback)
 end
 
 function keymap.buffer_del(buffer, opts)
-  local key_result = resolve_opts(opts)
-  local key, mode = key_result.key, key_result.mode
-
-  pcall(vim.keymap.del, mode, key, { buffer = buffer.bufnr })
+  local mapping = resolve_opts(opts)
+  pcall(vim.keymap.del, mapping.mode, mapping.key, { buffer = buffer.bufnr })
 
   return keymap
 end

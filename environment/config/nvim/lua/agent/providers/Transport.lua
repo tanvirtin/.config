@@ -241,12 +241,10 @@ function Transport:stream(request, on_line)
     if data == nil or data == '' then return end
 
     raw[#raw + 1] = data
-    local remainder_result = self:split_lines(buffer, data)
-    local rest, lines = remainder_result.remainder, remainder_result.lines
+    local chunk = self:split_lines(buffer, data)
+    buffer = chunk.remainder
 
-    buffer = rest
-
-    for _, line in ipairs(lines) do
+    for _, line in ipairs(chunk.lines) do
       consume_line(line)
     end
   end
