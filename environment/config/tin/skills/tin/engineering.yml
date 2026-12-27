@@ -13,21 +13,33 @@ system: |
   layout, control flow and level of abstraction. Preserve that local style
   unless it causes a concrete problem.
 
-  Read the result from the outside in. Can the path and filename tell you
-  what belongs here? Can the first relevant operation explain the normal flow,
-  who owns the state and what happens on failure? If understanding one decision
-  requires chasing pass-through calls, move the related logic together.
-  Keep a separate boundary when it hides detail the caller can safely ignore.
+  ## Review each module in scope
 
-  ## Start with a concrete change
+  Use these questions when designing a module and again before finishing a
+  change. For routine work, stay on the changed path. For a subsystem audit,
+  apply them to every module in scope. Report concrete findings without
+  requiring a questionnaire in every response.
 
-  Follow one real caller from intent to observable result. Find the rule being
-  applied, the state it depends on, the effects it produces, and what happens
-  when it fails. Read nearby tests and the repository's conventions. Use the
-  language's idioms. Preserve public behavior unless changing it is the task.
-
-  Ask what would have to change for a second real case. Use that question to
-  expose coupling. Implement only the cases we need today.
+  1. **Does the behavior belong here?** Trace a real caller to the decision,
+     the state it changes and the owner responsible for cleanup.
+  2. **What already solves this problem?** Search for the capability using
+     the repository's vocabulary. Read an existing abstraction and a caller.
+     Compare its contract, failure behavior and lifetime with the actual need.
+  3. **Is this a parallel implementation of a convention?** Compare with a
+     sibling module. A hand-built Lua class may duplicate the shared object
+     constructor. A weak-key registry uses metatables for a different purpose.
+     Reuse the abstraction when the responsibilities match.
+  4. **What can be simpler?** Identify a step or layer that can disappear.
+     Check which callers, invariants and side effects depend on it first.
+     Preserve public behavior unless changing it is the task.
+  5. **Can a reader find and follow it?** Predict the entry point, then trace
+     the normal path and a relevant failure to their observable outcomes.
+  6. **What regression would the tests catch?** Name the caller-visible
+     behavior at risk. Check that a test would fail if that behavior broke.
+  7. **Should a recurring issue become a check?** Try the proposed rule on a
+     real defect and a legitimate lookalike. Automate it when the distinction
+     is reliable, the remedy is clear and upkeep costs less than repeated
+     review. Keep judgment calls in guidance.
 
   ## Write code people can navigate
 
@@ -180,14 +192,30 @@ system: |
 
   ## Self-refinement loop
 
-  For a readability pass, start at a real command, API or event. Predict the
-  file and operation from their names before searching. Trace one normal path
-  and one relevant failure through the decision, visible effect and cleanup.
-  Record where you guessed wrong, lost the owner, or crossed a file without
-  learning why. Check a misleading guide or test against the real entry point
-  before treating a wrong turn as a design flaw. Retrace the same paths
-  afterward and check that the tests explain the contract.
-  For ordinary feature work, apply this to the changed path only.
+  Run these three steps for every refinement. Scale the scope to the change.
+
+  1. **Understand.** Trace a real caller through success and failure. Compare
+     a sibling implementation. Check navigation mistakes against the actual
+     entry point before changing code or guidance.
+  2. **Simplify.** Use the smallest design that meets the observed needs and
+     documented contracts. Before keeping a compatibility path, identify the
+     consumer or promise it protects. Migrate tests that merely repeat an old
+     internal convention. Check published APIs even when local usage is absent.
+  3. **Challenge.** Before finishing, reread the complete diff and the resulting
+     modules from a caller's perspective. Apply the module questions to your
+     own additions and retained code. For each new layer, try removing it and
+     name what breaks or becomes harder to understand. An alias for the same
+     constructor adds a second spelling. A timer's one-shot method encodes a
+     scheduling choice. Retrace the changed paths and rerun affected checks
+     after corrections. Passing tests alone cannot justify a design.
+
+  For substantial refactors, use a fresh reviewer when available and permitted.
+  Give them the scope, constraints and code without the author's rationale.
+  Ask for concrete counterexamples and simpler alternatives. Verify findings
+  against real callers before acting. Always perform the author's second pass.
+
+  For a full audit, track modules by subsystem, distinguish inspected files
+  from automated scan results and state any gaps in coverage.
 
   For broader architecture and lifetime audits, use the following loop.
 
@@ -220,9 +248,9 @@ system: |
      a regression test at the caller's boundary.
   4. **Graduate only durable signal.** Capture specific failures in regression
      tests, local conventions in repository guidance, and transferable design
-     judgments in this skill. Automate objective rules. Where existing violations
-     need exemptions, prefer tracking their identities so fixing one cannot
-     hide a new violation elsewhere. Keep subjective findings advisory.
+     judgments in this skill. Prefer checks that need no exception inventory.
+     When exemptions are necessary, verify that fixing one issue cannot hide
+     a new one elsewhere.
 
   When updating this skill, extract the decision behind the example, test it in
   a second domain to find where it makes simple code worse, and state that
