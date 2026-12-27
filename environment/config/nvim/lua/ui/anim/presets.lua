@@ -2,7 +2,7 @@ local object = require('core.utils.object')
 
 local presets = {}
 
-local function burst(at, start_ms, extra)
+function presets._build_burst(at, start_ms, extra)
   return object.extend({
     type = 'emitter',
     at = at,
@@ -21,11 +21,11 @@ end
 presets.fireworks = {
   duration_ms = 3200,
   actors = {
-    burst({ '30%', '30%' }, 0),
-    burst({ '65%', '22%' }, 500, { hl = { 'info', 'accent', 'muted' } }),
-    burst({ '48%', '38%' }, 1000, { hl = { 'added', 'info', 'muted' } }),
-    burst({ '78%', '34%' }, 1500, { hl = { 'error', 'warn', 'muted' } }),
-    burst({ '20%', '20%' }, 2000, { hl = { 'accent', 'warn', 'muted' } }),
+    presets._build_burst({ '30%', '30%' }, 0),
+    presets._build_burst({ '65%', '22%' }, 500, { hl = { 'info', 'accent', 'muted' } }),
+    presets._build_burst({ '48%', '38%' }, 1000, { hl = { 'added', 'info', 'muted' } }),
+    presets._build_burst({ '78%', '34%' }, 1500, { hl = { 'error', 'warn', 'muted' } }),
+    presets._build_burst({ '20%', '20%' }, 2000, { hl = { 'accent', 'warn', 'muted' } }),
   },
 }
 
@@ -118,7 +118,7 @@ presets.flash = {
   actors = { { type = 'curtain', color = '#ffffff', blend = { { 0, 100 }, { 80, 30 }, { 600, 100 } } } },
 }
 
-local function wave(start_ms, color)
+function presets._build_wave(start_ms, color)
   return {
     type = 'shape',
     shape = 'ring',
@@ -133,7 +133,7 @@ end
 
 presets.ripple = {
   duration_ms = 1800,
-  actors = { wave(0, 'accent'), wave(250, 'info'), wave(500, 'muted') },
+  actors = { presets._build_wave(0, 'accent'), presets._build_wave(250, 'info'), presets._build_wave(500, 'muted') },
 }
 
 function presets.names()

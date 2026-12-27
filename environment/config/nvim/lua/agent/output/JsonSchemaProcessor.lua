@@ -3,7 +3,7 @@ local json = require('core.utils.json')
 local list = require('core.utils.list')
 local object = require('core.utils.object')
 local str = require('core.utils.str')
-local arguments = require('agent.tools.arguments')
+local JsonScanner = require('agent.schema.JsonScanner')
 
 local NIL = json.null
 
@@ -184,7 +184,7 @@ function JsonSchemaProcessor:validate(raw)
   end
 
   local text = self:_strip_fences(raw)
-  local syntax_error = arguments.find_syntax_error(text)
+  local syntax_error = JsonScanner.find_syntax_error(text)
   if syntax_error then return nil, { self:_build_detail('json_invalid', {}, syntax_error, raw) } end
 
   local ok, decoded = pcall(json.decode, text)

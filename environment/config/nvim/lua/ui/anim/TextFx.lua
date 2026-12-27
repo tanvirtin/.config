@@ -1,12 +1,11 @@
+local Object = require('core.Object')
 local Buffer = require('core.editor.Buffer')
 local motion = require('ui.motion')
 local text = require('core.text')
 local highlight = require('core.editor.highlight')
 local layer = require('ui.design.layer')
 
-local TextFx = {}
-
-TextFx.__index = TextFx
+local TextFx = Object:extend()
 
 TextFx.NAMESPACE = 'ui_anim_text'
 TextFx._next_id = 0
@@ -149,21 +148,21 @@ function EFFECT.rain(ctx)
   end
 end
 
-function TextFx.new(spec, window)
+function TextFx:constructor(spec, window)
   local namespace = table.remove(TextFx._free_namespaces)
   if not namespace then
     TextFx._next_id = TextFx._next_id + 1
     namespace = Buffer.namespace(TextFx.NAMESPACE .. ':' .. TextFx._next_id)
   end
 
-  return setmetatable({
+  return {
     effect = spec.effect,
     from_ms = spec.from_ms or 0,
     ms = spec.ms or 1500,
     window = window,
     buffer = window:get_buffer(),
     namespace = namespace,
-  }, TextFx)
+  }
 end
 
 function TextFx:duration()

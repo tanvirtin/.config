@@ -23,10 +23,6 @@ describe('ui.clock:', function()
     console.notify_now = original_notify
   end)
 
-  it('ticks on the frame clock', function()
-    eq(motion.FRAME_MS, clock.FRAME_MS)
-  end)
-
   it('starts its timer when the first step is added and closes it with the last one', function()
     eq(false, clock.running())
 
@@ -34,6 +30,7 @@ describe('ui.clock:', function()
     clock.add('b', function() end)
     eq(true, clock.running())
     eq(2, clock.count())
+    eq(motion.FRAME_MS, clock.interval())
 
     clock.remove('a')
     eq(true, clock.running())

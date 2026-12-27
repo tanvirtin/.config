@@ -22,14 +22,14 @@ describe('ui.anim.Layer:', function()
   end)
 
   it('covers the screen with a fixed number of pixels a cell', function()
-    local layer = Layer.new()
+    local layer = Layer()
 
     eq({ vim.o.columns * Layer.CELL[1], vim.o.lines * Layer.CELL[2] }, { layer.bitmap.width, layer.bitmap.height })
     eq({ x = 16, y = 48 }, layer:point(2, 3))
   end)
 
   it('sends only the cells that were drawn on, behind the text', function()
-    local layer = Layer.new():begin()
+    local layer = Layer():begin()
 
     layer.bitmap:rect(10, 20, 4, 4, { 255, 0, 0 }, 1)
     layer:flush()
@@ -41,7 +41,7 @@ describe('ui.anim.Layer:', function()
   end)
 
   it('swaps between two images, freeing the last one, and sits in front when asked', function()
-    local layer = Layer.new({ front = true })
+    local layer = Layer({ front = true })
 
     for _ = 1, 3 do
       layer:begin()
@@ -55,7 +55,7 @@ describe('ui.anim.Layer:', function()
   end)
 
   it('takes its image down when a frame is empty, and when it is destroyed', function()
-    local layer = Layer.new():begin()
+    local layer = Layer():begin()
 
     layer.bitmap:rect(0, 0, 4, 4, { 255, 0, 0 }, 1)
     layer:flush():begin():flush()
@@ -70,7 +70,7 @@ describe('ui.anim.Layer:', function()
   end)
 
   it('reads a colour from a hex code, a style name or a number', function()
-    local layer = Layer.new()
+    local layer = Layer()
 
     vim.api.nvim_set_hl(0, 'UiAccent', { fg = 0x102030 })
 

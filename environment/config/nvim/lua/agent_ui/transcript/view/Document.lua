@@ -54,6 +54,7 @@ function Document:constructor(bufnr)
     bufnr = bufnr,
     buffer = Buffer(bufnr),
     pending = {},
+    waiting_languages = {},
     partial = {},
     deferred = {},
     decorated = {},
@@ -80,7 +81,7 @@ function Document:_merge(state, update)
   return state
 end
 
-function Document:_context()
+function Document:_build_decoration_context()
   local state = self.state
 
   return {
@@ -110,7 +111,7 @@ end
 
 Document.COMMAND_LANG = { [Block.CATEGORY.execute] = 'bash' }
 
-function Document:_links(marks, block)
+function Document:_add_link_marks(marks, block)
   local resolve = self.renderer.resolve
 
   for _, link in ipairs(block.links or {}) do
@@ -131,8 +132,31 @@ function Document:_links(marks, block)
   return marks
 end
 
-function Document:_decorate(block, ctx, conceal_from)
-  local decorate_ctx = ctx or self:_context()
+function Document:visible_ranges(extra)
+  local ranges = {}
+  local screens = settings:get('margin_screens') + (extra or 0)
+
+  for _, window in ipairs(self.buffer:get_windows()) do
+    local visible = window:get_visible_range()
+    local top, bottom = visible.top, visible.bottom
+    local margin = window:get_height() * screens
+
+    ranges[#ranges + 1] = { math.max(top - margin, 0), bottom + margin }
+  end
+
+  return ranges
+end
+
+function Document:_is_in_ranges(block, ranges)
+  for _, range in ipairs(ranges) do
+    if block.finish > range[1] and block.start < range[2] then return true end
+  end
+
+  return false
+end
+
+function Document:_apply_decorations(block, ctx, conceal_from, lang)
+  local decorate_ctx = ctx or self:_build_decoration_context()
   local saved_conceal = decorate_ctx.conceal_from
 
   decorate_ctx.conceal_from = conceal_from
@@ -152,15 +176,9 @@ function Document:_decorate(block, ctx, conceal_from)
 
   if table_spec then core_list.extend(marks, content_table.render(block, table_spec, decorate_ctx)) end
 
-  self:_links(marks, block)
+  self:_add_link_marks(marks, block)
 
-  local lang = block.kind == Block.KIND.tool and block.argument and Document.COMMAND_LANG[block.category]
-
-  if lang and Renderer.ready(lang, function()
-    self:_redecorate(lang)
-  end) then
-    Renderer.code(marks, block.argument, lang, block.start, #block.lines[1] - #block.argument)
-  end
+  if lang then Renderer.code(marks, block.argument, lang, block.start, #block.lines[1] - #block.argument) end
 
   if conceal_from then
     self.buffer:clear_namespace(Document.NAMESPACE, block.start, block.start + 1)
@@ -176,17 +194,47 @@ function Document:_decorate(block, ctx, conceal_from)
   if block.index then self.decorated[block.index] = true end
 end
 
+function Document:_get_command_language(block)
+  if block.kind == Block.KIND.tool and block.argument then return Document.COMMAND_LANG[block.category] end
+end
+
+function Document:_refresh_commands(lang)
+  self.waiting_languages[lang] = nil
+  if not self.buffer:is_valid() then return end
+
+  local ctx, ranges = self:_build_decoration_context(), self:visible_ranges()
+  for i, block in ipairs(self.blocks) do
+    local command = self:_get_command_language(block) == lang
+    if command and not self.pending[i] and self:_is_in_ranges(block, ranges) then
+      self:_apply_decorations(block, ctx, nil, lang)
+    end
+  end
+end
+
+function Document:_decorate(block, ctx, conceal_from)
+  local lang = self:_get_command_language(block)
+  if lang and not self.waiting_languages[lang] then
+    if Renderer.ready(lang, function()
+      self:_refresh_commands(lang)
+    end) then
+      return self:_apply_decorations(block, ctx, conceal_from, lang)
+    end
+    self.waiting_languages[lang] = true
+  end
+  self:_apply_decorations(block, ctx, conceal_from)
+end
+
 function Document:redecorate_kind(kind)
   if not self.buffer:is_valid() then return end
 
-  local ctx = self:_context()
+  local ctx = self:_build_decoration_context()
 
   for _, block in ipairs(self.blocks) do
     if block.kind == kind then self:_decorate(block, ctx) end
   end
 end
 
-function Document:_live(block)
+function Document:_is_live(block)
   return block.live or context.live_tool(block, self.state)
 end
 
@@ -239,7 +287,7 @@ function Document:toggle_reveal(block)
 
   if self.buffer:is_valid() then
     if open then
-      self.renderer:render(block.start, block.finish, nil, { live = self:_live(block) })
+      self.renderer:render(block.start, block.finish, nil, { live = self:_is_live(block) })
     else
       self.renderer:clear(block.start, block.finish)
       self.renderer:render(block.start, block.start + 1)
@@ -251,7 +299,7 @@ function Document:toggle_reveal(block)
   return open
 end
 
-function Document:_watched_below(row)
+function Document:_has_cursor_or_anchor_below(row)
   for _, window in ipairs(self.buffer:get_windows()) do
     if window:get_cursor()[1] > row + 1 then return true end
   end
@@ -292,7 +340,7 @@ function Document:_set_lines(lines, from, to, old_lines)
   else
     local current = old_lines or self.buffer:get_lines(from, -1)
 
-    for _, edit in ipairs(Document.edits(current, lines, from, self:_watched_below(from))) do
+    for _, edit in ipairs(Document.edits(current, lines, from, self:_has_cursor_or_anchor_below(from))) do
       buffer:set_lines(edit.lines, edit.from, edit.to)
     end
 
@@ -315,10 +363,10 @@ function Document:folded(block)
   return true
 end
 
-function Document:_restyle(blocks)
+function Document:_refresh_styles(blocks)
   if #blocks == 0 then return end
 
-  local ctx = self:_context()
+  local ctx = self:_build_decoration_context()
 
   for _, block in ipairs(blocks) do
     if self.decorated[block.index] then self:_decorate(block, ctx) end
@@ -334,7 +382,7 @@ function Document.growing(list, i)
   return Layout.streaming(list, i)
 end
 
-function Document:_settled(old, list, changed, first)
+function Document:_find_redraw_start(old, list, changed, first)
   local block, previous = list[changed], old[changed]
 
   if not block then return nil end
@@ -354,41 +402,6 @@ function Document:_settled(old, list, changed, first)
   if self.pending[changed] or self.deferred[changed] then row = math.min(row, self.partial[changed] or block.start) end
 
   return row
-end
-
-function Document:visible_ranges(extra)
-  local ranges = {}
-  local screens = settings:get('margin_screens') + (extra or 0)
-
-  for _, window in ipairs(self.buffer:get_windows()) do
-    local visible = window:get_visible_range()
-    local top, bottom = visible.top, visible.bottom
-    local margin = window:get_height() * screens
-
-    ranges[#ranges + 1] = { math.max(top - margin, 0), bottom + margin }
-  end
-
-  return ranges
-end
-
-function Document:_overlaps(block, ranges)
-  for _, range in ipairs(ranges) do
-    if block.finish > range[1] and block.start < range[2] then return true end
-  end
-
-  return false
-end
-
-function Document:_redecorate(lang)
-  if not self.buffer:is_valid() then return end
-
-  local ctx, ranges = self:_context(), self:visible_ranges()
-
-  for i, block in ipairs(self.blocks) do
-    local command = block.kind == Block.KIND.tool and Document.COMMAND_LANG[block.category] == lang
-
-    if command and not self.pending[i] and self:_overlaps(block, ranges) then self:_decorate(block, ctx) end
-  end
 end
 
 function Document:redecorate(index)
@@ -415,7 +428,7 @@ function Document:has_pending(top, bottom)
   return false
 end
 
-function Document:_undecorate(from, to)
+function Document:_clear_decorations(from, to)
   self.buffer:clear_namespace(Document.NAMESPACE, from, to)
   self.buffer:clear_namespace(Renderer.NAMESPACE, from, to)
 end
@@ -426,7 +439,7 @@ function Document:_trim(ranges)
   for i in pairs(self.decorated) do
     local block = self.blocks[i]
 
-    if not block or not self:_overlaps(block, ranges) then stale[#stale + 1] = i end
+    if not block or not self:_is_in_ranges(block, ranges) then stale[#stale + 1] = i end
   end
 
   if #stale == 0 then return end
@@ -434,32 +447,24 @@ function Document:_trim(ranges)
   table.sort(stale)
 
   local from, to
-
-  local function flush()
-    if from then self:_undecorate(from, to) end
-    from, to = nil, nil
-  end
-
   for _, i in ipairs(stale) do
     local block = self.blocks[i]
-
     self.decorated[i] = nil
 
-    if block and from and block.start == to then
+    if from and (not block or block.start ~= to) then
+      self:_clear_decorations(from, to)
+      from = nil
+    end
+    if block then
+      from = from or block.start
       to = block.finish
-    else
-      flush()
-
-      if block then
-        from, to = block.start, block.finish
-      end
     end
   end
 
-  flush()
+  if from then self:_clear_decorations(from, to) end
 end
 
-function Document:_undecorated(ranges)
+function Document:_has_undecorated_blocks(ranges)
   for _, range in ipairs(ranges) do
     local first = Layout.block_at(self.blocks, range[1])
 
@@ -474,18 +479,18 @@ function Document:_undecorated(ranges)
   return false
 end
 
+function Document:_render_group(group)
+  if group then self.renderer:render(group.from_row, group.to_row, group.context_row, { live = group.live }) end
+end
+
 function Document:_draw(ranges)
   if #ranges == 0 then return false end
 
-  if not next(self.pending) and not next(self.deferred) and not self:_undecorated(ranges) then return false end
-
-  local group
-
-  local function flush()
-    if group then self.renderer:render(group[1], group[2], group[3], { live = group[4] }) end
-    group = nil
+  if not next(self.pending) and not next(self.deferred) and not self:_has_undecorated_blocks(ranges) then
+    return false
   end
 
+  local group
   local due = {}
 
   local first, last = #self.blocks + 1, 0
@@ -502,8 +507,12 @@ function Document:_draw(ranges)
     local block = self.blocks[i]
     local waiting = self.pending[i] or self.deferred[i] or not self.decorated[i]
 
-    if waiting and self:_overlaps(block, ranges) and content.option(block, 'quote') and self:folded(block) then
-      flush()
+    if not waiting or not self:_is_in_ranges(block, ranges) then
+      self:_render_group(group)
+      group = nil
+    elseif content.option(block, 'quote') and self:folded(block) then
+      self:_render_group(group)
+      group = nil
 
       if self.pending[i] or not self.decorated[i] then
         self.renderer:render(block.start, block.start + 1)
@@ -511,34 +520,33 @@ function Document:_draw(ranges)
         due[#due + 1] = block
         self.pending[i], self.partial[i], self.deferred[i] = nil, nil, true
       end
-    elseif waiting and self:_overlaps(block, ranges) then
+    else
       local top = self.partial[i] or block.start
 
       due[#due + 1] = block
       self.pending[i], self.partial[i], self.deferred[i] = nil, nil, nil
 
       if content.mode(block) == 'raw' then
-        flush()
-      elseif group and group[2] == block.start then
-        group[2] = block.finish
-        group[4] = group[4] or Document.growing(self.blocks, i)
+        self:_render_group(group)
+        group = nil
+      elseif group and group.to_row == block.start then
+        group.to_row = block.finish
+        group.live = group.live or Document.growing(self.blocks, i)
       else
-        flush()
+        self:_render_group(group)
         group = {
-          top,
-          block.finish,
-          content.option(block, 'quote') and block.start or top,
-          Document.growing(self.blocks, i),
+          from_row = top,
+          to_row = block.finish,
+          context_row = content.option(block, 'quote') and block.start or top,
+          live = Document.growing(self.blocks, i),
         }
       end
-    else
-      flush()
     end
   end
 
-  flush()
+  self:_render_group(group)
 
-  local ctx = self:_context()
+  local ctx = self:_build_decoration_context()
 
   for _, block in ipairs(due) do
     self:_decorate(block, ctx)
@@ -632,7 +640,7 @@ function Document:write(list, state, opts)
       pending[i], partial[i] = true, self.partial[i]
     else
       if self.deferred[i] then deferred[i] = true end
-      if self.decorated[i] and (not same or self:_live(list[i])) then restyle[#restyle + 1] = list[i] end
+      if self.decorated[i] and (not same or self:_is_live(list[i])) then restyle[#restyle + 1] = list[i] end
     end
   end
 
@@ -695,7 +703,7 @@ function Document:write(list, state, opts)
 
         buffer:set_option('modifiable', true)
 
-        for _, edit in ipairs(Document.edits(old_slice, new_slice, row, self:_watched_below(row))) do
+        for _, edit in ipairs(Document.edits(old_slice, new_slice, row, self:_has_cursor_or_anchor_below(row))) do
           buffer:set_lines(edit.lines, edit.from, edit.to)
         end
 
@@ -731,7 +739,7 @@ function Document:write(list, state, opts)
         self.buffer:clear_namespace(Document.NAMESPACE, old[changed].finish, -1)
       end
     else
-      local settled = not resized and first and self:_settled(old, list, changed, first) or from
+      local settled = not resized and first and self:_find_redraw_start(old, list, changed, first) or from
 
       self.buffer:clear_namespace(Document.NAMESPACE, from, -1)
       self.renderer:clear(settled)
@@ -757,10 +765,10 @@ function Document:write(list, state, opts)
   self.partial = partial
   self.deferred = deferred
 
-  if thought_conceal then self:_decorate(list[changed], self:_context(), thought_conceal) end
+  if thought_conceal then self:_decorate(list[changed], self:_build_decoration_context(), thought_conceal) end
   if not (opts and opts.defer_draw) then self:_draw(self:visible_ranges()) end
 
-  self:_restyle(restyle)
+  self:_refresh_styles(restyle)
   self:refresh_status()
 end
 
@@ -769,11 +777,11 @@ function Document:tick(state)
 
   self:_merge(self.state, state)
 
-  local ctx = self:_context()
+  local ctx = self:_build_decoration_context()
 
   for i in pairs(self.decorated) do
     local block = self.blocks[i]
-    if block and self:_live(block) then
+    if block and self:_is_live(block) then
       local conceal_from = block.kind == Block.KIND.thought and self:folded(block) and (#block.lines + 1) or nil
 
       self:_decorate(block, ctx, conceal_from)

@@ -9,6 +9,13 @@ describe('tool arguments:', function()
     eq({ a = 1 }, (arguments.decode({ a = 1 })))
   end)
 
+  it('tracks member boundaries inside arrays of nested objects', function()
+    local value = arguments.decode('{"items":[{"id":1},{"id":2}]}')
+    eq({ items = { { id = 1 }, { id = 2 } } }, value)
+    local _, detail = arguments.decode('{"items":[{"id":1},\n{"id" 2}]}')
+    eq('Invalid JSON: expected `:` at line 2 column 7', detail.msg)
+  end)
+
   it('reports a string cut off mid-value', function()
     local _, detail = arguments.decode('{"a": 1, "b')
 

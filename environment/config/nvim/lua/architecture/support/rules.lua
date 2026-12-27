@@ -8,22 +8,22 @@ rules.FUNCTION_ACTIONS = {}
 
 for action in
   ([[
-abort accept acknowledge activate add address adjust advance aggregate align allocate allow animate
-annotate answer append apply approve archive assert assign attach await backfill batch begin bind blend
+abort accept acknowledge activate add address adjust adopt advance aggregate align allocate allow animate
+annotate announce answer append apply approve archive ask assert assign attach await backfill batch begin bind blend
 boot broadcast build cache calculate call can cancel capture catch change check clean clear clip clone
 close coerce collect combine compare compile complete compose compress conclude configure connect
 consolidate consume continue convert copy correct count create crop cut debounce declare decode decorate
-dedupe defer define delete deliver deny describe deserialize detach detect diff disable discard
+dedupe defer define delete deliver deny describe deserialize destroy detach detect diff disable discard
 disconnect dismiss dispatch display dispose drain draw drive drop dump edit emit enable encode enqueue
 ensure enter enumerate escape estimate evaluate execute exit expand expect export extend extract fail
 fetch fill filter finalize find finish fit flatten flush focus fold follow forget fork format forward
 freeze gather generate get guard guess handle has hash hide highlight hydrate ignore import infer
-initialize insert inspect install interrupt invert invoke is join jump keep kill land launch listen load
+initialize insert inspect install interrupt invert invoke is join jump keep kill land launch list listen load
 log lower make mark measure merge mount move normalize notify observe omit open pack pad paint parse
 patch pause peek persist pick pin place play populate post prefer prepare prepend press print process
-prune publish pull push put queue quote raise read reap rebuild receive reconcile redirect redraw reduce
-refresh register reject release reload remove rename render reorder repair repeat replace replay reply
-request require reserve reset resolve restore resume retry return reveal reverse rewrite route run save
+prune publish pull push put queue quote raise read reap rebuild receive reconcile redecorate redirect redraw reduce
+refresh register reject release reload remember remove rename render reorder repair repeat replace replay reply report
+request require reserve reset resize resolve restore resume retry return reveal reverse rewrite route run save
 scan schedule scroll search seek select send serialize set settle setup should show signal skip sleep
 slice snapshot sort spawn split start steer step stop store stream strip submit subscribe substitute suspend
 swap sync take teardown throw tick toggle touch trace track trim truncate try unbind uncover undo unfold

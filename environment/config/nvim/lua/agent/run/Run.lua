@@ -9,7 +9,7 @@ local object = require('core.utils.object')
 local deadline = require('agent.run.deadline')
 local ToolRound = require('agent.run.ToolRound')
 local UsageLimits = require('agent.UsageLimits')
-local arguments = require('agent.tools.arguments')
+local JsonScanner = require('agent.schema.JsonScanner')
 local ToolManager = require('agent.tools.ToolManager')
 local PromptBlock = require('agent.messages.PromptBlock')
 local ModelRequest = require('agent.messages.ModelRequest')
@@ -180,7 +180,7 @@ function Run:check_truncated_tool_call(call)
 
   local args = block.raw_arguments
 
-  if args and args ~= '' and not arguments.find_syntax_error(args) then return end
+  if args and args ~= '' and not JsonScanner.find_syntax_error(args) then return end
 
   errors.raise('ToolCallTruncated', CUT_OFF)
 end

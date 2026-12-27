@@ -1,8 +1,7 @@
+local Object = require('core.Object')
 local object = require('core.utils.object')
 
-local Emitter = {}
-
-Emitter.__index = Emitter
+local Emitter = Object:extend()
 
 Emitter.MAX = 48
 Emitter.ASPECT = 2
@@ -21,8 +20,8 @@ function Emitter._normalize_list(value, fallback)
   return fallback
 end
 
-function Emitter.new(spec)
-  local instance = setmetatable({
+function Emitter:constructor(spec)
+  local instance = {
     x = spec.at[1],
     y = spec.at[2],
     rate = spec.rate or 0,
@@ -43,7 +42,7 @@ function Emitter.new(spec)
     owed = 0,
     clock = nil,
     fired = false,
-  }, Emitter)
+  }
 
   if spec.seed then math.randomseed(spec.seed) end
 

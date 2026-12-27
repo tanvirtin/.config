@@ -11,13 +11,13 @@ clock.RATE = { frame = 'frame', step = 'step' }
 local subscribers, order, timer, interval, last_step = {}, {}, nil, nil, nil
 local beats = 0
 
-local function close()
+function clock._close_timer()
   if timer then timer:close() end
 
   timer, interval, last_step = nil, nil, nil
 end
 
-local function wanted()
+function clock._get_interval()
   for _, subscriber in pairs(subscribers) do
     if subscriber.rate == clock.RATE.frame then return clock.FRAME_MS end
   end
@@ -25,9 +25,17 @@ local function wanted()
   return clock.STEP_MS
 end
 
-local pace
+function clock._update_timer()
+  if #order == 0 then return clock._close_timer() end
 
-local function shown(subscriber)
+  local ms = clock._get_interval()
+  if timer and ms == interval then return end
+
+  timer, interval = timer or Timer(), ms
+  timer:every(ms, clock.step)
+end
+
+function clock._is_visible(subscriber)
   if not subscriber.visible then return true end
 
   local ok, visible = pcall(subscriber.visible)
@@ -47,10 +55,11 @@ function clock.remove(key)
     end
   end
 
-  pace()
+  clock._update_timer()
 end
 
 function clock.step(now)
+  now = now or Timer.now()
   beats = beats + 1
 
   local step = math.floor(now / clock.STEP_MS)
@@ -66,7 +75,7 @@ function clock.step(now)
   for _, key in ipairs(keys) do
     local subscriber = subscribers[key]
 
-    if subscriber and (stepped or subscriber.rate == clock.RATE.frame) and shown(subscriber) then
+    if subscriber and (stepped or subscriber.rate == clock.RATE.frame) and clock._is_visible(subscriber) then
       local ok, keep = pcall(subscriber.step, now)
 
       if subscribers[key] == subscriber and (not ok or not keep) then
@@ -84,19 +93,6 @@ function clock.step(now)
   end
 end
 
-pace = function()
-  if #order == 0 then return close() end
-
-  local ms = wanted()
-
-  if timer and ms == interval then return end
-
-  timer, interval = timer or Timer(), ms
-  timer:every(ms, function()
-    clock.step(Timer.now())
-  end)
-end
-
 function clock.add(key, step, opts)
   opts = opts or {}
 
@@ -109,7 +105,7 @@ function clock.add(key, step, opts)
     on_error = opts.on_error,
   }
 
-  pace()
+  clock._update_timer()
 end
 
 function clock.has(key)
@@ -135,7 +131,7 @@ end
 function clock.stop()
   subscribers, order = {}, {}
 
-  close()
+  clock._close_timer()
 end
 
 return clock

@@ -1,14 +1,13 @@
+local Object = require('core.Object')
 local Timer = require('core.Timer')
 
-local Stage = {}
-
-Stage.__index = Stage
+local Stage = Object:extend()
 
 Stage.FPS = 30
 Stage.MAX_MS = 30000
 Stage.TAIL_MS = 50
 
-function Stage.new(actors, opts)
+function Stage:constructor(actors, opts)
   opts = opts or {}
 
   local longest = 0
@@ -17,7 +16,7 @@ function Stage.new(actors, opts)
     longest = math.max(longest, actor:duration())
   end
 
-  return setmetatable({
+  return {
     actors = actors,
     fps = math.max(1, math.min(60, opts.fps or Stage.FPS)),
     duration = math.min(opts.duration_ms or longest + Stage.TAIL_MS, Stage.MAX_MS),
@@ -27,7 +26,14 @@ function Stage.new(actors, opts)
     layer = opts.layer,
     started = nil,
     stopped = false,
-  }, Stage)
+  }
+end
+
+function Stage.release(actors, layer)
+  for _, actor in ipairs(actors) do
+    pcall(actor.destroy, actor)
+  end
+  if layer then pcall(layer.destroy, layer) end
 end
 
 function Stage:stop(err)
@@ -36,31 +42,25 @@ function Stage:stop(err)
   self.stopped = true
   self.error = err
   self.timer:close()
-
-  for _, actor in ipairs(self.actors) do
-    pcall(actor.destroy, actor)
-  end
-
-  if self.layer then pcall(self.layer.destroy, self.layer) end
+  Stage.release(self.actors, self.layer)
 
   if self.on_done then self.on_done(err) end
+end
+
+function Stage:_draw(at)
+  if self.layer then self.layer:begin() end
+  for _, actor in ipairs(self.actors) do
+    actor:update(at)
+  end
+  if self.layer then self.layer:flush() end
 end
 
 function Stage:update(ms)
   if self.stopped then return end
 
   local at = self.loop and self.duration > 0 and ms % self.duration or ms
-
-  if self.layer then self.layer:begin() end
-
-  for _, actor in ipairs(self.actors) do
-    local ok, err = pcall(actor.update, actor, at)
-
-    if not ok then return self:stop(err) end
-  end
-
-  if self.layer then self.layer:flush() end
-
+  local ok, err = pcall(self._draw, self, at)
+  if not ok then return self:stop(err) end
   if not self.loop and ms >= self.duration then self:stop() end
 end
 

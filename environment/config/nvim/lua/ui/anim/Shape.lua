@@ -1,8 +1,7 @@
+local Object = require('core.Object')
 local Track = require('ui.anim.Track')
 
-local Shape = {}
-
-Shape.__index = Shape
+local Shape = Object:extend()
 
 Shape.KINDS = { 'circle', 'glow', 'ring', 'rect', 'line' }
 Shape.FIELDS = { 'r', 'w', 'h', 'x2', 'y2', 'opacity', 'thick' }
@@ -38,12 +37,12 @@ function DRAW.line(self, bitmap, v, x, y, rgb, alpha)
   bitmap:line(x, y, endpoint.x, endpoint.y, v.thick, rgb, alpha)
 end
 
-function Shape.new(spec, tracks, layer)
+function Shape:constructor(spec, tracks, layer)
   if not DRAW[spec.shape] then
     error(string.format('unknown shape %s (%s)', tostring(spec.shape), table.concat(Shape.KINDS, ', ')), 0)
   end
 
-  local instance = setmetatable({
+  local instance = {
     kind = spec.shape,
     layer = layer,
     cell = layer.CELL,
@@ -55,13 +54,13 @@ function Shape.new(spec, tracks, layer)
     until_ms = spec.hide_ms,
     tracks = tracks,
     fixed = {},
-  }, Shape)
+  }
 
   for _, field in ipairs(Shape.FIELDS) do
     local value = spec[field]
 
     if type(value) == 'table' and not tracks[field] then
-      tracks[field] = Track.new(value)
+      tracks[field] = Track(value)
     elseif type(value) == 'number' then
       instance.fixed[field] = value
     end

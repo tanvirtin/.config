@@ -1,7 +1,6 @@
 local eq = assert.are.same
 
 local check = require('architecture.support.check')
-local rules = require('architecture.support.rules')
 local project = require('architecture.support.project')
 local source = require('architecture.support.source')
 
@@ -9,14 +8,14 @@ describe('function definition order:', function()
   it('defines functions and methods before calling them in the same module', function()
     eq(
       {},
-      check.check_budgets(project.scan('lua'), function(module, report)
+      check.check_modules(project.scan('lua'), function(module, report)
         for _, call in ipairs(source.forward_calls(module.root, module.source)) do
           local message =
             string.format('%s calls %s before its definition on line %d', call.caller, call.callee, call.declared)
 
           report(call.line, message)
         end
-      end, { budgets = rules.BUDGETS.FORWARD_CALLS, budget_name = 'budgets.FORWARD_CALLS' })
+      end)
     )
   end)
 

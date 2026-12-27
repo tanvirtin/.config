@@ -504,7 +504,7 @@ function TranscriptView:pause()
   clock.remove(self.beat_key)
 end
 
-function TranscriptView:render()
+function TranscriptView:_render_frame()
   if self.disposed then return end
   local stream = self.scheduled and self.stream_event
   if self.scheduled then self.pacer:stop() end
@@ -570,9 +570,8 @@ function TranscriptView:render()
 
   if state.running or state.loading or next(state.active) or #(state.asks or {}) > 0 then self.live = true end
 
-  self:resume()
-
   self.cost = Timer.now() - self.rendered
+  return true
 end
 
 function TranscriptView:reveal(row)
@@ -608,7 +607,8 @@ function TranscriptView:_step()
     and #asks.asks_of(self.session) == 0
   then
     self.live = false
-    return self:render()
+    self:_render_frame()
+    return
   end
 
   self.frame = self.frame + 1
@@ -647,6 +647,10 @@ function TranscriptView:resume()
       console.notify_now('Agent: the transcript stopped animating: ' .. tostring(err), 'warn')
     end,
   })
+end
+
+function TranscriptView:render()
+  if self:_render_frame() then self:resume() end
 end
 
 function TranscriptView:tick()

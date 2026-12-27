@@ -1,11 +1,10 @@
+local Object = require('core.Object')
 local Window = require('core.editor.Window')
 local roles = require('ui.pixel.roles')
 local Bitmap = require('ui.pixel.Bitmap')
 local graphics = require('core.editor.graphics')
 
-local Layer = {}
-
-Layer.__index = Layer
+local Layer = Object:extend()
 
 Layer.CELL = { 8, 16 }
 Layer.Z = { behind = -1, front = 50 }
@@ -14,10 +13,10 @@ function Layer.available()
   return graphics.supported()
 end
 
-function Layer.new(opts)
+function Layer:constructor(opts)
   local cols, rows = Window.screen_width(), Window.screen_height()
 
-  return setmetatable({
+  return {
     cols = cols,
     rows = rows,
     bitmap = Bitmap.new(cols * Layer.CELL[1], rows * Layer.CELL[2]),
@@ -26,7 +25,7 @@ function Layer.new(opts)
     z = opts and opts.front and Layer.Z.front or Layer.Z.behind,
     shown = nil,
     colors = {},
-  }, Layer)
+  }
 end
 
 function Layer:color(name)

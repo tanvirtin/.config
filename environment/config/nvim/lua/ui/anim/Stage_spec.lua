@@ -20,14 +20,14 @@ end
 
 describe('ui.anim.Stage:', function()
   it('lasts as long as its longest actor, plus a tail, unless told otherwise', function()
-    eq(400 + Stage.TAIL_MS, Stage.new({ actor(100, {}), actor(400, {}) }).duration)
-    eq(900, Stage.new({ actor(100, {}) }, { duration_ms = 900 }).duration)
-    eq(Stage.MAX_MS, Stage.new({ actor(100, {}) }, { duration_ms = 10 * Stage.MAX_MS }).duration)
+    eq(400 + Stage.TAIL_MS, Stage({ actor(100, {}), actor(400, {}) }).duration)
+    eq(900, Stage({ actor(100, {}) }, { duration_ms = 900 }).duration)
+    eq(Stage.MAX_MS, Stage({ actor(100, {}) }, { duration_ms = 10 * Stage.MAX_MS }).duration)
   end)
 
   it('updates every actor, then stops and destroys them once its time is up', function()
     local log, done = {}, 0
-    local stage = Stage.new({ actor(100, log) }, {
+    local stage = Stage({ actor(100, log) }, {
       duration_ms = 100,
       on_done = function()
         done = done + 1
@@ -47,7 +47,7 @@ describe('ui.anim.Stage:', function()
 
   it('wraps time around when it loops', function()
     local log = {}
-    local stage = Stage.new({ actor(100, log) }, { duration_ms = 100, loop = true })
+    local stage = Stage({ actor(100, log) }, { duration_ms = 100, loop = true })
 
     stage:update(250)
 
@@ -58,7 +58,7 @@ describe('ui.anim.Stage:', function()
 
   it('stops with the error when an actor breaks', function()
     local problem
-    local stage = Stage.new({ actor(100, {}, 50) }, {
+    local stage = Stage({ actor(100, {}, 50) }, {
       on_done = function(err)
         problem = err
       end,
@@ -83,7 +83,7 @@ describe('ui.anim.Stage:', function()
         calls[#calls + 1] = 'destroy'
       end,
     }
-    local stage = Stage.new({
+    local stage = Stage({
       {
         duration = function()
           return 100
@@ -101,9 +101,34 @@ describe('ui.anim.Stage:', function()
     eq({ 'begin', 'actor', 'flush', 'destroy' }, calls)
   end)
 
+  it('stops once and releases its actors when the pixel layer fails', function()
+    local log, released, errors = {}, 0, {}
+    local stage = Stage({ actor(100, log) }, {
+      layer = {
+        begin = function() end,
+        flush = function()
+          error('draw failed', 0)
+        end,
+        destroy = function()
+          released = released + 1
+        end,
+      },
+      on_done = function(err)
+        errors[#errors + 1] = err
+      end,
+    })
+
+    stage:start()
+    stage:stop()
+    eq({ 'draw failed' }, errors)
+    eq(1, log.destroyed)
+    eq(1, released)
+    eq(false, stage:is_running())
+  end)
+
   it('runs on a clock until it is done', function()
     local log = {}
-    local stage = Stage.new({ actor(30, log) }, { duration_ms = 30, fps = 60 }):start()
+    local stage = Stage({ actor(30, log) }, { duration_ms = 30, fps = 60 }):start()
 
     vim.wait(1000, function()
       return not stage:is_running()

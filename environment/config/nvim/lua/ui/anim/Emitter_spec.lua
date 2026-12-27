@@ -4,7 +4,7 @@ local eq = assert.are.same
 
 describe('ui.anim.Emitter:', function()
   it('fires a burst once, as soon as it starts', function()
-    local emitter = Emitter.new({ at = { 10, 10 }, burst = 5, life_ms = 1000, speed = 0, seed = 1 })
+    local emitter = Emitter({ at = { 10, 10 }, burst = 5, life_ms = 1000, speed = 0, seed = 1 })
 
     emitter:step(0)
     eq(5, #emitter:particles())
@@ -13,7 +13,7 @@ describe('ui.anim.Emitter:', function()
   end)
 
   it('waits for its start, and sends particles at its rate until it stops', function()
-    local emitter = Emitter.new({ at = { 0, 0 }, rate = 100, start_ms = 100, stop_ms = 300, life_ms = 5000, seed = 1 })
+    local emitter = Emitter({ at = { 0, 0 }, rate = 100, start_ms = 100, stop_ms = 300, life_ms = 5000, seed = 1 })
 
     emitter:step(0)
     eq(0, #emitter:particles())
@@ -27,13 +27,13 @@ describe('ui.anim.Emitter:', function()
   end)
 
   it('flies along its angle, scaled for tall cells, and falls with gravity', function()
-    local emitter = Emitter.new({ at = { 10, 10 }, burst = 1, life_ms = 5000, speed = 10, angle = 0, seed = 1 })
+    local emitter = Emitter({ at = { 10, 10 }, burst = 1, life_ms = 5000, speed = 10, angle = 0, seed = 1 })
 
     emitter:step(0)
     emitter:step(1000)
     eq({ { x = 30, y = 10, glyph = '•', hl = 'accent' } }, emitter:particles())
 
-    local falling = Emitter.new({ at = { 0, 0 }, burst = 1, life_ms = 5000, speed = 0, gravity = 10, seed = 1 })
+    local falling = Emitter({ at = { 0, 0 }, burst = 1, life_ms = 5000, speed = 0, gravity = 10, seed = 1 })
 
     falling:step(0)
     falling:step(1000)
@@ -41,7 +41,7 @@ describe('ui.anim.Emitter:', function()
   end)
 
   it('goes up at 90 degrees', function()
-    local emitter = Emitter.new({ at = { 10, 10 }, burst = 1, life_ms = 5000, speed = 4, angle = 90, seed = 1 })
+    local emitter = Emitter({ at = { 10, 10 }, burst = 1, life_ms = 5000, speed = 4, angle = 90, seed = 1 })
 
     emitter:step(0)
     emitter:step(1000)
@@ -49,7 +49,7 @@ describe('ui.anim.Emitter:', function()
   end)
 
   it('walks its glyphs and colours as a particle ages, then drops it', function()
-    local emitter = Emitter.new({
+    local emitter = Emitter({
       at = { 0, 0 },
       burst = 1,
       life_ms = 300,
@@ -69,7 +69,7 @@ describe('ui.anim.Emitter:', function()
   end)
 
   it('never holds more than its cap', function()
-    local emitter = Emitter.new({ at = { 0, 0 }, burst = 500, life_ms = 5000, seed = 1 })
+    local emitter = Emitter({ at = { 0, 0 }, burst = 500, life_ms = 5000, seed = 1 })
 
     emitter:step(0)
     eq(Emitter.MAX, #emitter:particles())

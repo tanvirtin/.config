@@ -1,9 +1,8 @@
+local Object = require('core.Object')
 local motion = require('ui.motion')
 local object = require('core.utils.object')
 
-local Camera = {}
-
-Camera.__index = Camera
+local Camera = Object:extend()
 
 Camera.MOVES = { 'cursor', 'scroll', 'width', 'height' }
 
@@ -11,7 +10,7 @@ function Camera._resolve_ease(name)
   return motion.ease[name or 'in_out'] or error('unknown ease ' .. tostring(name), 0)
 end
 
-function Camera.new(spec, window)
+function Camera:constructor(spec, window)
   local move = spec.move
 
   if not object.contains(Camera.MOVES, move) then
@@ -21,7 +20,7 @@ function Camera.new(spec, window)
   if move == 'cursor' and type(spec.to) ~= 'table' then error('camera cursor needs to: [line, col]', 0) end
   if move ~= 'cursor' and type(spec.to) ~= 'number' then error('camera ' .. move .. ' needs to: a number', 0) end
 
-  return setmetatable({
+  return {
     move = move,
     to = spec.to,
     from_ms = spec.from_ms or 0,
@@ -29,7 +28,7 @@ function Camera.new(spec, window)
     ease = Camera._resolve_ease(spec.ease),
     window = window,
     start = nil,
-  }, Camera)
+  }
 end
 
 function Camera:duration()

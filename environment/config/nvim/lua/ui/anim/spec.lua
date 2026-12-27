@@ -17,57 +17,57 @@ local spec = {}
 spec.MAX_ACTORS = 24
 spec.TYPES = { 'sprite', 'emitter', 'shape', 'text', 'camera', 'curtain' }
 
-local function fail(index, message)
+function spec._fail_actor(index, message)
   error(string.format('actor %d: %s', index, message), 0)
 end
 
-local function axis(name)
+function spec._get_axis_size(name)
   if name == 'y' then return Window.screen_height() - 1 end
 
   return Window.screen_width()
 end
 
-local function resolve(value, name)
+function spec._resolve_dimension(value, name)
   if type(value) == 'number' then return value end
 
   local percent = type(value) == 'string' and value:match('^(%-?%d+%.?%d*)%%$')
 
-  if percent then return math.floor(axis(name) * tonumber(percent) / 100 + 0.5) end
+  if percent then return math.floor(spec._get_axis_size(name) * tonumber(percent) / 100 + 0.5) end
 
   error(string.format('%s is not a number or a percentage like "50%%"', object.inspect(value)), 0)
 end
 
-local function point(value, what)
+function spec._resolve_point(value, what)
   if type(value) ~= 'table' or #value ~= 2 then error(what .. ' must be [x, y]', 0) end
 
-  return { resolve(value[1], 'x'), resolve(value[2], 'y') }
+  return { spec._resolve_dimension(value[1], 'x'), spec._resolve_dimension(value[2], 'y') }
 end
 
-local function keys(raw, name)
+function spec._resolve_keyframes(raw, name)
   return object.map(function(key)
     if type(key) ~= 'table' then error('a keyframe is [ms, value] or [ms, value, ease]', 0) end
 
-    return { key[1], resolve(key[2], name), key[3] }
+    return { key[1], spec._resolve_dimension(key[2], name), key[3] }
   end, raw)
 end
 
-local function sprite_tracks(actor, at)
+function spec._build_tracks(actor, at)
   local tracks = {}
 
   for _, name in ipairs({ 'x', 'y' }) do
-    if actor[name] then tracks[name] = Track.new(keys(actor[name], name)) end
+    if actor[name] then tracks[name] = Track(spec._resolve_keyframes(actor[name], name)) end
   end
 
   if actor.to then
-    local to = point(actor.to, 'to')
+    local to = spec._resolve_point(actor.to, 'to')
     local from_ms, ms = actor.from_ms or 0, actor.ms or 800
     local ease = actor.ease or 'in_out'
 
-    tracks.x = tracks.x or Track.new({ { from_ms, at[1] }, { from_ms + ms, to[1], ease } })
-    tracks.y = tracks.y or Track.new({ { from_ms, at[2] }, { from_ms + ms, to[2], ease } })
+    tracks.x = tracks.x or Track({ { from_ms, at[1] }, { from_ms + ms, to[1], ease } })
+    tracks.y = tracks.y or Track({ { from_ms, at[2] }, { from_ms + ms, to[2], ease } })
   end
 
-  if type(actor.blend) == 'table' then tracks.blend = Track.new(actor.blend) end
+  if type(actor.blend) == 'table' then tracks.blend = Track(actor.blend) end
 
   if actor.fade then
     local fade_ms = actor.fade_ms or 400
@@ -84,7 +84,7 @@ local function sprite_tracks(actor, at)
       list.extend(frames, { { math.max(last - fade_ms, fade_ms), 0 }, { last, 100 } })
     end
 
-    tracks.blend = Track.new(frames)
+    tracks.blend = Track(frames)
   end
 
   return tracks
@@ -95,39 +95,39 @@ local BUILD = {}
 function BUILD.sprite(actor)
   if not actor.lines and not actor.frames then error('a sprite needs lines or frames', 0) end
 
-  local at = point(actor.at or { '50%', '50%' }, 'at')
+  local at = spec._resolve_point(actor.at or { '50%', '50%' }, 'at')
   local copy = object.extend(actor, { at = at, blend = type(actor.blend) == 'number' and actor.blend or nil })
 
-  return Sprite.new(copy, sprite_tracks(actor, at))
+  return Sprite(copy, spec._build_tracks(actor, at))
 end
 
 function BUILD.shape(actor, _, layer)
   if not layer then error('shapes need a terminal that speaks the kitty graphics protocol, outside tmux', 0) end
 
-  local at = point(actor.at or { '50%', '50%' }, 'at')
+  local at = spec._resolve_point(actor.at or { '50%', '50%' }, 'at')
   local copy = object.extend(actor, { at = at })
-  local tracks = sprite_tracks(object.extend(actor, { blend = false, fade = false }), at)
+  local tracks = spec._build_tracks(object.extend(actor, { blend = false, fade = false }), at)
 
   if actor['end'] then
-    local last = point(actor['end'], 'end')
+    local last = spec._resolve_point(actor['end'], 'end')
 
     copy.x2, copy.y2 = copy.x2 or last[1], copy.y2 or last[2]
   end
 
   for _, name in ipairs({ 'x2', 'y2' }) do
-    if type(copy[name]) == 'table' then copy[name] = keys(copy[name], name:sub(1, 1)) end
+    if type(copy[name]) == 'table' then copy[name] = spec._resolve_keyframes(copy[name], name:sub(1, 1)) end
   end
 
-  return Shape.new(copy, tracks, layer)
+  return Shape(copy, tracks, layer)
 end
 
 function BUILD.emitter(actor, scene_ms, layer)
-  local copy = object.extend(actor, { at = point(actor.at or { '50%', '50%' }, 'at') })
+  local copy = object.extend(actor, { at = spec._resolve_point(actor.at or { '50%', '50%' }, 'at') })
 
-  if copy.spread then copy.spread = resolve(copy.spread, 'x') end
+  if copy.spread then copy.spread = spec._resolve_dimension(copy.spread, 'x') end
   if copy.rate and copy.rate > 0 and not copy.stop_ms then copy.stop_ms = scene_ms end
 
-  return Particles.new(copy, layer)
+  return Particles(copy, layer)
 end
 
 function BUILD.text(actor)
@@ -135,11 +135,11 @@ function BUILD.text(actor)
     error(string.format('unknown text effect %s (%s)', tostring(actor.effect), table.concat(TextFx.EFFECTS, ', ')), 0)
   end
 
-  return TextFx.new(actor, Window.get_current())
+  return TextFx(actor, Window.get_current())
 end
 
 function BUILD.camera(actor)
-  return Camera.new(actor, Window.get_current())
+  return Camera(actor, Window.get_current())
 end
 
 function BUILD.curtain(actor)
@@ -148,7 +148,7 @@ function BUILD.curtain(actor)
   if type(blend) == 'number' then blend = { { 0, blend } } end
   if not blend then error('a curtain needs blend: [[ms, 0-100], ...] (100 is invisible)', 0) end
 
-  return Curtain.new(actor, Track.new(blend))
+  return Curtain(actor, Track(blend))
 end
 
 function spec.expand(scene)
@@ -181,6 +181,29 @@ function spec.expand(scene)
   return expanded
 end
 
+function spec._build_stage(scene, opts, actors, layer)
+  for index, actor in ipairs(scene.actors) do
+    local build = BUILD[actor.type]
+    if not build then
+      spec._fail_actor(
+        index,
+        string.format('unknown type %s (%s)', tostring(actor.type), table.concat(spec.TYPES, ', '))
+      )
+    end
+    local ok, instance = pcall(build, actor, scene.duration_ms or 2000, layer)
+    if not ok then spec._fail_actor(index, tostring(instance)) end
+    actors[#actors + 1] = instance
+  end
+
+  return Stage(actors, {
+    fps = scene.fps,
+    duration_ms = scene.duration_ms,
+    loop = scene.loop,
+    layer = layer,
+    on_done = opts and opts.on_done,
+  })
+end
+
 function spec.build(scene, opts)
   scene = spec.expand(scene)
 
@@ -189,41 +212,13 @@ function spec.build(scene, opts)
   if type(list) ~= 'table' or #list == 0 then error('a scene needs actors: [...] or a preset', 0) end
   if #list > spec.MAX_ACTORS then error(string.format('at most %d actors', spec.MAX_ACTORS), 0) end
 
-  local scene_ms = scene.duration_ms or 2000
   local actors = {}
-  local layer = scene.pixels ~= false and Layer.available() and Layer.new({ front = scene.front }) or nil
+  local layer = scene.pixels ~= false and Layer.available() and Layer({ front = scene.front }) or nil
+  local ok, stage = pcall(spec._build_stage, scene, opts, actors, layer)
+  if ok then return stage end
 
-  local ok, err = pcall(function()
-    for index, actor in ipairs(list) do
-      local build = BUILD[actor.type]
-
-      if not build then
-        fail(index, string.format('unknown type %s (%s)', tostring(actor.type), table.concat(spec.TYPES, ', ')))
-      end
-
-      local made, problem = pcall(build, actor, scene_ms, layer)
-
-      if not made then fail(index, tostring(problem)) end
-
-      actors[#actors + 1] = problem
-    end
-  end)
-
-  if not ok then
-    for _, actor in ipairs(actors) do
-      pcall(actor.destroy, actor)
-    end
-
-    error(err, 0)
-  end
-
-  return Stage.new(actors, {
-    fps = scene.fps,
-    duration_ms = scene.duration_ms,
-    loop = scene.loop,
-    layer = layer,
-    on_done = opts and opts.on_done,
-  })
+  Stage.release(actors, layer)
+  error(stage, 0)
 end
 
 return spec

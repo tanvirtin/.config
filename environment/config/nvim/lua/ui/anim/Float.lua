@@ -1,43 +1,53 @@
+local Object = require('core.Object')
 local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
 local markup = require('ui.markup')
 
-local Float = {}
-
-Float.__index = Float
+local Float = Object:extend()
 
 Float.ZINDEX = 200
 
-function Float.new(opts)
-  local buffer = Buffer():create(false, true)
+function Float:close()
+  if self.window and self.window:is_valid() then self.window:close() end
+  if self.buffer:is_valid() then self.buffer:delete({ force = true }) end
 
-  buffer:set_option('bufhidden', 'wipe')
+  self.window = nil
 
-  local instance = setmetatable({
-    buffer = buffer,
-    width = math.max(1, opts.width or 1),
-    height = math.max(1, opts.height or 1),
-    x = opts.x or 0,
-    y = opts.y or 0,
-    key = nil,
-    hidden = false,
-  }, Float)
+  return self
+end
 
-  instance.window = Window.get_current():open(buffer, {
+function Float:_open(opts)
+  self.buffer:set_option('bufhidden', 'wipe')
+  self.window = Window.get_current():open(self.buffer, {
     relative = 'editor',
-    row = instance.y,
-    col = instance.x,
-    width = instance.width,
-    height = instance.height,
+    row = self.y,
+    col = self.x,
+    width = self.width,
+    height = self.height,
     style = 'minimal',
     border = opts.border,
     focusable = false,
     zindex = opts.z or Float.ZINDEX,
     noautocmd = true,
   })
-  instance.window:set_option('winhl', 'Normal:' .. (opts.normal or 'NormalFloat'))
-  instance.window:set_option('winblend', opts.blend or 0)
+  self.window:set_option('winhl', 'Normal:' .. (opts.normal or 'NormalFloat'))
+  self.window:set_option('winblend', opts.blend or 0)
+end
 
+function Float:constructor(opts)
+  local instance = {
+    width = math.max(1, opts.width or 1),
+    height = math.max(1, opts.height or 1),
+    x = opts.x or 0,
+    y = opts.y or 0,
+    hidden = false,
+    buffer = Buffer():create(false, true),
+  }
+  local ok, err = pcall(Float._open, instance, opts)
+  if not ok then
+    Float.close(instance)
+    error(err, 0)
+  end
   return instance
 end
 
@@ -53,12 +63,10 @@ function Float:set_content(lines, tick)
   self.key = key
 
   local rendered = markup.render(lines, tick)
-  local shown, highlights = rendered.lines, rendered.highlights
-
-  self.buffer:set_lines(shown)
+  self.buffer:set_lines(rendered.lines)
   self.buffer:clear_extmark_highlights()
 
-  for _, mark in ipairs(highlights) do
+  for _, mark in ipairs(rendered.highlights) do
     self.buffer:place_extmark_highlight({ hl = mark.hl, row = mark.row, col_range = { from = mark.from, to = mark.to } })
   end
 
@@ -119,15 +127,6 @@ end
 
 function Float:set_hidden(hidden)
   return self:place(self.x, self.y, hidden)
-end
-
-function Float:close()
-  if self.window and self.window:is_valid() then self.window:close() end
-  if self.buffer:is_valid() then self.buffer:delete({ force = true }) end
-
-  self.window = nil
-
-  return self
 end
 
 return Float

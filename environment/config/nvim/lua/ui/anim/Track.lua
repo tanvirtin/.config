@@ -1,9 +1,8 @@
+local Object = require('core.Object')
 local motion = require('ui.motion')
 local object = require('core.utils.object')
 
-local Track = {}
-
-Track.__index = Track
+local Track = Object:extend()
 
 function Track.eases()
   local names = object.keys(motion.ease)
@@ -27,7 +26,7 @@ function Track._parse_key(raw)
   return { at = at, value = value, ease = motion.ease[ease or 'linear'] }
 end
 
-function Track.new(raw, opts)
+function Track:constructor(raw, opts)
   if type(raw) ~= 'table' or #raw == 0 then error('a track needs at least one keyframe', 0) end
 
   local keys = object.map(Track._parse_key, raw)
@@ -36,7 +35,7 @@ function Track.new(raw, opts)
     return a.at < b.at
   end)
 
-  return setmetatable({ keys = keys, loop = opts and opts.loop or false }, Track)
+  return { keys = keys, loop = opts and opts.loop or false }
 end
 
 function Track:duration()

@@ -1,4 +1,5 @@
 local graphics = require('core.editor.graphics')
+local Float = require('ui.anim.Float')
 local Layer = require('ui.anim.Layer')
 local presets = require('ui.anim.presets')
 local spec = require('ui.anim.spec')
@@ -25,7 +26,8 @@ describe('ui.anim.spec:', function()
   before_each(function()
     vim.cmd('silent! only!')
     drawn = {}
-    original = { available = Layer.available, draw = graphics.draw, delete = graphics.delete }
+    original =
+      { set_content = Float.set_content, available = Layer.available, draw = graphics.draw, delete = graphics.delete }
     graphics.draw = function(_, _, width, height, place)
       drawn[#drawn + 1] = { width = width, height = height, place = place }
     end
@@ -33,6 +35,7 @@ describe('ui.anim.spec:', function()
   end)
 
   after_each(function()
+    Float.set_content = original.set_content
     Layer.available, graphics.draw, graphics.delete = original.available, original.draw, original.delete
   end)
 
@@ -201,6 +204,31 @@ describe('ui.anim.spec:', function()
     stage:stop()
     eq({ 'one', 'two', 'three', 'four' }, vim.api.nvim_buf_get_lines(0, 0, -1, false))
     eq({}, vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace('ui_anim_text'), 0, -1, {}))
+  end)
+
+  it('releases windows and scratch buffers when construction fails', function()
+    for _, scene in ipairs({
+      { fps = 'bad', actors = { { type = 'sprite', lines = { 'ok' } } } },
+      { actors = { { type = 'sprite', lines = { 'ok' }, border = 'invalid' } } },
+      { actors = { { type = 'sprite', lines = { 'ok' }, frame_ms = 0 } } },
+    }) do
+      local buffers = vim.api.nvim_list_bufs()
+      fails(scene)
+      eq({}, floats())
+      eq(buffers, vim.api.nvim_list_bufs())
+    end
+  end)
+
+  it('closes a sprite when drawing its first frame fails', function()
+    local buffers = vim.api.nvim_list_bufs()
+    Float.set_content = function()
+      eq(1, #floats())
+      error('first frame failed', 0)
+    end
+
+    eq('actor 1: first frame failed', fails({ actors = { { type = 'sprite', lines = { 'ok' } } } }))
+    eq({}, floats())
+    eq(buffers, vim.api.nvim_list_bufs())
   end)
 
   it('says which actor is wrong, and what would be right', function()

@@ -92,6 +92,39 @@ describe('agent_ui.transcript.view.Document:', function()
     eq({}, drawn)
   end)
 
+  it('refreshes all visible commands once when their shared language becomes ready', function()
+    local renderer = require('ui.markdown.Renderer')
+    local ready, code = renderer.ready, renderer.code
+    local callbacks, highlighted = {}, {}
+    renderer.ready = function(lang, callback)
+      if lang ~= 'bash' then return ready(lang, callback) end
+      callbacks[#callbacks + 1] = callback
+      return false
+    end
+    renderer.code = function(_, command)
+      highlighted[#highlighted + 1] = command
+    end
+
+    local ok, err = pcall(function()
+      for _, command in ipairs({ 'pwd', 'ls' }) do
+        emit({
+          kind = 'tool_call',
+          id = command,
+          name = 'Bash',
+          category = 'execute',
+          input = { command = command },
+          diffs = {},
+        })
+      end
+      eq({}, highlighted)
+      eq(1, #callbacks)
+      callbacks[1]()
+      eq({ 'pwd', 'ls' }, highlighted)
+    end)
+    renderer.ready, renderer.code = ready, code
+    if not ok then error(err, 0) end
+  end)
+
   it('colours a command once its syntax is loaded, without holding up the first draw', function()
     local saved = Document.COMMAND_LANG[Block.CATEGORY.execute]
 

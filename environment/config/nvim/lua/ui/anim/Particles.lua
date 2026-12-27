@@ -1,18 +1,17 @@
+local Object = require('core.Object')
 local object = require('core.utils.object')
 local Window = require('core.editor.Window')
 local Emitter = require('ui.anim.Emitter')
 local Float = require('ui.anim.Float')
 
-local Particles = {}
-
-Particles.__index = Particles
+local Particles = Object:extend()
 
 Particles.Z = 240
 Particles.DENSITY = 3
 Particles.MAX = 400
 Particles.TRAIL = 0.04
 
-function Particles.new(spec, layer)
+function Particles:constructor(spec, layer)
   if layer then
     spec = object.extend(spec, {
       burst = spec.burst and spec.burst * Particles.DENSITY,
@@ -21,10 +20,7 @@ function Particles.new(spec, layer)
     })
   end
 
-  return setmetatable(
-    { emitter = Emitter.new(spec), pool = {}, spec = spec, normal = spec.bg, layer = layer },
-    Particles
-  )
+  return { emitter = Emitter(spec), pool = {}, spec = spec, normal = spec.bg, layer = layer }
 end
 
 function Particles:duration()
@@ -38,7 +34,7 @@ function Particles:_float(index)
   local float = self.pool[index]
 
   if not float then
-    float = Float.new({ z = Particles.Z, normal = self.normal })
+    float = Float({ z = Particles.Z, normal = self.normal })
     float:set_hidden(true)
     self.pool[index] = float
   end
