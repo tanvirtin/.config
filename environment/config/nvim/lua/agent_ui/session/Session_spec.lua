@@ -1491,7 +1491,6 @@ describe('agent_ui.session.Session:', function()
 
       assert.is_nil(sent)
       eq('boom', err)
-      assert.is_truthy(events.KIND)
     end)
   end)
 

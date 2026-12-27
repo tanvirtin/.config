@@ -613,16 +613,13 @@ function Session:_queued(text, context, opts)
 end
 
 function Session:submit(text, context, opts)
-  if
-    self:loading()
-    or self:is_cancelling()
-    or self.state == Session.STATE.lost
-    or (self:running() and not (opts and opts.steer))
-  then
+  if self:loading() or self:is_cancelling() or self.state == Session.STATE.lost then
     return self:_queued(text, context, opts)
   end
 
   if self:running() then
+    if not (opts and opts.steer) then return self:_queued(text, context, opts) end
+
     local task, err = self:steer(text, context)
 
     if err then return nil, err end

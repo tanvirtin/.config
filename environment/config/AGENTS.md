@@ -17,22 +17,26 @@
 - Do not add explanatory comments. Code has to be self-explanatory. The
   architecture suite rejects prose comments; only Lua annotations (`---@`) and
   tool directives (`-- luacheck:`, `-- stylua:`) are allowed.
-- Name every named function and method as an action: start with a verb such as
-  `get`, `find`, `build`, or `validate` (`_find_image_output`, not `_image`).
-  Predicates (`is_ready`, `has_`) and metamethods are fine. The architecture
-  suite enforces this; `FUNCTION_NAME_EXCEPTIONS` is a shrink-only baseline, so
-  never add entries to it. Rename the function instead.
-- No free-standing helpers at module scope. In a class, a helper is a private
-  method (`Class:_name`). In a utility module, it is a private function on the
-  module table (`store._get_dir`). `MODULE_HELPERS` and `CLASS_HELPERS` are
-  shrink-only baselines, so never add entries to them.
-
-- Start names of Lua functions and methods with an action, such as `find_image_output`,
-  `build_request`, or `is_ready`. Check the accepted actions in
-  `nvim/lua/architecture/support/rules.lua`.
+- Start named Lua functions and methods with an action such as `find_image_output`
+  or `build_request`. Predicates such as `is_ready` and metamethods are fine.
+  See `nvim/lua/architecture/support/rules.lua` for accepted names.
+- Define helpers before their callers. Put private helpers on the owning class
+  (`Class:_name`) or module (`store._get_dir`). Keep related operations together.
 - Run `make architecture` from `environment/config/nvim` after changing Lua structure.
-  When renaming a grandfathered function, remove its entry from the naming allowlist
-  in the same change. Keep that list shrink-only.
+  The directory budgets in `nvim/lua/architecture/support/budgets.lua` and the
+  class helper baseline are shrink-only. Reduce them when fixing existing
+  violations. Never trade a removed violation for a new one.
+
+## Reading and refining Neovim code
+
+- Apply the `tin-engineering` readability guidance while writing new code and
+  during refinement. Trace a keymap, command or event to the decision owner
+  and its visible result. Check what happens on failure or cancellation.
+- Keep public commands searchable. Follow forwarding calls through to the
+  decision before simplifying them. Preserve lazy loading, registration timing
+  and the public API.
+- Group specs by observable behavior. Read their names as a description of
+  the feature. Keep distinct coverage for failure, recovery and teardown.
 
 ## Harness structure
 

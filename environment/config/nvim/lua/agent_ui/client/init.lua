@@ -41,7 +41,7 @@ function client.close(key)
 end
 
 function client.send(session, text, context, opts)
-  return hub.send(session, text, context, opts)
+  return session:submit(text, context, opts)
 end
 
 function client.session(key)

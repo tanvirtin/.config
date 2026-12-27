@@ -282,40 +282,46 @@ describe('surfaces:', function()
     end)
   end)
 
-  describe('select', function()
-    it('answers vim.ui.select with the choice', function()
-      local answer
+  describe('vim.ui.select', function()
+    local original
 
-      require('surfaces.select').ui_select({ 'one', 'two' }, { prompt = 'Pick:' }, function(item, index)
-        answer = { item, index }
+    before_each(function()
+      original = vim.ui.select
+      require('surfaces.select').setup()
+    end)
+
+    after_each(function()
+      vim.ui.select = original
+    end)
+
+    local function choose(command)
+      local answers = {}
+      vim.ui.select({ 'one', 'two' }, { prompt = 'Pick:' }, function(item, index)
+        answers[#answers + 1] = { item = item, index = index }
       end)
 
       local picker = surfaces.all()[1]
-
       eq('Pick', picker.title)
-
       picker:command('move')
-      picker:command('select')
-      settle(function()
-        return answer ~= nil
-      end)
+      picker:command(command)
 
-      eq({ 'two', 2 }, answer)
+      local drained = false
+      vim.schedule(function()
+        drained = true
+      end)
+      settle(function()
+        return drained
+      end)
+      assert.is_true(drained)
+      return answers
+    end
+
+    it('delivers the selected item and original index once after closing', function()
+      eq({ { item = 'two', index = 2 } }, choose('select'))
     end)
 
-    it('answers nil when dismissed', function()
-      local answered, answer = false, 'unset'
-
-      require('surfaces.select').ui_select({ 'one' }, {}, function(item)
-        answered, answer = true, item
-      end)
-
-      surfaces.all()[1]:command('close')
-      settle(function()
-        return answered
-      end)
-
-      eq(nil, answer)
+    it('delivers one empty answer when dismissed with an item highlighted', function()
+      eq({ {} }, choose('close'))
     end)
   end)
 

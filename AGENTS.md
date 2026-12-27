@@ -14,8 +14,8 @@ This repository is the `tin` environment control plane and Neovim native agent w
 
 ## Active Agent Setup
 
-- **Cloud lead (default):** `antigravity` (`agy acp`, built into `environment/config/nvim/lua/agent_ui/agent.lua`). Sign in with `agy login`.
-- **Local worker (default subagent):** `native`, configured zero-config for local `llama-cpp` at `http://127.0.0.1:8080/v1` (`cache_prompt = true`, auto-discovers loaded model from `/v1/models`, serialized through local GPU admission pools).
+- **Cloud lead (default):** `antigravity` (`agy acp`, built into `environment/config/nvim/lua/agent_ui/agents/builtins.lua`). Sign in with `agy login`.
+- **Local worker (default subagent):** `native`, configured zero-config for local `llama-cpp` at `http://127.0.0.1:8080/v1` (`cache_prompt = true`, selects a model when ACP opens a session and prefers a loaded model from `/v1/models` during automatic discovery, serialized through local GPU admission pools).
 - **Cloud-to-local delegation tools:**
   - `agent_list({ probe = true })` — inspect configured agents, capabilities, and live local server models.
   - `session_new({ prompt, read_only, tools, thinking, output_schema, wait = true })` — launch bounded local workers (monotonic capability narrowing on descendants).
@@ -26,7 +26,7 @@ This repository is the `tin` environment control plane and Neovim native agent w
 
 - Lua lint + format: `make -C environment/config/nvim check`
 - Lua architecture suite: `make -C environment/config/nvim architecture`
-- Lua targeted tests: `make -C environment/config/nvim test-file FILE="lua/agent_ui/agent_spec.lua"`
+- Lua targeted tests: `make -C environment/config/nvim test-file FILE="lua/agent_ui/agents/init_spec.lua"`
 - Lua full test suite: `make -C environment/config/nvim test`
 - Zig tests + architecture checks: `cd engine && zig build test && zig build architecture`
 - Recipe validation: `tin validate recipe environment/recipes/<name>.yml`

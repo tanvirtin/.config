@@ -1,12 +1,8 @@
 description: >-
-  Apply Tin's engineering style and composition-first Refactoring.Guru design
-  patterns in any repository or language. Use when designing APIs or modules,
-  implementing behavior, refactoring code smells (God objects, boolean flags,
-  sprawling conditionals, fragile inheritance), choosing patterns (Strategy,
-  Decorator, Adapter, State, Pipeline, Visitor), auditing resource lifetimes or
-  leaks, or running architecture and self-refinement reviews for SOLID,
-  simplicity, cohesion, coupling, ownership, and maintainability. Also use when
-  refining these engineering preferences. Skip unrelated writing and operations.
+  Apply Tin's engineering style when writing, refactoring or reviewing code in
+  any language. Use for API design, composition and design patterns, naming,
+  sequential readability, testing, ownership and resource lifetimes. Also use
+  for architecture audits, self-refinement passes and updates to these conventions.
 system: |
   # Tin engineering
 
@@ -44,18 +40,24 @@ system: |
 
   - Use one domain term for one concept across interfaces, state, events, errors,
     and tests. Translate external vocabulary once at the boundary.
-  - Name actions with precise verbs, predicates as questions, and types for
-    what they represent. If a name needs "and", check for two responsibilities.
-    Prefer a domain name over Manager, Helper, Base, or Utils.
-  - Let the entry point tell the story in execution order. Keep each function
-    at one level of detail. Handle exceptional paths early. Leave a simple
-    operation inline when naming it adds no meaning.
-  - Keep named helpers beside the behavior they serve. Prefer private methods
-    or module functions over nested declarations. Keep short callbacks inline
-    when their purpose and captures are obvious.
-  - Make dependencies easy to discover. Group code by responsibility and
-    follow existing paths for analogous work. Avoid a chain of forwarding
-    methods that a reader must traverse to find the actual decision.
+  - Choose the verb that tells a caller what work to expect. Distinguish
+    finding an existing item, resolving a choice and building a new value.
+    For example, `get_or_rebuild` reveals a cache decision that `of` hides.
+    Name predicates as questions and callbacks after the event they handle.
+    Keep idiomatic names when the receiver already makes the operation clear.
+  - Order definitions by dependency where the language and repository permit.
+    Within that constraint, group related operations in lifecycle order.
+    Make the entry point readable on its own, with the normal steps in
+    execution order and exceptional exits near the conditions that cause them.
+    Keep short callbacks inline when their purpose and captures are obvious.
+  - Give each decision one owner. Keep a named helper next to that owner.
+    Trace forwarding calls as a chain. For each hop, check other callers
+    and the repository's dependency rules. Ask what would break in production
+    if this caller skipped it. A test stub alone cannot answer that question.
+    Keep public entry points available to callers that need them. Preserve
+    checks, lazy loading, registration order and dependency boundaries.
+  - Give stable public operations searchable names. For dynamic registries,
+    make the registration site and the route to the handler easy to find.
   - Express intent in structure, names and tests. Reserve prose for constraints
     a reader cannot infer, subject to local documentation rules.
 
@@ -154,8 +156,11 @@ system: |
 
   Pin the behavior with the smallest meaningful test. For a bug, reproduce
   the failure first. For a refactor, check the public contract before and after.
-  Test through the boundary a real caller uses. Avoid tests that merely restate
-  the private implementation.
+  Test through the boundary a real caller uses. Read the test names in order.
+  Group them by behavior, starting with the usual outcome, then alternatives,
+  failures and recovery. Split unrelated scenarios. Before deleting a test,
+  identify the regression it catches and where that protection remains.
+  Keep checks for externally promised values even when they look trivial.
 
   For stateful work, trace success, failure, cancellation, timeout, reload, and
   external teardown (closed view, dead peer, signal). Route all of them through
@@ -175,8 +180,16 @@ system: |
 
   ## Self-refinement loop
 
-  To audit and refine a codebase continuously, run a closed loop instead of
-  one-off reviews:
+  For a readability pass, start at a real command, API or event. Predict the
+  file and operation from their names before searching. Trace one normal path
+  and one relevant failure through the decision, visible effect and cleanup.
+  Record where you guessed wrong, lost the owner, or crossed a file without
+  learning why. Check a misleading guide or test against the real entry point
+  before treating a wrong turn as a design flaw. Retrace the same paths
+  afterward and check that the tests explain the contract.
+  For ordinary feature work, apply this to the changed path only.
+
+  For broader architecture and lifetime audits, use the following loop.
 
   1. **Partition and probe.** Split large repositories by subsystem boundary
      (not arbitrarily by file count). Static checks catch structure; probe real
@@ -205,9 +218,11 @@ system: |
      to the shortest lifetime. Skip pooling or eviction machinery for one-shot
      processes and fixed-cardinality tables. Pin every demonstrated failure with
      a regression test at the caller's boundary.
-  4. **Graduate only durable signal.** Route each lesson to its proper home:
-     specific bugs to regression tests, enforceable syntax or boundaries to
-     repository static checks, and cross-repo design judgments to this skill.
+  4. **Graduate only durable signal.** Capture specific failures in regression
+     tests, local conventions in repository guidance, and transferable design
+     judgments in this skill. Automate objective rules. Where existing violations
+     need exemptions, prefer tracking their identities so fixing one cannot
+     hide a new violation elsewhere. Keep subjective findings advisory.
 
   When updating this skill, extract the decision behind the example, test it in
   a second domain to find where it makes simple code worse, and state that
