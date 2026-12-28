@@ -1,0 +1,1004 @@
+const std = @import("std");
+const span_mod = @import("span.zig");
+const diagnostic_mod = @import("diagnostic.zig");
+const ast = @import("ast.zig");
+const ir = @import("ir.zig");
+
+pub const Span = span_mod.Span;
+pub const DiagnosticList = diagnostic_mod.DiagnosticList;
+
+pub const LowerError = error{
+    OutOfMemory,
+    SemanticError,
+};
+
+const ParamInfo = struct {
+    index: u32,
+    type_ref: ir.TypeRef,
+};
+
+const LoopBinding = struct {
+    name: []const u8,
+    depth: u32,
+    type_ref: ir.TypeRef,
+};
+
+const Scope = struct {
+    params: std.StringHashMapUnmanaged(ParamInfo) = .empty,
+    states: std.StringHashMapUnmanaged(u32) = .empty,
+    derives: std.StringHashMapUnmanaged(u32) = .empty,
+    loops: std.ArrayListUnmanaged(LoopBinding) = .empty,
+    defs: std.StringHashMapUnmanaged(void) = .empty,
+    allow_state_mutation: bool = false,
+    allow_host_actions: bool = false,
+};
+
+const builtins = std.StaticStringMap(void).initComptime(.{
+    .{ "theme", {} },
+    .{ "capability", {} },
+    .{ "value", {} },
+    .{ "event", {} },
+    .{ "contains", {} },
+    .{ "len", {} },
+    .{ "filter", {} },
+    .{ "format", {} },
+    .{ "min", {} },
+    .{ "max", {} },
+    .{ "floor", {} },
+    .{ "ceil", {} },
+    .{ "sqrt", {} },
+    .{ "str", {} },
+});
+
+pub const Lowerer = struct {
+    allocator: std.mem.Allocator,
+    diagnostics: *DiagnosticList,
+    known_components: std.StringHashMapUnmanaged(void) = .empty,
+    models: std.StringHashMapUnmanaged(ir.ModelDef) = .empty,
+    ports: std.StringHashMapUnmanaged(ir.PortDef) = .empty,
+    module_defs: std.StringHashMapUnmanaged(void) = .empty,
+
+    pub fn init(allocator: std.mem.Allocator, diagnostics: *DiagnosticList) Lowerer {
+        return .{
+            .allocator = allocator,
+            .diagnostics = diagnostics,
+        };
+    }
+
+    pub fn lowerModuleLeaky(self: *Lowerer, module: ast.Module) LowerError!ir.Module {
+        var imports: std.ArrayListUnmanaged(ir.ImportDecl) = .empty;
+        for (module.imports) |imp| {
+            for (imp.names) |name| {
+                const gop = try self.known_components.getOrPut(self.allocator, name);
+                if (gop.found_existing) {
+                    try self.diagnostics.addErrorFmt(
+                        self.allocator,
+                        imp.span,
+                        "duplicate imported component '{s}'",
+                        .{name},
+                    );
+                }
+            }
+            try imports.append(self.allocator, .{
+                .names = imp.names,
+                .path = imp.path,
+                .span = imp.span,
+            });
+        }
+
+        for (module.models) |m| {
+            const gop = try self.models.getOrPut(self.allocator, m.name);
+            if (gop.found_existing) {
+                try self.diagnostics.addErrorFmt(self.allocator, m.span, "duplicate model '{s}'", .{m.name});
+            }
+            gop.value_ptr.* = .{ .name = m.name, .fields = &.{}, .span = m.span };
+        }
+
+        for (module.ports) |p| {
+            if (self.models.contains(p.name)) {
+                try self.diagnostics.addErrorFmt(self.allocator, p.span, "port '{s}' collides with model name", .{p.name});
+            }
+            const gop = try self.ports.getOrPut(self.allocator, p.name);
+            if (gop.found_existing) {
+                try self.diagnostics.addErrorFmt(self.allocator, p.span, "duplicate port '{s}'", .{p.name});
+            }
+            gop.value_ptr.* = .{ .name = p.name, .sources = &.{}, .intents = &.{}, .span = p.span };
+        }
+
+        var lowered_models: std.ArrayListUnmanaged(ir.ModelDef) = .empty;
+        for (module.models) |m| {
+            const def = try self.lowerModel(m);
+            try self.models.put(self.allocator, def.name, def);
+            try lowered_models.append(self.allocator, def);
+        }
+
+        var lowered_ports: std.ArrayListUnmanaged(ir.PortDef) = .empty;
+        for (module.ports) |p| {
+            const def = try self.lowerPort(p);
+            try self.ports.put(self.allocator, def.name, def);
+            try lowered_ports.append(self.allocator, def);
+        }
+
+        for (module.components) |comp| {
+            const gop = try self.known_components.getOrPut(self.allocator, comp.name);
+            if (gop.found_existing) {
+                try self.diagnostics.addErrorFmt(
+                    self.allocator,
+                    comp.span,
+                    "duplicate component '{s}'",
+                    .{comp.name},
+                );
+            }
+        }
+
+        var empty_scope: Scope = .{};
+        var top_defs: std.ArrayListUnmanaged(ir.DefEntry) = .empty;
+        for (module.defs) |defs_elem| {
+            try self.collectDefBlock(&empty_scope, defs_elem, &top_defs, true);
+        }
+
+        var components: std.ArrayListUnmanaged(ir.Component) = .empty;
+        for (module.components) |comp| {
+            try components.append(self.allocator, try self.lowerComponent(comp));
+        }
+
+        if (self.diagnostics.hasErrors()) return error.SemanticError;
+
+        return .{
+            .imports = try imports.toOwnedSlice(self.allocator),
+            .models = try lowered_models.toOwnedSlice(self.allocator),
+            .ports = try lowered_ports.toOwnedSlice(self.allocator),
+            .defs = try top_defs.toOwnedSlice(self.allocator),
+            .components = try components.toOwnedSlice(self.allocator),
+        };
+    }
+
+    fn lowerTypeExpr(self: *Lowerer, expr: ast.TypeExpr) LowerError!ir.TypeRef {
+        switch (expr) {
+            .named => |name| return self.resolveTypeName(name),
+            .list => |inner| {
+                const ptr = try self.allocator.create(ir.TypeRef);
+                ptr.* = try self.lowerTypeExpr(inner.*);
+                return .{ .list = ptr };
+            },
+            .optional => |inner| {
+                const ptr = try self.allocator.create(ir.TypeRef);
+                ptr.* = try self.lowerTypeExpr(inner.*);
+                return .{ .optional = ptr };
+            },
+            .string_union => |values| return .{ .string_union = values },
+        }
+    }
+
+    fn resolveTypeName(self: *const Lowerer, raw: []const u8) ir.TypeRef {
+        if (std.mem.eql(u8, raw, "Id")) return .id;
+        if (std.mem.eql(u8, raw, "Text")) return .text;
+        if (std.mem.eql(u8, raw, "Number")) return .number;
+        if (std.mem.eql(u8, raw, "Bool")) return .bool;
+        if (std.mem.eql(u8, raw, "Any")) return .any;
+        if (self.models.contains(raw)) return .{ .model = raw };
+        if (self.ports.contains(raw)) return .{ .port = raw };
+        return .any;
+    }
+
+    fn lowerModel(self: *Lowerer, m: ast.ModelDecl) LowerError!ir.ModelDef {
+        var seen: std.StringHashMapUnmanaged(void) = .empty;
+        var fields: std.ArrayListUnmanaged(ir.ModelField) = .empty;
+        for (m.fields) |field| {
+            const gop = try seen.getOrPut(self.allocator, field.name);
+            if (gop.found_existing) {
+                try self.diagnostics.addErrorFmt(
+                    self.allocator,
+                    field.span,
+                    "duplicate field '{s}' on model '{s}'",
+                    .{ field.name, m.name },
+                );
+            }
+            try fields.append(self.allocator, .{
+                .name = field.name,
+                .type_ref = try self.lowerTypeExpr(field.type_expr),
+                .span = field.span,
+            });
+        }
+        return .{
+            .name = m.name,
+            .fields = try fields.toOwnedSlice(self.allocator),
+            .span = m.span,
+        };
+    }
+
+    fn lowerPort(self: *Lowerer, p: ast.PortDecl) LowerError!ir.PortDef {
+        var seen: std.StringHashMapUnmanaged(void) = .empty;
+        var sources: std.ArrayListUnmanaged(ir.PortSource) = .empty;
+        var intents: std.ArrayListUnmanaged(ir.PortIntent) = .empty;
+
+        for (p.sources) |src| {
+            const gop = try seen.getOrPut(self.allocator, src.name);
+            if (gop.found_existing) {
+                try self.diagnostics.addErrorFmt(
+                    self.allocator,
+                    src.span,
+                    "duplicate member '{s}' on port '{s}'",
+                    .{ src.name, p.name },
+                );
+            }
+            try sources.append(self.allocator, .{
+                .name = src.name,
+                .type_ref = try self.lowerTypeExpr(src.type_expr),
+                .span = src.span,
+            });
+        }
+
+        for (p.intents) |intent| {
+            const gop = try seen.getOrPut(self.allocator, intent.name);
+            if (gop.found_existing) {
+                try self.diagnostics.addErrorFmt(
+                    self.allocator,
+                    intent.span,
+                    "duplicate member '{s}' on port '{s}'",
+                    .{ intent.name, p.name },
+                );
+            }
+            var params: std.ArrayListUnmanaged(ir.PortIntentParam) = .empty;
+            for (intent.params) |param| {
+                try params.append(self.allocator, .{
+                    .name = param.name,
+                    .type_ref = try self.lowerTypeExpr(param.type_expr),
+                    .span = param.span,
+                });
+            }
+            try intents.append(self.allocator, .{
+                .name = intent.name,
+                .params = try params.toOwnedSlice(self.allocator),
+                .span = intent.span,
+            });
+        }
+
+        return .{
+            .name = p.name,
+            .sources = try sources.toOwnedSlice(self.allocator),
+            .intents = try intents.toOwnedSlice(self.allocator),
+            .span = p.span,
+        };
+    }
+
+    fn lowerComponent(self: *Lowerer, comp: ast.ComponentDecl) LowerError!ir.Component {
+        var scope: Scope = .{};
+        var mod_it = self.module_defs.keyIterator();
+        while (mod_it.next()) |key| {
+            try scope.defs.put(self.allocator, key.*, {});
+        }
+
+        var params: std.ArrayListUnmanaged(ir.Param) = .empty;
+        for (comp.params, 0..) |param, idx| {
+            const param_type = self.resolveParamType(param.type_name);
+            const gop = try scope.params.getOrPut(self.allocator, param.name);
+            if (gop.found_existing) {
+                try self.diagnostics.addErrorFmt(
+                    self.allocator,
+                    param.span,
+                    "duplicate parameter '{s}' in component '{s}'",
+                    .{ param.name, comp.name },
+                );
+            }
+            gop.value_ptr.* = .{ .index = @intCast(idx), .type_ref = param_type };
+            const default_ir = if (param.default) |def_expr|
+                try self.lowerExpr(&scope, def_expr)
+            else
+                null;
+            try params.append(self.allocator, .{
+                .index = @intCast(idx),
+                .name = param.name,
+                .type_name = param.type_name,
+                .type_ref = param_type,
+                .is_port = param_type == .port,
+                .default = default_ir,
+                .span = param.span,
+            });
+        }
+
+        var states: std.ArrayListUnmanaged(ir.StateSlot) = .empty;
+        for (comp.states, 0..) |st, idx| {
+            if (scope.params.contains(st.name) or scope.states.contains(st.name)) {
+                try self.diagnostics.addErrorFmt(
+                    self.allocator,
+                    st.span,
+                    "duplicate binding '{s}' in component '{s}'",
+                    .{ st.name, comp.name },
+                );
+            }
+            const init_ir = try self.lowerExpr(&scope, st.init);
+            try scope.states.put(self.allocator, st.name, @intCast(idx));
+            try states.append(self.allocator, .{
+                .index = @intCast(idx),
+                .name = st.name,
+                .type_name = st.type_name,
+                .init = init_ir,
+                .span = st.span,
+            });
+        }
+
+        const derive_order = try self.orderDerives(comp.name, &scope, comp.derives);
+        var derives: std.ArrayListUnmanaged(ir.DeriveSlot) = .empty;
+        for (derive_order, 0..) |orig_idx, slot_idx| {
+            const dv = comp.derives[orig_idx];
+            const val_ir = try self.lowerExpr(&scope, dv.value);
+            try scope.derives.put(self.allocator, dv.name, @intCast(slot_idx));
+            try derives.append(self.allocator, .{
+                .index = @intCast(slot_idx),
+                .name = dv.name,
+                .value = val_ir,
+                .span = dv.span,
+            });
+        }
+
+        var comp_defs: std.ArrayListUnmanaged(ir.DefEntry) = .empty;
+        for (comp.body) |node| {
+            if (node == .element and std.mem.eql(u8, node.element.tag, "defs")) {
+                try self.collectDefBlock(&scope, node.element, &comp_defs, false);
+            }
+        }
+
+        var body: std.ArrayListUnmanaged(ir.Node) = .empty;
+        for (comp.body) |node| {
+            if (node == .element and std.mem.eql(u8, node.element.tag, "defs")) continue;
+            try body.append(self.allocator, try self.lowerTemplateNode(&scope, node));
+        }
+
+        return .{
+            .exported = comp.exported,
+            .is_view = comp.is_view,
+            .name = comp.name,
+            .params = try params.toOwnedSlice(self.allocator),
+            .states = try states.toOwnedSlice(self.allocator),
+            .derives = try derives.toOwnedSlice(self.allocator),
+            .defs = try comp_defs.toOwnedSlice(self.allocator),
+            .body = try body.toOwnedSlice(self.allocator),
+            .span = comp.span,
+        };
+    }
+
+    fn resolveParamType(self: *const Lowerer, raw: []const u8) ir.TypeRef {
+        var trimmed = raw;
+        if (std.mem.endsWith(u8, trimmed, "?")) {
+            trimmed = trimmed[0 .. trimmed.len - 1];
+        }
+        return self.resolveTypeName(trimmed);
+    }
+
+    fn orderDerives(
+        self: *Lowerer,
+        comp_name: []const u8,
+        scope: *const Scope,
+        derives: []const ast.DeriveDecl,
+    ) LowerError![]const usize {
+        var index_by_name: std.StringHashMapUnmanaged(usize) = .empty;
+        for (derives, 0..) |dv, idx| {
+            if (scope.params.contains(dv.name) or scope.states.contains(dv.name) or index_by_name.contains(dv.name)) {
+                try self.diagnostics.addErrorFmt(
+                    self.allocator,
+                    dv.span,
+                    "duplicate derived binding '{s}' in component '{s}'",
+                    .{ dv.name, comp_name },
+                );
+                continue;
+            }
+            try index_by_name.put(self.allocator, dv.name, idx);
+        }
+
+        const visit_state = try self.allocator.alloc(u8, derives.len);
+        @memset(visit_state, 0);
+        var order: std.ArrayListUnmanaged(usize) = .empty;
+
+        for (0..derives.len) |idx| {
+            if (visit_state[idx] == 0) {
+                try self.visitDerive(idx, derives, &index_by_name, visit_state, &order);
+            }
+        }
+        return order.toOwnedSlice(self.allocator);
+    }
+
+    fn visitDerive(
+        self: *Lowerer,
+        idx: usize,
+        derives: []const ast.DeriveDecl,
+        index_by_name: *const std.StringHashMapUnmanaged(usize),
+        visit_state: []u8,
+        order: *std.ArrayListUnmanaged(usize),
+    ) LowerError!void {
+        visit_state[idx] = 1;
+        var deps: std.ArrayListUnmanaged([]const u8) = .empty;
+        try collectExprIdents(self.allocator, derives[idx].value, &deps);
+
+        for (deps.items) |dep| {
+            if (index_by_name.get(dep)) |dep_idx| {
+                if (visit_state[dep_idx] == 1) {
+                    try self.diagnostics.addErrorFmt(
+                        self.allocator,
+                        derives[idx].span,
+                        "cyclic derive dependency involving '{s}' and '{s}'",
+                        .{ derives[idx].name, dep },
+                    );
+                } else if (visit_state[dep_idx] == 0) {
+                    try self.visitDerive(dep_idx, derives, index_by_name, visit_state, order);
+                }
+            }
+        }
+
+        visit_state[idx] = 2;
+        try order.append(self.allocator, idx);
+    }
+
+    fn collectDefBlock(
+        self: *Lowerer,
+        scope: *Scope,
+        defs_elem: ast.ElementNode,
+        out: *std.ArrayListUnmanaged(ir.DefEntry),
+        is_module_level: bool,
+    ) LowerError!void {
+        for (defs_elem.children) |child| {
+            if (child != .element) {
+                try self.diagnostics.addError(self.allocator, defs_elem.span, "<defs> may only contain SVG elements with an id attribute");
+                continue;
+            }
+            const elem = child.element;
+            var found_id: ?[]const u8 = null;
+            for (elem.attrs) |attr| {
+                if (std.mem.eql(u8, attr.name, "id")) {
+                    switch (attr.value) {
+                        .string => |s| found_id = s,
+                        else => try self.diagnostics.addError(self.allocator, attr.span, "<defs> child id must be a string literal"),
+                    }
+                }
+            }
+            const id = found_id orelse {
+                try self.diagnostics.addErrorFmt(self.allocator, elem.span, "<defs> child '<{s}>' requires an id=\"...\" attribute", .{elem.tag});
+                continue;
+            };
+            if (scope.defs.contains(id)) {
+                try self.diagnostics.addErrorFmt(self.allocator, elem.span, "duplicate <defs> id '{s}'", .{id});
+                continue;
+            }
+            try scope.defs.put(self.allocator, id, {});
+            if (is_module_level) {
+                try self.module_defs.put(self.allocator, id, {});
+            }
+            const lowered = try self.lowerElement(scope, elem);
+            try out.append(self.allocator, .{
+                .id = id,
+                .element = lowered,
+                .span = elem.span,
+            });
+        }
+    }
+
+    fn lowerTemplateNode(self: *Lowerer, scope: *Scope, node: ast.TemplateNode) LowerError!ir.Node {
+        switch (node) {
+            .element => |elem| return .{ .element = try self.lowerElement(scope, elem) },
+            .text => |txt| return .{ .text_literal = .{ .value = txt.value, .span = txt.span } },
+            .expr => |ex| return .{ .text_expr = .{ .expr = try self.lowerExpr(scope, ex.expr), .span = ex.span } },
+            .for_loop => |loop| {
+                const iterable = try self.lowerExpr(scope, loop.iterable);
+                const item_type: ir.TypeRef = switch (iterable.type_ref) {
+                    .list => |inner| inner.*,
+                    else => .any,
+                };
+                const depth: u32 = @intCast(scope.loops.items.len);
+                try scope.loops.append(self.allocator, .{
+                    .name = loop.item,
+                    .depth = depth,
+                    .type_ref = item_type,
+                });
+                defer _ = scope.loops.pop();
+
+                const key_expr = try self.lowerExpr(scope, loop.key);
+                var body: std.ArrayListUnmanaged(ir.Node) = .empty;
+                for (loop.body) |child| {
+                    try body.append(self.allocator, try self.lowerTemplateNode(scope, child));
+                }
+                return .{ .repeat = .{
+                    .item = loop.item,
+                    .depth = depth,
+                    .iterable = iterable,
+                    .key = key_expr,
+                    .body = try body.toOwnedSlice(self.allocator),
+                    .span = loop.span,
+                } };
+            },
+            .when_branch => |branch| {
+                const cond = try self.lowerExpr(scope, branch.condition);
+                var then_nodes: std.ArrayListUnmanaged(ir.Node) = .empty;
+                for (branch.then_body) |child| {
+                    try then_nodes.append(self.allocator, try self.lowerTemplateNode(scope, child));
+                }
+                var else_nodes: std.ArrayListUnmanaged(ir.Node) = .empty;
+                for (branch.else_body) |child| {
+                    try else_nodes.append(self.allocator, try self.lowerTemplateNode(scope, child));
+                }
+                return .{ .conditional = .{
+                    .condition = cond,
+                    .then_body = try then_nodes.toOwnedSlice(self.allocator),
+                    .else_body = try else_nodes.toOwnedSlice(self.allocator),
+                    .span = branch.span,
+                } };
+            },
+        }
+    }
+
+    fn lowerElement(self: *Lowerer, scope: *Scope, elem: ast.ElementNode) LowerError!ir.ElementNode {
+        const kind: ir.ElementKind = if (elem.is_component) blk: {
+            if (!self.known_components.contains(elem.tag)) {
+                try self.diagnostics.addErrorFmt(
+                    self.allocator,
+                    elem.span,
+                    "unknown component '<{s}>'",
+                    .{elem.tag},
+                );
+            }
+            break :blk .component;
+        } else ir.ElementKind.fromTag(elem.tag) orelse blk: {
+            try self.diagnostics.addErrorFmt(
+                self.allocator,
+                elem.span,
+                "unknown SVG or Pact element '<{s}>'",
+                .{elem.tag},
+            );
+            break :blk .group;
+        };
+
+        var seen_attrs: std.StringHashMapUnmanaged(void) = .empty;
+        var attrs: std.ArrayListUnmanaged(ir.Attribute) = .empty;
+        for (elem.attrs) |attr| {
+            const gop = try seen_attrs.getOrPut(self.allocator, attr.name);
+            if (gop.found_existing) {
+                try self.diagnostics.addErrorFmt(
+                    self.allocator,
+                    attr.span,
+                    "duplicate attribute '{s}' on '<{s}>'",
+                    .{ attr.name, elem.tag },
+                );
+            }
+
+            if (attr.value == .string) {
+                try self.validateDefRef(scope, attr.name, attr.value.string, attr.span);
+            }
+
+            const lowered_val: ir.AttrValue = switch (attr.value) {
+                .string => |s| .{ .string = s },
+                .expr => |ex| .{ .expr = try self.lowerExpr(scope, ex) },
+                .bare_true => .bare_true,
+            };
+
+            try attrs.append(self.allocator, .{
+                .name = attr.name,
+                .category = ir.AttrCategory.classify(attr.name, elem.is_component),
+                .value = lowered_val,
+                .span = attr.span,
+            });
+        }
+
+        var events: std.ArrayListUnmanaged(ir.EventHandler) = .empty;
+        const prev_mutate = scope.allow_state_mutation;
+        const prev_actions = scope.allow_host_actions;
+        scope.allow_state_mutation = true;
+        scope.allow_host_actions = true;
+        defer {
+            scope.allow_state_mutation = prev_mutate;
+            scope.allow_host_actions = prev_actions;
+        }
+
+        for (elem.events) |ev| {
+            try events.append(self.allocator, .{
+                .event = ev.event,
+                .body = try self.lowerExpr(scope, ev.handler),
+                .span = ev.span,
+            });
+        }
+
+        scope.allow_state_mutation = prev_mutate;
+        scope.allow_host_actions = prev_actions;
+
+        var children: std.ArrayListUnmanaged(ir.Node) = .empty;
+        for (elem.children) |child| {
+            try children.append(self.allocator, try self.lowerTemplateNode(scope, child));
+        }
+
+        return .{
+            .kind = kind,
+            .tag = elem.tag,
+            .attrs = try attrs.toOwnedSlice(self.allocator),
+            .events = try events.toOwnedSlice(self.allocator),
+            .children = try children.toOwnedSlice(self.allocator),
+            .span = elem.span,
+        };
+    }
+
+    fn validateDefRef(self: *Lowerer, scope: *const Scope, attr_name: []const u8, raw: []const u8, span: Span) LowerError!void {
+        if (std.mem.eql(u8, attr_name, "href") or std.mem.eql(u8, attr_name, "style")) {
+            if (std.mem.startsWith(u8, raw, "#") and raw.len > 1) {
+                const ref_id = raw[1..];
+                if (!scope.defs.contains(ref_id)) {
+                    try self.diagnostics.addErrorFmt(
+                        self.allocator,
+                        span,
+                        "unknown <defs> reference '#{s}'",
+                        .{ref_id},
+                    );
+                }
+            }
+        } else if (std.mem.eql(u8, attr_name, "clip-path")) {
+            if (std.mem.startsWith(u8, raw, "url(#") and std.mem.endsWith(u8, raw, ")") and raw.len > 6) {
+                const ref_id = raw[5 .. raw.len - 1];
+                if (!scope.defs.contains(ref_id)) {
+                    try self.diagnostics.addErrorFmt(
+                        self.allocator,
+                        span,
+                        "unknown <defs> clipPath reference '#{s}'",
+                        .{ref_id},
+                    );
+                }
+            }
+        }
+    }
+
+    fn lowerExpr(self: *Lowerer, scope: *const Scope, expr: *const ast.Expr) LowerError!*const ir.Expr {
+        const node = try self.allocator.create(ir.Expr);
+        node.span = expr.span;
+        node.type_ref = .any;
+
+        switch (expr.kind) {
+            .string => |s| {
+                node.type_ref = .text;
+                node.kind = .{ .string = s };
+            },
+            .number => |n| {
+                node.type_ref = .number;
+                node.kind = .{ .number = n };
+            },
+            .boolean => |b| {
+                node.type_ref = .bool;
+                node.kind = .{ .boolean = b };
+            },
+            .none => node.kind = .none,
+            .ident => |name| {
+                const resolved = try self.resolveIdent(scope, name, expr.span);
+                node.kind = resolved.kind;
+                node.type_ref = resolved.type_ref;
+            },
+            .member => |mem| {
+                const obj = try self.lowerExpr(scope, mem.object);
+                if (obj.type_ref == .port and obj.kind == .param_ref) {
+                    const port_name = obj.type_ref.port;
+                    const port_def = self.ports.get(port_name).?;
+                    for (port_def.sources) |src| {
+                        if (std.mem.eql(u8, src.name, mem.field)) {
+                            node.type_ref = src.type_ref;
+                            node.kind = .{ .port_source = .{
+                                .param = obj.kind.param_ref.name,
+                                .source = mem.field,
+                            } };
+                            return node;
+                        }
+                    }
+                    try self.diagnostics.addErrorFmt(
+                        self.allocator,
+                        expr.span,
+                        "unknown source '{s}' on port '{s}'",
+                        .{ mem.field, port_name },
+                    );
+                } else if (obj.type_ref == .model) {
+                    const model_name = obj.type_ref.model;
+                    const model_def = self.models.get(model_name).?;
+                    var found_type: ?ir.TypeRef = null;
+                    for (model_def.fields) |field| {
+                        if (std.mem.eql(u8, field.name, mem.field)) {
+                            found_type = field.type_ref;
+                            break;
+                        }
+                    }
+                    if (found_type) |ft| {
+                        node.type_ref = ft;
+                    } else {
+                        try self.diagnostics.addErrorFmt(
+                            self.allocator,
+                            expr.span,
+                            "unknown field '{s}' on model '{s}'",
+                            .{ mem.field, model_name },
+                        );
+                    }
+                }
+                node.kind = .{ .member = .{
+                    .object = obj,
+                    .field = mem.field,
+                } };
+            },
+            .index => |idx| {
+                const obj = try self.lowerExpr(scope, idx.object);
+                if (obj.type_ref == .list) node.type_ref = obj.type_ref.list.*;
+                node.kind = .{ .index = .{
+                    .object = obj,
+                    .key = try self.lowerExpr(scope, idx.key),
+                } };
+            },
+            .unary => |un| {
+                node.type_ref = if (un.op == .not) .bool else .number;
+                node.kind = .{ .unary = .{
+                    .op = switch (un.op) {
+                        .not => .not,
+                        .negate => .negate,
+                    },
+                    .operand = try self.lowerExpr(scope, un.operand),
+                } };
+            },
+            .binary => |bin| {
+                const op = mapBinaryOp(bin.op);
+                node.type_ref = switch (op) {
+                    .eq, .neq, .lt, .lte, .gt, .gte, .@"and", .@"or" => .bool,
+                    .add, .sub, .mul, .div => .number,
+                };
+                node.kind = .{ .binary = .{
+                    .op = op,
+                    .left = try self.lowerExpr(scope, bin.left),
+                    .right = try self.lowerExpr(scope, bin.right),
+                } };
+            },
+            .conditional => |cond| {
+                const then_ir = try self.lowerExpr(scope, cond.then_expr);
+                const else_ir = try self.lowerExpr(scope, cond.else_expr);
+                node.type_ref = then_ir.type_ref;
+                node.kind = .{ .conditional = .{
+                    .condition = try self.lowerExpr(scope, cond.condition),
+                    .then_expr = then_ir,
+                    .else_expr = else_ir,
+                } };
+            },
+            .call => |call| {
+                if (call.callee.kind == .member) {
+                    const mem = call.callee.kind.member;
+                    const obj = try self.lowerExpr(scope, mem.object);
+                    if (obj.type_ref == .port and obj.kind == .param_ref) {
+                        const port_name = obj.type_ref.port;
+                        const port_def = self.ports.get(port_name).?;
+                        if (!scope.allow_host_actions) {
+                            try self.diagnostics.addErrorFmt(
+                                self.allocator,
+                                expr.span,
+                                "cannot invoke port intent '{s}.{s}' outside an event handler",
+                                .{ port_name, mem.field },
+                            );
+                        }
+                        var found_intent: ?ir.PortIntent = null;
+                        for (port_def.intents) |intent| {
+                            if (std.mem.eql(u8, intent.name, mem.field)) {
+                                found_intent = intent;
+                                break;
+                            }
+                        }
+                        if (found_intent) |intent| {
+                            if (call.args.len != intent.params.len) {
+                                try self.diagnostics.addErrorFmt(
+                                    self.allocator,
+                                    expr.span,
+                                    "port intent '{s}.{s}' expects {d} argument(s), found {d}",
+                                    .{ port_name, mem.field, intent.params.len, call.args.len },
+                                );
+                            }
+                        } else {
+                            try self.diagnostics.addErrorFmt(
+                                self.allocator,
+                                expr.span,
+                                "unknown intent '{s}' on port '{s}'",
+                                .{ mem.field, port_name },
+                            );
+                        }
+                        var args: std.ArrayListUnmanaged(*const ir.Expr) = .empty;
+                        for (call.args) |arg| {
+                            try args.append(self.allocator, try self.lowerExpr(scope, arg));
+                        }
+                        node.kind = .{ .port_intent_call = .{
+                            .param = obj.kind.param_ref.name,
+                            .port_name = port_name,
+                            .intent = mem.field,
+                            .args = try args.toOwnedSlice(self.allocator),
+                        } };
+                        return node;
+                    }
+                }
+
+                var args: std.ArrayListUnmanaged(*const ir.Expr) = .empty;
+                for (call.args) |arg| {
+                    try args.append(self.allocator, try self.lowerExpr(scope, arg));
+                }
+                node.kind = .{ .call = .{
+                    .callee = try self.lowerExpr(scope, call.callee),
+                    .args = try args.toOwnedSlice(self.allocator),
+                } };
+            },
+            .assign => |assign| {
+                if (!scope.allow_state_mutation) {
+                    try self.diagnostics.addErrorFmt(
+                        self.allocator,
+                        expr.span,
+                        "cannot mutate state '{s}' outside an event handler",
+                        .{assign.target},
+                    );
+                }
+                const state_idx = scope.states.get(assign.target) orelse blk: {
+                    try self.diagnostics.addErrorFmt(
+                        self.allocator,
+                        expr.span,
+                        "assignment target '{s}' is not a local state variable",
+                        .{assign.target},
+                    );
+                    break :blk 0;
+                };
+                node.kind = .{ .assign_state = .{
+                    .index = state_idx,
+                    .name = assign.target,
+                    .value = try self.lowerExpr(scope, assign.value),
+                } };
+            },
+            .array => |items| {
+                var out: std.ArrayListUnmanaged(*const ir.Expr) = .empty;
+                for (items) |item| {
+                    try out.append(self.allocator, try self.lowerExpr(scope, item));
+                }
+                node.kind = .{ .array = try out.toOwnedSlice(self.allocator) };
+            },
+            .record => |fields| {
+                var out: std.ArrayListUnmanaged(ir.RecordField) = .empty;
+                for (fields) |field| {
+                    try out.append(self.allocator, .{
+                        .name = field.name,
+                        .value = try self.lowerExpr(scope, field.value),
+                        .span = field.span,
+                    });
+                }
+                node.kind = .{ .record = try out.toOwnedSlice(self.allocator) };
+            },
+        }
+        return node;
+    }
+
+    fn resolveIdent(
+        self: *Lowerer,
+        scope: *const Scope,
+        name: []const u8,
+        span: Span,
+    ) LowerError!struct { kind: ir.Expr.Kind, type_ref: ir.TypeRef } {
+        var i = scope.loops.items.len;
+        while (i > 0) {
+            i -= 1;
+            const binding = scope.loops.items[i];
+            if (std.mem.eql(u8, binding.name, name)) {
+                return .{
+                    .kind = .{ .loop_ref = .{ .depth = binding.depth, .name = name } },
+                    .type_ref = binding.type_ref,
+                };
+            }
+        }
+        if (scope.derives.get(name)) |idx| {
+            return .{ .kind = .{ .derive_ref = .{ .index = idx, .name = name } }, .type_ref = .any };
+        }
+        if (scope.states.get(name)) |idx| {
+            return .{ .kind = .{ .state_ref = .{ .index = idx, .name = name } }, .type_ref = .any };
+        }
+        if (scope.params.get(name)) |info| {
+            return .{
+                .kind = .{ .param_ref = .{ .index = info.index, .name = name } },
+                .type_ref = info.type_ref,
+            };
+        }
+        if (builtins.has(name) or scope.allow_host_actions) {
+            return .{ .kind = .{ .host_ref = name }, .type_ref = .any };
+        }
+        try self.diagnostics.addErrorFmt(self.allocator, span, "unknown identifier '{s}'", .{name});
+        return .{ .kind = .{ .host_ref = name }, .type_ref = .any };
+    }
+};
+
+fn mapBinaryOp(op: ast.BinaryOp) ir.BinaryOp {
+    return switch (op) {
+        .add => .add,
+        .sub => .sub,
+        .mul => .mul,
+        .div => .div,
+        .eq => .eq,
+        .neq => .neq,
+        .lt => .lt,
+        .lte => .lte,
+        .gt => .gt,
+        .gte => .gte,
+        .@"and" => .@"and",
+        .@"or" => .@"or",
+    };
+}
+
+fn collectExprIdents(allocator: std.mem.Allocator, expr: *const ast.Expr, out: *std.ArrayListUnmanaged([]const u8)) !void {
+    switch (expr.kind) {
+        .ident => |name| try out.append(allocator, name),
+        .member => |m| try collectExprIdents(allocator, m.object, out),
+        .index => |i| {
+            try collectExprIdents(allocator, i.object, out);
+            try collectExprIdents(allocator, i.key, out);
+        },
+        .unary => |u| try collectExprIdents(allocator, u.operand, out),
+        .binary => |b| {
+            try collectExprIdents(allocator, b.left, out);
+            try collectExprIdents(allocator, b.right, out);
+        },
+        .conditional => |c| {
+            try collectExprIdents(allocator, c.condition, out);
+            try collectExprIdents(allocator, c.then_expr, out);
+            try collectExprIdents(allocator, c.else_expr, out);
+        },
+        .call => |c| {
+            try collectExprIdents(allocator, c.callee, out);
+            for (c.args) |arg| try collectExprIdents(allocator, arg, out);
+        },
+        .assign => |a| try collectExprIdents(allocator, a.value, out),
+        .array => |items| {
+            for (items) |item| try collectExprIdents(allocator, item, out);
+        },
+        .record => |fields| {
+            for (fields) |field| try collectExprIdents(allocator, field.value, out);
+        },
+        .string, .number, .boolean, .none => {},
+    }
+}
+
+test "Lowerer rejects cyclic derives and unknown defs references" {
+    const parser_mod = @import("parser.zig");
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    var diags: DiagnosticList = .{};
+    const src =
+        \\component Broken(x: Number) {
+        \\  derive a = b + 1
+        \\  derive b = a + 1
+        \\  <rect style="#missing" />
+        \\}
+    ;
+
+    var parser = parser_mod.Parser.init(arena.allocator(), src, &diags);
+    const parsed = try parser.parseModuleLeaky();
+    var lowerer = Lowerer.init(arena.allocator(), &diags);
+    try std.testing.expectError(error.SemanticError, lowerer.lowerModuleLeaky(parsed));
+    try std.testing.expect(diags.items.items.len >= 2);
+}
+
+test "Lowerer catches unknown model fields and bad port intents at compile time" {
+    const parser_mod = @import("parser.zig");
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    var diags: DiagnosticList = .{};
+    const src =
+        \\model Call {
+        \\  id: Id
+        \\  status: "pending" | "failed"
+        \\}
+        \\model Thread {
+        \\  id: Id
+        \\  tools: List<Call>
+        \\}
+        \\port AgentSession {
+        \\  in thread: Thread
+        \\  out cancel(id: Id)
+        \\}
+        \\view Bad(session: AgentSession) {
+        \\  <g>
+        \\    for call in session.thread.tools key call.id {
+        \\      <text on:activate={session.cancel()}>{call.stats}</text>
+        \\    }
+        \\  </g>
+        \\}
+    ;
+
+    var parser = parser_mod.Parser.init(arena.allocator(), src, &diags);
+    const parsed = try parser.parseModuleLeaky();
+    var lowerer = Lowerer.init(arena.allocator(), &diags);
+    try std.testing.expectError(error.SemanticError, lowerer.lowerModuleLeaky(parsed));
+    try std.testing.expectEqual(@as(usize, 2), diags.items.items.len);
+}

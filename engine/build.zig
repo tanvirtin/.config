@@ -109,6 +109,25 @@ pub fn build(b: *std.Build) void {
     const architecture_step = b.step("architecture", "Run Zig AST architecture rules");
     architecture_step.dependOn(&architecture_run.step);
 
+    const pact_exe = b.addExecutable(.{
+        .name = "pact",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/pact_main.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    b.installArtifact(pact_exe);
+
+    const pact_unit_test = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/pact/compiler.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const pact_unit_run = b.addRunArtifact(pact_unit_test);
+
     const yaml_unit_test = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/lib/yaml.zig"),
@@ -118,16 +137,18 @@ pub fn build(b: *std.Build) void {
     });
     const yaml_unit_run = b.addRunArtifact(yaml_unit_test);
 
-    const test_step = b.step("test", "Run the local suite: unit, integration, expressions, architecture, and yaml");
+    const test_step = b.step("test", "Run the local suite: unit, integration, expressions, architecture, pact, and yaml");
     test_step.dependOn(&unit_run.step);
     test_step.dependOn(&integration_run.step);
     test_step.dependOn(&expression_run.step);
     test_step.dependOn(&b.addRunArtifact(yaml_suite_regression).step);
     test_step.dependOn(&architecture_run.step);
+    test_step.dependOn(&pact_unit_run.step);
     test_step.dependOn(&yaml_unit_run.step);
 
     const unit_step = b.step("test-unit", "Run unit tests only");
     unit_step.dependOn(&unit_run.step);
+    unit_step.dependOn(&pact_unit_run.step);
     unit_step.dependOn(&yaml_unit_run.step);
 
     const test_yaml_step = b.step("test-yaml", "Run YAML conformance against an explicit corpus: zig build test-yaml -- <corpus-dir>");

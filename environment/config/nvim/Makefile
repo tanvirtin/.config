@@ -1,4 +1,4 @@
-.PHONY: look sim smoke test architecture test-filter test-file bench bench-picker bench-composer bench-check quality quality-composer quality-lifecycle quality-stream coverage lint format format-check fix-requires check ci install-deps clean
+.PHONY: look sim smoke test architecture test-filter test-file bench bench-picker bench-composer bench-check quality quality-composer quality-lifecycle quality-stream coverage lint format format-check fix-requires check ci install-deps clean pact
 
 LUA_VERSION ?= 5.1
 
@@ -97,6 +97,19 @@ format-check:
 
 fix-requires:
 	nvim -l scripts/sort_requires.lua
+
+PACT_BIN ?= ../../../engine/zig-out/bin/pact
+
+pact:
+	@mkdir -p lua/ui/pact/gen
+	@for src in pact/*.pact; do \
+		[ -f "$$src" ] || continue; \
+		name=$$(basename "$$src" .pact); \
+		"$(PACT_BIN)" "$$src" > "lua/ui/pact/gen/$$name.lua"; \
+	done
+	@if [ -n "$(STYLUA)" ]; then \
+		$(STYLUA) --config-path stylua.toml lua/ui/pact/gen/; \
+	fi
 
 check: lint format-check
 

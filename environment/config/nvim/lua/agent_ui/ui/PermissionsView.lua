@@ -4,21 +4,22 @@ local text = lazy('core.text')
 local Timer = lazy('core.Timer')
 local fs = lazy('core.system.fs')
 local compact = require('compact')
+local port = require('ui.pact.port')
 local console = lazy('core.console')
 local schema = require('core.schema')
 local glyph = lazy('ui.design.glyph')
+local state = require('ui.pact.state')
 local client = lazy('agent_ui.client')
-local settings = lazy('agent_ui.settings')
-local dataclass = require('core.dataclass')
+local project = require('ui.pact.project')
 local Surface = require('surfaces.Surface')
+local settings = require('agent_ui.settings')
 local theme = lazy('agent_ui.transcript.theme')
 local events = require('agent_ui.types.events')
 local permission = require('agent_ui.types.permission')
+local pact_view = require('ui.pact.gen.permissions_view')
 local LinesComponent = require('ui.components.LinesComponent')
 
 local PermissionsView = Surface:extend()
-
-PermissionsView.ROW = dataclass.enum({ 'grant', 'rule' })
 
 PermissionsView.DECISIONS_SHOWN = 20
 
@@ -44,7 +45,8 @@ function PermissionsView:constructor(session)
   local instance = Surface.constructor(self, { kind = 'permissions', title = 'Permissions · ' .. session.key })
 
   instance.session = session
-  instance._rows = {}
+  instance._plan = nil
+  instance._rules_by_id = {}
 
   return instance
 end
@@ -69,8 +71,8 @@ function PermissionsView._format_ago(time)
   return time and text.ago(math.max(Timer.now() - time, 0)) or 'just now'
 end
 
-function PermissionsView._truncate(text)
-  return compact.line(text, PermissionsView.WIDTH)
+function PermissionsView._truncate(value)
+  return compact.line(value, PermissionsView.WIDTH)
 end
 
 function PermissionsView.footer()
@@ -86,112 +88,148 @@ function PermissionsView.footer()
   )
 end
 
-function PermissionsView.render(model)
-  local lines, highlights, rows = {}, {}, {}
-
-  local function add(text, hl, row)
-    lines[#lines + 1] = text
-    if hl then highlights[#highlights + 1] = { row = #lines - 1, from = 0, to = #lines[#lines], hl = hl } end
-    if row then rows[#lines] = row end
-  end
-
-  local function heading(text, count)
-    if #lines > 0 then add('') end
-    add(string.format('%s (%d)', text, count), 'UiTitle')
-    highlights[#highlights + 1] = { row = #lines - 1, from = 0, to = #lines[#lines], hl = 'UiSurfaceRaised' }
-  end
-
-  add('Mode: ' .. (model.mode or 'the agent has none'), 'UiAccent')
-  if model.policy then add('Policy: ' .. model.policy, 'UiMuted') end
-
-  heading('Waiting for you', #model.waiting)
-  for _, ask in ipairs(model.waiting) do
-    add(
-      '  ' .. theme.WAITING_ICON[1] .. PermissionsView._truncate(ask.title or ask.tool or 'a question'),
-      theme.WAITING_ICON[2]
-    )
+function PermissionsView._project_model(model)
+  local waiting = {}
+  for index, ask in ipairs(model.waiting) do
+    waiting[index] = {
+      id = 'w' .. index,
+      line = '  ' .. theme.WAITING_ICON[1] .. PermissionsView._truncate(ask.title or ask.tool or 'a question'),
+      hl = theme.WAITING_ICON[2] or '',
+    }
   end
 
   local tool_width = 0
-
   for _, grant in ipairs(model.grants) do
     tool_width = math.max(tool_width, #grant.tool)
   end
 
-  heading('Allowed for this session', #model.grants)
-  for _, grant in ipairs(model.grants) do
-    add(
-      string.format(
+  local grants = {}
+  for index, grant in ipairs(model.grants) do
+    grants[index] = {
+      id = 'g' .. index .. ':' .. grant.tool,
+      tool = grant.tool,
+      line = string.format(
         '  ' .. glyph.STATUS.done .. ' %-' .. tool_width .. 's ' .. glyph.SEPARATOR .. '%s',
         grant.tool,
         PermissionsView._format_ago(grant.time)
       ),
-      nil,
-      { kind = PermissionsView.ROW.grant, grant = grant }
-    )
+    }
   end
-  if #model.grants == 0 then add('  none: "always" answers the agent keeps are saved below', 'UiMuted') end
 
-  heading('Saved by the agent', #model.rules)
-  for _, rule in ipairs(model.rules) do
-    add(
-      string.format(
+  local rules = {}
+  local rules_by_id = {}
+  for index, rule in ipairs(model.rules) do
+    local id = 'r' .. index
+    rules_by_id[id] = rule
+    rules[index] = {
+      id = id,
+      line = string.format(
         '  %-5s %s ' .. glyph.SEPARATOR .. '%s',
         rule.behavior,
         PermissionsView._truncate(rule.text),
         fs.display(rule.path)
       ),
-      rule.behavior == permission.BEHAVIOR.deny and 'UiError' or nil,
-      { kind = PermissionsView.ROW.rule, rule = rule }
-    )
-  end
-  if not model.supported then add('  this agent does not say where it saves its rules', 'UiMuted') end
-  for _, problem in ipairs(model.problems) do
-    add('  ! ' .. PermissionsView._truncate(problem), 'UiWarn')
+      hl = rule.behavior == permission.BEHAVIOR.deny and 'UiError' or '',
+    }
   end
 
+  local problems = {}
+  for index, problem in ipairs(model.problems) do
+    problems[index] = {
+      id = 'p' .. index,
+      line = '  ! ' .. PermissionsView._truncate(problem),
+    }
+  end
+
+  local decisions = {}
   local shown = math.min(#model.decisions, PermissionsView.DECISIONS_SHOWN)
-
-  heading('Decisions', #model.decisions)
   for i = #model.decisions, #model.decisions - shown + 1, -1 do
     local entry = model.decisions[i]
     local label = PermissionsView.DECISION_LABELS[entry.kind] or entry.kind
-
-    add(
-      string.format(
+    decisions[#decisions + 1] = {
+      id = 'd' .. i,
+      line = string.format(
         '  %-9s %s%s ' .. glyph.SEPARATOR .. '%s',
         label,
         PermissionsView._truncate(entry.title or entry.tool),
         entry.label and ('  ' .. PermissionsView._truncate(entry.label)) or '',
         PermissionsView._format_ago(entry.time)
       ),
-      permission.allows(entry.kind) and nil or 'UiMuted'
-    )
+      hl = permission.allows(entry.kind) and '' or 'UiMuted',
+    }
   end
 
-  add('')
-  add(PermissionsView.footer(), 'UiMuted')
-
-  return { lines = lines, highlights = highlights, rows = rows }
+  return {
+    projection = {
+      id = 'permissions',
+      mode_line = 'Mode: ' .. (model.mode or 'the agent has none'),
+      has_policy = model.policy ~= nil,
+      policy_line = model.policy and ('Policy: ' .. model.policy) or '',
+      waiting_heading = string.format('Waiting for you (%d)', #model.waiting),
+      waiting = waiting,
+      grants_heading = string.format('Allowed for this session (%d)', #model.grants),
+      grants = grants,
+      no_grants = #model.grants == 0,
+      rules_heading = string.format('Saved by the agent (%d)', #model.rules),
+      rules = rules,
+      supported = model.supported == true,
+      problems = problems,
+      decisions_heading = string.format('Decisions (%d)', #model.decisions),
+      decisions = decisions,
+      footer = PermissionsView.footer(),
+    },
+    rules_by_id = rules_by_id,
+  }
 end
 
-function PermissionsView:refresh()
-  local rendered = PermissionsView.render(PermissionsView.model(self.session))
-  local lines, highlights, rows = rendered.lines, rendered.highlights, rendered.rows
+function PermissionsView.render(model, handlers)
+  local built = PermissionsView._project_model(model)
+  local view_def = pact_view.PermissionsView
+  local contract = pact_view.__manifest.ports.PermissionsPort
+  local channel = port.create('PermissionsPort', contract, {
+    models = pact_view.__manifest.models,
+    initial = { model = built.projection },
+    handlers = handlers,
+  })
+  local instance = state.create_instance(view_def, {})
+  local resolved = assert(instance:render({ perms = channel }))
+  local plan = project.build_plan(resolved, { pixels = false })
 
-  self._rows = rows
+  local highlights = {}
+  for _, hl in ipairs(plan.highlights) do
+    if hl.fill then
+      highlights[#highlights + 1] = {
+        row = hl.row,
+        from = hl.col_start,
+        to = hl.col_end,
+        hl = hl.fill,
+      }
+    end
+  end
 
-  if self._body and self._body:is_valid() then self._body:set_content(lines, highlights) end
-
-  return lines
-end
-
-function PermissionsView:row()
-  return self._body and self._rows[self._body:get_lnum()] or nil
+  return {
+    lines = plan.lines,
+    highlights = highlights,
+    plan = plan,
+    channel = channel,
+    rules_by_id = built.rules_by_id,
+  }
 end
 
 function PermissionsView:revoke(tool)
   return self.session.permissions:revoke(tool)
+end
+
+function PermissionsView:refresh()
+  local rendered = PermissionsView.render(PermissionsView.model(self.session))
+
+  self._plan = rendered.plan
+  self._channel = rendered.channel
+  self._rules_by_id = rendered.rules_by_id
+
+  if self._body and self._body:is_valid() then self._body:set_content(rendered.lines, rendered.highlights) end
+
+  return rendered.lines
 end
 
 function PermissionsView:delete(rule, confirmed)
@@ -215,17 +253,29 @@ function PermissionsView:delete(rule, confirmed)
 end
 
 function PermissionsView:act()
-  local row = self:row()
+  if not self._body or not self._plan or not self._channel then return false end
 
-  if not row then return false end
+  self._channel.handlers = {
+    act_grant = function(envelope)
+      self:revoke(envelope.args[1])
+    end,
+    act_rule = function(envelope)
+      local rule = self._rules_by_id[envelope.args[1]]
+      if rule then self:delete(rule) end
+    end,
+  }
 
-  if row.kind == PermissionsView.ROW.grant then
-    self:revoke(row.grant.tool)
-  else
-    self:delete(row.rule)
+  local row = self._body:get_lnum() - 1
+  for index = #self._plan.hits, 1, -1 do
+    local hit = self._plan.hits[index]
+    if row >= hit.row_start and row <= hit.row_end and hit.events.act then
+      local target = hit.events.act
+      target.instance:run_event(target.handler, 'act')
+      return true
+    end
   end
 
-  return true
+  return false
 end
 
 function PermissionsView:close()
