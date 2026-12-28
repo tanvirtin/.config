@@ -1,9 +1,14 @@
 const std = @import("std");
 const diag_mod = @import("diagnostic.zig");
+const ast = @import("ast.zig");
 const parser = @import("parser.zig");
+const ir = @import("ir.zig");
 const lower_mod = @import("lower.zig");
 const ljbc = @import("backend/ljbc.zig");
 const nvim = @import("backend/nvim.zig");
+
+const max_source_bytes: usize = 4 * 1024 * 1024;
+const max_import_depth: usize = 32;
 
 pub const EmitTarget = enum {
     ljbc,
@@ -35,6 +40,261 @@ pub fn compileSource(
     const bytes = switch (target) {
         .ljbc => try ljbc.emit(allocator, &compiled.module),
         .nvim => try nvim.emit(allocator, &compiled.module),
+    };
+    return .{
+        .output = bytes,
+        .allocator = allocator,
+    };
+}
+
+const LoadedFile = struct {
+    path: []u8,
+    source: []u8,
+    parsed: ast.ParsedAst,
+
+    fn deinit(self: *LoadedFile, allocator: std.mem.Allocator) void {
+        self.parsed.deinit();
+        allocator.free(self.source);
+        allocator.free(self.path);
+    }
+};
+
+const ImportLoader = struct {
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    diags: *diag_mod.Bag,
+    loaded: std.ArrayListUnmanaged(LoadedFile) = .empty,
+    visiting: std.ArrayListUnmanaged([]const u8) = .empty,
+    visited: std.StringHashMapUnmanaged(void) = .empty,
+    merged_decls: std.ArrayListUnmanaged(ast.Decl) = .empty,
+    seen_names: std.StringHashMapUnmanaged(void) = .empty,
+
+    fn deinit(self: *ImportLoader) void {
+        for (self.loaded.items) |*lf| lf.deinit(self.allocator);
+        self.loaded.deinit(self.allocator);
+        self.visiting.deinit(self.allocator);
+        self.visited.deinit(self.allocator);
+        self.merged_decls.deinit(self.allocator);
+        self.seen_names.deinit(self.allocator);
+    }
+
+    fn loadGraph(self: *ImportLoader, raw_path: []const u8, is_entry: bool, depth: usize) anyerror![]const u8 {
+        if (depth >= max_import_depth) {
+            try self.diags.addError(self.allocator, .empty, "maximum import depth exceeded");
+            return error.ImportError;
+        }
+        const norm = try std.fs.path.resolvePosix(self.allocator, &.{raw_path});
+        var owns_norm = true;
+        errdefer if (owns_norm) self.allocator.free(norm);
+
+        for (self.visiting.items) |v| {
+            if (std.mem.eql(u8, v, norm)) {
+                try self.diags.addErrorFmt(self.allocator, .empty, "cyclic import detected involving '{s}'", .{norm});
+                return error.ImportError;
+            }
+        }
+        if (self.visited.contains(norm)) {
+            self.allocator.free(norm);
+            owns_norm = false;
+            return "";
+        }
+
+        const source = std.Io.Dir.cwd().readFileAlloc(self.io, norm, self.allocator, .limited(max_source_bytes)) catch |err| {
+            try self.diags.addErrorFmt(self.allocator, .empty, "cannot read '{s}': {s}", .{ norm, @errorName(err) });
+            return error.ImportError;
+        };
+        var owns_source = true;
+        errdefer if (owns_source) self.allocator.free(source);
+
+        var parsed = try parser.parse(self.allocator, source, self.diags);
+        var owns_parsed = true;
+        errdefer if (owns_parsed) parsed.deinit();
+
+        const idx = self.loaded.items.len;
+        try self.loaded.append(self.allocator, .{
+            .path = norm,
+            .source = source,
+            .parsed = parsed,
+        });
+        owns_norm = false;
+        owns_source = false;
+        owns_parsed = false;
+        const stored_path = self.loaded.items[idx].path;
+        const stored_source = self.loaded.items[idx].source;
+        const uses = self.loaded.items[idx].parsed.program.uses;
+        const decls = self.loaded.items[idx].parsed.program.decls;
+
+        try self.visiting.append(self.allocator, stored_path);
+        defer _ = self.visiting.pop();
+
+        const dir = std.fs.path.dirname(stored_path) orelse ".";
+        for (uses) |u| {
+            const rel = if (std.mem.endsWith(u8, u.path, ".vex"))
+                try self.allocator.dupe(u8, u.path)
+            else
+                try std.fmt.allocPrint(self.allocator, "{s}.vex", .{u.path});
+            defer self.allocator.free(rel);
+            const joined = try std.fs.path.join(self.allocator, &.{ dir, rel });
+            defer self.allocator.free(joined);
+            _ = try self.loadGraph(joined, false, depth + 1);
+
+            // Validate selective import symbols exist and are exported by target module
+            if (u.items.len > 0) {
+                const resolved_target = try std.fs.path.resolvePosix(self.allocator, &.{joined});
+                defer self.allocator.free(resolved_target);
+                const target_lf = self.findLoaded(resolved_target);
+                if (target_lf) |tlf| {
+                    for (u.items) |it| {
+                        if (!moduleExportsSymbol(tlf.parsed.program.decls, it.name)) {
+                            try self.diags.addErrorFmt(self.allocator, it.span, "module '{s}' does not export '{s}'", .{ u.path, it.name });
+                            return error.ImportError;
+                        }
+                    }
+                }
+            }
+        }
+
+        try self.visited.put(self.allocator, stored_path, {});
+
+        for (decls) |d| {
+            var copy = d;
+            if (!is_entry) copy.is_exported = false;
+            if (declSymbolName(d)) |sname| {
+                if (!is_entry and self.seen_names.contains(sname)) continue;
+                try self.seen_names.put(self.allocator, sname, {});
+            }
+            try self.merged_decls.append(self.allocator, copy);
+        }
+
+        return stored_source;
+    }
+
+    fn findLoaded(self: *const ImportLoader, norm_path: []const u8) ?*const LoadedFile {
+        for (self.loaded.items) |*lf| {
+            if (std.mem.eql(u8, lf.path, norm_path)) return lf;
+        }
+        return null;
+    }
+};
+
+fn declSymbolName(d: ast.Decl) ?[]const u8 {
+    return switch (d.kind) {
+        .const_decl => |c| c.name,
+        .struct_decl => |s| s.name,
+        .enum_decl => |e| e.name,
+        .fn_decl => |f| f.name,
+        .store_decl => |s| s.name,
+        .view_decl => |v| v.name,
+        .extern_decl => null,
+    };
+}
+
+fn moduleExportsSymbol(decls: []const ast.Decl, name: []const u8) bool {
+    for (decls) |d| {
+        const dname = declSymbolName(d) orelse continue;
+        if (std.mem.eql(u8, dname, name)) {
+            return switch (d.kind) {
+                .struct_decl, .enum_decl => true,
+                else => d.is_exported,
+            };
+        }
+    }
+    return false;
+}
+
+pub fn compileFile(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    entry_path: []const u8,
+    target: EmitTarget,
+    diags: *diag_mod.Bag,
+) !CompileResult {
+    var loader = ImportLoader{
+        .allocator = allocator,
+        .io = io,
+        .diags = diags,
+    };
+    defer loader.deinit();
+
+    const entry_src = try loader.loadGraph(entry_path, true, 0);
+    const merged = ast.Program{
+        .uses = &.{},
+        .decls = loader.merged_decls.items,
+    };
+    var compiled = try lower_mod.lower(allocator, entry_path, entry_src, merged, diags);
+    defer compiled.deinit();
+
+    const bytes = switch (target) {
+        .ljbc => try ljbc.emit(allocator, &compiled.module),
+        .nvim => try nvim.emit(allocator, &compiled.module),
+    };
+    return .{
+        .output = bytes,
+        .allocator = allocator,
+    };
+}
+
+pub fn compileBundle(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    paths: []const []const u8,
+    target: EmitTarget,
+    diags: *diag_mod.Bag,
+) !CompileResult {
+    var loaders: std.ArrayListUnmanaged(ImportLoader) = .empty;
+    defer {
+        for (loaders.items) |*ld| ld.deinit();
+        loaders.deinit(allocator);
+    }
+    var compiled_list: std.ArrayListUnmanaged(ir.CompiledIr) = .empty;
+    defer {
+        for (compiled_list.items) |*ci| ci.deinit();
+        compiled_list.deinit(allocator);
+    }
+    var names: std.ArrayListUnmanaged([]u8) = .empty;
+    defer {
+        for (names.items) |n| allocator.free(n);
+        names.deinit(allocator);
+    }
+
+    for (paths) |p| {
+        try loaders.append(allocator, .{
+            .allocator = allocator,
+            .io = io,
+            .diags = diags,
+        });
+        const loader = &loaders.items[loaders.items.len - 1];
+
+        const entry_src = try loader.loadGraph(p, true, 0);
+        const merged = ast.Program{
+            .uses = &.{},
+            .decls = loader.merged_decls.items,
+        };
+        const ci = try lower_mod.lower(allocator, p, entry_src, merged, diags);
+        try compiled_list.append(allocator, ci);
+
+        const base = std.fs.path.basename(p);
+        const stem = if (std.mem.endsWith(u8, base, ".vex")) base[0 .. base.len - 4] else base;
+        try names.append(allocator, try allocator.dupe(u8, stem));
+    }
+
+    const bytes = switch (target) {
+        .ljbc => blk: {
+            var entries = try allocator.alloc(ljbc.BundleEntry, compiled_list.items.len);
+            defer allocator.free(entries);
+            for (compiled_list.items, names.items, 0..) |*ci, nm, i| {
+                entries[i] = .{ .name = nm, .module = &ci.module };
+            }
+            break :blk try ljbc.emitBundle(allocator, entries);
+        },
+        .nvim => blk: {
+            var entries = try allocator.alloc(nvim.BundleEntry, compiled_list.items.len);
+            defer allocator.free(entries);
+            for (compiled_list.items, names.items, 0..) |*ci, nm, i| {
+                entries[i] = .{ .name = nm, .module = &ci.module };
+            }
+            break :blk try nvim.emitBundle(allocator, entries);
+        },
     };
     return .{
         .output = bytes,

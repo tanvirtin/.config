@@ -1,4 +1,4 @@
-.PHONY: look sim smoke test architecture test-filter test-file bench bench-picker bench-composer bench-check quality quality-composer quality-lifecycle quality-stream coverage lint format format-check fix-requires check ci install-deps clean pact pact-parser
+.PHONY: look sim smoke test architecture test-filter test-file bench bench-picker bench-composer bench-check quality quality-composer quality-lifecycle quality-stream coverage lint format format-check fix-requires check ci install-deps clean pact pact-parser vex vex-parser
 
 LUA_VERSION ?= 5.1
 
@@ -111,6 +111,19 @@ pact:
 pact-parser:
 	@mkdir -p "$$(dirname "$(PACT_PARSER_OUT)")"
 	cc -shared -fPIC -O2 -I "$(PACT_TS_DIR)/src" "$(PACT_TS_DIR)/src/parser.c" "$(PACT_TS_DIR)/src/scanner.c" -o "$(PACT_PARSER_OUT)"
+
+VEX_BIN ?= ../../../engine/zig-out/bin/vex
+VEX_TS_DIR := treesitter/vex
+VEX_PARSER_OUT ?= $(HOME)/.local/share/nvim/site/parser/vex.so
+VEX_DIST_OUT ?= dist/vex.ljbc
+
+vex:
+	@mkdir -p "$$(dirname "$(VEX_DIST_OUT)")"
+	"$(VEX_BIN)" --bundle --emit ljbc -o "$(VEX_DIST_OUT)" vex/*.vex
+
+vex-parser:
+	@mkdir -p "$$(dirname "$(VEX_PARSER_OUT)")"
+	cc -shared -fPIC -O2 -I "$(VEX_TS_DIR)/src" "$(VEX_TS_DIR)/src/parser.c" -o "$(VEX_PARSER_OUT)"
 
 check: lint format-check
 

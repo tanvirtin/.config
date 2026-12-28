@@ -13,7 +13,21 @@ pub const ParsedAst = struct {
 };
 
 pub const Program = struct {
+    uses: []const UseDecl,
     decls: []const Decl,
+};
+
+pub const ImportItem = struct {
+    span: Span,
+    name: []const u8,
+    alias: ?[]const u8,
+};
+
+pub const UseDecl = struct {
+    span: Span,
+    path: []const u8,
+    items: []const ImportItem, // empty => import all exported symbols
+    alias: ?[]const u8,
 };
 
 pub const Decl = struct {

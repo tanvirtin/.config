@@ -17,19 +17,20 @@ pub const Lexer = struct {
 
     pub fn tokenize(
         source: []const u8,
-        allocator: std.mem.Allocator,
+        token_alloc: std.mem.Allocator,
+        diag_alloc: std.mem.Allocator,
         diags: *diag_mod.Bag,
     ) ![]Token {
         var lex = Lexer.init(source);
         var out: std.ArrayListUnmanaged(Token) = .empty;
-        errdefer out.deinit(allocator);
+        errdefer out.deinit(token_alloc);
 
         while (true) {
-            const t = try lex.nextToken(allocator, diags);
-            try out.append(allocator, t);
+            const t = try lex.nextToken(diag_alloc, diags);
+            try out.append(token_alloc, t);
             if (t.kind == .eof) break;
         }
-        return out.toOwnedSlice(allocator);
+        return out.toOwnedSlice(token_alloc);
     }
 
     fn peek(self: *const Lexer) ?u8 {
@@ -196,11 +197,7 @@ pub const Lexer = struct {
                 }
                 break :blk .slash;
             },
-            else => blk: {
-                const sp: Span = .{ .start = start, .end = @intCast(self.pos) };
-                try diags.addErrorFmt(allocator, sp, "unexpected character '{c}'", .{ch});
-                break :blk .invalid;
-            },
+            else => .invalid,
         };
         return .{ .kind = kind, .span = .{ .start = start, .end = @intCast(self.pos) } };
     }

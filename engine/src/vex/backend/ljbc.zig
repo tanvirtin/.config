@@ -14,11 +14,53 @@ pub const EmitError = error{
     OutOfMemory,
 };
 
+pub const BundleEntry = struct {
+    name: []const u8,
+    module: *const ir.Module,
+};
+
 pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) EmitError![]u8 {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
 
     const a = arena.allocator();
+    const root = try compileModuleProto(a, mod);
+
+    const chunkname = try std.fmt.allocPrint(a, "@{s}", .{mod.filename});
+    return fmt.serializeDump(allocator, chunkname, root);
+}
+
+pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) EmitError![]u8 {
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+
+    const a = arena.allocator();
+    const bundle_root = try a.create(Proto);
+    bundle_root.* = .{};
+
+    var pool = SlotPool{};
+    const out_tbl = try pool.alloc();
+    _ = try bundle_root.emitAd(a, .tnew, out_tbl, fmt.tnewSize(0, @intCast(entries.len)), 1);
+
+    for (entries) |ent| {
+        const mod_proto = try compileModuleProto(a, ent.module);
+        const pidx = try bundle_root.addChildConst(a, mod_proto);
+        const mark = pool.mark();
+        const cbase = try pool.allocCallFrame(0, 1);
+        _ = try bundle_root.emitAd(a, .fnew, cbase, pidx, 1);
+        _ = try bundle_root.emitAbc(a, .call, cbase, 2, 1, 1);
+        const k = try bundle_root.addStrConst(a, ent.name);
+        _ = try bundle_root.emitAbc(a, .tsets, cbase, out_tbl, @intCast(k), 1);
+        pool.restore(mark);
+    }
+
+    _ = try bundle_root.emitAd(a, .ret1, out_tbl, 2, 1);
+    bundle_root.framesize = pool.frameSize();
+
+    return fmt.serializeDump(allocator, "@vex.bundle.ljbc", bundle_root);
+}
+
+fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module) EmitError!*Proto {
     const root = try a.create(Proto);
     root.* = .{};
 
@@ -359,9 +401,7 @@ pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) EmitError![]u8 
     _ = try root.emitAj(a, .uclo, 0, 0, 1);
     _ = try root.emitAd(a, .ret1, exp_slot, 2, 1);
     root.framesize = root_emit.slots.frameSize();
-
-    const chunkname = try std.fmt.allocPrint(a, "@{s}", .{mod.filename});
-    return fmt.serializeDump(allocator, chunkname, root);
+    return root;
 }
 
 fn compileFunction(

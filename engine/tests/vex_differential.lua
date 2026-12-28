@@ -803,6 +803,97 @@ export popup DiagBoard(key: "<leader>vx", command: "VexDiagBoard", width: 64, he
   vim.api.nvim_buf_delete(src_buf, { force = true })
 end)
 
+-- 14. Milestone 4: Multi-module `use`, cycle rejection, and single-file `--bundle` ljbc vs nvim
+do
+  local ok, err = pcall(function()
+    local bdir = tmp_dir .. '/bundle_test'
+    vim.fn.mkdir(bdir, 'p')
+
+    local function write_f(rel, text)
+      local p = bdir .. '/' .. rel
+      local f = assert(io.open(p, 'wb'))
+      f:write(text)
+      f:close()
+      return p
+    end
+
+    write_f('shared.vex', [[
+enum Level: Text { ok, warn }
+struct Badge { label: Text, level: Level }
+
+fn secret() -> Number { return 42 }
+
+export fn format_badge(b: Badge) -> Text {
+  return format("[%s] %s", b.level, b.label)
+}
+
+export view BadgeRow(badge: Badge) {
+  <g direction="row">
+    <text fill={if badge.level == .ok { "#9ece6a" } else { "#e0af68" }}>{format_badge(badge)}</text>
+  </g>
+}
+]])
+
+    local p_a = write_f('alpha.vex', [[
+use ./shared { Level, Badge, format_badge, BadgeRow }
+
+export view AlphaView() {
+  <svg>
+    <BadgeRow badge={Badge { label: "build", level: .ok }} />
+  </svg>
+}
+]])
+
+    local p_b = write_f('beta.vex', [[
+use ./shared
+
+export fn make_text() -> Text {
+  return format_badge(Badge { label: "check", level: .warn })
+}
+]])
+
+    -- Bundle both into ONE .ljbc file and ONE .lua oracle file
+    local bc_bundle = bdir .. '/dist.ljbc'
+    local lua_bundle = bdir .. '/dist.lua'
+    local r1 = vim.system({ vex_bin, '--bundle', '--emit', 'ljbc', '-o', bc_bundle, p_a, p_b }):wait()
+    assert(r1.code == 0 and r1.signal == 0, 'bundle ljbc failed: ' .. tostring(r1.stderr))
+    local r2 = vim.system({ vex_bin, '--bundle', '--emit', 'nvim', '-o', lua_bundle, p_a, p_b }):wait()
+    assert(r2.code == 0 and r2.signal == 0, 'bundle nvim failed: ' .. tostring(r2.stderr))
+
+    local f1 = assert(io.open(bc_bundle, 'rb'))
+    local b_bytes = f1:read('*a')
+    f1:close()
+    local f2 = assert(io.open(lua_bundle, 'rb'))
+    local l_src = f2:read('*a')
+    f2:close()
+
+    local t0 = vim.uv.hrtime()
+    local bun_bc = assert(load(b_bytes, '@dist.ljbc', 'b'))()
+    local load_ms = (vim.uv.hrtime() - t0) / 1e6
+    local bun_lua = assert(load(l_src, '@dist.lua', 't'))()
+
+    assert_same('bundle alpha lines', bun_bc.alpha.AlphaView.project().lines, bun_lua.alpha.AlphaView.project().lines, { '[ok] build' })
+    assert_same('bundle beta fn', bun_bc.beta.make_text(), bun_lua.beta.make_text(), '[warn] check')
+    io.stdout:write(string.format('    (2-module dist.ljbc: %d B, load+init=%.3f ms)\n', #b_bytes, load_ms))
+
+    -- Verify cyclic import rejection
+    local cyc_a = write_f('cyc_a.vex', "use ./cyc_b\nexport fn a() -> Number { return 1 }\n")
+    write_f('cyc_b.vex', "use ./cyc_a\nexport fn b() -> Number { return 2 }\n")
+    local r_cyc = vim.system({ vex_bin, '--check', cyc_a }):wait()
+    assert(r_cyc.code ~= 0 and tostring(r_cyc.stderr):find('cyclic import', 1, true), 'expected cyclic import error, got: ' .. tostring(r_cyc.stderr))
+
+    -- Verify non-exported symbol rejection
+    local bad_imp = write_f('bad_imp.vex', "use ./shared { secret }\nexport fn x() -> Number { return 1 }\n")
+    local r_bad = vim.system({ vex_bin, '--check', bad_imp }):wait()
+    assert(r_bad.code ~= 0 and tostring(r_bad.stderr):find('does not export', 1, true), 'expected export error, got: ' .. tostring(r_bad.stderr))
+  end)
+  if ok then
+    pass('multi_module_use_and_bundle')
+  else
+    fail('multi_module_use_and_bundle', tostring(err))
+  end
+end
+
 vim.fn.delete(tmp_dir, 'rf')
 io.stdout:write(string.format('Vex differential suite: %d passed, %d failed\n', passed, failed))
 if failed > 0 then

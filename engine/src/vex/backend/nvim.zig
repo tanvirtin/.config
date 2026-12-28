@@ -2,6 +2,11 @@ const std = @import("std");
 const ir = @import("../ir.zig");
 const rt_mod = @import("runtime.zig");
 
+pub const BundleEntry = struct {
+    name: []const u8,
+    module: *const ir.Module,
+};
+
 pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
@@ -12,6 +17,24 @@ pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u8 {
         .mod = mod,
     };
     try em.emitModule();
+    return out.toOwnedSlice();
+}
+
+pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) ![]u8 {
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    errdefer out.deinit();
+    const w = &out.writer;
+    try w.writeAll("local _BUNDLE = {}\n");
+    for (entries) |ent| {
+        const mod_src = try emit(allocator, ent.module);
+        defer allocator.free(mod_src);
+        try w.writeAll("_BUNDLE[");
+        try writeLuaString(w, ent.name);
+        try w.writeAll("] = (function()\n");
+        try w.writeAll(mod_src);
+        try w.writeAll("end)()\n");
+    }
+    try w.writeAll("return _BUNDLE\n");
     return out.toOwnedSlice();
 }
 

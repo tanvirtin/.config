@@ -1,0 +1,24 @@
+export fn format_count(n: Number, singular: Text, plural: Text) -> Text {
+  if n == 1 {
+    return format("1 %s", singular)
+  }
+  return format("%d %s", n, plural)
+}
+
+export view KeyHint(lhs: Text, label: Text) {
+  <g direction="row">
+    <text fill="#7aa2f7" font-weight="bold">{lhs}</text>
+    <text fill="#a9b1d6">{label}</text>
+  </g>
+}
+
+export view SectionHeader(title: Text, count: Number) {
+  <text fill="#7aa2f7" font-weight="bold">{title} ({count})</text>
+}
+
+export view StatusBadge(label: Text, color: Text) {
+  <g direction="row">
+    <use href="#dot" fill={color} />
+    <text fill={color}> {label} </text>
+  </g>
+}

@@ -15,8 +15,10 @@ pub fn main(init: std.process.Init) !void {
 
     var target: compiler.EmitTarget = .ljbc;
     var out_path: ?[]const u8 = null;
-    var input_path: ?[]const u8 = null;
+    var inputs: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer inputs.deinit(allocator);
     var check_only = false;
+    var bundle_mode = false;
 
     while (args_it.next()) |arg| {
         if (std.mem.eql(u8, arg, "--emit")) {
@@ -39,32 +41,32 @@ pub fn main(init: std.process.Init) !void {
             };
         } else if (std.mem.eql(u8, arg, "--check")) {
             check_only = true;
+        } else if (std.mem.eql(u8, arg, "--bundle")) {
+            bundle_mode = true;
         } else if (!std.mem.startsWith(u8, arg, "-")) {
-            input_path = arg;
+            try inputs.append(allocator, arg);
         } else {
             try writeErr(io, "vex: unknown option\n");
             std.process.exit(2);
         }
     }
 
-    const path = input_path orelse {
-        try writeErr(io, "usage: vex [--emit ljbc|nvim] [--check] [-o out] <file.vex>\n");
+    if (inputs.items.len == 0) {
+        try writeErr(io, "usage: vex [--bundle] [--emit ljbc|nvim] [--check] [-o out] <file.vex>...\n");
         std.process.exit(2);
-    };
-
-    const source = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(max_source_bytes)) catch |err| {
-        var msg_buf: [256]u8 = undefined;
-        const msg = std.fmt.bufPrint(&msg_buf, "vex: cannot read '{s}': {s}\n", .{ path, @errorName(err) }) catch "vex: read failed\n";
-        try writeErr(io, msg);
-        std.process.exit(1);
-    };
-    defer allocator.free(source);
+    }
 
     var diags = diag_mod.Bag{};
     defer diags.deinit(allocator);
 
-    var res = compiler.compileSource(allocator, path, source, target, &diags) catch {
-        const formatted = try diags.formatAll(allocator, path, source);
+    var res = (if (bundle_mode)
+        compiler.compileBundle(allocator, io, inputs.items, target, &diags)
+    else
+        compiler.compileFile(allocator, io, inputs.items[0], target, &diags)) catch {
+        const primary = inputs.items[0];
+        const src = std.Io.Dir.cwd().readFileAlloc(io, primary, allocator, .limited(max_source_bytes)) catch "";
+        defer if (src.len > 0) allocator.free(src);
+        const formatted = try diags.formatAll(allocator, primary, src);
         defer allocator.free(formatted);
         try writeErr(io, formatted);
         std.process.exit(1);

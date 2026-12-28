@@ -1740,7 +1740,6 @@ const LowerCtx = struct {
             return self.fail(target.span, "cannot mutate 'const' binding or deeply immutable value");
         }
 
-        const rhs_base = try self.lowerExpr(value, null);
         const makeCompound = struct {
             fn build(ctx: *LowerCtx, lhs_ir: *const ir.Expr, rhs_ir: *const ir.Expr, aop: ast.AssignOp, ln: u32, sp: Span) LowerError!*const ir.Expr {
                 if (aop == .assign) return rhs_ir;
@@ -1763,6 +1762,7 @@ const LowerCtx = struct {
                 const res = try self.resolveIdent(name, target.span);
                 switch (res) {
                     .local => |loc| {
+                        const rhs_base = try self.lowerExpr(value, if (op == .assign) loc.ty else types_mod.ty_number);
                         const lhs_ir = try self.makeExpr(line, loc.ty, .{ .local = loc.id });
                         const final_rhs = try makeCompound(self, lhs_ir, rhs_base, op, line, span);
                         if (!self.types.canAssign(loc.ty, final_rhs.ty)) {
@@ -1771,6 +1771,7 @@ const LowerCtx = struct {
                         try out.append(self.arena, .{ .line = line, .kind = .{ .set_local = .{ .local_id = loc.id, .value = final_rhs } } });
                     },
                     .upval => |uv| {
+                        const rhs_base = try self.lowerExpr(value, if (op == .assign) uv.ty else types_mod.ty_number);
                         const lhs_ir = try self.makeExpr(line, uv.ty, .{ .upval = uv.idx });
                         const final_rhs = try makeCompound(self, lhs_ir, rhs_base, op, line, span);
                         if (!self.types.canAssign(uv.ty, final_rhs.ty)) {
@@ -1782,6 +1783,7 @@ const LowerCtx = struct {
                         if (self.in_derive) {
                             return self.failFmt(target.span, "cannot mutate store state '{s}' inside 'derive'", .{ss.field});
                         }
+                        const rhs_base = try self.lowerExpr(value, if (op == .assign) ss.ty else types_mod.ty_number);
                         const lhs_ir = try self.makeExpr(line, ss.ty, .{ .store_get = .{ .store_name = ss.store_name, .field = ss.field } });
                         const final_rhs = try makeCompound(self, lhs_ir, rhs_base, op, line, span);
                         if (!self.types.canAssign(ss.ty, final_rhs.ty)) {
@@ -1797,6 +1799,7 @@ const LowerCtx = struct {
                         if (!self.allow_view_mutation) {
                             return self.failFmt(target.span, "cannot mutate view state '{s}' during render or derive; mutate inside on:* or timer", .{vs.field});
                         }
+                        const rhs_base = try self.lowerExpr(value, if (op == .assign) vs.ty else types_mod.ty_number);
                         const st_ref = try self.resolveViewSpecial("$st", target.span, line);
                         const lhs_ir = try self.makeExpr(line, vs.ty, .{ .field_get = .{ .object = st_ref, .field = vs.field } });
                         const final_rhs = try makeCompound(self, lhs_ir, rhs_base, op, line, span);
@@ -1821,6 +1824,7 @@ const LowerCtx = struct {
                 const sdef = &self.types.structs.items[sidx];
                 const fidx = sdef.findField(fld.name) orelse return self.failFmt(target.span, "unknown field '{s}' on struct '{s}'", .{ fld.name, sdef.name });
                 const fty = sdef.fields[fidx].ty;
+                const rhs_base = try self.lowerExpr(value, if (op == .assign) fty else types_mod.ty_number);
                 const lhs_ir = try self.makeExpr(line, fty, .{ .field_get = .{ .object = obj_ir, .field = fld.name } });
                 const final_rhs = try makeCompound(self, lhs_ir, rhs_base, op, line, span);
                 if (!self.types.canAssign(fty, final_rhs.ty)) {
@@ -1834,6 +1838,7 @@ const LowerCtx = struct {
                     .list => |elem_ty| {
                         const idx_ir = try self.lowerExpr(ix.idx, types_mod.ty_number);
                         if (idx_ir.ty != types_mod.ty_number) return self.fail(ix.idx.span, "List index must be Number");
+                        const rhs_base = try self.lowerExpr(value, if (op == .assign) elem_ty else types_mod.ty_number);
                         const lhs_ir = try self.makeExpr(line, elem_ty, .{ .list_get_checked = .{ .list = obj_ir, .index = idx_ir } });
                         const final_rhs = try makeCompound(self, lhs_ir, rhs_base, op, line, span);
                         if (!self.types.canAssign(elem_ty, final_rhs.ty)) {
@@ -1849,6 +1854,7 @@ const LowerCtx = struct {
                         const key_ir = try self.lowerExpr(ix.idx, mt.key);
                         if (!self.types.canAssign(mt.key, key_ir.ty)) return self.fail(ix.idx.span, "Map key type mismatch");
                         if (op != .assign) return self.fail(span, "compound assignment is not allowed on Map entries (keys may be absent)");
+                        const rhs_base = try self.lowerExpr(value, mt.val);
                         if (!self.types.canAssign(mt.val, rhs_base.ty)) return self.fail(value.span, "Map value type mismatch");
                         try out.append(self.arena, .{ .line = line, .kind = .{ .set_map_idx = .{
                             .map = obj_ir,

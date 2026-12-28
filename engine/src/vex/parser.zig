@@ -22,7 +22,7 @@ pub fn parse(
     var arena = std.heap.ArenaAllocator.init(gpa);
     errdefer arena.deinit();
 
-    const tokens = try lex_mod.Lexer.tokenize(source, arena.allocator(), diags);
+    const tokens = try lex_mod.Lexer.tokenize(source, arena.allocator(), gpa, diags);
     var p = Parser{
         .gpa = gpa,
         .arena = arena.allocator(),
@@ -117,14 +117,91 @@ const Parser = struct {
     }
 
     fn parseProgram(self: *Parser) ParseError!ast.Program {
+        var uses: std.ArrayListUnmanaged(ast.UseDecl) = .empty;
         var decls: std.ArrayListUnmanaged(ast.Decl) = .empty;
         while (true) {
             self.skipSeparators();
             if (self.current().kind == .eof) break;
+            if (self.current().kind == .kw_use) {
+                try uses.append(self.arena, try self.parseUseDecl());
+                continue;
+            }
             const d = try self.parseDecl();
             try decls.append(self.arena, d);
         }
-        return .{ .decls = try decls.toOwnedSlice(self.arena) };
+        return .{
+            .uses = try uses.toOwnedSlice(self.arena),
+            .decls = try decls.toOwnedSlice(self.arena),
+        };
+    }
+
+    fn parseUseDecl(self: *Parser) ParseError!ast.UseDecl {
+        const kw = try self.expect(.kw_use, "'use'");
+        const path_start = self.current().span.start;
+        var path_end = path_start;
+        // Parse module path: `./foo/bar`, `../shared/icons`, or `foo/bar`
+        while (true) {
+            const k = self.current().kind;
+            if (k == .dot or k == .dot_dot or k == .slash or k == .ident or k == .minus) {
+                const tok = self.advance();
+                path_end = tok.span.end;
+                // Stop if next token has whitespace before it (not contiguous path)
+                if (self.current().span.start > path_end) break;
+            } else {
+                break;
+            }
+        }
+        if (path_end == path_start) {
+            return self.failAt(self.current().span, "expected module path after 'use'");
+        }
+        const path_sp: Span = .{ .start = path_start, .end = path_end };
+        const mod_path = path_sp.slice(self.source);
+
+        var items: std.ArrayListUnmanaged(ast.ImportItem) = .empty;
+        var alias: ?[]const u8 = null;
+        var end_sp = path_sp;
+
+        if (self.current().kind == .l_brace) {
+            _ = self.advance();
+            while (true) {
+                self.skipNewlines();
+                if (self.current().kind == .r_brace) break;
+                const itok = try self.expectIdent("imported symbol name");
+                var ialias: ?[]const u8 = null;
+                var iend = itok.span;
+                if (self.current().kind == .kw_as) {
+                    _ = self.advance();
+                    const atok = try self.expectIdent("import alias");
+                    ialias = self.textOf(atok);
+                    iend = atok.span;
+                }
+                try items.append(self.arena, .{
+                    .span = itok.span.join(iend),
+                    .name = self.textOf(itok),
+                    .alias = ialias,
+                });
+                self.skipNewlines();
+                if (self.current().kind == .comma) {
+                    _ = self.advance();
+                } else {
+                    break;
+                }
+            }
+            const rb = try self.expect(.r_brace, "'}'");
+            end_sp = rb.span;
+        } else if (self.current().kind == .kw_as) {
+            _ = self.advance();
+            const atok = try self.expectIdent("module alias");
+            alias = self.textOf(atok);
+            end_sp = atok.span;
+        }
+
+        return .{
+            .span = kw.span.join(end_sp),
+            .path = mod_path,
+            .items = try items.toOwnedSlice(self.arena),
+            .alias = alias,
+        };
     }
 
     fn parseDecl(self: *Parser) ParseError!ast.Decl {
@@ -2076,21 +2153,18 @@ fn isWhitespaceOnlyNewline(s: []const u8) bool {
 fn trimSvgTextEdgeNewlines(s: []const u8) []const u8 {
     var start: usize = 0;
     var end: usize = s.len;
-    if (std.mem.indexOfScalar(u8, s, '\n') != null) {
-        while (start < end and (s[start] == '\n' or s[start] == '\r' or s[start] == ' ' or s[start] == '\t')) {
-            if (s[start] == '\n') {
-                start += 1;
-                while (start < end and (s[start] == ' ' or s[start] == '\t')) start += 1;
-                break;
-            }
-            start += 1;
-        }
-        if (start == end) return s[0..0];
-        var tail = end;
-        while (tail > start and (s[tail - 1] == ' ' or s[tail - 1] == '\t' or s[tail - 1] == '\r')) tail -= 1;
-        if (tail > start and s[tail - 1] == '\n') {
-            end = tail - 1;
-        }
+    var head: usize = 0;
+    while (head < end and (s[head] == ' ' or s[head] == '\t' or s[head] == '\r')) head += 1;
+    if (head < end and s[head] == '\n') {
+        head += 1;
+        while (head < end and (s[head] == ' ' or s[head] == '\t')) head += 1;
+        start = head;
+    }
+    if (start == end) return s[0..0];
+    var tail = end;
+    while (tail > start and (s[tail - 1] == ' ' or s[tail - 1] == '\t' or s[tail - 1] == '\r')) tail -= 1;
+    if (tail > start and s[tail - 1] == '\n') {
+        end = tail - 1;
     }
     return s[start..end];
 }
