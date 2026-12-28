@@ -2,9 +2,10 @@ local lazy = require('core.lazy')
 
 local text = lazy('core.text')
 local asks = lazy('agent_ui.asks')
-local list = lazy('core.utils.list')
+local pact_render = require('ui.pact.render')
 local theme = lazy('agent_ui.transcript.theme')
 local session_types = lazy('agent_ui.types.session')
+local composer_bar = require('ui.pact.gen.composer_bar')
 
 local header = {}
 
@@ -14,27 +15,47 @@ function header.add_hint(chunks, key, label)
 end
 
 function header.build(session, chips, answering, anchored)
-  local chunks = {}
-  if not anchored then
-    chunks[1] = { ' ' .. session.key .. ' ' .. session_types.label(session) .. ' ', 'UiTitle' }
-    local mode = session:mode()
-    if mode then chunks[#chunks + 1] = { theme.MODE_FORMAT:format(mode.name or mode.id) .. ' ', 'UiAccent' } end
+  local mode = not anchored and session:mode() or nil
+  local chip_items = {}
+  for index, chip in ipairs(chips or {}) do
+    chip_items[#chip_items + 1] = {
+      id = tostring(index),
+      text = tostring(chip[1] or ''),
+      has_hl = chip[2] ~= nil,
+      hl = chip[2] or 'UiChip',
+    }
   end
 
-  list.extend(chunks, chips)
-  if #session.queue > 0 then
-    chunks[#chunks + 1] = { string.format('%s%d queued ', theme.QUEUE_ICON[1], #session.queue), 'UiMuted' }
-  end
+  local queued = #(session.queue or {})
+  local has_waiting = not answering and #asks.asks_of(session) > 0
+  local projected, err = pact_render.build_view(composer_bar.ComposerBar, {
+    initial_ports = {
+      bar = {
+        model = {
+          id = tostring(session.key or 'composer'),
+          has_session = not anchored,
+          session_label = not anchored and (' ' .. session.key .. ' ' .. session_types.label(session) .. ' ') or '',
+          has_mode = mode ~= nil,
+          mode_label = mode and (theme.MODE_FORMAT:format(mode.name or mode.id) .. ' ') or '',
+          chips = chip_items,
+          has_queue = queued > 0,
+          queue_label = queued > 0 and string.format('%s%d queued ', theme.QUEUE_ICON[1], queued) or '',
+          has_external = session.external == true,
+          has_answering = answering ~= nil,
+          answering_label = answering and (theme.WAITING_ICON[1] .. 'answering: ' .. answering .. ' ') or '',
+          has_waiting = has_waiting,
+          waiting_label = has_waiting and (theme.WAITING_ICON[1] .. 'answer in the transcript ') or '',
+          has_spacer = false,
+          hints = {},
+        },
+      },
+    },
+  })
+  if err then error(err) end
 
-  if session.external then chunks[#chunks + 1] = { '⇄ also driven elsewhere: sending forks it ', 'UiWarn' } end
+  if projected.plan.lines[1] == '' then return {} end
 
-  if answering then
-    chunks[#chunks + 1] = { theme.WAITING_ICON[1] .. 'answering: ' .. answering .. ' ', 'UiWarn' }
-  elseif #asks.asks_of(session) > 0 then
-    chunks[#chunks + 1] = { theme.WAITING_ICON[1] .. 'answer in the transcript ', 'UiWarn' }
-  end
-
-  return chunks
+  return pact_render.build_chunks(projected.plan)[1]
 end
 
 function header.encode(chunk)

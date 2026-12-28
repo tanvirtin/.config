@@ -1,16 +1,33 @@
 local text = require('core.text')
 local surfaces = require('surfaces')
+local pact_render = require('ui.pact.render')
+local composer_bar = require('ui.pact.gen.composer_bar')
 
 local chips = {}
 
 function chips.render(selection)
-  local chunks = {}
+  local items = {}
   for i = 1, selection:count() do
     local entry = selection:get(i)
     local label, value = entry.label, entry.text
-    if value then chunks[#chunks + 1] = { ' ' .. text.truncate(label, 36) .. ' ', 'UiChip' } end
+    if value then
+      items[#items + 1] = {
+        id = tostring(i),
+        text = ' ' .. text.truncate(label, 36) .. ' ',
+        has_hl = true,
+        hl = 'UiChip',
+      }
+    end
   end
-  return chunks
+
+  if #items == 0 then return {} end
+
+  local projected, err = pact_render.build_view(composer_bar.ChipBar, {
+    initial_ports = { bar = { model = { id = 'composer-chips', chips = items } } },
+  })
+  if err then error(err) end
+
+  return pact_render.build_chunks(projected.plan)[1]
 end
 
 function chips.open(selection, on_toggle)
