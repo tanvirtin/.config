@@ -737,14 +737,20 @@ pub const NvimEmitter = struct {
         }
     }
 
-    fn buildInferredEventsTable(self: *NvimEmitter, deps: ir.EditorDeps) !*const ast.Expr {
+    fn buildInferredEventsTable(self: *NvimEmitter, deps: ir.EditorDeps, is_statusline: bool) !*const ast.Expr {
         var events: std.ArrayListUnmanaged(ast.TableField) = .empty;
         if (deps.buffer) {
-            for ([_][]const u8{ "BufEnter", "WinEnter", "BufFilePost", "OptionSet", "BufWritePost", "TextChanged", "TextChangedI" }) |ev| {
-                try events.append(self.alloc, .{ .value = try self.b.str(ev) });
+            if (is_statusline) {
+                for ([_][]const u8{ "BufEnter", "WinEnter", "BufFilePost", "BufWritePost" }) |ev| {
+                    try events.append(self.alloc, .{ .value = try self.b.str(ev) });
+                }
+            } else {
+                for ([_][]const u8{ "BufEnter", "WinEnter", "BufFilePost", "BufWritePost", "TextChanged", "TextChangedI" }) |ev| {
+                    try events.append(self.alloc, .{ .value = try self.b.str(ev) });
+                }
             }
         }
-        if (deps.cursor) {
+        if (deps.cursor and !is_statusline) {
             for ([_][]const u8{ "CursorMoved", "CursorMovedI" }) |ev| {
                 try events.append(self.alloc, .{ .value = try self.b.str(ev) });
             }
@@ -766,19 +772,35 @@ pub const NvimEmitter = struct {
                 .value = try self.buildExpr(opt.value),
             });
         }
-        const events_tbl = try self.buildInferredEventsTable(comp.editor_deps);
-        const host_fn = if (comp.host_kind == .statusline) "_attach_statusline_host" else "_attach_popup_host";
-        try out.append(self.alloc, .{
-            .expr_call = try self.b.call(
-                try self.b.ident(host_fn),
-                &.{
-                    try self.b.ident(comp.name),
-                    try self.b.str(comp.name),
-                    try self.b.table(opt_fields.items),
-                    events_tbl,
-                },
-            ),
-        });
+        const is_statusline = comp.host_kind == .statusline;
+        const events_tbl = try self.buildInferredEventsTable(comp.editor_deps, is_statusline);
+        const host_fn = if (is_statusline) "_attach_statusline_host" else "_attach_popup_host";
+        if (is_statusline) {
+            try out.append(self.alloc, .{
+                .expr_call = try self.b.call(
+                    try self.b.ident(host_fn),
+                    &.{
+                        try self.b.ident(comp.name),
+                        try self.b.str(comp.name),
+                        try self.b.table(opt_fields.items),
+                        events_tbl,
+                        try self.b.boolLit(comp.editor_deps.buffer),
+                    },
+                ),
+            });
+        } else {
+            try out.append(self.alloc, .{
+                .expr_call = try self.b.call(
+                    try self.b.ident(host_fn),
+                    &.{
+                        try self.b.ident(comp.name),
+                        try self.b.str(comp.name),
+                        try self.b.table(opt_fields.items),
+                        events_tbl,
+                    },
+                ),
+            });
+        }
     }
 
     fn buildEmitFn(self: *NvimEmitter, out: *std.ArrayListUnmanaged(ast.Stmt), comp: ir.Component) !void {
@@ -5572,9 +5594,10 @@ const helper_statusline_host =
     \\  return table.concat(out)
     \\end
     \\
-    \\local function _attach_statusline_host(comp, name, host_opts, events)
+    \\local function _attach_statusline_host(comp, name, host_opts, events, watch_modified)
     \\  local augroup_name = 'PactStatusline_' .. name
     \\  local owner_token = nil
+    \\  local redraw_pending = false
     \\  function comp.render_statusline(opts)
     \\    local plan = comp.project({}, opts or {})
     \\    return _format_statusline_plan(plan)
@@ -5583,7 +5606,8 @@ const helper_statusline_host =
     \\    _G.__PACT_STATUSLINES = _G.__PACT_STATUSLINES or {}
     \\    _G.__PACT_STATUSLINE_OWNERS = _G.__PACT_STATUSLINE_OWNERS or {}
     \\    owner_token = {}
-    \\    _G.__PACT_STATUSLINE_OWNERS[name] = owner_token
+    \\    local my_token = owner_token
+    \\    _G.__PACT_STATUSLINE_OWNERS[name] = my_token
     \\    _G.__PACT_STATUSLINES[name] = function()
     \\      return comp.render_statusline(opts)
     \\    end
@@ -5591,13 +5615,30 @@ const helper_statusline_host =
     \\    if _G.__PACT_STATUSLINE_PREV == nil and vim.o.statusline ~= expr then
     \\      _G.__PACT_STATUSLINE_PREV = vim.o.statusline
     \\    end
+    \\    local function schedule_redraw()
+    \\      if redraw_pending then return end
+    \\      if _G.__PACT_STATUSLINE_OWNERS[name] ~= my_token then return end
+    \\      if vim.o.statusline ~= expr then return end
+    \\      redraw_pending = true
+    \\      vim.schedule(function()
+    \\        redraw_pending = false
+    \\        if _G.__PACT_STATUSLINE_OWNERS and _G.__PACT_STATUSLINE_OWNERS[name] == my_token and vim.o.statusline == expr then
+    \\          pcall(vim.cmd, 'redrawstatus')
+    \\        end
+    \\      end)
+    \\    end
     \\    local grp = vim.api.nvim_create_augroup(augroup_name, { clear = true })
     \\    if #events > 0 then
     \\      vim.api.nvim_create_autocmd(events, {
     \\        group = grp,
-    \\        callback = function()
-    \\          pcall(vim.cmd, 'redrawstatus')
-    \\        end,
+    \\        callback = schedule_redraw,
+    \\      })
+    \\    end
+    \\    if watch_modified then
+    \\      vim.api.nvim_create_autocmd('OptionSet', {
+    \\        group = grp,
+    \\        pattern = 'modified',
+    \\        callback = schedule_redraw,
     \\      })
     \\    end
     \\    vim.o.statusline = expr

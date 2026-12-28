@@ -1306,8 +1306,10 @@ test "pact compiles standalone statusline and popup plugins with typed editor ca
     const stl_lua = stl.lua_source.?;
     try std.testing.expect(std.mem.indexOf(u8, stl_lua, "_attach_statusline_host") != null);
     try std.testing.expect(std.mem.indexOf(u8, stl_lua, "_read_editor") != null);
-    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "'OptionSet'") != null);
-    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "'CursorMoved'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "pattern = 'modified'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "'BufEnter'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "'CursorMovedI'") == null);
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "'TextChangedI'") == null);
     try std.testing.expect(std.mem.indexOf(u8, stl_lua, "DiagnosticChanged") == null);
     try std.testing.expect(std.mem.indexOf(u8, stl_lua, "function exported.activate(") != null);
 
