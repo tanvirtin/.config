@@ -4,7 +4,7 @@ local Window = require('core.editor.Window')
 local console = require('core.console')
 local text = require('core.text')
 local Surface = require('surfaces.Surface')
-local LinesComponent = require('ui.components.LinesComponent')
+local pact = require('ui.pact')
 local markup = require('ui.markup')
 local catalog = require('ui.pixel.catalog')
 local compact = require('compact')
@@ -125,6 +125,7 @@ function Canvas:constructor(opts)
   instance._ttl = Timer()
   instance._tick = 0
   instance._lines = {}
+  instance._handle = nil
   local parsed = Canvas._parse_all(opts.components)
   instance._components, instance._ids = parsed.components, parsed.ids
 
@@ -183,21 +184,73 @@ end
 
 function Canvas:_resize(first)
   local size = self:_size(first)
-  local width, height = size.width, size.height
 
-  self._body:with_element(function(element)
-    element:set_width(width)
-    element:set_height(height)
-  end)
+  if self._handle and self._handle:is_valid() then self._handle:set_size(size.width, size.height) end
 end
 
-function Canvas:_paint(lines, tick)
+function Canvas._build_rows(shown, highlights)
+  local by_row = {}
+
+  for _, mark in ipairs(highlights) do
+    local key = mark.row + 1
+    by_row[key] = by_row[key] or {}
+    by_row[key][#by_row[key] + 1] = mark
+  end
+
+  local rows = {}
+
+  for row, line in ipairs(shown) do
+    local marks = by_row[row] or {}
+    table.sort(marks, function(a, b)
+      if a.from ~= b.from then return a.from < b.from end
+      return a.to < b.to
+    end)
+
+    local spans, cursor = {}, 0
+
+    for _, mark in ipairs(marks) do
+      if mark.from > cursor then
+        spans[#spans + 1] =
+          { id = tostring(#spans + 1), text = line:sub(cursor + 1, mark.from), has_hl = false, hl = '' }
+      end
+      if mark.to > mark.from and mark.from >= cursor then
+        local hl = mark.hl or ''
+        spans[#spans + 1] = {
+          id = tostring(#spans + 1),
+          text = line:sub(mark.from + 1, mark.to),
+          has_hl = hl ~= '',
+          hl = hl,
+        }
+        cursor = mark.to
+      end
+    end
+
+    if cursor < #line then
+      spans[#spans + 1] = { id = tostring(#spans + 1), text = line:sub(cursor + 1), has_hl = false, hl = '' }
+    end
+    if #spans == 0 then spans[1] = { id = '1', text = '', has_hl = false, hl = '' } end
+
+    rows[row] = { id = tostring(row), spans = spans }
+  end
+
+  return rows
+end
+
+function Canvas:_build_model(lines, tick)
   self._lines = lines
 
   local rendered = markup.render(lines, tick, Canvas.PAD, self:_embed())
-  local shown, highlights = rendered.lines, rendered.highlights
 
-  self._body:set_content(shown, highlights)
+  return {
+    id = tostring(self.id or 'canvas'),
+    rows = Canvas._build_rows(rendered.lines, rendered.highlights),
+  }
+end
+
+function Canvas:_paint(lines, tick)
+  if not (self._handle and self._handle:is_valid()) then return end
+
+  self._handle.ports.canvas:push('model', self:_build_model(lines, tick))
 end
 
 function Canvas:_release_all()
@@ -262,24 +315,41 @@ function Canvas:_show()
 
   local first = self:_frame(0, 0)
   local size = self:_size(first)
-  local width, height = size.width, size.height
-
-  self._body = LinesComponent({
-    lines = {},
-    cursorline = false,
-    border = 'rounded',
-    title = self.title,
-    focus = false,
-  })
-  self:_render_view({ component = self._body, mode = 'popup', width = width, height = height })
-
-  for _, key in ipairs({ 'q', '<Esc>' }) do
-    self._body:set_keymap('n', key, function()
+  local handle, err = pact.mount('surface_canvas', 'CanvasView', {
+    initial_ports = { canvas = { model = self:_build_model(first, 0) } },
+    window = {
+      mode = 'popup',
+      border = 'rounded',
+      title = self.title,
+      width = size.width,
+      height = size.height,
+      focus = false,
+      win_options = { cursorline = false },
+    },
+    keys = {
+      q = {
+        function()
+          self:close()
+        end,
+        desc = 'Close',
+      },
+      ['<Esc>'] = {
+        function()
+          self:close()
+        end,
+        desc = 'Close',
+      },
+    },
+    on_close = function()
       self:close()
-    end, 'Close')
-  end
+    end,
+  })
+  if err then error(err) end
 
-  self:_paint(first, 0)
+  self._handle = handle
+  self._view = handle
+  self._body = handle
+
   self:set_state('ready')
   self:_play()
 

@@ -1,10 +1,9 @@
 local list = require('core.utils.list')
 local str = require('core.utils.str')
-local object = require('core.utils.object')
 local Window = require('core.editor.Window')
 local Surface = require('surfaces.Surface')
-local LinesComponent = require('ui.components.LinesComponent')
 local Renderer = require('ui.markdown.Renderer')
+local pact = require('ui.pact')
 local compact = require('compact')
 local schema = require('core.schema')
 
@@ -19,12 +18,25 @@ function Panel:constructor(opts)
   instance._filetype = opts.filetype or Panel.MARKDOWN
   instance._width = opts.width or '70vw'
   instance._height = opts.height
+  instance._handle = nil
 
   return instance
 end
 
-function Panel:_content()
-  return list.extend({ '# ' .. self.title, '' }, object.deep_copy(self._lines))
+function Panel:_build_model()
+  local rows = {}
+
+  for _, raw in ipairs(self._lines) do
+    for _, piece in ipairs(str.split(tostring(raw or ''), '\n', { plain = true })) do
+      rows[#rows + 1] = { id = tostring(#rows + 1), line = piece }
+    end
+  end
+
+  return {
+    id = tostring(self.id or 'panel'),
+    title = self.title,
+    lines = rows,
+  }
 end
 
 function Panel:_render()
@@ -34,28 +46,47 @@ function Panel:_render()
 end
 
 function Panel:open()
-  local lines = self:_content()
-
-  self._body = LinesComponent({
-    lines = lines,
+  local model = self:_build_model()
+  local total = #model.lines + 2
+  local handle, err = pact.mount('surface_panel', 'PanelView', {
     filetype = self._filetype,
-    wrap = true,
-    cursorline = false,
-    border = 'rounded',
-    win_options = { conceallevel = 2, concealcursor = 'nc', linebreak = true },
-  })
-  self:_render_view({
-    component = self._body,
-    mode = 'popup',
-    width = self._width,
-    height = self._height or math.min(#lines + 2, math.floor(Window.screen_height() * 0.7)),
-  })
-
-  for _, key in ipairs({ 'q', '<Esc>' }) do
-    self._body:set_keymap('n', key, function()
+    initial_ports = { panel = { model = model } },
+    window = {
+      mode = 'popup',
+      border = 'rounded',
+      width = self._width,
+      height = self._height or math.min(total + 2, math.floor(Window.screen_height() * 0.7)),
+      win_options = {
+        wrap = true,
+        cursorline = false,
+        conceallevel = 2,
+        concealcursor = 'nc',
+        linebreak = true,
+      },
+    },
+    keys = {
+      q = {
+        function()
+          self:close()
+        end,
+        desc = 'Close',
+      },
+      ['<Esc>'] = {
+        function()
+          self:close()
+        end,
+        desc = 'Close',
+      },
+    },
+    on_close = function()
       self:close()
-    end, 'Close')
-  end
+    end,
+  })
+  if err then error(err) end
+
+  self._handle = handle
+  self._view = handle
+  self._body = handle
 
   self:_render()
   self:set_state('ready')
@@ -66,9 +97,9 @@ end
 function Panel:set_markdown(lines)
   self._lines = lines
 
-  if not (self._body and self._body:is_valid()) then return self end
+  if not (self._handle and self._handle:is_valid()) then return self end
 
-  self._body:set_content(self:_content())
+  self._handle.ports.panel:push('model', self:_build_model())
   self:_render()
 
   return self

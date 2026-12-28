@@ -287,10 +287,19 @@ pub const NvimEmitter = struct {
             \\  }
             \\  if spec.title then cfg.title = spec.title end
             \\  if spec.win then cfg.win = spec.win end
+            \\  if spec.bufpos then cfg.bufpos = spec.bufpos end
             \\  if spec.anchor then cfg.anchor = spec.anchor end
             \\  if spec.zindex then cfg.zindex = spec.zindex end
-            \\  if spec.row ~= nil then cfg.row = spec.row else cfg.row = math.floor((rows - cfg.height) / 2) end
-            \\  if spec.col ~= nil then cfg.col = spec.col else cfg.col = math.floor((cols - cfg.width) / 2) end
+            \\  if spec.row ~= nil then
+            \\    cfg.row = spec.row
+            \\  elseif not spec.bufpos then
+            \\    cfg.row = math.floor((rows - cfg.height) / 2)
+            \\  end
+            \\  if spec.col ~= nil then
+            \\    cfg.col = spec.col
+            \\  elseif not spec.bufpos then
+            \\    cfg.col = math.floor((cols - cfg.width) / 2)
+            \\  end
             \\  return cfg
             \\end
             \\
@@ -313,7 +322,8 @@ pub const NvimEmitter = struct {
             \\    return win
             \\  end
             \\  local cfg = _build_win_cfg(spec, line_count)
-            \\  local win = vim.api.nvim_open_win(buf, spec.enter ~= false and cfg.focusable, cfg)
+            \\  local enter = spec.enter ~= false and spec.focus ~= false and cfg.focusable
+            \\  local win = vim.api.nvim_open_win(buf, enter, cfg)
             \\  _apply_win_opts(win, spec)
             \\  return win
             \\end
@@ -683,9 +693,42 @@ pub const NvimEmitter = struct {
         try self.writeLine("function handle:is_valid() return not self.unmounted and vim.api.nvim_buf_is_valid(buf) and (not self.win or vim.api.nvim_win_is_valid(self.win)) end");
         try self.writeLine("function handle:is_destroyed() return self.unmounted or not self:is_valid() end");
         try self.writeLine("function handle:get_bufnr() return buf end");
-        try self.writeLine("function handle:get_lnum() return (self.win and vim.api.nvim_win_is_valid(self.win)) and vim.api.nvim_win_get_cursor(self.win)[1] or 1 end");
+        try self.writeLine("function handle:get_lines() return vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_get_lines(buf, 0, -1, false) or {} end");
+        try self.writeLine("function handle:get_cursor() return (self.win and vim.api.nvim_win_is_valid(self.win)) and vim.api.nvim_win_get_cursor(self.win) or { 1, 0 } end");
+        try self.writeLine("function handle:get_lnum() return self:get_cursor()[1] end");
         try self.writeLine("function handle:set_lnum(lnum) if self.win and vim.api.nvim_win_is_valid(self.win) then vim.api.nvim_win_set_cursor(self.win, { lnum, 0 }) end end");
-        try self.writeLine("function handle:set_config(cfg) if self.win and vim.api.nvim_win_is_valid(self.win) then vim.api.nvim_win_set_config(self.win, _build_win_cfg(cfg, #(self.plan and self.plan.lines or {}))) end end");
+        try self.writeLine("function handle:focus() if self.win and vim.api.nvim_win_is_valid(self.win) then vim.api.nvim_set_current_win(self.win) end end");
+        try self.writeLine("function handle:is_focused() return self.win ~= nil and vim.api.nvim_get_current_win() == self.win end");
+        try self.writeLine("function handle:get_window() return { win_id = self.win, set_config = function(_, cfg) self:set_config(cfg) end } end");
+        try self.writeLine("function handle:set_config(cfg)");
+        self.indent += 1;
+        try self.writeLine("if not (self.win and vim.api.nvim_win_is_valid(self.win)) then return end");
+        try self.writeLine("local cur = vim.api.nvim_win_get_config(self.win)");
+        try self.writeLine("local next_cfg = _build_win_cfg(cfg, #(self.plan and self.plan.lines or {}))");
+        try self.writeLine("if cfg.height == nil and cur.height then next_cfg.height = cur.height end");
+        try self.writeLine("if cfg.border == nil and cur.border then next_cfg.border = cur.border end");
+        try self.writeLine("if cfg.title == nil and cur.title then next_cfg.title = cur.title end");
+        try self.writeLine("vim.api.nvim_win_set_config(self.win, next_cfg)");
+        self.indent -= 1;
+        try self.writeLine("end");
+        try self.writeLine("function handle:set_size(width, height)");
+        self.indent += 1;
+        try self.writeLine("if not (self.win and vim.api.nvim_win_is_valid(self.win)) then return end");
+        try self.writeLine("local cur = vim.api.nvim_win_get_config(self.win)");
+        try self.writeLine("local cols, rows = vim.o.columns, vim.o.lines");
+        try self.writeLine("local w = math.max(1, _resolve_dim(width, cols) or cur.width)");
+        try self.writeLine("local h = math.max(1, _resolve_dim(height, rows) or cur.height)");
+        try self.writeLine("local next_cfg = { width = w, height = h }");
+        try self.writeLine("if cur.relative == 'editor' then");
+        self.indent += 1;
+        try self.writeLine("next_cfg.relative = 'editor'");
+        try self.writeLine("next_cfg.row = math.floor((rows - h) / 2)");
+        try self.writeLine("next_cfg.col = math.floor((cols - w) / 2)");
+        self.indent -= 1;
+        try self.writeLine("end");
+        try self.writeLine("vim.api.nvim_win_set_config(self.win, next_cfg)");
+        self.indent -= 1;
+        try self.writeLine("end");
         try self.writeLine("function handle:set_overlay(row, col, texts)");
         self.indent += 1;
         try self.writeLine("if not vim.api.nvim_buf_is_valid(buf) then return end");

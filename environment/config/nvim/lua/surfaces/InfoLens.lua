@@ -5,9 +5,9 @@ local Lens = require('ui.Lens')
 local Timer = require('core.Timer')
 local lsp = require('core.editor.lsp')
 local Window = require('core.editor.Window')
+local object = require('core.utils.object')
 local console = require('core.console')
 local compact = require('compact')
-local Element = require('ui.elements.Element')
 local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local Renderer = require('ui.markdown.Renderer')
@@ -30,6 +30,8 @@ function InfoLens:constructor(opts)
   instance._window = window
   instance._line = opts.line or window:get_cursor()[1]
   instance._composed = nil
+  instance._model = nil
+  instance._refs = nil
   instance._lens = nil
   instance._element = nil
   instance._contained = nil
@@ -38,7 +40,7 @@ function InfoLens:constructor(opts)
   return instance
 end
 
-function InfoLens.compose(hover, refs)
+function InfoLens.build_model(hover, refs)
   local hover_lines = {}
   for index = 1, math.min(#hover, InfoLens.MAX_HOVER) do
     hover_lines[#hover_lines + 1] = { id = tostring(index), line = tostring(hover[index] or '') }
@@ -53,7 +55,7 @@ function InfoLens.compose(hover, refs)
     }
   end
 
-  local model = {
+  return {
     id = 'info-lens',
     has_hover = #hover > 0,
     hover_lines = hover_lines,
@@ -64,7 +66,10 @@ function InfoLens.compose(hover, refs)
     has_more_refs = #refs > InfoLens.MAX_REFS,
     more_refs_text = #refs > InfoLens.MAX_REFS and string.format('… %d more', #refs - InfoLens.MAX_REFS) or '',
   }
+end
 
+function InfoLens.compose(hover, refs)
+  local model = InfoLens.build_model(hover, refs)
   local projected, err = pact.render('info_lens', 'InfoLens', {
     initial_ports = { info = { model = model } },
   })
@@ -76,7 +81,7 @@ function InfoLens.compose(hover, refs)
     if index and refs[index] then targets[hit.row_start + 1] = refs[index] end
   end
 
-  return { lines = projected.plan.lines, targets = targets }
+  return { lines = projected.plan.lines, targets = targets, model = model }
 end
 
 function InfoLens._extract_hover(results)
@@ -135,7 +140,10 @@ function InfoLens:is_open()
 end
 
 function InfoLens:close()
+  if self.state == 'closed' then return self end
+
   local was_open = self:is_open()
+  self:set_state('closed')
 
   if self._contained then self._contained.dispose() end
   if self._element then self._element:unmount() end
@@ -144,14 +152,13 @@ function InfoLens:close()
 
   if was_open and self._window:is_valid() then self._window:focus() end
 
-  self:set_state('closed')
   self:emit('close')
 
   return self
 end
 
-function InfoLens:_open_under_cursor()
-  local target = self._composed.targets[self._element:get_cursor()[1]]
+function InfoLens:_open_ref(ref_index)
+  local target = self._refs and self._refs[ref_index]
 
   if not target then return end
 
@@ -168,28 +175,51 @@ function InfoLens:open()
 
   lens:reserve(height)
 
-  local element = Element({
-    buf_options = { buftype = 'nofile', bufhidden = 'wipe', swapfile = false, buflisted = false },
-    window_mode = 'floating',
-    win_options = {
-      wrap = true,
-      linebreak = true,
-      conceallevel = 2,
-      concealcursor = 'nc',
-      number = false,
-      relativenumber = false,
-      signcolumn = 'no',
-      cursorline = false,
-      winhl = 'Normal:UiComposer,EndOfBuffer:UiComposer',
+  local handle, err = pact.mount('info_lens', 'InfoLens', {
+    initial_ports = { info = { model = self._model } },
+    window = object.extend(lens:plot(height), {
+      mode = 'popup',
+      win_options = {
+        wrap = true,
+        linebreak = true,
+        conceallevel = 2,
+        concealcursor = 'nc',
+        number = false,
+        relativenumber = false,
+        signcolumn = 'no',
+        cursorline = false,
+        winhl = 'Normal:UiComposer,EndOfBuffer:UiComposer',
+      },
+    }),
+    on_intent = function(envelope)
+      if envelope.intent == 'open_ref' then self:_open_ref(envelope.args[1]) end
+    end,
+    keys = {
+      q = {
+        function()
+          self:close()
+        end,
+        desc = 'Close',
+      },
+      ['<Esc>'] = {
+        function()
+          self:close()
+        end,
+        desc = 'Close',
+      },
+      ['<CR>'] = {
+        'open',
+        desc = 'Open the reference under the cursor',
+      },
     },
-    win_plot = lens:plot(height),
+    on_close = function()
+      self:close()
+    end,
   })
+  if err then error(err) end
 
-  self._lens, self._element = lens, element
-  element:mount()
-  element:set_lines(self._composed.lines)
-  element:set_buf_option('modifiable', false)
-  Renderer(element:get_buffer().bufnr):render(0)
+  self._lens, self._element = lens, handle
+  Renderer(handle:get_bufnr()):render(0)
 
   lens:header(Lens.band({
     { ' ' .. self.title .. ' ', 'UiTitle' },
@@ -200,25 +230,15 @@ function InfoLens:open()
     { ' close ', 'UiMuted' },
   }))
 
-  for _, key in ipairs({ 'q', '<Esc>' }) do
-    element:set_keymap('n', key, function()
-      self:close()
-    end, 'Close')
-  end
-
-  element:set_keymap('n', '<CR>', function()
-    self:_open_under_cursor()
-  end, 'Open the reference under the cursor')
-
-  self._contained = lens:follow(self.id, element, function()
+  self._contained = lens:follow(self.id, handle, function()
     Timer.schedule(function()
       if self:is_open() then self:close() end
     end)
   end)
 
-  element:focus()
+  handle:focus()
   Timer.schedule(function()
-    if self:is_open() and not element:is_focused() then element:focus() end
+    if self:is_open() and not handle:is_focused() then handle:focus() end
   end)
   self:set_state('ready')
 
@@ -232,7 +252,9 @@ function InfoLens:_ready(hover, refs)
 
   if not self._window:is_valid() then return self:close() end
 
+  self._refs = refs
   self._composed = InfoLens.compose(hover, refs)
+  self._model = self._composed.model
 
   local height = math.min(#self._composed.lines, InfoLens.MAX_ROWS)
 
