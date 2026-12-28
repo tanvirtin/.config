@@ -106,6 +106,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const architecture_run = b.addRunArtifact(architecture_test);
+    architecture_run.has_side_effects = true;
     const architecture_step = b.step("architecture", "Run Zig AST architecture rules");
     architecture_step.dependOn(&architecture_run.step);
 

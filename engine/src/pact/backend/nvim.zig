@@ -1,5 +1,6 @@
 const std = @import("std");
 const runtime = @import("runtime.zig");
+const optimizer = @import("../optimizer.zig");
 const ir = @import("../ir.zig");
 const ast = @import("lua_ast.zig");
 
@@ -212,7 +213,8 @@ pub const NvimEmitter = struct {
         try printer.printChunk(stmts);
     }
 
-    pub fn buildModuleStmtsLeaky(alloc: std.mem.Allocator, module: ir.Module) ![]const ast.Stmt {
+    pub fn buildModuleStmtsLeaky(alloc: std.mem.Allocator, input: ir.Module) ![]const ast.Stmt {
+        const module = try optimizer.prunePrivate(alloc, input);
         var emitter = NvimEmitter{
             .alloc = alloc,
             .b = ast.Builder.init(alloc),
@@ -252,16 +254,17 @@ pub const NvimEmitter = struct {
         var used_fn_names: std.StringHashMapUnmanaged(void) = .empty;
 
         for (entries, 0..) |entry, idx| {
+            const module = try optimizer.prunePrivate(alloc, entry.module);
             var emitter = NvimEmitter{
                 .alloc = alloc,
                 .b = shared_b,
-                .module_defs = entry.module.defs,
-                .imported_defs = entry.module.imported_defs,
-                .module_has_svg = entry.module.hasSvg(),
+                .module_defs = module.defs,
+                .imported_defs = module.imported_defs,
+                .module_has_svg = module.hasSvg(),
                 .bundle_targets = &bundle_targets,
             };
 
-            const mod_body = try emitter.buildModuleBodyLeaky(entry.module);
+            const mod_body = try emitter.buildModuleBodyLeaky(module);
             const fn_name = try makeModFnName(alloc, entry.name, idx, &used_fn_names);
 
             try bundle_body.append(alloc, .{
@@ -465,7 +468,6 @@ pub const NvimEmitter = struct {
 
         const need_statusline = usage.usesIdent("_attach_statusline_host");
         const need_popup_host = usage.usesIdent("_attach_popup_host");
-        const need_editor_rt = usage.usesIdent("_read_editor") or usage.usesIdent("_editor_action");
 
         const need_virt_lines = usage.usesIdent("_render_virt_lines");
         if (usage.usesIdent("_ensure_hl") or need_virt_lines or need_statusline) {
@@ -493,11 +495,11 @@ pub const NvimEmitter = struct {
 
         const need_box = usage.usesIdent("_open_box") or usage.usesIdent("_close_box");
         var helpers: runtime.Registry = .{};
-        if (usage.usesIdent("_append") or need_svg_core) try helpers.require(self.b, out, .append);
-        if (usage.usesIdent("_sanitize")) try helpers.require(self.b, out, .sanitize);
-        if (need_box or usage.usesIdent("_display_width")) try helpers.require(self.b, out, .display_width);
-        if (need_box or usage.usesIdent("_ensure_line")) try helpers.require(self.b, out, .ensure_line);
+        try helpers.requireUsed(self.b, out, usage);
+        if (need_svg_core) try helpers.require(self.b, out, .append);
         if (need_box) {
+            try helpers.require(self.b, out, .display_width);
+            try helpers.require(self.b, out, .ensure_line);
             try out.append(self.alloc, .{ .raw_block = helper_box });
         }
         if (need_marks) {
@@ -538,9 +540,6 @@ pub const NvimEmitter = struct {
         }
         if (usage.usesIdent("_open_window") or usage.usesIdent("_build_win_cfg") or usage.usesIdent("_resolve_dim") or usage.usesIdent("_merge_win_spec") or need_popup_host) {
             try out.append(self.alloc, .{ .raw_block = helper_window });
-        }
-        if (need_editor_rt) {
-            try out.append(self.alloc, .{ .raw_block = helper_editor_runtime });
         }
         if (need_statusline) {
             try out.append(self.alloc, .{ .raw_block = helper_statusline_host });
@@ -978,9 +977,9 @@ pub const NvimEmitter = struct {
                     try self.b.ident("_read_editor"),
                     &.{
                         try self.b.field(try self.b.ident("opts"), "editor_target"),
-                        try self.b.boolLit(comp.editor_deps.buffer),
-                        try self.b.boolLit(comp.editor_deps.cursor),
-                        try self.b.boolLit(comp.editor_deps.diagnostics),
+                        if (comp.editor_deps.buffer) try self.b.ident("_read_buffer") else try self.b.nil(),
+                        if (comp.editor_deps.cursor) try self.b.ident("_read_cursor") else try self.b.nil(),
+                        if (comp.editor_deps.diagnostics) try self.b.ident("_read_diagnostics") else try self.b.nil(),
                     },
                 ),
             });
@@ -1076,6 +1075,28 @@ pub const NvimEmitter = struct {
                 }}),
             },
         });
+
+        if (comp.host_kind == .statusline) {
+            const name = try self.componentName(comp.name);
+            try body.append(self.alloc, .{
+                .return_stmt = try self.b.dupeExprs(&.{try self.b.ident("ctx")}),
+            });
+            try out.append(self.alloc, .{
+                .func_decl = .{
+                    .target = try self.fmtName("{s}._render_context", .{name}),
+                    .params = try self.b.dupeParams(&.{ "props", "opts" }),
+                    .body = body.items,
+                },
+            });
+            body = .empty;
+            try body.append(self.alloc, .{ .local_decl = .{
+                .name = "ctx",
+                .init = try self.b.call(
+                    try self.b.field(try self.b.ident(name), "_render_context"),
+                    &.{ try self.b.ident("props"), try self.b.ident("opts") },
+                ),
+            } });
+        }
 
         try body.append(self.alloc, .{
             .local_decl = .{ .name = "extmarks", .init = try self.b.table(&.{}) },
@@ -2856,6 +2877,14 @@ pub const NvimEmitter = struct {
                 try out.append(self.alloc, .{ .do_block = block.items });
             },
             .conditional => |cond| {
+                if (optimizer.constantBool(cond.condition)) |take_then| {
+                    var selected: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                    for (if (take_then) cond.then_body else cond.else_body) |child| {
+                        try self.buildNode(&selected, child, inherited, local_defs);
+                    }
+                    if (selected.items.len > 0) try out.append(self.alloc, .{ .do_block = selected.items });
+                    return;
+                }
                 var then_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
                 for (cond.then_body) |child| {
                     try self.buildNode(&then_stmts, child, inherited, local_defs);
@@ -3593,6 +3622,14 @@ pub const NvimEmitter = struct {
                 });
             },
             .conditional => |cond| {
+                if (optimizer.constantBool(cond.condition)) |take_then| {
+                    var selected: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                    for (if (take_then) cond.then_body else cond.else_body) |child| {
+                        try self.buildPaneChildAppendStmts(&selected, child, local_defs);
+                    }
+                    if (selected.items.len > 0) try out.append(self.alloc, .{ .do_block = selected.items });
+                    return;
+                }
                 var then_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
                 for (cond.then_body) |c| {
                     try self.buildPaneChildAppendStmts(&then_stmts, c, local_defs);
@@ -3888,6 +3925,14 @@ pub const NvimEmitter = struct {
                 try out.append(self.alloc, .{ .do_block = block.items });
             },
             .conditional => |cond| {
+                if (optimizer.constantBool(cond.condition)) |take_then| {
+                    var selected: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                    for (if (take_then) cond.then_body else cond.else_body) |child| {
+                        try self.buildSvgNode(&selected, child, inherited, local_defs, use_depth);
+                    }
+                    if (selected.items.len > 0) try out.append(self.alloc, .{ .do_block = selected.items });
+                    return;
+                }
                 var then_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
                 for (cond.then_body) |child| {
                     try self.buildSvgNode(&then_stmts, child, inherited, local_defs, use_depth);
@@ -4162,20 +4207,23 @@ pub const NvimEmitter = struct {
                 try self.buildExpr(b.left),
                 try self.buildExpr(b.right),
             ),
-            .conditional => |c| self.b.call(
-                try self.b.funcExpr(&.{}, &.{.{
-                    .if_stmt = .{
-                        .cond = try self.buildExpr(c.condition),
-                        .then_body = try self.b.dupeStmts(&.{.{
-                            .return_stmt = try self.b.dupeExprs(&.{try self.buildExpr(c.then_expr)}),
-                        }}),
-                        .else_body = try self.b.dupeStmts(&.{.{
-                            .return_stmt = try self.b.dupeExprs(&.{try self.buildExpr(c.else_expr)}),
-                        }}),
-                    },
-                }}),
-                &.{},
-            ),
+            .conditional => |c| if (optimizer.constantBool(c.condition)) |take_then|
+                self.buildExpr(if (take_then) c.then_expr else c.else_expr)
+            else
+                self.b.call(
+                    try self.b.funcExpr(&.{}, &.{.{
+                        .if_stmt = .{
+                            .cond = try self.buildExpr(c.condition),
+                            .then_body = try self.b.dupeStmts(&.{.{
+                                .return_stmt = try self.b.dupeExprs(&.{try self.buildExpr(c.then_expr)}),
+                            }}),
+                            .else_body = try self.b.dupeStmts(&.{.{
+                                .return_stmt = try self.b.dupeExprs(&.{try self.buildExpr(c.else_expr)}),
+                            }}),
+                        },
+                    }}),
+                    &.{},
+                ),
             .call => |c| blk: {
                 var args: std.ArrayListUnmanaged(*const ast.Expr) = .empty;
                 for (c.args) |arg| {
@@ -5422,95 +5470,6 @@ const helper_pane_group =
     \\end
 ;
 
-const helper_editor_runtime =
-    \\local _DIAG_SEV = { 'error', 'warn', 'info', 'hint' }
-    \\
-    \\local function _read_editor(target, want_buf, want_cur, want_diag)
-    \\  local win = target and target.win or nil
-    \\  if not win or not vim.api.nvim_win_is_valid(win) then
-    \\    local sl_win = vim.g.statusline_winid
-    \\    if sl_win and sl_win ~= 0 and vim.api.nvim_win_is_valid(sl_win) then
-    \\      win = sl_win
-    \\    else
-    \\      win = vim.api.nvim_get_current_win()
-    \\    end
-    \\  end
-    \\  local buf = target and target.buf or nil
-    \\  if not buf or not vim.api.nvim_buf_is_valid(buf) then
-    \\    buf = vim.api.nvim_win_get_buf(win)
-    \\  end
-    \\  local out = {}
-    \\  if want_buf then
-    \\    local path = vim.api.nvim_buf_get_name(buf)
-    \\    local name = path ~= '' and vim.fn.fnamemodify(path, ':t') or '[No Name]'
-    \\    out.buffer = {
-    \\      bufnr = buf,
-    \\      name = name,
-    \\      path = path,
-    \\      modified = vim.bo[buf].modified == true,
-    \\      filetype = vim.bo[buf].filetype or '',
-    \\    }
-    \\  end
-    \\  if want_cur then
-    \\    local ok, pos = pcall(vim.api.nvim_win_get_cursor, win)
-    \\    out.cursor = {
-    \\      line = ok and pos[1] or 1,
-    \\      col = ok and (pos[2] + 1) or 1,
-    \\    }
-    \\  end
-    \\  if want_diag then
-    \\    local raw = vim.diagnostic.get(buf) or {}
-    \\    local items = {}
-    \\    for idx, d in ipairs(raw) do
-    \\      local lnum = (d.lnum or 0) + 1
-    \\      local col = (d.col or 0) + 1
-    \\      items[#items + 1] = {
-    \\        id = tostring(idx) .. ':' .. tostring(lnum) .. ':' .. tostring(col),
-    \\        bufnr = d.bufnr or buf,
-    \\        line = lnum,
-    \\        col = col,
-    \\        severity = _DIAG_SEV[d.severity] or 'info',
-    \\        message = tostring(d.message or ''):gsub('[\r\n]+', ' '),
-    \\      }
-    \\    end
-    \\    out.diagnostics = items
-    \\  end
-    \\  return out
-    \\end
-    \\
-    \\local function _editor_action(action, args, host_ctl)
-    \\  if action == 'close' then
-    \\    if host_ctl and type(host_ctl.close) == 'function' then host_ctl.close() end
-    \\    return true
-    \\  end
-    \\  if action == 'jump' then
-    \\    local bufnr = tonumber(args[1])
-    \\    local line = tonumber(args[2]) or 1
-    \\    local col = tonumber(args[3]) or 1
-    \\    local src_win = host_ctl and host_ctl.source_win or nil
-    \\    if host_ctl and type(host_ctl.close) == 'function' then host_ctl.close() end
-    \\    if src_win and vim.api.nvim_win_is_valid(src_win) then
-    \\      vim.api.nvim_set_current_win(src_win)
-    \\    end
-    \\    if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
-    \\      if vim.api.nvim_get_current_buf() ~= bufnr then
-    \\        vim.api.nvim_win_set_buf(0, bufnr)
-    \\      end
-    \\    end
-    \\    local total = math.max(1, vim.api.nvim_buf_line_count(0))
-    \\    vim.api.nvim_win_set_cursor(0, { math.max(1, math.min(line, total)), math.max(0, col - 1) })
-    \\    return true
-    \\  end
-    \\  if action == 'open' then
-    \\    local path = tostring(args[1] or '')
-    \\    if host_ctl and type(host_ctl.close) == 'function' then host_ctl.close() end
-    \\    if path ~= '' then vim.cmd('edit ' .. vim.fn.fnameescape(path)) end
-    \\    return true
-    \\  end
-    \\  return false
-    \\end
-;
-
 const helper_statusline_host =
     \\local function _escape_stl(text)
     \\  return (tostring(text or ''):gsub('%%', '%%%%'))
@@ -5563,7 +5522,7 @@ const helper_statusline_host =
     \\  local owner_token = nil
     \\  local redraw_pending = false
     \\  function comp.render_statusline(opts)
-    \\    local plan = comp.project({}, opts or {})
+    \\    local plan = comp._render_context({}, opts or {})
     \\    return _format_statusline_plan(plan)
     \\  end
     \\  function comp.activate(opts)

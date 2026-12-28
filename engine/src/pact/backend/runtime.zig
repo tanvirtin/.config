@@ -6,10 +6,15 @@ pub const Helper = enum {
     display_width,
     ensure_line,
     append,
+    read_buffer,
+    read_cursor,
+    read_diagnostics,
+    read_editor,
+    editor_action,
 
     fn dependencies(self: Helper) []const Helper {
         return switch (self) {
-            .sanitize, .display_width, .ensure_line => &.{},
+            .sanitize, .display_width, .ensure_line, .read_buffer, .read_cursor, .read_diagnostics, .read_editor, .editor_action => &.{},
             .append => &.{ .sanitize, .ensure_line },
         };
     }
@@ -30,6 +35,13 @@ pub const Helper = enum {
 pub const Registry = struct {
     emitted: std.EnumSet(Helper) = .empty,
     visiting: std.EnumSet(Helper) = .empty,
+
+    pub fn requireUsed(self: *Registry, b: ast.Builder, out: *std.ArrayListUnmanaged(ast.Stmt), usage: *const ast.UsageSet) !void {
+        inline for (@typeInfo(Helper).@"enum".field_values) |value| {
+            const id: Helper = @fromBackingInt(@intCast(value));
+            if (usage.usesIdent(id.symbol())) try self.require(b, out, id);
+        }
+    }
 
     pub fn require(self: *Registry, b: ast.Builder, out: *std.ArrayListUnmanaged(ast.Stmt), id: Helper) (error{CyclicHelper} || std.mem.Allocator.Error)!void {
         if (self.emitted.contains(id)) return;

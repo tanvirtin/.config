@@ -52,7 +52,8 @@ fn pactRing(path: []const u8) ?u8 {
         std.mem.eql(u8, path, "src/pact/ast.zig") or
         std.mem.eql(u8, path, "src/pact/parser.zig")) return 1;
     if (std.mem.eql(u8, path, "src/pact/ir.zig") or
-        std.mem.eql(u8, path, "src/pact/lower.zig")) return 2;
+        std.mem.eql(u8, path, "src/pact/lower.zig") or
+        std.mem.eql(u8, path, "src/pact/optimizer.zig")) return 2;
     if (std.mem.startsWith(u8, path, "src/pact/backend/")) return 3;
     if (std.mem.eql(u8, path, "src/pact/compiler.zig")) return 4;
     return 4;

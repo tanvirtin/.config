@@ -128,6 +128,59 @@ describe('ui.pact codegen gates:', function()
       eq(' │     ' .. text .. 'plain line', ctx.lines[1])
       eq(2, #ctx.highlights)
     end)
+
+    it('loads read_buffer, read_cursor, read_diagnostics, read_editor and editor_action factories cleanly', function()
+      local read_buffer = load_runtime_factory('read_buffer')({}).read_buffer
+      local read_cursor = load_runtime_factory('read_cursor')({}).read_cursor
+      local read_diagnostics = load_runtime_factory('read_diagnostics')({}).read_diagnostics
+      local read_editor = load_runtime_factory('read_editor')({}).read_editor
+      local editor_action = load_runtime_factory('editor_action')({}).editor_action
+
+      local ns = vim.api.nvim_create_namespace('pact.runtime.unit')
+      local buf = vim.api.nvim_create_buf(true, false)
+      vim.api.nvim_buf_set_name(buf, '/tmp/pact_runtime_unit.lua')
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'line1', 'line2', 'line3' })
+      vim.bo[buf].modified = true
+      local win = vim.api.nvim_get_current_win()
+      vim.api.nvim_win_set_buf(win, buf)
+      vim.api.nvim_win_set_cursor(win, { 2, 3 })
+      vim.diagnostic.set(ns, buf, {
+        { lnum = 1, col = 2, severity = vim.diagnostic.severity.ERROR, message = 'bad\nmsg' },
+      })
+
+      local binfo = read_buffer(buf)
+      eq('pact_runtime_unit.lua', binfo.name)
+      assert.is_true(binfo.modified)
+      eq({ line = 2, col = 4 }, read_cursor(win))
+
+      local diags = read_diagnostics(buf)
+      eq(1, #diags)
+      eq('error', diags[1].severity)
+      eq('bad msg', diags[1].message)
+      eq(2, diags[1].line)
+      eq(3, diags[1].col)
+
+      local partial = read_editor({ win = win, buf = buf }, read_buffer, nil, nil)
+      eq('pact_runtime_unit.lua', partial.buffer.name)
+      assert.is_nil(partial.cursor)
+      assert.is_nil(partial.diagnostics)
+
+      local closed = false
+      assert.is_true(editor_action('close', {}, {
+        close = function()
+          closed = true
+        end,
+      }))
+      assert.is_true(closed)
+
+      local jumped = editor_action('jump', { buf, 3, 2 }, { source_win = win })
+      assert.is_true(jumped)
+      eq({ 3, 1 }, vim.api.nvim_win_get_cursor(win))
+      assert.is_false(editor_action('unknown', {}, {}))
+
+      vim.diagnostic.reset(ns, buf)
+      if vim.api.nvim_buf_is_valid(buf) then vim.api.nvim_buf_delete(buf, { force = true }) end
+    end)
   end)
 
   describe('Gate 1 headless Neovim parse and load of all production .pact files:', function()
@@ -265,6 +318,50 @@ describe('ui.pact codegen gates:', function()
         { 'true hi hi' },
         bundle.load('ternary_bool').TernaryBool.project({ flag = false, box = { label = 'hi' } }).lines
       )
+    end)
+
+    it('prunes unreachable private components and dead branches while keeping runtime bundle lookup', function()
+      local src = {
+        'component Unused() {',
+        '  <svg><text>unreachable-private</text></svg>',
+        '}',
+        'component DeadBranch() {',
+        '  <svg><text>dead-branch-comp</text></svg>',
+        '}',
+        'component Leaf() {',
+        '  <svg><text>live-leaf</text></svg>',
+        '}',
+        'export view Main(flag: Bool) {',
+        '  <svg>',
+        '    when false { <DeadBranch /> } else { <text>kept-else</text> }',
+        '    when flag { <Leaf /> }',
+        '    <text>{true ? "const-true" : "dead-const-false"}</text>',
+        '  </svg>',
+        '}',
+      }
+      local dir = fs.tmpname() .. '_opt_bundle'
+      vim.fn.mkdir(dir, 'p')
+      local mod_path = fs.joinpath(dir, 'pruned.pact')
+      fs.write_file(mod_path, src)
+      local lua_source, err = loader._run_compiler({ '--bundle', mod_path })
+      fs.remove_file(mod_path)
+      vim.fn.delete(dir, 'rf')
+
+      assert.is_nil(err)
+      assert.is_nil(lua_source:find('unreachable-private', 1, true))
+      assert.is_nil(lua_source:find('dead-branch-comp', 1, true))
+      assert.is_nil(lua_source:find('dead-const-false', 1, true))
+
+      local bundle = assert(load(lua_source, '@opt_bundle.lua'))()
+      local dynamic_mod = table.concat({ 'pru', 'ned' })
+      local dynamic_view = table.concat({ 'Ma', 'in' })
+      eq(
+        { 'kept-else', 'live-leaf', 'const-true' },
+        bundle.load(dynamic_mod)[dynamic_view].project({ flag = true }).lines
+      )
+      local rendered, rerr = bundle.render(dynamic_mod, dynamic_view, { props = { flag = false } })
+      assert.is_nil(rerr)
+      eq({ 'kept-else', 'const-true' }, rendered.plan.lines)
     end)
   end)
 

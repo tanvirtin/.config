@@ -868,6 +868,42 @@ test "nvim backend attached buffer isolates marks per mount and supports virt_li
     try std.testing.expect(std.mem.indexOf(u8, lua, "_render_virt_lines") != null);
 }
 
+test "Neovim pruning keeps public and transitive components and removes dead branches" {
+    const source =
+        \\component Unused() { <text>unreachable</text> }
+        \\component Dead() { <text>dead-component</text> }
+        \\component Leaf() { <text>reachable</text> }
+        \\component Wrapper() { <Leaf /> }
+        \\export component Public() { <text>public</text> }
+        \\export view Main(flag: Bool) {
+        \\  <svg>
+        \\    when false { <Dead /> } else { <text>fallback</text> }
+        \\    when flag { <Wrapper /> }
+        \\    <text>{true ? "kept" : "dead-expression"}</text>
+        \\  </svg>
+        \\}
+    ;
+    const implicit =
+        \\component Implicit() { <text>implicit</text> }
+    ;
+    var single = try compileSource(std.testing.allocator, source, .nvim);
+    defer single.deinit();
+    var bundle = try compileBundle(std.testing.allocator, &.{
+        .{ .name = "main", .path = "main.pact", .source = source },
+        .{ .name = "implicit", .path = "implicit.pact", .source = implicit },
+    });
+    defer bundle.deinit();
+    try std.testing.expect(single.isOk() and bundle.isOk());
+    try std.testing.expectEqual(6, single.ir_module.?.components.len);
+    for ([_][]const u8{ single.lua_source.?, bundle.lua_source.? }) |lua| {
+        for ([_][]const u8{ "unreachable", "dead-component", "dead-expression", "Dead._emit" }) |dead|
+            try std.testing.expect(std.mem.indexOf(u8, lua, dead) == null);
+        for ([_][]const u8{ "reachable", "fallback", "kept", "exported.Public", "exported.Main", "Wrapper._emit", "Leaf._emit" }) |live|
+            try std.testing.expect(std.mem.indexOf(u8, lua, live) != null);
+    }
+    try std.testing.expect(std.mem.indexOf(u8, bundle.lua_source.?, "exported.Implicit") != null);
+}
+
 test "generated source anchors identify bundled modules and embedded expressions" {
     const source =
         \\export view Example(label: Text) {
@@ -1355,6 +1391,8 @@ test "pact compiles standalone statusline and popup plugins with typed editor ca
     const stl_lua = stl.lua_source.?;
     try std.testing.expect(std.mem.indexOf(u8, stl_lua, "_attach_statusline_host") != null);
     try std.testing.expect(std.mem.indexOf(u8, stl_lua, "_read_editor") != null);
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "_editor_action") == null);
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "comp._render_context(") != null);
     try std.testing.expect(std.mem.indexOf(u8, stl_lua, "pattern = 'modified'") != null);
     try std.testing.expect(std.mem.indexOf(u8, stl_lua, "'BufEnter'") != null);
     try std.testing.expect(std.mem.indexOf(u8, stl_lua, "'CursorMovedI'") == null);
@@ -1409,6 +1447,20 @@ test "pact compiles standalone statusline and popup plugins with typed editor ca
     try std.testing.expect(std.mem.indexOf(u8, pop_lua, "'DiagnosticChanged'") != null);
     try std.testing.expect(std.mem.indexOf(u8, pop_lua, "'<leader>xd'") != null);
     try std.testing.expect(std.mem.indexOf(u8, pop_lua, "'PactDiagnostics'") != null);
+
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "vim.diagnostic.get") == null);
+    try std.testing.expect(std.mem.indexOf(u8, pop_lua, "local _read_buffer =") == null);
+    try std.testing.expect(std.mem.indexOf(u8, pop_lua, "local _read_cursor =") == null);
+    var combined = try compileBundle(std.testing.allocator, &.{
+        .{ .name = "status", .path = "status.pact", .source = stl_src },
+        .{ .name = "other", .path = "other.pact", .source = stl_src },
+        .{ .name = "popup", .path = "popup.pact", .source = popup_src },
+    });
+    defer combined.deinit();
+    try std.testing.expect(combined.isOk());
+    for ([_][]const u8{ "local _read_buffer =", "local _read_cursor =", "local _read_diagnostics =", "local _editor_action =" }) |helper| {
+        try std.testing.expectEqual(1, std.mem.count(u8, combined.lua_source.?, helper));
+    }
 
     const bad_action_src =
         \\popup BadJump {
