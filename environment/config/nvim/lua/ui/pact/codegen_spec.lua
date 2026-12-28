@@ -464,6 +464,35 @@ describe('ui.pact codegen gates:', function()
       end
     )
 
+    it('defers source-map parsing until an error and maps pact.render and cached disk chunks automatically', function()
+      local pact = require('ui.pact')
+      loader.clear_cache()
+
+      local bundle, berr = loader.load_bundle({ reload = true })
+      assert.is_nil(berr)
+      assert.is_true(bundle.__bundle)
+      eq(nil, next(loader._source_maps))
+
+      loader._bundles = {}
+      local cached_bundle, cerr = loader.load_bundle()
+      assert.is_nil(cerr)
+      assert.is_true(cached_bundle.__bundle)
+      eq(nil, next(loader._source_maps))
+
+      local _, render_err = pact.render('transcript_winbar', 'WinbarStatus', {
+        props = { status = nil },
+      })
+      assert.is_truthy(render_err)
+      assert.is_truthy(render_err:find('pact[', 1, true))
+      assert.is_truthy(render_err:find('transcript_winbar.pact:', 1, true))
+      assert.is_truthy(render_err:find('stack traceback:', 1, true))
+      assert.is_true(next(loader._source_maps) ~= nil)
+
+      loader.clear_cache()
+      eq(nil, next(loader._source_maps))
+      eq(nil, next(loader._chunk_sources))
+    end)
+
     it('normalizes cyclic imports and invalidates cache when transitive imports are missing or corrupt', function()
       local dir = fs.tmpname() .. '_import_cache'
       vim.fn.mkdir(dir, 'p')

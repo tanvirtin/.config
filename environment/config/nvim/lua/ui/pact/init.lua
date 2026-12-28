@@ -44,13 +44,13 @@ end
 function pact.render(module_name, view_name, opts)
   local bundle, err = loader.load_bundle()
   if not bundle then return nil, err end
-  return bundle.render(module_name, view_name, opts)
+  return loader.invoke(bundle.render, module_name, view_name, opts)
 end
 
 function pact.mount(module_name, view_name, opts)
   local bundle, err = loader.load_bundle()
   if not bundle then return nil, err end
-  return bundle.mount(module_name, view_name, opts)
+  return loader.invoke(bundle.mount, module_name, view_name, opts)
 end
 
 function pact.build_highlights(plan)

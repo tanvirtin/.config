@@ -547,6 +547,28 @@ function bench._measure_combined_once(iterations)
   }
 end
 
+function bench._measure_loader_once()
+  local pact_dir = loader.resolve_dir()
+  loader.clear_cache()
+  assert(loader.load_bundle({ dir = pact_dir, reload = true }))
+  loader.clear_cache()
+  local t0 = bench._now_ms()
+  assert(loader.load_bundle({ dir = pact_dir }))
+  local bundle_cached_ms = bench._now_ms() - t0
+
+  loader.clear_cache()
+  assert(loader.load('statusline_plugin', { dir = pact_dir, no_bundle = true, reload = true }))
+  loader.clear_cache()
+  local t1 = bench._now_ms()
+  assert(loader.load('statusline_plugin', { dir = pact_dir, no_bundle = true }))
+  local standalone_cached_ms = bench._now_ms() - t1
+
+  return {
+    bundle_cached_ms = bundle_cached_ms,
+    standalone_cached_ms = standalone_cached_ms,
+  }
+end
+
 function bench._collect_metric(runs, field)
   local values = {}
   for i, run in ipairs(runs) do
@@ -562,11 +584,12 @@ function bench.run()
   local nvim_ver = string.format('NVIM v%d.%d.%d-%s', v.major, v.minor, v.patch, v.prerelease and 'dev' or 'rel')
   local jit_ver = _G.jit and _G.jit.version or _VERSION
 
-  local stl_runs, pop_runs, comb_runs = {}, {}, {}
+  local stl_runs, pop_runs, comb_runs, loader_runs = {}, {}, {}, {}
   for i = 1, run_count do
     stl_runs[i] = bench._measure_statusline_once(iterations)
     pop_runs[i] = bench._measure_popup_once(iterations)
     comb_runs[i] = bench._measure_combined_once(iterations)
+    loader_runs[i] = bench._measure_loader_once()
   end
 
   local stl_last = stl_runs[run_count]
@@ -592,6 +615,8 @@ function bench.run()
   local comb_act = bench._collect_metric(comb_runs, 'act_ms')
   local comb_stl_burst = bench._collect_metric(comb_runs, 'stl_burst_ms')
   local comb_pop_burst = bench._collect_metric(comb_runs, 'pop_burst_ms')
+  local loader_bundle = bench._collect_metric(loader_runs, 'bundle_cached_ms')
+  local loader_standalone = bench._collect_metric(loader_runs, 'standalone_cached_ms')
 
   print(
     string.format(
@@ -688,6 +713,15 @@ function bench.run()
       comb_pop_burst.median,
       comb_pop_burst.p95,
       (comb_pop_burst.median / iterations) * 1000
+    )
+  )
+  print(
+    string.format(
+      'Loader cached disk load: bundle %.2f ms (p95 %.2f) | standalone %.2f ms (p95 %.2f)',
+      loader_bundle.median,
+      loader_bundle.p95,
+      loader_standalone.median,
+      loader_standalone.p95
     )
   )
 end

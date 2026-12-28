@@ -5,6 +5,7 @@ local loader = {}
 
 loader._loaded = {}
 loader._bundles = {}
+loader._chunk_sources = {}
 loader._source_maps = {}
 
 function loader.find_binary(opts)
@@ -111,36 +112,67 @@ function loader.resolve_source_location(source_map, lua_line)
   return source_map[lua_line]
 end
 
-function loader.format_error(err, lua_source, chunk_name)
-  local message = tostring(err or '')
-  if type(chunk_name) ~= 'string' or chunk_name == '' then return message end
+function loader._read_text(path)
+  local lines = fs.read_file(path)
+  if type(lines) == 'table' then return table.concat(lines, '\n') end
+  return nil
+end
 
-  local source_map = type(lua_source) == 'string' and loader.parse_source_map(lua_source)
-    or loader._source_maps[chunk_name]
-  if not source_map then return message end
+function loader._resolve_source_map(chunk_name, lua_source)
+  if type(lua_source) == 'string' then return loader.parse_source_map(lua_source) end
+  if loader._source_maps[chunk_name] then return loader._source_maps[chunk_name] end
+  local entry = loader._chunk_sources[chunk_name]
+  if not entry then return nil end
+  local raw = entry.source or (entry.path and loader._read_text(entry.path)) or nil
+  if type(raw) ~= 'string' or raw == '' then return nil end
+  local parsed = loader.parse_source_map(raw)
+  loader._source_maps[chunk_name] = parsed
+  return parsed
+end
 
-  local locations, seen = {}, {}
+function loader._find_chunk_lines(message, chunk_name)
+  local matched = {}
   local escaped = chunk_name:gsub('([^%w])', '%%%1')
 
   for line_str in message:gmatch(escaped .. ':(%d+):') do
-    local loc = loader.resolve_source_location(source_map, tonumber(line_str))
-    if loc then
-      local formatted = string.format('%s:%d:%d', loc.file, loc.line, loc.col)
-      if not seen[formatted] then
-        seen[formatted] = true
-        locations[#locations + 1] = formatted
-      end
-    end
+    matched[#matched + 1] = tonumber(line_str)
   end
 
   for suffix, line_str in message:gmatch('%.%.%.([^:\n]+):(%d+):') do
-    if #suffix > 0 and chunk_name:sub(-#suffix) == suffix then
-      local loc = loader.resolve_source_location(source_map, tonumber(line_str))
-      if loc then
-        local formatted = string.format('%s:%d:%d', loc.file, loc.line, loc.col)
-        if not seen[formatted] then
-          seen[formatted] = true
-          locations[#locations + 1] = formatted
+    if #suffix > 0 and chunk_name:sub(-#suffix) == suffix then matched[#matched + 1] = tonumber(line_str) end
+  end
+
+  return matched
+end
+
+function loader.format_error(err, lua_source, chunk_name)
+  local message = tostring(err or '')
+  local locations, seen = {}, {}
+  local targets = {}
+
+  if type(chunk_name) == 'string' and chunk_name ~= '' then
+    targets[1] = chunk_name
+  else
+    for name in pairs(loader._chunk_sources) do
+      targets[#targets + 1] = name
+    end
+    table.sort(targets)
+  end
+
+  for _, name in ipairs(targets) do
+    local lines = loader._find_chunk_lines(message, name)
+    if #lines > 0 then
+      local source_map = loader._resolve_source_map(name, name == chunk_name and lua_source or nil)
+      if source_map then
+        for _, lua_line in ipairs(lines) do
+          local loc = loader.resolve_source_location(source_map, lua_line)
+          if loc then
+            local formatted = string.format('%s:%d:%d', loc.file, loc.line, loc.col)
+            if not seen[formatted] then
+              seen[formatted] = true
+              locations[#locations + 1] = formatted
+            end
+          end
         end
       end
     end
@@ -150,9 +182,18 @@ function loader.format_error(err, lua_source, chunk_name)
   return 'pact[' .. table.concat(locations, ', ') .. ']: ' .. message
 end
 
+function loader.invoke(fn, a, b, c)
+  local res, res_err
+  local ok, trace = xpcall(function()
+    res, res_err = fn(a, b, c)
+  end, debug.traceback)
+  if not ok then return nil, loader.format_error(trace) end
+  return res, res_err
+end
+
 function loader._load_lua_chunk(lua_source, chunk_name)
-  local source_map = loader.parse_source_map(lua_source)
-  if next(source_map) ~= nil then loader._source_maps[chunk_name] = source_map end
+  loader._chunk_sources[chunk_name] = { source = lua_source }
+  loader._source_maps[chunk_name] = nil
 
   local chunk, load_err = load(lua_source, '@' .. chunk_name)
   if not chunk then return nil, loader.format_error(load_err, lua_source, chunk_name) end
@@ -168,12 +209,6 @@ function loader.compile_file(path, opts)
   if not lua_source then return nil, err end
 
   return loader._load_lua_chunk(lua_source, path)
-end
-
-function loader._read_text(path)
-  local lines = fs.read_file(path)
-  if type(lines) == 'table' then return table.concat(lines, '\n') end
-  return nil
 end
 
 function loader._collect_imports(source_path, visited, out)
@@ -257,21 +292,22 @@ function loader.load_bundle(opts)
 
   local cache_path = fs.cache_path('pact', 'bundle:' .. pact_dir) .. '.lua'
   if not opts.no_cache and loader._is_bundle_fresh(cache_path, files, opts) then
-    local cached_source = loader._read_text(cache_path)
-    if cached_source then
-      local smap = loader.parse_source_map(cached_source)
-      if next(smap) ~= nil then loader._source_maps[cache_path] = smap end
-    end
     local chunk, load_err = loadfile(cache_path)
     if chunk then
       local ok, bundle = pcall(chunk)
       if ok and type(bundle) == 'table' and bundle.__bundle and type(bundle.modules) == 'table' then
+        loader._chunk_sources[cache_path] = { path = cache_path }
+        loader._source_maps[cache_path] = nil
         loader._bundles[pact_dir] = bundle
         return bundle
       end
       fs.remove_file(cache_path)
+      loader._chunk_sources[cache_path] = nil
+      loader._source_maps[cache_path] = nil
     elseif load_err then
       fs.remove_file(cache_path)
+      loader._chunk_sources[cache_path] = nil
+      loader._source_maps[cache_path] = nil
     end
   end
 
@@ -301,6 +337,8 @@ function loader.clear_cache(name)
     loader._loaded = {}
   end
   loader._bundles = {}
+  loader._chunk_sources = {}
+  loader._source_maps = {}
   return loader
 end
 
@@ -325,21 +363,22 @@ function loader.load(raw_name, opts)
 
   local cache_path = fs.cache_path('pact', target .. ':' .. source_path) .. '.lua'
   if not opts.no_cache and loader._is_cache_fresh(cache_path, source_path, pact_dir, opts) then
-    local cached_source = loader._read_text(cache_path)
-    if cached_source then
-      local smap = loader.parse_source_map(cached_source)
-      if next(smap) ~= nil then loader._source_maps[cache_path] = smap end
-    end
     local chunk, load_err = loadfile(cache_path)
     if chunk then
       local ok, mod = pcall(chunk)
       if ok and type(mod) == 'table' then
+        loader._chunk_sources[cache_path] = { path = cache_path }
+        loader._source_maps[cache_path] = nil
         loader._loaded[cache_key] = mod
         return mod
       end
       fs.remove_file(cache_path)
+      loader._chunk_sources[cache_path] = nil
+      loader._source_maps[cache_path] = nil
     elseif load_err then
       fs.remove_file(cache_path)
+      loader._chunk_sources[cache_path] = nil
+      loader._source_maps[cache_path] = nil
     end
   end
 
@@ -367,7 +406,8 @@ function loader.load_plugin(name_or_path, opts)
   if type(mod.activate) ~= 'function' then
     return nil, 'pact module ' .. tostring(name_or_path) .. ' does not declare a statusline or popup plugin'
   end
-  mod.activate(opts)
+  local _, act_err = loader.invoke(mod.activate, opts)
+  if act_err then return nil, act_err end
   return mod
 end
 
