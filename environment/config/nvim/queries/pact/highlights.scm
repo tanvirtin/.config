@@ -17,6 +17,7 @@
   "port"
   "state"
   "derive"
+  "timer"
   "in"
   "out"
 ] @keyword
@@ -80,6 +81,10 @@
 
 (derive_declaration
   name: (identifier) @variable)
+
+(timer_declaration
+  name: (identifier) @function.method
+  mode: _ @keyword)
 
 (for_statement
   item: (identifier) @variable)

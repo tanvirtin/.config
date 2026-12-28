@@ -593,6 +593,47 @@ pub const Lowerer = struct {
             });
         }
 
+        var timers: std.ArrayListUnmanaged(ir.TimerSpec) = .empty;
+        var seen_timers: std.StringHashMapUnmanaged(void) = .empty;
+        for (comp.timers) |tm| {
+            const gop = try seen_timers.getOrPut(self.allocator, tm.name);
+            if (gop.found_existing) {
+                try self.diagnostics.addErrorFmt(
+                    self.allocator,
+                    tm.span,
+                    "duplicate timer '{s}' in component '{s}'",
+                    .{ tm.name, comp.name },
+                );
+            }
+            const delay_ir = try self.lowerExpr(&scope, tm.delay_ms);
+            try self.validateValue(tm.name, null, .number, delay_ir);
+            const cond_ir = if (tm.condition) |c| blk: {
+                const lowered = try self.lowerExpr(&scope, c);
+                try self.validateValue(tm.name, null, .bool, lowered);
+                break :blk lowered;
+            } else null;
+            const prev_actions = scope.allow_host_actions;
+            const prev_mutations = scope.allow_state_mutation;
+            scope.allow_host_actions = true;
+            scope.allow_state_mutation = true;
+            defer {
+                scope.allow_host_actions = prev_actions;
+                scope.allow_state_mutation = prev_mutations;
+            }
+            const action_ir = try self.lowerExpr(&scope, tm.action);
+            try timers.append(self.allocator, .{
+                .name = tm.name,
+                .mode = switch (tm.mode) {
+                    .every => .every,
+                    .after => .after,
+                },
+                .delay_ms = delay_ir,
+                .condition = cond_ir,
+                .action = action_ir,
+                .span = tm.span,
+            });
+        }
+
         var comp_defs: std.ArrayListUnmanaged(ir.DefEntry) = .empty;
         for (comp.body) |node| {
             if (node == .element and std.mem.eql(u8, node.element.tag, "defs")) {
@@ -650,6 +691,7 @@ pub const Lowerer = struct {
             .params = try params.toOwnedSlice(self.allocator),
             .states = try states.toOwnedSlice(self.allocator),
             .derives = try derives.toOwnedSlice(self.allocator),
+            .timers = try timers.toOwnedSlice(self.allocator),
             .defs = try comp_defs.toOwnedSlice(self.allocator),
             .body = try body.toOwnedSlice(self.allocator),
             .span = comp.span,

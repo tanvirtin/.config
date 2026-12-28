@@ -168,6 +168,7 @@ grammar = {
         "_body_item": choice(
             sym("state_declaration"),
             sym("derive_declaration"),
+            sym("timer_declaration"),
             sym("_node"),
         ),
         "state_declaration": seq(
@@ -184,6 +185,18 @@ grammar = {
             str_tok("="),
             field("value", sym("_expression")),
             sym("_statement_end"),
+        ),
+        "timer_declaration": seq(
+            str_tok("timer"),
+            field("name", sym("identifier")),
+            field("mode", choice(str_tok("every"), str_tok("after"))),
+            field("delay", sym("_expression")),
+            optional(seq(str_tok("when"), field("condition", sym("_expression")))),
+            str_tok("{"),
+            field("action", sym("_expression")),
+            optional(str_tok(";")),
+            str_tok("}"),
+            optional(str_tok(";")),
         ),
         "_node": choice(
             sym("self_closing_element"),

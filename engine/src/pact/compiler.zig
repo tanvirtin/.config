@@ -1611,3 +1611,67 @@ test "pact when let narrows optional types, checks presence against nil, and sco
     defer bad_after.deinit();
     try std.testing.expect(!bad_after.isOk());
 }
+
+test "pact compiles declarative every and after timers with type checks and tree-shaking" {
+    const valid_src =
+        \\export view Countdown(limit: Number) {
+        \\  state count: Number = 0
+        \\  timer tick every 20 when count < limit { count = count + 1 }
+        \\  timer done after 100 when count >= limit { editor.close() }
+        \\  <svg>
+        \\    <text>{format("%d", count)}</text>
+        \\  </svg>
+        \\}
+    ;
+    var res = try compileSource(std.testing.allocator, valid_src, .nvim);
+    defer res.deinit();
+    try std.testing.expect(res.isOk());
+    const lua = res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local _sync_timers =") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_sync_timers(handle, plan.timers)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_sync_timers(self, nil)") != null);
+
+    const no_timer_src =
+        \\export view Plain() {
+        \\  <svg><text>plain</text></svg>
+        \\}
+    ;
+    var plain = try compileSource(std.testing.allocator, no_timer_src, .nvim);
+    defer plain.deinit();
+    try std.testing.expect(plain.isOk());
+    try std.testing.expect(std.mem.indexOf(u8, plain.lua_source.?, "_sync_timers") == null);
+
+    const bad_delay =
+        \\export view BadDelay() {
+        \\  state count: Number = 0
+        \\  timer tick every "fast" { count = count + 1 }
+        \\  <svg><text>{format("%d", count)}</text></svg>
+        \\}
+    ;
+    var r_delay = try compileSource(std.testing.allocator, bad_delay, .nvim);
+    defer r_delay.deinit();
+    try std.testing.expect(!r_delay.isOk());
+
+    const bad_cond =
+        \\export view BadCond() {
+        \\  state count: Number = 0
+        \\  timer tick every 20 when count { count = count + 1 }
+        \\  <svg><text>{format("%d", count)}</text></svg>
+        \\}
+    ;
+    var r_cond = try compileSource(std.testing.allocator, bad_cond, .nvim);
+    defer r_cond.deinit();
+    try std.testing.expect(!r_cond.isOk());
+
+    const dup_timer =
+        \\export view DupTimer() {
+        \\  state count: Number = 0
+        \\  timer tick every 20 { count = count + 1 }
+        \\  timer tick after 50 { count = 0 }
+        \\  <svg><text>{format("%d", count)}</text></svg>
+        \\}
+    ;
+    var r_dup = try compileSource(std.testing.allocator, dup_timer, .nvim);
+    defer r_dup.deinit();
+    try std.testing.expect(!r_dup.isOk());
+}

@@ -197,6 +197,7 @@ pub const NvimEmitter = struct {
     module_defs: []const ir.DefEntry = &.{},
     imported_defs: []const ir.DefEntry = &.{},
     module_has_svg: bool = false,
+    module_has_timers: bool = false,
     bundle_targets: ?*const std.StringHashMapUnmanaged([]const u8) = null,
     temp_counter: usize = 0,
     line_starts: std.ArrayListUnmanaged(usize) = .empty,
@@ -221,6 +222,7 @@ pub const NvimEmitter = struct {
             .module_defs = module.defs,
             .imported_defs = module.imported_defs,
             .module_has_svg = module.hasSvg(),
+            .module_has_timers = module.hasTimers(),
         };
 
         const body = try emitter.buildModuleBodyLeaky(module);
@@ -261,6 +263,7 @@ pub const NvimEmitter = struct {
                 .module_defs = module.defs,
                 .imported_defs = module.imported_defs,
                 .module_has_svg = module.hasSvg(),
+                .module_has_timers = module.hasTimers(),
                 .bundle_targets = &bundle_targets,
             };
 
@@ -901,6 +904,51 @@ pub const NvimEmitter = struct {
             }
         }
 
+        for (comp.timers) |tm| {
+            try self.markSource(&body, tm.span.start);
+            const active_expr = if (tm.condition) |cond|
+                try self.buildExpr(cond)
+            else
+                try self.b.boolLit(true);
+            const timer_entry = try self.b.table(&.{
+                .{
+                    .key = .{ .ident = "id" },
+                    .value = try self.b.binary(
+                        .concat,
+                        try self.b.ident("key_path"),
+                        try self.b.str(try self.fmtName(":{s}", .{tm.name})),
+                    ),
+                },
+                .{ .key = .{ .ident = "mode" }, .value = try self.b.str(@tagName(tm.mode)) },
+                .{ .key = .{ .ident = "delay" }, .value = try self.buildExpr(tm.delay_ms) },
+                .{ .key = .{ .ident = "active" }, .value = active_expr },
+                .{
+                    .key = .{ .ident = "callback" },
+                    .value = try self.b.funcExpr(&.{}, &.{.{
+                        .return_stmt = try self.b.dupeExprs(&.{try self.buildExpr(tm.action)}),
+                    }}),
+                },
+            });
+            try body.append(self.alloc, .{
+                .if_stmt = .{
+                    .cond = try self.b.field(try self.b.ident("ctx"), "timers"),
+                    .then_body = try self.b.dupeStmts(&.{.{
+                        .assign = .{
+                            .target = try self.b.index(
+                                try self.b.field(try self.b.ident("ctx"), "timers"),
+                                try self.b.binary(
+                                    .add,
+                                    try self.b.unary(.len, try self.b.field(try self.b.ident("ctx"), "timers")),
+                                    try self.b.num("1"),
+                                ),
+                            ),
+                            .value = timer_entry,
+                        },
+                    }}),
+                },
+            });
+        }
+
         for (comp.body) |node| {
             try self.buildNode(&body, node, .{}, comp.defs);
         }
@@ -1037,6 +1085,12 @@ pub const NvimEmitter = struct {
             try ctx_fields.append(self.alloc, .{
                 .key = .{ .ident = "pane_tree" },
                 .value = try self.b.nil(),
+            });
+        }
+        if (self.module_has_timers) {
+            try ctx_fields.append(self.alloc, .{
+                .key = .{ .ident = "timers" },
+                .value = try self.b.table(&.{}),
             });
         }
 
@@ -1188,6 +1242,12 @@ pub const NvimEmitter = struct {
             try ret_fields.append(self.alloc, .{
                 .key = .{ .ident = "pane_tree" },
                 .value = try self.b.field(try self.b.ident("ctx"), "pane_tree"),
+            });
+        }
+        if (self.module_has_timers) {
+            try ret_fields.append(self.alloc, .{
+                .key = .{ .ident = "timers" },
+                .value = try self.b.field(try self.b.ident("ctx"), "timers"),
             });
         }
 
@@ -1744,6 +1804,17 @@ pub const NvimEmitter = struct {
                 }),
             },
         });
+        if (self.module_has_timers) {
+            try render_body.append(self.alloc, .{
+                .expr_call = try self.b.call(
+                    try self.b.ident("_sync_timers"),
+                    &.{
+                        try self.b.ident("handle"),
+                        try self.b.field(try self.b.ident("plan"), "timers"),
+                    },
+                ),
+            });
+        }
         try render_body.append(self.alloc, .{
             .return_stmt = try self.b.dupeExprs(&.{try self.b.boolLit(true)}),
         });
@@ -2543,6 +2614,14 @@ pub const NvimEmitter = struct {
                 },
             },
         });
+        if (self.module_has_timers) {
+            try unmount_stmts.append(self.alloc, .{
+                .expr_call = try self.b.call(
+                    try self.b.ident("_sync_timers"),
+                    &.{ self_id, try self.b.nil() },
+                ),
+            });
+        }
         if (self.module_has_svg) {
             try unmount_stmts.append(self.alloc, .{
                 .expr_call = try self.b.call(

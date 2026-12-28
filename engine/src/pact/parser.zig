@@ -340,6 +340,7 @@ pub const Parser = struct {
 
         var states: std.ArrayListUnmanaged(ast.StateDecl) = .empty;
         var derives: std.ArrayListUnmanaged(ast.DeriveDecl) = .empty;
+        var timers: std.ArrayListUnmanaged(ast.TimerDecl) = .empty;
         var body: std.ArrayListUnmanaged(ast.TemplateNode) = .empty;
 
         while (true) {
@@ -356,12 +357,14 @@ pub const Parser = struct {
                         .params = try params.toOwnedSlice(self.allocator),
                         .states = try states.toOwnedSlice(self.allocator),
                         .derives = try derives.toOwnedSlice(self.allocator),
+                        .timers = try timers.toOwnedSlice(self.allocator),
                         .body = try body.toOwnedSlice(self.allocator),
                         .span = Span.join(first_span, end.span),
                     };
                 },
                 .kw_state => try states.append(self.allocator, try self.parseStateDecl()),
                 .kw_derive => try derives.append(self.allocator, try self.parseDeriveDecl()),
+                .kw_timer => try timers.append(self.allocator, try self.parseTimerDecl()),
                 .lt => try body.append(self.allocator, .{ .element = try self.parseElement() }),
                 .kw_for => try body.append(self.allocator, try self.parseForLoop()),
                 .kw_when => try body.append(self.allocator, try self.parseWhenBranch()),
@@ -421,6 +424,38 @@ pub const Parser = struct {
             .name = name.lexeme,
             .value = value,
             .span = Span.join(kw.span, value.span),
+        };
+    }
+
+    fn parseTimerDecl(self: *Parser) ParseError!ast.TimerDecl {
+        const kw = try self.expectCode(.kw_timer, "'timer'");
+        const name = try self.expectCode(.identifier, "timer name");
+        const mode_tok = try self.expectCode(.identifier, "'every' or 'after'");
+        const mode: ast.TimerMode = if (std.mem.eql(u8, mode_tok.lexeme, "every"))
+            .every
+        else if (std.mem.eql(u8, mode_tok.lexeme, "after"))
+            .after
+        else
+            return self.failFmt(mode_tok.span, "expected 'every' or 'after', found '{s}'", .{mode_tok.lexeme});
+
+        const delay_ms = try self.parseExpr();
+        var condition: ?*const ast.Expr = null;
+        if (self.peekCode().tag == .kw_when) {
+            _ = self.nextCode();
+            condition = try self.parseExpr();
+        }
+        _ = try self.expectCode(.lbrace, "'{'");
+        const action = try self.parseExpr();
+        if (self.peekCode().tag == .semicolon) _ = self.nextCode();
+        const close = try self.expectCode(.rbrace, "'}'");
+        if (self.peekCode().tag == .semicolon) _ = self.nextCode();
+        return .{
+            .name = name.lexeme,
+            .mode = mode,
+            .delay_ms = delay_ms,
+            .condition = condition,
+            .action = action,
+            .span = Span.join(kw.span, close.span),
         };
     }
 

@@ -464,6 +464,58 @@ describe('ui.pact codegen gates:', function()
       assert.is_nil(rerr)
       eq({ 'kept-else', 'const-true' }, rendered.plan.lines)
     end)
+
+    it(
+      'runs declarative every and after timers, stops on when guard, auto-closes popups, and cleans up on unmount',
+      function()
+        local countdown_src = {
+          'export view Countdown(limit: Number) {',
+          '  state count: Number = 0',
+          '  timer tick every 15 when count < limit { count = count + 1 }',
+          '  <svg>',
+          '    <text>{format("ticks=%d", count)}</text>',
+          '  </svg>',
+          '}',
+        }
+        local mod, err = compile_temp_pact(countdown_src)
+        assert.is_nil(err)
+        local handle = mod.Countdown.mount({ props = { limit = 3 } })
+        eq({ 'ticks=0' }, handle:get_lines())
+
+        local reached = vim.wait(600, function()
+          return handle:get_lines()[1] == 'ticks=3'
+        end, 10)
+        assert.is_true(reached)
+        eq(nil, next(handle._timers or {}))
+        handle:unmount()
+
+        local toast_src = {
+          'popup AutoToast(title = "Toast", width = 24) {',
+          '  timer dismiss after 25 { editor.close() }',
+          '  <svg>',
+          '    <text fill="UiInfo">saved!</text>',
+          '  </svg>',
+          '}',
+        }
+        local toast_mod, terr = compile_temp_pact(toast_src)
+        assert.is_nil(terr)
+        toast_mod.activate()
+        local th = toast_mod.AutoToast.open()
+        assert.is_true(vim.api.nvim_win_is_valid(th.win))
+        local closed = vim.wait(600, function()
+          return th.unmounted == true
+        end, 10)
+        assert.is_true(closed)
+        assert.is_false(vim.api.nvim_win_is_valid(th.win))
+        eq(nil, next(th._timers or {}))
+        toast_mod.deactivate()
+
+        local cancel_handle = mod.Countdown.mount({ props = { limit = 50 } })
+        assert.is_true(next(cancel_handle._timers or {}) ~= nil)
+        cancel_handle:unmount()
+        eq(nil, next(cancel_handle._timers or {}))
+      end
+    )
   end)
 
   describe('Step 3 host lifecycle parity (statusline alone, popup alone, and both combined):', function()

@@ -417,6 +417,20 @@ pub const EditorDeps = struct {
     }
 };
 
+pub const TimerMode = enum {
+    every,
+    after,
+};
+
+pub const TimerSpec = struct {
+    name: []const u8,
+    mode: TimerMode,
+    delay_ms: *const Expr,
+    condition: ?*const Expr,
+    action: *const Expr,
+    span: Span,
+};
+
 pub const Component = struct {
     exported: bool,
     is_view: bool,
@@ -427,6 +441,7 @@ pub const Component = struct {
     params: []const Param,
     states: []const StateSlot,
     derives: []const DeriveSlot,
+    timers: []const TimerSpec = &.{},
     defs: []const DefEntry,
     body: []const Node,
     span: Span,
@@ -455,6 +470,13 @@ pub const Module = struct {
     pub fn hasPane(self: *const Module) bool {
         for (self.components) |comp| {
             if (nodesHavePane(comp.body)) return true;
+        }
+        return false;
+    }
+
+    pub fn hasTimers(self: *const Module) bool {
+        for (self.components) |comp| {
+            if (comp.timers.len > 0) return true;
         }
         return false;
     }
@@ -514,6 +536,9 @@ pub const Module = struct {
             }
             for (comp.derives) |dv| {
                 try writer.print("  derive[{d}] {s}\n", .{ dv.index, dv.name });
+            }
+            for (comp.timers) |tm| {
+                try writer.print("  timer {s} {s}\n", .{ tm.name, @tagName(tm.mode) });
             }
             for (comp.body) |node| {
                 try dumpNode(writer, node, 2);

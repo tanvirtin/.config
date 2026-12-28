@@ -93,6 +93,20 @@ pub const HostOption = struct {
     span: Span,
 };
 
+pub const TimerMode = enum {
+    every,
+    after,
+};
+
+pub const TimerDecl = struct {
+    name: []const u8,
+    mode: TimerMode,
+    delay_ms: *const Expr,
+    condition: ?*const Expr,
+    action: *const Expr,
+    span: Span,
+};
+
 pub const ComponentDecl = struct {
     exported: bool,
     is_view: bool,
@@ -102,6 +116,7 @@ pub const ComponentDecl = struct {
     params: []const Param,
     states: []const StateDecl,
     derives: []const DeriveDecl,
+    timers: []const TimerDecl = &.{},
     body: []const TemplateNode,
     span: Span,
 };

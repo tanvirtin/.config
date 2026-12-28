@@ -8,6 +8,7 @@ pub const Helper = enum {
     append,
     ensure_hl,
     patch_buffer,
+    sync_timers,
     read_buffer,
     read_cursor,
     read_diagnostics,
@@ -16,7 +17,7 @@ pub const Helper = enum {
 
     fn dependencies(self: Helper) []const Helper {
         return switch (self) {
-            .sanitize, .display_width, .ensure_line, .ensure_hl, .read_buffer, .read_cursor, .read_diagnostics, .read_editor, .editor_action => &.{},
+            .sanitize, .display_width, .ensure_line, .ensure_hl, .sync_timers, .read_buffer, .read_cursor, .read_diagnostics, .read_editor, .editor_action => &.{},
             .append => &.{ .sanitize, .ensure_line },
             .patch_buffer => &.{.ensure_hl},
         };
