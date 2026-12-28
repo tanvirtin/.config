@@ -4,7 +4,6 @@ local Window = require('core.editor.Window')
 local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local list = require('core.utils.list')
-local LinesComponent = require('ui.components.LinesComponent')
 local pact = require('ui.pact')
 local compact = require('compact')
 local schema = require('core.schema')
@@ -17,7 +16,8 @@ function List:constructor(opts)
   instance._items = list.extend({}, opts.items or {})
   instance._height = opts.height
   instance._rows = {}
-  instance._plan = nil
+  instance._lnums = {}
+  instance._handle = nil
   instance._pending_how = 'edit'
 
   return instance
@@ -49,6 +49,23 @@ function List:_build_model()
   }
 end
 
+function List:_build_rows(plan)
+  local rows, lnums = {}, {}
+
+  for _, hit in ipairs(plan.hits) do
+    local index = tonumber(hit.key)
+    if index and self._items[index] then
+      local lnum = hit.row_start + 1
+      rows[lnum] = self._items[index]
+      lnums[index] = lnum
+    end
+  end
+
+  self._rows, self._lnums = rows, lnums
+
+  return { rows = rows, lnums = lnums }
+end
+
 function List:_open(item, how)
   self:emit('select', item, how)
   surfaces.jump(item, how, self._origin)
@@ -67,36 +84,24 @@ function List:render()
   if err then error(err) end
 
   local plan = projected.plan
-  local rows, lnums = {}, {}
-
-  for _, hit in ipairs(plan.hits) do
-    local index = tonumber(hit.key)
-    if index and self._items[index] then
-      local lnum = hit.row_start + 1
-      rows[lnum] = self._items[index]
-      lnums[index] = lnum
-    end
-  end
-
-  self._plan = plan
+  local indexed = self:_build_rows(plan)
 
   return {
     lines = plan.lines,
     highlights = pact.build_highlights(plan),
-    rows = rows,
-    lnums = lnums,
+    rows = indexed.rows,
+    lnums = indexed.lnums,
   }
 end
 
 function List:_refresh()
-  local rendered = self:render()
-  local lines, highlights, rows, lnums = rendered.lines, rendered.highlights, rendered.rows, rendered.lnums
+  if self._handle and self._handle:is_valid() then
+    self._handle.ports.list_port:push('model', self:_build_model())
+    self:_build_rows(self._handle.plan)
+    return self._handle.plan.lines
+  end
 
-  self._rows, self._lnums = rows, lnums
-
-  if self._body then self._body:set_content(lines, highlights) end
-
-  return lines
+  return self:render().lines
 end
 
 function List:_index(index)
@@ -113,41 +118,69 @@ end
 
 function List:_open_current(how)
   self._pending_how = how
-  if not pact.dispatch_row(self._plan, self._body:get_lnum() - 1, 'open') then
+  if not (self._handle and self._handle:dispatch('open')) then
     local item = self:item_at(self._body:get_lnum())
     if item then self:_open(item, how) end
   end
 end
 
 function List:open()
-  local rendered = self:render()
-  local lines, highlights, rows, lnums = rendered.lines, rendered.highlights, rendered.rows, rendered.lnums
-
-  self._rows, self._lnums = rows, lnums
   self._origin = Window.get_current().win_id
-  self._body = LinesComponent({ lines = lines, highlights = highlights, filetype = 'surface_list' })
-  self:_render_view({
-    component = self._body,
-    mode = 'split',
-    split_height = self._height or math.min(#lines, 15),
+
+  local handle, err = pact.mount('location_list', 'LocationList', {
+    filetype = 'surface_list',
+    initial_ports = { list_port = { model = self:_build_model() } },
+    window = {
+      mode = 'split',
+      height = self._height,
+      max_height = 15,
+    },
+    on_intent = function(envelope)
+      if envelope.intent == 'open_item' then
+        local item = self._items[envelope.args[1]]
+        if item then self:_open(item, self._pending_how or 'edit') end
+      end
+    end,
+    keys = {
+      ['<CR>'] = {
+        function()
+          self:_open_current('edit')
+        end,
+        desc = 'Open',
+      },
+      ['<2-LeftMouse>'] = {
+        function()
+          self:_open_current('edit')
+        end,
+        desc = 'Open',
+      },
+      ['<C-v>'] = {
+        function()
+          self:_open_current('vsplit')
+        end,
+        desc = 'Open in a vertical split',
+      },
+      q = {
+        function()
+          self:close()
+        end,
+        desc = 'Close',
+      },
+    },
+    on_close = function()
+      self:close()
+    end,
   })
+  if err then error(err) end
 
-  self._body:set_keymap('n', '<CR>', function()
-    self:_open_current('edit')
-  end, 'Open')
-  self._body:set_keymap('n', '<2-LeftMouse>', function()
-    self:_open_current('edit')
-  end, 'Open')
-  self._body:set_keymap('n', '<C-v>', function()
-    self:_open_current('vsplit')
-  end, 'Open in a vertical split')
-  self._body:set_keymap('n', 'q', function()
-    self:close()
-  end, 'Close')
+  self._handle = handle
+  self._view = handle
+  self._body = handle
+  self:_build_rows(handle.plan)
 
-  for lnum = 1, #lines do
-    if rows[lnum] then
-      self._body:set_lnum(lnum)
+  for lnum = 1, #handle.plan.lines do
+    if self._rows[lnum] then
+      handle:set_lnum(lnum)
       break
     end
   end

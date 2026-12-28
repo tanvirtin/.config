@@ -14,7 +14,6 @@ local settings = require('agent_ui.settings')
 local theme = lazy('agent_ui.transcript.theme')
 local events = require('agent_ui.types.events')
 local permission = require('agent_ui.types.permission')
-local LinesComponent = require('ui.components.LinesComponent')
 
 local PermissionsView = Surface:extend()
 
@@ -42,7 +41,7 @@ function PermissionsView:constructor(session)
   local instance = Surface.constructor(self, { kind = 'permissions', title = 'Permissions · ' .. session.key })
 
   instance.session = session
-  instance._plan = nil
+  instance._handle = nil
   instance._rules_by_id = {}
 
   return instance
@@ -204,15 +203,21 @@ function PermissionsView:revoke(tool)
 end
 
 function PermissionsView:refresh()
-  local rendered = PermissionsView.render(PermissionsView.model(self.session))
+  local built = PermissionsView._project_model(PermissionsView.model(self.session))
 
-  self._plan = rendered.plan
-  self._channel = rendered.channel
-  self._rules_by_id = rendered.rules_by_id
+  self._rules_by_id = built.rules_by_id
 
-  if self._body and self._body:is_valid() then self._body:set_content(rendered.lines, rendered.highlights) end
+  if self._handle and self._handle:is_valid() then
+    self._handle.ports.perms:push('model', built.projection)
+    return self._handle.plan.lines
+  end
 
-  return rendered.lines
+  local projected, err = pact.render('permissions_view', 'PermissionsView', {
+    initial_ports = { perms = { model = built.projection } },
+  })
+  if err then error(err) end
+
+  return projected.plan.lines
 end
 
 function PermissionsView:delete(rule, confirmed)
@@ -236,19 +241,9 @@ function PermissionsView:delete(rule, confirmed)
 end
 
 function PermissionsView:act()
-  if not self._body or not self._plan or not self._channel then return false end
+  if not self._handle or not self._handle:is_valid() then return false end
 
-  self._channel.handlers = {
-    act_grant = function(envelope)
-      self:revoke(envelope.args[1])
-    end,
-    act_rule = function(envelope)
-      local rule = self._rules_by_id[envelope.args[1]]
-      if rule then self:delete(rule) end
-    end,
-  }
-
-  return pact.dispatch_row(self._plan, self._body:get_lnum() - 1, 'act')
+  return self._handle:dispatch('act')
 end
 
 function PermissionsView:close()
@@ -261,41 +256,72 @@ function PermissionsView:close()
 end
 
 function PermissionsView:open()
-  local lines = self:refresh()
+  local built = PermissionsView._project_model(PermissionsView.model(self.session))
   local keys = settings.keymaps:get('transcript')
-
-  self._body = LinesComponent({
-    lines = lines,
-    filetype = 'agent_ui_permissions',
-    wrap = false,
-    border = 'rounded',
-    title = self.title,
-  })
-  self:_render_view({
-    component = self._body,
-    mode = 'popup',
-    width = '70vw',
-    height = math.min(#lines, 30),
-  })
-  self:refresh()
-
   local own = settings.keymaps:get('permissions')
 
-  self._body:set_keymap('n', own.act, function()
-    self:act()
-  end, 'Revoke the grant, or delete the saved rule, under the cursor')
-  self._body:set_keymap('n', own.refresh, function()
-    self:refresh()
-  end, 'Refresh')
-  self._body:set_keymap('n', keys.cycle_mode, function()
-    self.session:cycle_mode()
-  end, 'Next session mode')
+  self._rules_by_id = built.rules_by_id
 
-  for _, key in ipairs({ own.close, '<Esc>' }) do
-    self._body:set_keymap('n', key, function()
+  local handle, err = pact.mount('permissions_view', 'PermissionsView', {
+    filetype = 'agent_ui_permissions',
+    initial_ports = { perms = { model = built.projection } },
+    window = {
+      mode = 'popup',
+      border = 'rounded',
+      title = self.title,
+      width = '70vw',
+      max_height = 30,
+      win_options = { wrap = false },
+    },
+    on_intent = function(envelope)
+      if envelope.intent == 'act_grant' then
+        self:revoke(envelope.args[1])
+      elseif envelope.intent == 'act_rule' then
+        local rule = self._rules_by_id[envelope.args[1]]
+        if rule then self:delete(rule) end
+      end
+    end,
+    keys = {
+      [own.act] = {
+        function()
+          self:act()
+        end,
+        desc = 'Revoke the grant, or delete the saved rule, under the cursor',
+      },
+      [own.refresh] = {
+        function()
+          self:refresh()
+        end,
+        desc = 'Refresh',
+      },
+      [keys.cycle_mode] = {
+        function()
+          self.session:cycle_mode()
+        end,
+        desc = 'Next session mode',
+      },
+      [own.close] = {
+        function()
+          self:close()
+        end,
+        desc = 'Close',
+      },
+      ['<Esc>'] = {
+        function()
+          self:close()
+        end,
+        desc = 'Close',
+      },
+    },
+    on_close = function()
       self:close()
-    end, 'Close')
-  end
+    end,
+  })
+  if err then error(err) end
+
+  self._handle = handle
+  self._view = handle
+  self._body = handle
 
   self._unsubscribe = self.session:subscribe(function(event)
     if PermissionsView.REFRESH[event.kind] and self:is_open() then self:refresh() end
@@ -303,10 +329,6 @@ function PermissionsView:open()
 
   self._unclose = client.on('close', function(closed)
     if closed == self.session and self:is_open() then self:close() end
-  end)
-
-  self._body:on('BufWipeout', function()
-    self:close()
   end)
 
   self:set_state('ready')

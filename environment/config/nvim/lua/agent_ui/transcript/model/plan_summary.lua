@@ -38,7 +38,7 @@ function plan_summary.bar(done, total, width)
   return string.rep(plan_summary.BAR.full, filled) .. string.rep(plan_summary.BAR.empty, width - filled)
 end
 
-function plan_summary.render(entries)
+function plan_summary.build_model(entries)
   local done = plan_summary.done(entries)
   local head = string.format(' Plan  %d/%d ', done, #entries)
   local title = head .. plan_summary.bar(done, #entries)
@@ -60,19 +60,6 @@ function plan_summary.render(entries)
     width = math.max(width, text.width(prefix .. content))
   end
 
-  local projected, err = pact.render('plan_panel', 'PlanPanel', {
-    initial_ports = {
-      panel = {
-        model = {
-          id = 'plan-panel',
-          title = title,
-          steps = steps,
-        },
-      },
-    },
-  })
-  if err then error(err) end
-
   local bar = {
     row = 0,
     col = #head,
@@ -82,10 +69,33 @@ function plan_summary.render(entries)
   }
 
   return {
+    model = {
+      id = 'plan-panel',
+      title = title,
+      steps = steps,
+    },
+    width = width + 1,
+    height = #steps + 1,
+    bar = bar,
+  }
+end
+
+function plan_summary.render(entries)
+  local built = plan_summary.build_model(entries)
+  local projected, err = pact.render('plan_panel', 'PlanPanel', {
+    initial_ports = {
+      panel = {
+        model = built.model,
+      },
+    },
+  })
+  if err then error(err) end
+
+  return {
     lines = projected.plan.lines,
     highlights = pact.build_highlights(projected.plan),
-    width = width + 1,
-    bar = bar,
+    width = built.width,
+    bar = built.bar,
   }
 end
 

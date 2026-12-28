@@ -261,34 +261,61 @@ pub const NvimEmitter = struct {
             \\  return false
             \\end
             \\
-            \\local function _open_window(buf, spec, line_count)
-            \\  if not spec then return nil end
-            \\  local mode = spec.mode or 'popup'
-            \\  if mode == 'split' then
-            \\    local height = tonumber(spec.height) or math.min(math.max(line_count, 1), 15)
-            \\    vim.cmd('botright ' .. tostring(height) .. 'split')
-            \\    local win = vim.api.nvim_get_current_win()
-            \\    vim.api.nvim_win_set_buf(win, buf)
-            \\    return win
+            \\local function _resolve_dim(v, total)
+            \\  if type(v) == 'number' then return v end
+            \\  if type(v) == 'string' then
+            \\    local pct = v:match('^(%d+)vw$') or v:match('^(%d+)vh$')
+            \\    if pct then return math.floor(total * tonumber(pct) / 100) end
+            \\    return tonumber(v)
             \\  end
+            \\  return nil
+            \\end
+            \\
+            \\local function _build_win_cfg(spec, line_count)
             \\  local cols = vim.o.columns
             \\  local rows = vim.o.lines
-            \\  local width = tonumber(spec.width) or math.floor(cols * 0.7)
-            \\  local height = tonumber(spec.height) or math.min(math.max(line_count, 1), math.floor(rows * 0.7))
+            \\  local width = _resolve_dim(spec.width, cols) or math.floor(cols * 0.7)
+            \\  local height = _resolve_dim(spec.height, rows) or math.min(math.max(line_count, 1), math.floor(rows * 0.7))
+            \\  if spec.max_height then height = math.min(height, spec.max_height) end
             \\  local cfg = {
             \\    relative = spec.relative or (spec.win and 'win' or 'editor'),
             \\    width = math.max(10, width),
             \\    height = math.max(1, height),
-            \\    style = 'minimal',
+            \\    style = spec.style or 'minimal',
             \\    border = spec.border or 'rounded',
             \\    focusable = spec.focusable ~= false,
             \\  }
             \\  if spec.title then cfg.title = spec.title end
             \\  if spec.win then cfg.win = spec.win end
             \\  if spec.anchor then cfg.anchor = spec.anchor end
+            \\  if spec.zindex then cfg.zindex = spec.zindex end
             \\  if spec.row ~= nil then cfg.row = spec.row else cfg.row = math.floor((rows - cfg.height) / 2) end
             \\  if spec.col ~= nil then cfg.col = spec.col else cfg.col = math.floor((cols - cfg.width) / 2) end
-            \\  return vim.api.nvim_open_win(buf, spec.enter ~= false and cfg.focusable, cfg)
+            \\  return cfg
+            \\end
+            \\
+            \\local function _apply_win_opts(win, spec)
+            \\  if not (win and vim.api.nvim_win_is_valid(win) and spec and spec.win_options) then return end
+            \\  for k, v in pairs(spec.win_options) do
+            \\    pcall(vim.api.nvim_set_option_value, k, v, { win = win })
+            \\  end
+            \\end
+            \\
+            \\local function _open_window(buf, spec, line_count)
+            \\  if not spec then return nil end
+            \\  local mode = spec.mode or 'popup'
+            \\  if mode == 'split' then
+            \\    local height = _resolve_dim(spec.height, vim.o.lines) or math.min(math.max(line_count, 1), spec.max_height or 15)
+            \\    vim.cmd('botright ' .. tostring(math.max(1, height)) .. 'split')
+            \\    local win = vim.api.nvim_get_current_win()
+            \\    vim.api.nvim_win_set_buf(win, buf)
+            \\    _apply_win_opts(win, spec)
+            \\    return win
+            \\  end
+            \\  local cfg = _build_win_cfg(spec, line_count)
+            \\  local win = vim.api.nvim_open_win(buf, spec.enter ~= false and cfg.focusable, cfg)
+            \\  _apply_win_opts(win, spec)
+            \\  return win
             \\end
             \\
             \\local function _load_direct(path)
@@ -603,13 +630,18 @@ pub const NvimEmitter = struct {
         try self.writeLine("vim.bo[buf].bufhidden = 'wipe'");
         try self.writeLine("vim.bo[buf].swapfile = false");
         try self.writeLine("vim.bo[buf].buflisted = false");
+        try self.writeLine("if opts.filetype then vim.bo[buf].filetype = opts.filetype end");
         self.indent -= 1;
         try self.writeLine("end");
         try self.writeIndent();
         try self.writer.writeAll("local ns = vim.api.nvim_create_namespace('pact.direct.");
         try self.writer.writeAll(comp.name);
         try self.writer.writeAll("')\n");
-        try self.writeLine("local handle = { bufnr = buf, win = opts.win, namespace = ns, ports = resolved_ports, unmounted = false, plan = nil, keymaps = {} }");
+        try self.writeIndent();
+        try self.writer.writeAll("local ov_ns = vim.api.nvim_create_namespace('pact.direct.");
+        try self.writer.writeAll(comp.name);
+        try self.writer.writeAll(".overlay')\n");
+        try self.writeLine("local handle = { bufnr = buf, win = opts.win, namespace = ns, overlay_namespace = ov_ns, ports = resolved_ports, unmounted = false, plan = nil, keymaps = {} }");
         try self.writeLine("local function render()");
         self.indent += 1;
         try self.writeLine("if handle.unmounted or not vim.api.nvim_buf_is_valid(buf) then return false end");
@@ -648,6 +680,19 @@ pub const NvimEmitter = struct {
         self.indent -= 1;
         try self.writeLine("end");
         try self.writeLine("function handle:render() return render() end");
+        try self.writeLine("function handle:is_valid() return not self.unmounted and vim.api.nvim_buf_is_valid(buf) and (not self.win or vim.api.nvim_win_is_valid(self.win)) end");
+        try self.writeLine("function handle:is_destroyed() return self.unmounted or not self:is_valid() end");
+        try self.writeLine("function handle:get_bufnr() return buf end");
+        try self.writeLine("function handle:get_lnum() return (self.win and vim.api.nvim_win_is_valid(self.win)) and vim.api.nvim_win_get_cursor(self.win)[1] or 1 end");
+        try self.writeLine("function handle:set_lnum(lnum) if self.win and vim.api.nvim_win_is_valid(self.win) then vim.api.nvim_win_set_cursor(self.win, { lnum, 0 }) end end");
+        try self.writeLine("function handle:set_config(cfg) if self.win and vim.api.nvim_win_is_valid(self.win) then vim.api.nvim_win_set_config(self.win, _build_win_cfg(cfg, #(self.plan and self.plan.lines or {}))) end end");
+        try self.writeLine("function handle:set_overlay(row, col, texts)");
+        self.indent += 1;
+        try self.writeLine("if not vim.api.nvim_buf_is_valid(buf) then return end");
+        try self.writeLine("vim.api.nvim_buf_clear_namespace(buf, ov_ns, 0, -1)");
+        try self.writeLine("if texts then pcall(vim.api.nvim_buf_set_extmark, buf, ov_ns, row, col, { virt_text = texts, virt_text_pos = 'overlay' }) end");
+        self.indent -= 1;
+        try self.writeLine("end");
         try self.writeLine("function handle:dispatch(event_name, row, payload)");
         self.indent += 1;
         try self.writeLine("if not self.plan then return false end");
@@ -660,11 +705,13 @@ pub const NvimEmitter = struct {
         try self.writeLine("for lhs, ev in pairs(map or {}) do");
         self.indent += 1;
         try self.writeLine("self.keymaps[lhs] = true");
+        try self.writeLine("local target, desc = ev, nil");
+        try self.writeLine("if type(ev) == 'table' then target, desc = ev[1], ev.desc end");
         try self.writeLine("vim.keymap.set('n', lhs, function()");
         self.indent += 1;
-        try self.writeLine("if type(ev) == 'function' then ev(self) else self:dispatch(ev) end");
+        try self.writeLine("if type(target) == 'function' then target(self) else self:dispatch(target) end");
         self.indent -= 1;
-        try self.writeLine("end, { buffer = buf, silent = true, nowait = true })");
+        try self.writeLine("end, { buffer = buf, silent = true, nowait = true, desc = desc })");
         self.indent -= 1;
         try self.writeLine("end");
         try self.writeLine("return self");
@@ -678,6 +725,7 @@ pub const NvimEmitter = struct {
         try self.writeLine("if vim.api.nvim_buf_is_valid(buf) then");
         self.indent += 1;
         try self.writeLine("vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)");
+        try self.writeLine("vim.api.nvim_buf_clear_namespace(buf, ov_ns, 0, -1)");
         try self.writeLine("for lhs in pairs(self.keymaps) do pcall(vim.keymap.del, 'n', lhs, { buffer = buf }) end");
         self.indent -= 1;
         try self.writeLine("end");
@@ -686,10 +734,22 @@ pub const NvimEmitter = struct {
         try self.writeLine("pcall(vim.api.nvim_win_close, self.win, true)");
         self.indent -= 1;
         try self.writeLine("end");
+        try self.writeLine("if type(opts.on_close) == 'function' then opts.on_close(self) end");
         self.indent -= 1;
         try self.writeLine("end");
+        try self.writeLine("function handle:destroy() self:unmount() end");
         try self.writeLine("render()");
         try self.writeLine("if opts.keys then handle:bind_keys(opts.keys) end");
+        try self.writeLine("if handle.win and vim.api.nvim_win_is_valid(handle.win) then");
+        self.indent += 1;
+        try self.writeLine("vim.api.nvim_create_autocmd('WinClosed', { pattern = tostring(handle.win), once = true, callback = function() handle:unmount() end })");
+        self.indent -= 1;
+        try self.writeLine("end");
+        try self.writeLine("if vim.api.nvim_buf_is_valid(buf) then");
+        self.indent += 1;
+        try self.writeLine("vim.api.nvim_create_autocmd('BufWipeout', { buffer = buf, once = true, callback = function() handle:unmount() end })");
+        self.indent -= 1;
+        try self.writeLine("end");
         try self.writeLine("return handle");
         self.indent -= 1;
         try self.writeLine("end");
