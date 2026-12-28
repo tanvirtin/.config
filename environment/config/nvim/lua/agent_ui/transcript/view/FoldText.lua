@@ -1,3 +1,4 @@
+local pact = require('ui.pact')
 local lazy = require('core.lazy')
 local list = lazy('core.utils.list')
 local glyph = require('ui.design.glyph')
@@ -112,10 +113,31 @@ function FoldText:_fleet(first)
   return glyph.join(parts)
 end
 
+function FoldText._render_line(model)
+  local projected, err = pact.render('transcript_blocks', 'FoldLine', {
+    initial_ports = {
+      fold = {
+        model = model,
+      },
+    },
+  })
+  if err then error(err) end
+
+  return pact.build_chunks(projected.plan)[1]
+end
+
 function FoldText:text(first, last)
   local fleet = self:_fleet(first)
 
-  if fleet then return { { self:_rails(first - 1, last - 1), 'UiMuted' }, { fleet, 'UiMuted' } } end
+  if fleet then
+    return FoldText._render_line({
+      id = 'fold-fleet:' .. first .. ':' .. last,
+      kind = 'fleet',
+      rails = self:_rails(first - 1, last - 1),
+      more_glyph = glyph.STATUS.more,
+      summary = fleet,
+    })
+  end
 
   local cache = self.document.fold_cache
   local key = first .. ':' .. last
@@ -123,8 +145,13 @@ function FoldText:text(first, last)
   if cache and cache[key] then return cache[key] end
 
   local children = self:_children_in(first - 1, last)
-  local text = glyph.STATUS.more .. ' ' .. (children or self:_line_summary(first, last))
-  local out = { { self:_rails(first - 1, last - 1), 'UiMuted' }, { text, 'UiMuted' } }
+  local out = FoldText._render_line({
+    id = 'fold:' .. key,
+    kind = 'summary',
+    rails = self:_rails(first - 1, last - 1),
+    more_glyph = glyph.STATUS.more,
+    summary = children or self:_line_summary(first, last),
+  })
 
   if cache then cache[key] = out end
 
@@ -141,10 +168,13 @@ function FoldText.get_text()
   local document = Document.get_current()
   if document then return FoldText(document):text(range.first, range.last) end
 
-  return {
-    { '  ', 'UiMuted' },
-    { glyph.STATUS.more .. ' ' .. core_text.plural(range.last - range.first + 1, 'more line'), 'UiMuted' },
-  }
+  return FoldText._render_line({
+    id = 'fold-fallback:' .. range.first .. ':' .. range.last,
+    kind = 'summary',
+    rails = '  ',
+    more_glyph = glyph.STATUS.more,
+    summary = core_text.plural(range.last - range.first + 1, 'more line'),
+  })
 end
 
 return FoldText

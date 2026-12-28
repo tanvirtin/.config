@@ -1,3 +1,4 @@
+local pact = require('ui.pact')
 local compact = require('compact')
 local Object = require('core.Object')
 local fences = require('core.fences')
@@ -130,10 +131,27 @@ function BlockBuilder.group_label(run)
   return table.concat(parts, ', ')
 end
 
+function BlockBuilder._render_block(view_name, model)
+  local projected, err = pact.render('transcript_blocks', view_name, {
+    initial_ports = {
+      block = {
+        model = model,
+      },
+    },
+  })
+  if err then error(err) end
+
+  return projected.plan.lines
+end
+
 function BlockBuilder.make_group(run)
   local label = BlockBuilder.group_label(run)
   local id = 'group:' .. (run[1].id or '')
-  local header = Block.make(Block.KIND.tool, { '-> ' .. label }, {
+  local lines = BlockBuilder._render_block('GroupHeader', {
+    id = id,
+    label = label,
+  })
+  local header = Block.make(Block.KIND.tool, lines, {
     id = id,
     name = label,
     status = Block.STATUS.completed,
@@ -284,19 +302,23 @@ function BlockBuilder:_invalidate(index)
 end
 
 function BlockBuilder:_collapsed(count)
-  local label = string.format(
-    '%d earlier turn%s' .. glyph.SEPARATOR .. '%s to show',
-    count,
-    count == 1 and '' or 's',
-    keymaps:get('transcript').activate
-  )
+  local lines = BlockBuilder._render_block('CollapsedBanner', {
+    id = 'collapsed:' .. tostring(count),
+    count = count,
+    separator = glyph.SEPARATOR,
+    activate_key = keymaps:get('transcript').activate,
+  })
 
-  return Block.make(Block.KIND.collapsed, { label })
+  return Block.make(Block.KIND.collapsed, lines)
 end
 
 function BlockBuilder:run(history, title)
   local opts = self.opts
-  local list = { Block.make(Block.KIND.title, { '# ' .. compact.line(title or 'untitled', 200) }) }
+  local title_lines = BlockBuilder._render_block('TitleBlock', {
+    id = 'transcript-title',
+    title = compact.line(title or 'untitled', 200),
+  })
+  local list = { Block.make(Block.KIND.title, title_lines) }
   local index = client.turns(history, opts.index)
   local starts, updates = index.starts, index.updates
   local cache = opts.cache
