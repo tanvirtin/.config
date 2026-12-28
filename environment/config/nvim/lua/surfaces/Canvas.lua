@@ -318,28 +318,13 @@ function Canvas:_show()
   local handle, err = pact.mount('surface_canvas', 'CanvasView', {
     initial_ports = { canvas = { model = self:_build_model(first, 0) } },
     window = {
-      mode = 'popup',
-      border = 'rounded',
       title = self.title,
       width = size.width,
       height = size.height,
-      focus = false,
-      win_options = { cursorline = false },
     },
-    keys = {
-      q = {
-        function()
-          self:close()
-        end,
-        desc = 'Close',
-      },
-      ['<Esc>'] = {
-        function()
-          self:close()
-        end,
-        desc = 'Close',
-      },
-    },
+    on_intent = function(envelope)
+      if envelope.intent == 'close' then self:close() end
+    end,
     on_close = function()
       self:close()
     end,

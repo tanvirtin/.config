@@ -53,32 +53,12 @@ function Panel:open()
     filetype = self._filetype,
     initial_ports = { panel = { model = model } },
     window = {
-      mode = 'popup',
-      border = 'rounded',
       width = self._width,
       height = self._height or math.min(total + 2, math.floor(Window.screen_height() * 0.7)),
-      win_options = {
-        wrap = true,
-        cursorline = false,
-        conceallevel = 2,
-        concealcursor = 'nc',
-        linebreak = true,
-      },
     },
-    keys = {
-      q = {
-        function()
-          self:close()
-        end,
-        desc = 'Close',
-      },
-      ['<Esc>'] = {
-        function()
-          self:close()
-        end,
-        desc = 'Close',
-      },
-    },
+    on_intent = function(envelope)
+      if envelope.intent == 'close' then self:close() end
+    end,
     on_close = function()
       self:close()
     end,

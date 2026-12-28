@@ -325,6 +325,9 @@ pub const UsageSet = struct {
                 try self.collectExpr(alloc, f.object);
             },
             .index => |ix| {
+                if (ix.object.* == .ident and std.mem.eql(u8, ix.object.ident, "_B") and ix.key.* == .string) {
+                    try self.builtins.put(alloc, ix.key.string, {});
+                }
                 try self.collectExpr(alloc, ix.object);
                 try self.collectExpr(alloc, ix.key);
             },

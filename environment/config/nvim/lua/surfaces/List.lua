@@ -18,7 +18,6 @@ function List:constructor(opts)
   instance._rows = {}
   instance._lnums = {}
   instance._handle = nil
-  instance._pending_how = 'edit'
 
   return instance
 end
@@ -77,7 +76,9 @@ function List:render()
     on_intent = function(envelope)
       if envelope.intent == 'open_item' then
         local item = self._items[envelope.args[1]]
-        if item then self:_open(item, self._pending_how or 'edit') end
+        if item then self:_open(item, envelope.args[2] or 'edit') end
+      elseif envelope.intent == 'close' then
+        self:close()
       end
     end,
   })
@@ -116,57 +117,20 @@ function List:item_at(lnum)
   return self._rows[lnum]
 end
 
-function List:_open_current(how)
-  self._pending_how = how
-  if not (self._handle and self._handle:dispatch('open')) then
-    local item = self:item_at(self._body:get_lnum())
-    if item then self:_open(item, how) end
-  end
-end
-
 function List:open()
   self._origin = Window.get_current().win_id
 
   local handle, err = pact.mount('location_list', 'LocationList', {
-    filetype = 'surface_list',
     initial_ports = { list_port = { model = self:_build_model() } },
-    window = {
-      mode = 'split',
-      height = self._height,
-      max_height = 15,
-    },
+    window = self._height and { height = self._height } or nil,
     on_intent = function(envelope)
       if envelope.intent == 'open_item' then
         local item = self._items[envelope.args[1]]
-        if item then self:_open(item, self._pending_how or 'edit') end
+        if item then self:_open(item, envelope.args[2] or 'edit') end
+      elseif envelope.intent == 'close' then
+        self:close()
       end
     end,
-    keys = {
-      ['<CR>'] = {
-        function()
-          self:_open_current('edit')
-        end,
-        desc = 'Open',
-      },
-      ['<2-LeftMouse>'] = {
-        function()
-          self:_open_current('edit')
-        end,
-        desc = 'Open',
-      },
-      ['<C-v>'] = {
-        function()
-          self:_open_current('vsplit')
-        end,
-        desc = 'Open in a vertical split',
-      },
-      q = {
-        function()
-          self:close()
-        end,
-        desc = 'Close',
-      },
-    },
     on_close = function()
       self:close()
     end,

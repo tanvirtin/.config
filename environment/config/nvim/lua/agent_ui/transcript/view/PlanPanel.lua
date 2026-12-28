@@ -82,20 +82,11 @@ function PlanPanel:_plot(window, built)
   local width = math.min(built.width, math.max(window:get_width() - 4, 10))
 
   return {
-    mode = 'popup',
-    relative = 'win',
     win = window.win_id,
-    anchor = 'NE',
     row = 0,
     col = window:get_width(),
     width = width,
     height = built.height,
-    style = 'minimal',
-    border = 'rounded',
-    focusable = false,
-    enter = false,
-    zindex = PlanPanel.ZINDEX,
-    win_options = { winhl = 'Normal:UiNormal,FloatBorder:UiMuted', wrap = false },
   }
 end
 

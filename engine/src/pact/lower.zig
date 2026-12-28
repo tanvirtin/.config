@@ -48,6 +48,12 @@ const builtins = std.StaticStringMap(void).initComptime(.{
     .{ "ceil", {} },
     .{ "sqrt", {} },
     .{ "str", {} },
+    .{ "join", {} },
+    .{ "truncate", {} },
+    .{ "slice", {} },
+    .{ "repeat", {} },
+    .{ "upper", {} },
+    .{ "lower", {} },
 });
 
 pub const ImportedModule = struct {

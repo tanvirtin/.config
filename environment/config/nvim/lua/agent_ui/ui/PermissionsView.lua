@@ -155,6 +155,9 @@ function PermissionsView._project_model(model)
     }
   end
 
+  local own = settings.keymaps:get('permissions')
+  local transcript_keys = settings.keymaps:get('transcript')
+
   return {
     projection = {
       id = 'permissions',
@@ -173,6 +176,10 @@ function PermissionsView._project_model(model)
       decisions_heading = string.format('Decisions (%d)', #model.decisions),
       decisions = decisions,
       footer = PermissionsView.footer(),
+      key_act = own.act,
+      key_refresh = own.refresh,
+      key_mode = transcript_keys.cycle_mode,
+      key_close = own.close,
     },
     rules_by_id = rules_by_id,
   }
@@ -257,62 +264,26 @@ end
 
 function PermissionsView:open()
   local built = PermissionsView._project_model(PermissionsView.model(self.session))
-  local keys = settings.keymaps:get('transcript')
-  local own = settings.keymaps:get('permissions')
 
   self._rules_by_id = built.rules_by_id
 
   local handle, err = pact.mount('permissions_view', 'PermissionsView', {
-    filetype = 'agent_ui_permissions',
     initial_ports = { perms = { model = built.projection } },
-    window = {
-      mode = 'popup',
-      border = 'rounded',
-      title = self.title,
-      width = '70vw',
-      max_height = 30,
-      win_options = { wrap = false },
-    },
+    window = { title = self.title },
     on_intent = function(envelope)
       if envelope.intent == 'act_grant' then
         self:revoke(envelope.args[1])
       elseif envelope.intent == 'act_rule' then
         local rule = self._rules_by_id[envelope.args[1]]
         if rule then self:delete(rule) end
+      elseif envelope.intent == 'refresh' then
+        self:refresh()
+      elseif envelope.intent == 'cycle_mode' then
+        self.session:cycle_mode()
+      elseif envelope.intent == 'close' then
+        self:close()
       end
     end,
-    keys = {
-      [own.act] = {
-        function()
-          self:act()
-        end,
-        desc = 'Revoke the grant, or delete the saved rule, under the cursor',
-      },
-      [own.refresh] = {
-        function()
-          self:refresh()
-        end,
-        desc = 'Refresh',
-      },
-      [keys.cycle_mode] = {
-        function()
-          self.session:cycle_mode()
-        end,
-        desc = 'Next session mode',
-      },
-      [own.close] = {
-        function()
-          self:close()
-        end,
-        desc = 'Close',
-      },
-      ['<Esc>'] = {
-        function()
-          self:close()
-        end,
-        desc = 'Close',
-      },
-    },
     on_close = function()
       self:close()
     end,

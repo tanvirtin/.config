@@ -97,6 +97,7 @@ pub const ElementKind = enum {
     window,
     buffer,
     input,
+    key,
     slot,
     component,
 
@@ -118,6 +119,7 @@ pub const ElementKind = enum {
             .{ "window", .window },
             .{ "buffer", .buffer },
             .{ "input", .input },
+            .{ "key", .key },
             .{ "slot", .slot },
         });
         return map.get(tag);

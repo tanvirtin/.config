@@ -13,6 +13,12 @@ const pure_builtins = std.StaticStringMap(void).initComptime(.{
     .{ "ceil", {} },
     .{ "sqrt", {} },
     .{ "str", {} },
+    .{ "join", {} },
+    .{ "truncate", {} },
+    .{ "slice", {} },
+    .{ "repeat", {} },
+    .{ "upper", {} },
+    .{ "lower", {} },
 });
 
 const BuiltinDef = struct {
@@ -59,6 +65,41 @@ const builtin_defs = [_]BuiltinDef{
     .{ .name = "ceil", .code = "  ceil = math.ceil," },
     .{ .name = "sqrt", .code = "  sqrt = math.sqrt," },
     .{ .name = "str", .code = "  str = function(v) return v == nil and '' or tostring(v) end," },
+    .{
+        .name = "join",
+        .code =
+        \\  join = function(list, sep)
+        \\    if type(list) ~= 'table' then return '' end
+        \\    return table.concat(list, sep or '')
+        \\  end,
+        ,
+    },
+    .{
+        .name = "truncate",
+        .code =
+        \\  truncate = function(s, max_len)
+        \\    s = s == nil and '' or tostring(s)
+        \\    if type(max_len) ~= 'number' or #s <= max_len then return s end
+        \\    if max_len <= 1 then return '…' end
+        \\    return s:sub(1, max_len - 1) .. '…'
+        \\  end,
+        ,
+    },
+    .{
+        .name = "slice",
+        .code =
+        \\  slice = function(list, from, to)
+        \\    local out = {}
+        \\    if type(list) ~= 'table' then return out end
+        \\    local stop = math.min(#list, to or #list)
+        \\    for i = math.max(1, from or 1), stop do out[#out + 1] = list[i] end
+        \\    return out
+        \\  end,
+        ,
+    },
+    .{ .name = "repeat", .code = "  ['repeat'] = function(s, n) return string.rep(tostring(s or ''), math.max(0, tonumber(n) or 0)) end," },
+    .{ .name = "upper", .code = "  upper = function(s) return string.upper(tostring(s or '')) end," },
+    .{ .name = "lower", .code = "  lower = function(s) return string.lower(tostring(s or '')) end," },
 };
 
 const InheritedStyle = struct {
@@ -199,7 +240,7 @@ pub const NvimEmitter = struct {
         if (usage.usesIdent("_dispatch")) {
             try out.append(self.alloc, .{ .raw_block = helper_dispatch });
         }
-        if (usage.usesIdent("_open_window") or usage.usesIdent("_build_win_cfg") or usage.usesIdent("_resolve_dim")) {
+        if (usage.usesIdent("_open_window") or usage.usesIdent("_build_win_cfg") or usage.usesIdent("_resolve_dim") or usage.usesIdent("_merge_win_spec")) {
             try out.append(self.alloc, .{ .raw_block = helper_window });
         }
         if (usage.usesIdent("_load_direct")) {
@@ -513,8 +554,10 @@ pub const NvimEmitter = struct {
                     .{ .key = .{ .ident = "inline_row" }, .value = try self.b.nil() },
                     .{ .key = .{ .ident = "current_key" }, .value = try self.b.nil() },
                     .{ .key = .{ .ident = "window" }, .value = try self.b.nil() },
+                    .{ .key = .{ .ident = "keymaps" }, .value = try self.b.table(&.{}) },
                     .{ .key = .{ .ident = "buffer_mode" }, .value = try self.b.str("generated") },
                     .{ .key = .{ .ident = "buffer_key" }, .value = try self.b.str(comp.name) },
+                    .{ .key = .{ .ident = "buffer_filetype" }, .value = try self.b.nil() },
                     .{
                         .key = .{ .ident = "width" },
                         .value = try self.b.binary(.or_op, try self.b.field(try self.b.ident("opts"), "width"), try self.b.num("80")),
@@ -642,8 +685,10 @@ pub const NvimEmitter = struct {
                 .{ .key = .{ .ident = "hits" }, .value = try self.b.field(try self.b.ident("ctx"), "hits") },
                 .{ .key = .{ .ident = "surfaces" }, .value = try self.b.field(try self.b.ident("ctx"), "surfaces") },
                 .{ .key = .{ .ident = "window" }, .value = try self.b.field(try self.b.ident("ctx"), "window") },
+                .{ .key = .{ .ident = "keymaps" }, .value = try self.b.field(try self.b.ident("ctx"), "keymaps") },
                 .{ .key = .{ .ident = "buffer_mode" }, .value = try self.b.field(try self.b.ident("ctx"), "buffer_mode") },
                 .{ .key = .{ .ident = "buffer_key" }, .value = try self.b.field(try self.b.ident("ctx"), "buffer_key") },
+                .{ .key = .{ .ident = "buffer_filetype" }, .value = try self.b.field(try self.b.ident("ctx"), "buffer_filetype") },
                 .{ .key = .{ .ident = "dispatch" }, .value = dispatch_fn },
             })}),
         });
@@ -912,6 +957,25 @@ pub const NvimEmitter = struct {
             .if_stmt = .{
                 .cond = try self.b.binary(
                     .and_op,
+                    try self.b.ident("owns_buf"),
+                    try self.b.binary(
+                        .and_op,
+                        try self.b.unary(.not_op, try self.b.field(try self.b.ident("opts"), "filetype")),
+                        try self.b.field(try self.b.ident("plan"), "buffer_filetype"),
+                    ),
+                ),
+                .then_body = try self.b.dupeStmts(&.{.{
+                    .assign = .{
+                        .target = try self.b.field(buf_opt, "filetype"),
+                        .value = try self.b.field(try self.b.ident("plan"), "buffer_filetype"),
+                    },
+                }}),
+            },
+        });
+        try render_body.append(self.alloc, .{
+            .if_stmt = .{
+                .cond = try self.b.binary(
+                    .and_op,
                     try self.b.unary(.not_op, try self.b.field(try self.b.ident("handle"), "win")),
                     try self.b.binary(
                         .or_op,
@@ -927,10 +991,12 @@ pub const NvimEmitter = struct {
                                 try self.b.ident("_open_window"),
                                 &.{
                                     try self.b.ident("buf"),
-                                    try self.b.binary(
-                                        .or_op,
-                                        try self.b.field(try self.b.ident("opts"), "window"),
-                                        try self.b.field(try self.b.ident("plan"), "window"),
+                                    try self.b.call(
+                                        try self.b.ident("_merge_win_spec"),
+                                        &.{
+                                            try self.b.field(try self.b.ident("plan"), "window"),
+                                            try self.b.field(try self.b.ident("opts"), "window"),
+                                        },
                                     ),
                                     try self.b.unary(.len, try self.b.field(try self.b.ident("plan"), "lines")),
                                 },
@@ -985,6 +1051,22 @@ pub const NvimEmitter = struct {
         try self.appendHandleMethods(&body);
 
         try body.append(self.alloc, .{ .expr_call = try self.b.call(try self.b.ident("render"), &.{}) });
+        try body.append(self.alloc, .{
+            .if_stmt = .{
+                .cond = try self.b.binary(
+                    .and_op,
+                    try self.b.field(try self.b.ident("handle"), "plan"),
+                    try self.b.field(try self.b.field(try self.b.ident("handle"), "plan"), "keymaps"),
+                ),
+                .then_body = try self.b.dupeStmts(&.{.{
+                    .expr_call = try self.b.methodCall(
+                        try self.b.ident("handle"),
+                        "bind_plan_keys",
+                        &.{try self.b.field(try self.b.field(try self.b.ident("handle"), "plan"), "keymaps")},
+                    ),
+                }}),
+            },
+        });
         try body.append(self.alloc, .{
             .if_stmt = .{
                 .cond = try self.b.field(try self.b.ident("opts"), "keys"),
@@ -1274,11 +1356,27 @@ pub const NvimEmitter = struct {
                     },
                     .{
                         .local_decl = .{
+                            .name = "merged_cfg",
+                            .init = try self.b.call(
+                                try self.b.ident("_merge_win_spec"),
+                                &.{
+                                    try self.b.binary(
+                                        .and_op,
+                                        try self.b.field(self_id, "plan"),
+                                        try self.b.field(try self.b.field(self_id, "plan"), "window"),
+                                    ),
+                                    try self.b.ident("cfg"),
+                                },
+                            ),
+                        },
+                    },
+                    .{
+                        .local_decl = .{
                             .name = "next_cfg",
                             .init = try self.b.call(
                                 try self.b.ident("_build_win_cfg"),
                                 &.{
-                                    try self.b.ident("cfg"),
+                                    try self.b.ident("merged_cfg"),
                                     try self.b.unary(
                                         .len,
                                         try self.b.binary(
@@ -1534,6 +1632,94 @@ pub const NvimEmitter = struct {
         });
         try body.append(self.alloc, .{
             .func_decl = .{
+                .target = "handle:bind_plan_keys",
+                .params = try self.b.dupeParams(&.{"entries"}),
+                .body = try self.b.dupeStmts(&.{
+                    .{
+                        .for_ipairs = .{
+                            .index = "_",
+                            .value = "entry",
+                            .iterable = try self.b.binary(.or_op, try self.b.ident("entries"), try self.b.table(&.{})),
+                            .body = try self.b.dupeStmts(&.{
+                                .{
+                                    .if_stmt = .{
+                                        .cond = try self.b.binary(
+                                            .and_op,
+                                            try self.b.field(try self.b.ident("entry"), "lhs"),
+                                            try self.b.binary(.neq, try self.b.field(try self.b.ident("entry"), "lhs"), try self.b.str("")),
+                                        ),
+                                        .then_body = try self.b.dupeStmts(&.{
+                                            .{
+                                                .local_decl = .{
+                                                    .name = "mode",
+                                                    .init = try self.b.binary(.or_op, try self.b.field(try self.b.ident("entry"), "mode"), try self.b.str("n")),
+                                                },
+                                            },
+                                            .{
+                                                .local_decl = .{
+                                                    .name = "lhs",
+                                                    .init = try self.b.field(try self.b.ident("entry"), "lhs"),
+                                                },
+                                            },
+                                            .{
+                                                .assign = .{
+                                                    .target = try self.b.index(
+                                                        try self.b.field(self_id, "keymaps"),
+                                                        try self.b.binary(.concat, try self.b.ident("mode"), try self.b.binary(.concat, try self.b.str(":"), try self.b.ident("lhs"))),
+                                                    ),
+                                                    .value = try self.b.table(&.{
+                                                        .{ .key = .{ .ident = "mode" }, .value = try self.b.ident("mode") },
+                                                        .{ .key = .{ .ident = "lhs" }, .value = try self.b.ident("lhs") },
+                                                    }),
+                                                },
+                                            },
+                                            .{
+                                                .expr_call = try self.b.call(
+                                                    try self.b.field(vim_keymap, "set"),
+                                                    &.{
+                                                        try self.b.ident("mode"),
+                                                        try self.b.ident("lhs"),
+                                                        try self.b.funcExpr(&.{}, &.{.{
+                                                            .if_stmt = .{
+                                                                .cond = try self.b.field(try self.b.ident("entry"), "handler"),
+                                                                .then_body = try self.b.dupeStmts(&.{.{
+                                                                    .expr_call = try self.b.call(try self.b.field(try self.b.ident("entry"), "handler"), &.{self_id}),
+                                                                }}),
+                                                                .else_body = try self.b.dupeStmts(&.{.{
+                                                                    .if_stmt = .{
+                                                                        .cond = try self.b.field(try self.b.ident("entry"), "event"),
+                                                                        .then_body = try self.b.dupeStmts(&.{.{
+                                                                            .expr_call = try self.b.methodCall(
+                                                                                self_id,
+                                                                                "dispatch",
+                                                                                &.{try self.b.field(try self.b.ident("entry"), "event")},
+                                                                            ),
+                                                                        }}),
+                                                                    },
+                                                                }}),
+                                                            },
+                                                        }}),
+                                                        try self.b.table(&.{
+                                                            .{ .key = .{ .ident = "buffer" }, .value = try self.b.ident("buf") },
+                                                            .{ .key = .{ .ident = "silent" }, .value = try self.b.boolLit(true) },
+                                                            .{ .key = .{ .ident = "nowait" }, .value = try self.b.boolLit(true) },
+                                                            .{ .key = .{ .ident = "desc" }, .value = try self.b.field(try self.b.ident("entry"), "desc") },
+                                                        }),
+                                                    },
+                                                ),
+                                            },
+                                        }),
+                                    },
+                                },
+                            }),
+                        },
+                    },
+                    .{ .return_stmt = try self.b.dupeExprs(&.{self_id}) },
+                }),
+            },
+        });
+        try body.append(self.alloc, .{
+            .func_decl = .{
                 .target = "handle:bind_keys",
                 .params = try self.b.dupeParams(&.{"map"}),
                 .body = try self.b.dupeStmts(&.{
@@ -1545,8 +1731,14 @@ pub const NvimEmitter = struct {
                             .body = try self.b.dupeStmts(&.{
                                 .{
                                     .assign = .{
-                                        .target = try self.b.index(try self.b.field(self_id, "keymaps"), try self.b.ident("lhs")),
-                                        .value = try self.b.boolLit(true),
+                                        .target = try self.b.index(
+                                            try self.b.field(self_id, "keymaps"),
+                                            try self.b.binary(.concat, try self.b.str("n:"), try self.b.ident("lhs")),
+                                        ),
+                                        .value = try self.b.table(&.{
+                                            .{ .key = .{ .ident = "mode" }, .value = try self.b.str("n") },
+                                            .{ .key = .{ .ident = "lhs" }, .value = try self.b.ident("lhs") },
+                                        }),
                                     },
                                 },
                                 .{ .local_decl = .{ .name = "target", .init = try self.b.ident("ev") } },
@@ -1639,16 +1831,16 @@ pub const NvimEmitter = struct {
                                 },
                                 .{
                                     .for_pairs = .{
-                                        .key = "lhs",
-                                        .value = "_",
+                                        .key = "_",
+                                        .value = "km",
                                         .iterable = try self.b.field(self_id, "keymaps"),
                                         .body = try self.b.dupeStmts(&.{.{
                                             .expr_call = try self.b.call(
                                                 try self.b.ident("pcall"),
                                                 &.{
                                                     try self.b.field(vim_keymap, "del"),
-                                                    try self.b.str("n"),
-                                                    try self.b.ident("lhs"),
+                                                    try self.b.field(try self.b.ident("km"), "mode"),
+                                                    try self.b.field(try self.b.ident("km"), "lhs"),
                                                     try self.b.table(&.{.{ .key = .{ .ident = "buffer" }, .value = try self.b.ident("buf") }}),
                                                 },
                                             ),
@@ -1895,7 +2087,7 @@ pub const NvimEmitter = struct {
         if (elem.kind == .defs) return;
 
         const style = self.resolveStyle(elem, inherited, local_defs);
-        const has_events = elem.events.len > 0;
+        const has_events = elem.events.len > 0 and elem.kind != .key;
         var scoped: std.ArrayListUnmanaged(ast.Stmt) = .empty;
         const target = if (has_events) &scoped else out;
 
@@ -1949,9 +2141,52 @@ pub const NvimEmitter = struct {
                         },
                     });
                 }
+                if (findAttr(elem.attrs, "filetype")) |ft| {
+                    try target.append(self.alloc, .{
+                        .assign = .{
+                            .target = try self.b.field(try self.b.ident("ctx"), "buffer_filetype"),
+                            .value = try self.buildAttrValue(ft),
+                        },
+                    });
+                }
                 for (elem.children) |child| {
                     try self.buildNode(target, child, style, local_defs);
                 }
+            },
+            .key => {
+                var km_fields: std.ArrayListUnmanaged(ast.TableField) = .empty;
+                if (findAttr(elem.attrs, "lhs")) |lhs| {
+                    try km_fields.append(self.alloc, .{ .key = .{ .ident = "lhs" }, .value = try self.buildAttrValue(lhs) });
+                }
+                if (findAttr(elem.attrs, "mode")) |mode_attr| {
+                    try km_fields.append(self.alloc, .{ .key = .{ .ident = "mode" }, .value = try self.buildAttrValue(mode_attr) });
+                }
+                if (findAttr(elem.attrs, "desc")) |desc_attr| {
+                    try km_fields.append(self.alloc, .{ .key = .{ .ident = "desc" }, .value = try self.buildAttrValue(desc_attr) });
+                }
+                if (findAttr(elem.attrs, "event")) |ev_attr| {
+                    try km_fields.append(self.alloc, .{ .key = .{ .ident = "event" }, .value = try self.buildAttrValue(ev_attr) });
+                }
+                for (elem.events) |ev| {
+                    if (std.mem.eql(u8, ev.event, "press")) {
+                        const press_fn = try self.b.funcExpr(
+                            &.{ "event", "value" },
+                            &.{
+                                .{ .local_decl = .{ .name = "_res", .init = try self.buildExpr(ev.body) } },
+                                .{ .return_stmt = try self.b.dupeExprs(&.{try self.b.ident("_res")}) },
+                            },
+                        );
+                        try km_fields.append(self.alloc, .{ .key = .{ .ident = "handler" }, .value = press_fn });
+                        break;
+                    }
+                }
+                const ctx_km = try self.b.field(try self.b.ident("ctx"), "keymaps");
+                try target.append(self.alloc, .{
+                    .assign = .{
+                        .target = try self.b.index(ctx_km, try self.b.binary(.add, try self.b.unary(.len, ctx_km), try self.b.num("1"))),
+                        .value = try self.b.table(km_fields.items),
+                    },
+                });
             },
             .component => {
                 const tid = self.nextTemp();
@@ -2417,6 +2652,9 @@ pub const NvimEmitter = struct {
                     return self.b.field(try self.b.ident("host"), name);
                 }
                 if (pure_builtins.has(name)) {
+                    if (std.mem.eql(u8, name, "repeat")) {
+                        return self.b.index(try self.b.ident("_B"), try self.b.str("repeat"));
+                    }
                     return self.b.field(try self.b.ident("_B"), name);
                 }
                 return self.b.call(try self.b.field(try self.b.ident("host"), "dispatch"), &.{try self.b.ident(name)});
@@ -2484,7 +2722,10 @@ pub const NvimEmitter = struct {
                     try args.append(self.alloc, try self.buildExpr(arg));
                 }
                 const callee = if (c.callee.kind == .host_ref and pure_builtins.has(c.callee.kind.host_ref))
-                    try self.b.field(try self.b.ident("_B"), c.callee.kind.host_ref)
+                    if (std.mem.eql(u8, c.callee.kind.host_ref, "repeat"))
+                        try self.b.index(try self.b.ident("_B"), try self.b.str("repeat"))
+                    else
+                        try self.b.field(try self.b.ident("_B"), c.callee.kind.host_ref)
                 else
                     try self.buildExpr(c.callee);
                 break :blk self.b.call(callee, args.items);
@@ -2711,6 +2952,39 @@ const helper_dispatch =
 ;
 
 const helper_window =
+    \\local _WIN_OPT_KEYS = {
+    \\  wrap = true,
+    \\  cursorline = true,
+    \\  linebreak = true,
+    \\  conceallevel = true,
+    \\  concealcursor = true,
+    \\  winhl = true,
+    \\  number = true,
+    \\  relativenumber = true,
+    \\  signcolumn = true,
+    \\}
+    \\
+    \\local function _merge_win_spec(base, override)
+    \\  if not base and not override then return nil end
+    \\  local out = {}
+    \\  if base then
+    \\    for k, v in pairs(base) do out[k] = v end
+    \\  end
+    \\  if override then
+    \\    for k, v in pairs(override) do
+    \\      if k == 'win_options' and type(out.win_options) == 'table' and type(v) == 'table' then
+    \\        local merged = {}
+    \\        for ok, ov in pairs(out.win_options) do merged[ok] = ov end
+    \\        for ok, ov in pairs(v) do merged[ok] = ov end
+    \\        out.win_options = merged
+    \\      else
+    \\        out[k] = v
+    \\      end
+    \\    end
+    \\  end
+    \\  return out
+    \\end
+    \\
     \\local function _resolve_dim(v, total)
     \\  if type(v) == 'number' then return v end
     \\  if type(v) == 'string' then
@@ -2754,9 +3028,14 @@ const helper_window =
     \\end
     \\
     \\local function _apply_win_opts(win, spec)
-    \\  if not (win and vim.api.nvim_win_is_valid(win) and spec and spec.win_options) then return end
-    \\  for k, v in pairs(spec.win_options) do
-    \\    pcall(vim.api.nvim_set_option_value, k, v, { win = win })
+    \\  if not (win and vim.api.nvim_win_is_valid(win) and spec) then return end
+    \\  for k in pairs(_WIN_OPT_KEYS) do
+    \\    if spec[k] ~= nil then pcall(vim.api.nvim_set_option_value, k, spec[k], { win = win }) end
+    \\  end
+    \\  if spec.win_options then
+    \\    for k, v in pairs(spec.win_options) do
+    \\      pcall(vim.api.nvim_set_option_value, k, v, { win = win })
+    \\    end
     \\  end
     \\end
     \\

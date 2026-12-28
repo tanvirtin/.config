@@ -456,3 +456,33 @@ test "nvim backend tree-shakes unused helpers and bounds LuaJIT local slots on l
     }
     try std.testing.expect(max_slots < 32);
 }
+
+test "nvim backend compiles declarative window, buffer filetype, keymaps, and string builtins" {
+    const src =
+        \\port PanelPort {
+        \\  in title: Text
+        \\  out close()
+        \\}
+        \\
+        \\export view DeclPanel(p: PanelPort) {
+        \\  <window mode="popup" border="rounded" width="70vw" wrap={false}>
+        \\    <buffer mode="generated" key="decl" filetype="pact_decl">
+        \\      <key lhs="q" desc="Close" on:press={p.close()} />
+        \\      <key lhs="<CR>" desc="Open" event="open" />
+        \\      <text>{truncate(upper(p.title), 10)}</text>
+        \\    </buffer>
+        \\  </window>
+        \\}
+    ;
+
+    var res = try compileSource(std.testing.allocator, src, .nvim);
+    defer res.deinit();
+
+    try std.testing.expect(res.isOk());
+    const lua = res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, lua, "buffer_filetype = 'pact_decl'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "bind_plan_keys") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "truncate = function") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "upper = function") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "lower = function") == null);
+}
