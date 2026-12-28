@@ -250,7 +250,10 @@ function SessionPicker:open()
   self._origin = Window.get_current()
   self._stored = stored_cache.get(self._dir, client.agents()) or {}
   self._body = SessionPickerBody({ picker = self })
-  self:_render_view({ component = self._body, mode = 'popup' })
+  self._view = self._body:open(function()
+    self:close()
+  end)
+  self._body:activate()
   self:set_state('ready')
 
   self._unsubscribe = client.on({ 'start', 'event', 'close' }, function()

@@ -1,26 +1,29 @@
 local lazy = require('core.lazy')
 
+local Pane = lazy('ui.pact.Pane')
+local Object = lazy('core.Object')
 local glyph = lazy('ui.design.glyph')
-local Component = lazy('ui.Component')
-local Element = lazy('ui.elements.Element')
 local LayoutSpec = lazy('ui.layout.LayoutSpec')
 
-local SessionPickerBody = Component:extend()
+local SessionPickerBody = Object:extend()
 
 function SessionPickerBody:constructor(props)
-  local instance = Component.constructor(self, props)
+  return {
+    picker = props.picker,
+    elements = {},
+    drawing = false,
+    _mounted = false,
+  }
+end
 
-  instance.picker = props.picker
-  instance.elements = {}
-  instance.drawing = false
-
-  return instance
+function SessionPickerBody:is_mounted()
+  return self._mounted
 end
 
 function SessionPickerBody:mount()
   if self._mounted then return end
 
-  self.elements.title = Element({
+  self.elements.title = Pane({
     buf_options = { modifiable = false, buflisted = false, bufhidden = 'wipe' },
     win_options = {
       cursorline = false,
@@ -32,7 +35,7 @@ function SessionPickerBody:mount()
     win_plot = { focusable = false },
   })
 
-  self.elements.input = Element({
+  self.elements.input = Pane({
     buf_options = { modifiable = true, buflisted = false, bufhidden = 'wipe' },
     win_options = {
       cursorline = false,
@@ -48,7 +51,7 @@ function SessionPickerBody:mount()
     },
   })
 
-  self.elements.list = Element({
+  self.elements.list = Pane({
     buf_options = { modifiable = false, buflisted = false, bufhidden = 'wipe' },
     win_options = {
       cursorline = true,
@@ -60,7 +63,7 @@ function SessionPickerBody:mount()
     win_plot = { focusable = true },
   })
 
-  self.elements.preview = Element({
+  self.elements.preview = Pane({
     buf_options = { modifiable = false, buflisted = false, bufhidden = 'wipe', filetype = 'agent_ui' },
     win_options = {
       cursorline = false,
@@ -83,7 +86,7 @@ function SessionPickerBody:mount()
     },
   })
 
-  self.elements.footer = Element({
+  self.elements.footer = Pane({
     buf_options = { modifiable = false, buflisted = false, bufhidden = 'wipe' },
     win_options = {
       cursorline = false,
@@ -120,15 +123,6 @@ function SessionPickerBody:get_layout_spec()
   )
 end
 
-function SessionPickerBody:on_mount()
-  self.elements.input:set_buf_var('completion', false)
-  self.picker:bind_keys(self)
-  self.picker:draw_input()
-  self.picker:refresh()
-  self.elements.input:focus()
-  self.elements.input:start_insert()
-end
-
 function SessionPickerBody:unmount()
   if not self._mounted then return end
 
@@ -140,6 +134,27 @@ function SessionPickerBody:unmount()
 
   self.elements = {}
   self._mounted = false
+end
+
+function SessionPickerBody:open(on_destroy)
+  self:mount()
+
+  return Pane.open_group(self:get_layout_spec(), {
+    mode = 'popup',
+    before_destroy = function()
+      self:unmount()
+    end,
+    on_destroy = on_destroy,
+  })
+end
+
+function SessionPickerBody:activate()
+  self.elements.input:set_buf_var('completion', false)
+  self.picker:bind_keys(self)
+  self.picker:draw_input()
+  self.picker:refresh()
+  self.elements.input:focus()
+  self.elements.input:start_insert()
 end
 
 return SessionPickerBody

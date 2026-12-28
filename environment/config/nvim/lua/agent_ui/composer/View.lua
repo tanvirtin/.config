@@ -5,6 +5,7 @@ local Timer = lazy('core.Timer')
 local event = lazy('core.event')
 local motion = lazy('ui.motion')
 local surfaces = lazy('surfaces')
+local Pane = lazy('ui.pact.Pane')
 local Object = lazy('core.Object')
 local str = lazy('core.utils.str')
 local list = lazy('core.utils.list')
@@ -16,7 +17,6 @@ local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
 local keymap = lazy('core.editor.keymap')
 local settings = lazy('agent_ui.settings')
-local Element = lazy('ui.elements.Element')
 local chips = lazy('agent_ui.composer.chips')
 local Renderer = lazy('ui.markdown.Renderer')
 local theme = lazy('agent_ui.transcript.theme')
@@ -759,11 +759,11 @@ function ComposerView:_listen()
     end,
   })
 
-  element:on('QuitPre', function()
+  element:on_event('QuitPre', function()
     self:save_draft()
   end)
 
-  element:on('BufEnter', function()
+  element:on_event('BufEnter', function()
     self.delegate.entered(self)
   end)
 
@@ -785,17 +785,17 @@ function ComposerView:_listen()
     end)
   end)
 
-  element:on('BufWriteCmd', function()
+  element:on_event('BufWriteCmd', function()
     element:set_buf_option('modified', false)
 
     if self:is_open() then self:_send_after_write() end
   end)
 
-  element:on('BufUnload', function()
+  element:on_event('BufUnload', function()
     if not self.closing then self:save_draft() end
   end)
 
-  element:on('BufWipeout', function()
+  element:on_event('BufWipeout', function()
     self:_release()
 
     if not self.closing then
@@ -851,7 +851,7 @@ function ComposerView:mount(insert, source, selection)
     win_plot = place:plot(composer_geometry.inline_height())
   end
 
-  local element = Element({
+  local element = Pane({
     buf_options = {
       buftype = 'acwrite',
       bufhidden = 'wipe',

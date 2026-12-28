@@ -103,7 +103,7 @@ function keys:bind_keys(body)
     end),
   })
 
-  list:on('CursorMoved', function()
+  list:on_event('CursorMoved', function()
     if self._compose or body.drawing or not list:is_valid() then return end
 
     local cursor = list:get_cursor()
