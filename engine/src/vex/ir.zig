@@ -20,9 +20,51 @@ pub const Module = struct {
     opaques: []const types_mod.OpaqueDef,
     externs: []const ExternModule,
     stores: []const StoreInfo,
+    views: []const ViewInfo,
     consts: []const ConstInit,
     functions: []const Function,
     exports: []const ExportEntry,
+};
+
+pub const HostKind = enum {
+    view,
+    statusline,
+    popup,
+    panel,
+};
+
+pub const EditorDeps = struct {
+    buffer: bool = false,
+    cursor: bool = false,
+    diagnostics: bool = false,
+    mode: bool = false,
+};
+
+pub const ViewTimer = struct {
+    name: []const u8,
+    is_every: bool,
+    delay_func_id: u32,
+    when_func_id: ?u32,
+    action_func_id: u32,
+};
+
+pub const HostConfigVal = struct {
+    name: []const u8,
+    value: *const Expr,
+};
+
+pub const ViewInfo = struct {
+    id: u32,
+    name: []const u8,
+    host_kind: HostKind,
+    is_exported: bool,
+    host_configs: []const HostConfigVal,
+    states: []const StoreState,
+    timers: []const ViewTimer,
+    render_func_id: u32,
+    store_deps: []const []const u8,
+    editor_deps: EditorDeps,
+    has_input: bool,
 };
 
 pub const ExternKind = enum {
@@ -122,7 +164,7 @@ pub const ConstInit = struct {
 
 pub const ExportEntry = struct {
     name: []const u8,
-    kind: enum { func, constant, store },
+    kind: enum { func, constant, store, view },
     func_id: u32,
 };
 
@@ -248,6 +290,11 @@ pub const Stmt = struct {
             field: []const u8,
             value: *const Expr,
         },
+        view_state_set: struct {
+            state_obj: *const Expr,
+            field: []const u8,
+            value: *const Expr,
+        },
         expr_stmt: *const Expr,
         return_void,
         return_one: *const Expr,
@@ -368,6 +415,10 @@ pub const Expr = struct {
         editor_action: struct {
             kind: EditorActionKind,
             args: []const *const Expr,
+        },
+        view_call: struct {
+            view_name: []const u8,
+            props: []const FieldVal,
         },
         builtin_call: struct {
             builtin: BuiltinKind,

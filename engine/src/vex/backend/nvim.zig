@@ -84,17 +84,25 @@ const LuaEmitter = struct {
             try self.w.print("] = _t{d}\n", .{r});
         }
 
-        const is_store_fn = try self.allocator.alloc(bool, self.mod.functions.len);
-        defer self.allocator.free(is_store_fn);
-        @memset(is_store_fn, false);
+        const is_special_fn = try self.allocator.alloc(bool, self.mod.functions.len);
+        defer self.allocator.free(is_special_fn);
+        @memset(is_special_fn, false);
         for (self.mod.stores) |st| {
-            for (st.derives) |d| is_store_fn[d.func_id] = true;
-            for (st.handlers) |h| is_store_fn[h.func_id] = true;
-            for (st.actions) |ac| is_store_fn[ac.func_id] = true;
+            for (st.derives) |d| is_special_fn[d.func_id] = true;
+            for (st.handlers) |h| is_special_fn[h.func_id] = true;
+            for (st.actions) |ac| is_special_fn[ac.func_id] = true;
+        }
+        for (self.mod.views) |vw| {
+            is_special_fn[vw.render_func_id] = true;
+            for (vw.timers) |td| {
+                is_special_fn[td.delay_func_id] = true;
+                if (td.when_func_id) |wf| is_special_fn[wf] = true;
+                is_special_fn[td.action_func_id] = true;
+            }
         }
 
         for (self.mod.functions) |*f| {
-            if (!f.is_top_level or is_store_fn[f.id]) continue;
+            if (!f.is_top_level or is_special_fn[f.id]) continue;
             try self.w.writeAll("_M[");
             try writeLuaString(self.w, f.name);
             try self.w.writeAll("] = ");
@@ -170,6 +178,58 @@ const LuaEmitter = struct {
             try self.w.writeAll("_M.__rt.create_store(_M, ");
             try writeLuaString(self.w, st.name);
             try self.w.print(", _t{d}, _t{d}, _t{d}, _t{d})\n", .{ init_r, der_r, hdl_r, act_r });
+        }
+
+        for (self.mod.views) |vw| {
+            const st_r = self.freshTmp();
+            try self.w.print("local _t{d} = {{}}\n", .{st_r});
+            for (vw.states) |sf| {
+                const vr = try self.emitExpr(sf.init);
+                try self.w.print("_t{d}[", .{st_r});
+                try writeLuaString(self.w, sf.name);
+                try self.w.print("] = _t{d}\n", .{vr});
+            }
+            const hc_r = self.freshTmp();
+            try self.w.print("local _t{d} = {{}}\n", .{hc_r});
+            for (vw.host_configs) |hc| {
+                const vr = try self.emitExpr(hc.value);
+                try self.w.print("_t{d}[", .{hc_r});
+                try writeLuaString(self.w, hc.name);
+                try self.w.print("] = _t{d}\n", .{vr});
+            }
+            try self.w.writeAll("_M.__rt.create_view(_M, {\n  name = ");
+            try writeLuaString(self.w, vw.name);
+            try self.w.print(",\n  host_kind = \"{s}\",\n  init_state = _t{d},\n  host_configs = _t{d},\n  store_deps = {{ ", .{
+                @tagName(vw.host_kind),
+                st_r,
+                hc_r,
+            });
+            for (vw.store_deps, 0..) |dep, di| {
+                if (di > 0) try self.w.writeAll(", ");
+                try writeLuaString(self.w, dep);
+            }
+            try self.w.print(" }},\n  editor_deps = {{ buffer = {s}, cursor = {s}, diagnostics = {s}, mode = {s} }},\n  render = ", .{
+                if (vw.editor_deps.buffer) "true" else "false",
+                if (vw.editor_deps.cursor) "true" else "false",
+                if (vw.editor_deps.diagnostics) "true" else "false",
+                if (vw.editor_deps.mode) "true" else "false",
+            });
+            try self.emitFunctionExpr(&self.mod.functions[vw.render_func_id]);
+            try self.w.writeAll(",\n  timers = {\n");
+            for (vw.timers) |td| {
+                try self.w.writeAll("    { name = ");
+                try writeLuaString(self.w, td.name);
+                try self.w.print(", is_every = {s}, delay_fn = ", .{if (td.is_every) "true" else "false"});
+                try self.emitFunctionExpr(&self.mod.functions[td.delay_func_id]);
+                if (td.when_func_id) |wf| {
+                    try self.w.writeAll(", when_fn = ");
+                    try self.emitFunctionExpr(&self.mod.functions[wf]);
+                }
+                try self.w.writeAll(", action_fn = ");
+                try self.emitFunctionExpr(&self.mod.functions[td.action_func_id]);
+                try self.w.writeAll(" },\n");
+            }
+            try self.w.writeAll("  },\n})\n");
         }
 
         try self.w.writeAll("local _E = {}\n");
@@ -322,6 +382,14 @@ const LuaEmitter = struct {
                 try writeLuaString(self.w, ss.store_name);
                 try self.w.writeAll("]._set(");
                 try writeLuaString(self.w, ss.field);
+                try self.w.print(", _t{d})\n", .{val});
+            },
+            .view_state_set => |vs| {
+                const st_r = try self.emitExpr(vs.state_obj);
+                const val = try self.emitExpr(vs.value);
+                try self.writeIndent();
+                try self.w.print("_t{d}._set(", .{st_r});
+                try writeLuaString(self.w, vs.field);
                 try self.w.print(", _t{d})\n", .{val});
             },
             .expr_stmt => |e| {
@@ -692,6 +760,22 @@ const LuaEmitter = struct {
                 for (0..ea.args.len) |i| try self.w.print(", _t{d}", .{arg_regs[i]});
                 try self.w.writeAll(")\n");
             },
+            .view_call => |vc| {
+                const pr = self.freshTmp();
+                try self.writeIndent();
+                try self.w.print("local _t{d} = {{}}\n", .{pr});
+                for (vc.props) |p| {
+                    const vr = try self.emitExpr(p.value);
+                    try self.writeIndent();
+                    try self.w.print("_t{d}[", .{pr});
+                    try writeLuaString(self.w, p.name);
+                    try self.w.print("] = _t{d}\n", .{vr});
+                }
+                try self.writeIndent();
+                try self.w.print("local _t{d} = _M[", .{dst});
+                try writeLuaString(self.w, vc.view_name);
+                try self.w.print("].render(nil, _t{d})\n", .{pr});
+            },
             .builtin_call => |bc| {
                 var arg_regs: [16]u32 = undefined;
                 for (bc.args, 0..) |a, i| arg_regs[i] = try self.emitExpr(a);
@@ -977,6 +1061,7 @@ fn fnContainsClosure(stmts: []const ir.Stmt, target_id: u32) bool {
             .set_map_idx => |smi| if (exprContainsClosure(smi.map, target_id) or exprContainsClosure(smi.key, target_id) or exprContainsClosure(smi.value, target_id)) return true,
             .list_push => |lp| if (exprContainsClosure(lp.list, target_id) or exprContainsClosure(lp.value, target_id)) return true,
             .store_set => |ss| if (exprContainsClosure(ss.value, target_id)) return true,
+            .view_state_set => |vs| if (exprContainsClosure(vs.state_obj, target_id) or exprContainsClosure(vs.value, target_id)) return true,
             .expr_stmt => |e| if (exprContainsClosure(e, target_id)) return true,
             .return_one => |e| if (exprContainsClosure(e, target_id)) return true,
             .return_pair => |rp| if (exprContainsClosure(rp.first, target_id) or exprContainsClosure(rp.second, target_id)) return true,
@@ -1016,6 +1101,10 @@ fn exprContainsClosure(e: *const ir.Expr, target_id: u32) bool {
         },
         .editor_action => |ea| blk: {
             for (ea.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
+            break :blk false;
+        },
+        .view_call => |vc| blk: {
+            for (vc.props) |p| if (exprContainsClosure(p.value, target_id)) break :blk true;
             break :blk false;
         },
         .builtin_call => |bc| blk: {

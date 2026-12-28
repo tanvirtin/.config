@@ -606,6 +606,201 @@ export fn read_buf_info() -> Text {
   vim.api.nvim_buf_delete(buf, { force = true })
 end)
 
+-- 11. Milestone 3: Pure SVG (<defs>, <use>, composable view, literal "if"/"for"/"match" inside <text>)
+run_case('svg_pure_defs_and_text_keywords', [[
+view StatusRow(label: Text, ok: Bool) {
+  <g direction="row">
+    <use href="#dot" fill={if ok { "#9ece6a" } else { "#f7768e" }} />
+    <text>{label}</text>
+  </g>
+}
+
+export view SummaryCard(count: Number) {
+  <svg>
+    <defs>
+      <circle id="dot" cx="8" cy="8" r="5" />
+    </defs>
+    <text font-weight="bold">if match for count: {count}</text>
+    <StatusRow label="compiler" ok={true} />
+    <StatusRow label="lint" ok={false} />
+  </svg>
+}
+]], function(bc, lua)
+  local p_bc = bc.SummaryCard.project({ count = 3 })
+  local p_lua = lua.SummaryCard.project({ count = 3 })
+  assert_same('svg lines', p_bc.lines, p_lua.lines, {
+    'if match for count: 3',
+    '● compiler',
+    '● lint',
+  })
+  assert(#p_bc.spans == #p_lua.spans and #p_bc.spans >= 3, 'expected highlight spans from fill & font-weight')
+end)
+
+-- 12. Milestone 3: Zero-Lua statusline plugin (split windows, reload safety, 0 duplicate autocmds)
+run_case('zero_lua_statusline_plugin', [[
+export statusline MainStatus {
+  <svg>
+    <text>
+      <tspan fill="#7aa2f7" font-weight="bold">{editor.buffer.name}</tspan>
+      <tspan fill="#e0af68">{if editor.buffer.modified { " [+]" } else { "" }}</tspan>
+      <tspan fill="#a9b1d6"> {editor.cursor.line}:{editor.cursor.col}</tspan>
+    </text>
+  </svg>
+}
+]], function(bc, lua)
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_name(buf, '/tmp/vex_sl_test.vex')
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'alpha', 'beta', 'gamma' })
+  vim.api.nvim_win_set_buf(0, buf)
+  vim.api.nvim_win_set_cursor(0, { 2, 3 })
+
+  for _, pair in ipairs({ { 'ljbc', bc }, { 'nvim', lua } }) do
+    local label, mod = pair[1], pair[2]
+    local h1 = mod.MainStatus.activate()
+    local eval1 = vim.api.nvim_eval_statusline(vim.o.statusline, { winid = vim.api.nvim_get_current_win() }).str
+    assert(eval1:find('vex_sl_test.vex', 1, true), label .. ' missing buf name: ' .. eval1)
+    assert(eval1:find('2:3', 1, true), label .. ' missing cursor: ' .. eval1)
+
+    -- Reload: second activate replaces first; stale h1.deactivate() must be a harmless no-op!
+    local h2 = mod.MainStatus.activate()
+    h1.deactivate()
+    assert(vim.o.statusline:find('__VEX_STATUSLINES.MainStatus', 1, true), label .. ' stale deactivate clobbered statusline')
+    local aus = vim.api.nvim_get_autocmds({ group = 'VexStatusline_MainStatus' })
+    assert(#aus == 5, label .. ' expected exact 5 autocmds (no duplicates), got ' .. #aus)
+
+    h2.deactivate()
+    local ok_g = pcall(vim.api.nvim_get_autocmds, { group = 'VexStatusline_MainStatus' })
+    assert(not ok_g, label .. ' leaked statusline augroup')
+  end
+  vim.api.nvim_buf_delete(buf, { force = true })
+end)
+
+-- 13. Milestone 3: Zero-Lua reactive store + popup + debounced <input> + timer + jump + 0-leak close
+run_case('zero_lua_reactive_popup_input_and_timer', [[
+export store NoteStore {
+  state tag: Text = "v1"
+
+  fn bump(next: Text) {
+    tag = next
+  }
+}
+
+export popup DiagBoard(key: "<leader>vx", command: "VexDiagBoard", width: 64, height: 10, border: "rounded") {
+  state query: Text = ""
+  state ticks: Number = 0
+  state change_fires: Number = 0
+
+  timer pulse every 15 when ticks < 2 {
+    ticks += 1
+  }
+
+  derive matched: List<EditorDiagnostic> = {
+    let out: List<EditorDiagnostic> = []
+    for d in editor.diagnostics {
+      if len(query) > 0 and !contains(lower(d.message), lower(query)) {
+        continue
+      }
+      out.push(d)
+    }
+    out
+  }
+
+  <svg>
+    <input
+      value={query}
+      debounce={25}
+      placeholder="Filter..."
+      prompt="> "
+      on:change={
+        query = value
+        change_fires += 1
+      }
+    />
+    <text font-weight="bold">Board [{NoteStore.tag}] ticks={ticks} matches={matched.len}</text>
+    for d in matched key d.line {
+      <text fill="#f7768e" on:activate={editor.jump(d.buffer, d.line, d.col)}>
+        L{d.line}:{d.col} {d.message}
+      </text>
+    }
+  </svg>
+}
+]], function(bc, lua)
+  local src_buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(src_buf, 0, -1, false, { 'one', 'two', 'three', 'four' })
+  vim.api.nvim_win_set_buf(0, src_buf)
+  local ns = vim.api.nvim_create_namespace('vex_m3_diag')
+  vim.diagnostic.set(ns, src_buf, {
+    { lnum = 1, col = 2, severity = vim.diagnostic.severity.ERROR, message = 'alpha failure' },
+    { lnum = 3, col = 1, severity = vim.diagnostic.severity.WARN, message = 'beta warning' },
+  })
+
+  for _, pair in ipairs({ { 'ljbc', bc }, { 'nvim', lua } }) do
+    local label, mod = pair[1], pair[2]
+    local h = mod.DiagBoard.open()
+    assert(h.mounted and vim.api.nvim_win_is_valid(h.win), label .. ' popup did not open')
+    assert(h.input_buf and vim.api.nvim_buf_is_valid(h.input_buf), label .. ' input buffer missing')
+
+    local lines1 = vim.api.nvim_buf_get_lines(h.buf, 0, -1, false)
+    assert(lines1[2]:find('Board [v1]', 1, true) and lines1[2]:find('matches=2', 1, true), label .. ' initial render bad: ' .. vim.inspect(lines1))
+
+    -- Reactive store update automatically patches popup buffer!
+    mod.NoteStore.bump('v2')
+    local lines2 = vim.api.nvim_buf_get_lines(h.buf, 0, -1, false)
+    assert(lines2[2]:find('Board [v2]', 1, true), label .. ' reactive store patch failed: ' .. vim.inspect(lines2))
+
+    -- Debounced input: 3 rapid edits collapse into 1 on:change firing after 25ms!
+    vim.api.nvim_buf_set_lines(h.input_buf, 0, -1, false, { 'b' })
+    vim.api.nvim_exec_autocmds('TextChangedI', { buffer = h.input_buf })
+    vim.api.nvim_buf_set_lines(h.input_buf, 0, -1, false, { 'be' })
+    vim.api.nvim_exec_autocmds('TextChangedI', { buffer = h.input_buf })
+    vim.api.nvim_buf_set_lines(h.input_buf, 0, -1, false, { 'beta' })
+    vim.api.nvim_exec_autocmds('TextChangedI', { buffer = h.input_buf })
+
+    local done = vim.wait(250, function()
+      return h.state.query == 'beta' and h.state.ticks == 2
+    end, 10)
+    assert(done, label .. ' debounced input or timer did not settle: query=' .. tostring(h.state.query) .. ' ticks=' .. tostring(h.state.ticks))
+    assert(h.state.change_fires == 1, label .. ' debounce failed: expected 1 fire, got ' .. tostring(h.state.change_fires))
+
+    local lines3 = vim.api.nvim_buf_get_lines(h.buf, 0, -1, false)
+    assert(lines3[2]:find('matches=1', 1, true), label .. ' filter failed: ' .. vim.inspect(lines3))
+    assert(lines3[3]:find('beta warning', 1, true), label .. ' filtered row missing: ' .. vim.inspect(lines3))
+
+    -- Verify timer stopped cleanly when `when ticks < 2` became false
+    assert(h.timers.pulse == nil, label .. ' timer did not stop when guard turned false')
+
+    -- Activate filtered row -> closes/jumps cursor to line 4 col 1 in src_buf!
+    local pop_win = h.win
+    local inp_win = h.input_win
+    local pop_buf = h.buf
+    local inp_buf = h.input_buf
+    h.close()
+    assert(not vim.api.nvim_win_is_valid(pop_win), label .. ' leaked popup win')
+    assert(not vim.api.nvim_win_is_valid(inp_win), label .. ' leaked input win')
+    assert(not vim.api.nvim_buf_is_valid(pop_buf), label .. ' leaked popup buf')
+    assert(not vim.api.nvim_buf_is_valid(inp_buf), label .. ' leaked input buf')
+    assert(h.debounce_timer == nil, label .. ' leaked debounce timer')
+    assert(mod.NoteStore._mounted == false, label .. ' store remained mounted after popup close')
+    mod.NoteStore.bump('v1')
+  end
+
+  -- Quick 500-render benchmark on .ljbc vs .lua statusline & popup
+  local t0 = vim.uv.hrtime()
+  for _ = 1, 500 do
+    bc.DiagBoard.project()
+  end
+  local bc_us = (vim.uv.hrtime() - t0) / 1e3 / 500
+  local t1 = vim.uv.hrtime()
+  for _ = 1, 500 do
+    lua.DiagBoard.project()
+  end
+  local lua_us = (vim.uv.hrtime() - t1) / 1e3 / 500
+  io.stdout:write(string.format('    (500-render bench: ljbc=%.2f us/render, lua_oracle=%.2f us/render)\n', bc_us, lua_us))
+
+  vim.diagnostic.reset(ns, src_buf)
+  vim.api.nvim_buf_delete(src_buf, { force = true })
+end)
+
 vim.fn.delete(tmp_dir, 'rf')
 io.stdout:write(string.format('Vex differential suite: %d passed, %d failed\n', passed, failed))
 if failed > 0 then

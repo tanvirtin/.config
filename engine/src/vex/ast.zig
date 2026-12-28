@@ -28,7 +28,65 @@ pub const Decl = struct {
         fn_decl: FnDecl,
         extern_decl: ExternDecl,
         store_decl: StoreDecl,
+        view_decl: ViewDecl,
     };
+};
+
+pub const HostKind = enum {
+    view,
+    statusline,
+    popup,
+    panel,
+};
+
+pub const HostConfig = struct {
+    span: Span,
+    name: []const u8,
+    value: *Expr,
+};
+
+pub const TimerKind = enum {
+    every,
+    after,
+};
+
+pub const TimerDecl = struct {
+    span: Span,
+    name: []const u8,
+    kind: TimerKind,
+    delay: *Expr,
+    when_cond: ?*Expr,
+    body: Block,
+};
+
+pub const ViewMember = struct {
+    span: Span,
+    kind: Kind,
+
+    pub const Kind = union(enum) {
+        state_decl: struct {
+            name: []const u8,
+            type_expr: TypeExpr,
+            init: *Expr,
+        },
+        derive_decl: struct {
+            name: []const u8,
+            type_ann: ?TypeExpr,
+            value: *Expr,
+        },
+        timer_decl: TimerDecl,
+        fn_decl: FnDecl,
+        const_decl: ConstDecl,
+    };
+};
+
+pub const ViewDecl = struct {
+    name: []const u8,
+    host_kind: HostKind,
+    params: []const Param,
+    host_configs: []const HostConfig,
+    members: []const ViewMember,
+    root: *Expr,
 };
 
 pub const ExternKind = enum {
@@ -324,6 +382,58 @@ pub const MatchArm = struct {
     body: *Expr,
 };
 
+pub const SvgAttrVal = union(enum) {
+    string: []const u8,
+    expr: *Expr,
+    handler: Block,
+    bool_true,
+};
+
+pub const SvgAttr = struct {
+    span: Span,
+    name: []const u8,
+    value: SvgAttrVal,
+};
+
+pub const SvgMatchArm = struct {
+    span: Span,
+    pattern: MatchPat,
+    children: []const SvgChild,
+};
+
+pub const SvgChild = struct {
+    span: Span,
+    kind: Kind,
+
+    pub const Kind = union(enum) {
+        node: *Expr,
+        text: []const u8,
+        expr: *Expr,
+        svg_if: struct {
+            cond: IfCond,
+            then_children: []const SvgChild,
+            else_children: []const SvgChild,
+        },
+        svg_for: struct {
+            var_a: []const u8,
+            var_b: ?[]const u8,
+            iter: *Expr,
+            key_expr: ?*Expr,
+            children: []const SvgChild,
+        },
+        svg_match: struct {
+            scrutinee: *Expr,
+            arms: []const SvgMatchArm,
+        },
+    };
+};
+
+pub const SvgElement = struct {
+    tag: []const u8,
+    attrs: []const SvgAttr,
+    children: []const SvgChild,
+};
+
 pub const Expr = struct {
     span: Span,
     kind: Kind,
@@ -380,5 +490,6 @@ pub const Expr = struct {
             type_name: []const u8,
             fields: []const StructFieldInit,
         },
+        svg_elem: SvgElement,
     };
 };

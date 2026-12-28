@@ -147,6 +147,10 @@ pub const Lexer = struct {
                     self.pos += 1;
                     break :blk .lt_eq;
                 }
+                if (self.peek() == '/') {
+                    self.pos += 1;
+                    break :blk .lt_slash;
+                }
                 break :blk .lt;
             },
             '>' => blk: {
@@ -185,6 +189,10 @@ pub const Lexer = struct {
                 if (self.peek() == '=') {
                     self.pos += 1;
                     break :blk .slash_eq;
+                }
+                if (self.peek() == '>') {
+                    self.pos += 1;
+                    break :blk .slash_gt;
                 }
                 break :blk .slash;
             },

@@ -91,6 +91,8 @@ pub const Kind = enum {
     star_eq,
     slash,
     slash_eq,
+    slash_gt,
+    lt_slash,
     percent,
 };
 

@@ -178,6 +178,19 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
             ,
             .needle = "BufferId",
         },
+        .{
+            .src =
+            \\popup BadMut {
+            \\  state n: Number = 0
+            \\  derive bad: Number = {
+            \\    n = 1
+            \\    n
+            \\  }
+            \\  <svg><text>{bad}</text></svg>
+            \\}
+            ,
+            .needle = "const",
+        },
     };
 
     for (bad_cases) |tc| {
