@@ -35,12 +35,39 @@ fn isTitleCase(name: []const u8) bool {
 
 fn isForbiddenImport(from: Layer, to: Layer) bool {
     return switch (from) {
-        .lib, .platform => to == .schemalang or to == .pact or to == .core or to == .commands,
-        .schemalang => to == .pact or to == .core or to == .commands,
-        .pact => to == .core or to == .commands,
+        .lib, .platform => to == .schemalang or to == .pact or to == .vex or to == .core or to == .commands,
+        .schemalang => to == .pact or to == .vex or to == .core or to == .commands,
+        .pact => to == .vex or to == .core or to == .commands,
+        .vex => to == .pact or to == .core or to == .commands,
         .core => to == .commands,
         .commands, .root, .tests => false,
     };
+}
+
+fn vexRing(path: []const u8) ?u8 {
+    if (!std.mem.startsWith(u8, path, "src/vex/")) return null;
+    if (std.mem.eql(u8, path, "src/vex/span.zig") or
+        std.mem.eql(u8, path, "src/vex/diagnostic.zig") or
+        std.mem.eql(u8, path, "src/vex/token.zig")) return 0;
+    if (std.mem.eql(u8, path, "src/vex/lexer.zig") or
+        std.mem.eql(u8, path, "src/vex/ast.zig") or
+        std.mem.eql(u8, path, "src/vex/parser.zig")) return 1;
+    if (std.mem.eql(u8, path, "src/vex/types.zig") or
+        std.mem.eql(u8, path, "src/vex/ir.zig") or
+        std.mem.eql(u8, path, "src/vex/checker.zig") or
+        std.mem.eql(u8, path, "src/vex/lower.zig") or
+        std.mem.eql(u8, path, "src/vex/optimizer.zig")) return 2;
+    if (std.mem.startsWith(u8, path, "src/vex/backend/")) return 3;
+    if (std.mem.eql(u8, path, "src/vex/compiler.zig")) return 4;
+    return 4;
+}
+
+fn isForbiddenVexImport(from_path: []const u8, to_path: []const u8) bool {
+    const from_ring = vexRing(from_path) orelse return false;
+    const to_ring = vexRing(to_path) orelse return false;
+    if (to_ring > from_ring) return true;
+    if (from_ring == 3 and to_ring == 1) return true;
+    return false;
 }
 
 fn pactRing(path: []const u8) ?u8 {
@@ -157,6 +184,15 @@ test "architecture: layer boundaries keep imports acyclic and directional" {
                     file.path,
                     file.lineOf(builtin_tok),
                     "pact onion violation: '{s}' must not import '{s}'",
+                    .{ file.path, resolved },
+                    null,
+                );
+            }
+            if (isForbiddenVexImport(file.path, resolved)) {
+                try c.reportFmt(
+                    file.path,
+                    file.lineOf(builtin_tok),
+                    "vex onion violation: '{s}' must not import '{s}'",
                     .{ file.path, resolved },
                     null,
                 );

@@ -235,7 +235,7 @@ export store DiagnosticsStore {
 - **Neovim `E5560` fast-event safety:** The reactive scheduler always coalesces redraws through `vim.schedule` and automatically guards `timer` and `extern event` callbacks with `vim.in_fast_event()`.
 - **Compiler-inferred subscriptions:** The compiler walks each view's IR to collect the exact set of `(store, field)` and `editor.*` reads. Only when one of those fields changes does the view schedule a coalesced redraw (no blanket `OptionSet:*` or keystroke-storm flicker!).
 - **Lifecycle safety:** `on mount` runs once when the first subscriber activates the store; `on unmount` cleans up when the last subscriber disconnects; reload swaps owner tokens cleanly with 0 leaked autocmds or timers.
-- **Built-in `editor` store:** `editor.buffer`, `editor.cursor`, `editor.diagnostics`, `editor.mode`, plus actions `editor.jump(bufnr, line, col)`, `editor.open(path)`, `editor.close()`. Standard Neovim plugins need **zero `extern` declarations**.
+- **Built-in `editor` store (editor-agnostic):** `editor.buffer`, `editor.cursor`, `editor.diagnostics`, `editor.mode`, plus actions `editor.jump(buffer: BufferId, line: Number, col: Number)`, `editor.open(path)`, `editor.close()`. Uses `opaque BufferId` (never Neovim raw `bufnr`) so `.vex` plugins transfer cleanly across Neovim (`--emit ljbc`), a standalone Zig editor (`--emit zig`), or WebAssembly (`wasm32`). Standard editor plugins need **zero `extern` declarations**.
 
 ### `extern` — Typed Boundary to Existing Lua & Future Zig FFI
 `extern` bridges Vex to (a) existing Lua modules during migration, (b) Neovim APIs inside Vex's stdlib, and (c) native Zig `.dylib`s via LuaJIT FFI:
@@ -283,7 +283,7 @@ extern "c" "libtin_raster" {
 
 ## 7. LuaJIT 2.1 (GC64 / FR2) Bytecode Backend (`--emit ljbc`)
 
-Full binary format and JIT invariants are documented in our distilled reference spec (`ljbc_spec.md`). Core rules enforced by `engine/src/vex/backend/ljbc.zig`:
+Core rules enforced by `engine/src/vex/backend/ljbc.zig`:
 
 1. **Exact Target Wire Format:**
    - Header: `\x1bLJ`, `BCDUMP_VERSION = 0x02`, `BCDUMP_F_FR2 = 0x08`, chunkname `@<path>.vex`.

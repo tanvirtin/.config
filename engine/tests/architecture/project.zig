@@ -10,6 +10,7 @@ pub const Layer = enum {
     platform,
     schemalang,
     pact,
+    vex,
     core,
     commands,
     tests,
@@ -155,6 +156,7 @@ pub fn classifyLayer(path: []const u8) Layer {
     if (std.mem.startsWith(u8, path, "src/platform/")) return .platform;
     if (std.mem.startsWith(u8, path, "src/schemalang/")) return .schemalang;
     if (std.mem.startsWith(u8, path, "src/pact/")) return .pact;
+    if (std.mem.startsWith(u8, path, "src/vex/")) return .vex;
     if (std.mem.startsWith(u8, path, "src/core/")) return .core;
     if (std.mem.startsWith(u8, path, "src/commands/")) return .commands;
     if (std.mem.startsWith(u8, path, "tests/")) return .tests;

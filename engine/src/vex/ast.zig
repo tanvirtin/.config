@@ -1,0 +1,308 @@
+const std = @import("std");
+const span_mod = @import("span.zig");
+
+pub const Span = span_mod.Span;
+
+pub const ParsedAst = struct {
+    arena: std.heap.ArenaAllocator,
+    program: Program,
+
+    pub fn deinit(self: *ParsedAst) void {
+        self.arena.deinit();
+    }
+};
+
+pub const Program = struct {
+    decls: []const Decl,
+};
+
+pub const Decl = struct {
+    span: Span,
+    is_exported: bool,
+    kind: Kind,
+
+    pub const Kind = union(enum) {
+        const_decl: ConstDecl,
+        struct_decl: StructDecl,
+        enum_decl: EnumDecl,
+        fn_decl: FnDecl,
+    };
+};
+
+pub const ConstDecl = struct {
+    name: []const u8,
+    type_ann: ?TypeExpr,
+    value: *Expr,
+};
+
+pub const StructField = struct {
+    span: Span,
+    name: []const u8,
+    type_expr: TypeExpr,
+    default: ?*Expr,
+};
+
+pub const StructDecl = struct {
+    name: []const u8,
+    fields: []const StructField,
+};
+
+pub const EnumBacking = enum {
+    none,
+    text,
+    number,
+};
+
+pub const EnumVariant = struct {
+    span: Span,
+    name: []const u8,
+    params: []const Param,
+    explicit_value: ?*Expr,
+};
+
+pub const EnumDecl = struct {
+    name: []const u8,
+    backing: EnumBacking,
+    variants: []const EnumVariant,
+};
+
+pub const Param = struct {
+    span: Span,
+    name: []const u8,
+    type_expr: TypeExpr,
+    default: ?*Expr,
+};
+
+pub const ReturnSig = union(enum) {
+    void_ret,
+    single: TypeExpr,
+    fallible: ?TypeExpr, // `-> T, Error?` (non-null) or `-> Error?` (null)
+};
+
+pub const FnDecl = struct {
+    name: []const u8,
+    params: []const Param,
+    ret: ReturnSig,
+    body: Block,
+};
+
+pub const TypeExpr = struct {
+    span: Span,
+    kind: Kind,
+
+    pub const Kind = union(enum) {
+        named: []const u8,
+        optional: *const TypeExpr,
+        list: *const TypeExpr,
+        map: struct {
+            key: *const TypeExpr,
+            val: *const TypeExpr,
+        },
+        fn_type: struct {
+            params: []const TypeExpr,
+            ret: *const ReturnSig,
+        },
+    };
+};
+
+pub const Block = struct {
+    span: Span,
+    stmts: []const Stmt,
+    tail: ?*Expr,
+};
+
+pub const Pattern = struct {
+    span: Span,
+    name: ?[]const u8, // null for `_`
+    type_ann: ?TypeExpr,
+};
+
+pub const AssignOp = enum {
+    assign,
+    add_assign,
+    sub_assign,
+    mul_assign,
+    div_assign,
+};
+
+pub const IfCond = union(enum) {
+    expr: *Expr,
+    let_bind: struct {
+        name: []const u8,
+        value: *Expr,
+    },
+};
+
+pub const Stmt = struct {
+    span: Span,
+    kind: Kind,
+
+    pub const Kind = union(enum) {
+        binding: struct {
+            is_const: bool,
+            first: Pattern,
+            second: ?Pattern,
+            value: *Expr,
+        },
+        assign: struct {
+            target: *Expr,
+            op: AssignOp,
+            value: *Expr,
+        },
+        defer_stmt: *Stmt,
+        return_stmt: struct {
+            first: ?*Expr,
+            second: ?*Expr,
+        },
+        break_stmt,
+        continue_stmt,
+        if_stmt: struct {
+            cond: IfCond,
+            then_block: Block,
+            else_branch: ?ElseBranch,
+        },
+        while_stmt: struct {
+            cond: *Expr,
+            body: Block,
+        },
+        for_stmt: struct {
+            var_a: []const u8,
+            var_b: ?[]const u8,
+            iter: *Expr,
+            body: Block,
+        },
+        block_stmt: Block,
+        expr_stmt: *Expr,
+    };
+};
+
+pub const ElseBranch = union(enum) {
+    block: Block,
+    else_if: *Stmt,
+};
+
+pub const UnaryOp = enum {
+    neg,
+    not,
+    try_op,
+};
+
+pub const BinaryOp = enum {
+    or_op,
+    and_op,
+    coalesce,
+    eq,
+    ne,
+    lt,
+    le,
+    gt,
+    ge,
+    range_excl,
+    range_incl,
+    add,
+    sub,
+    mul,
+    div,
+    mod,
+};
+
+pub const Arg = struct {
+    span: Span,
+    label: ?[]const u8,
+    value: *Expr,
+};
+
+pub const MapEntry = struct {
+    key: *Expr,
+    value: *Expr,
+};
+
+pub const StructFieldInit = struct {
+    span: Span,
+    name: []const u8,
+    value: *Expr,
+};
+
+pub const MatchPat = struct {
+    span: Span,
+    kind: Kind,
+
+    pub const Kind = union(enum) {
+        wildcard,
+        number: f64,
+        string: []const u8,
+        bool_lit: bool,
+        none_lit,
+        some_bind: []const u8,
+        enum_variant: struct {
+            type_name: ?[]const u8,
+            variant: []const u8,
+            bindings: []const []const u8,
+        },
+    };
+};
+
+pub const MatchArm = struct {
+    span: Span,
+    pattern: MatchPat,
+    body: *Expr,
+};
+
+pub const Expr = struct {
+    span: Span,
+    kind: Kind,
+
+    pub const Kind = union(enum) {
+        number: f64,
+        string: []const u8,
+        bool_lit: bool,
+        none_lit,
+        ident: []const u8,
+        enum_shorthand: struct {
+            variant: []const u8,
+            args: []const Arg,
+        },
+        unary: struct {
+            op: UnaryOp,
+            operand: *Expr,
+        },
+        binary: struct {
+            op: BinaryOp,
+            lhs: *Expr,
+            rhs: *Expr,
+        },
+        call: struct {
+            callee: *Expr,
+            args: []const Arg,
+        },
+        field: struct {
+            object: *Expr,
+            name: []const u8,
+        },
+        index: struct {
+            object: *Expr,
+            idx: *Expr,
+        },
+        block: Block,
+        if_expr: struct {
+            cond: IfCond,
+            then_block: Block,
+            else_expr: *Expr,
+        },
+        match_expr: struct {
+            scrutinee: *Expr,
+            arms: []const MatchArm,
+        },
+        closure: struct {
+            params: []const Param,
+            ret: ReturnSig,
+            body: Block,
+        },
+        list_lit: []const *Expr,
+        map_lit: []const MapEntry,
+        struct_lit: struct {
+            type_name: []const u8,
+            fields: []const StructFieldInit,
+        },
+    };
+};

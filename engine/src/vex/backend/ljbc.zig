@@ -1,0 +1,1149 @@
+const std = @import("std");
+const ir = @import("../ir.zig");
+const fmt = @import("ljbc_format.zig");
+const slots_mod = @import("ljbc_slots.zig");
+
+const Op = fmt.Op;
+const Proto = fmt.Proto;
+const SlotPool = slots_mod.SlotPool;
+
+pub const EmitError = error{
+    FrameOverflow,
+    OutOfMemory,
+};
+
+pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) EmitError![]u8 {
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+
+    const a = arena.allocator();
+    const root = try a.create(Proto);
+    root.* = .{};
+
+    var root_slots = SlotPool{};
+    const mod_slot = try root_slots.alloc(); // slot 0 = `_M` module table
+    _ = try root.emitAd(a, .tnew, mod_slot, fmt.tnewSize(0, @intCast(mod.functions.len + mod.consts.len)), 1);
+
+    // Build a minimal emitter for root constant initializers
+    var root_emit = FnEmitter{
+        .a = a,
+        .mod = mod,
+        .proto = root,
+        .slots = root_slots,
+        .local_slots = &.{},
+        .mod_slot = mod_slot,
+        .mod_uv = null,
+        .uv_offset = 0,
+    };
+
+    for (mod.consts) |c| {
+        const mark = root_emit.slots.mark();
+        const r = try root_emit.slots.alloc();
+        try root_emit.emitExprInto(c.value, r);
+        const k = try root.addStrConst(a, c.name);
+        _ = try root.emitAbc(a, .tsets, r, mod_slot, @intCast(k), c.line);
+        root_emit.slots.restore(mark);
+    }
+
+    // Compile all top-level functions and bind into `_M.<name>`
+    for (mod.functions) |*f| {
+        if (!f.is_top_level) continue;
+        const child = try compileFunction(a, mod, f, null, null);
+        const pidx = try root.addChildConst(a, child);
+        const mark = root_emit.slots.mark();
+        const tmp = try root_emit.slots.alloc();
+        _ = try root.emitAd(a, .fnew, tmp, pidx, f.line);
+        const k = try root.addStrConst(a, f.name);
+        _ = try root.emitAbc(a, .tsets, tmp, mod_slot, @intCast(k), f.line);
+        root_emit.slots.restore(mark);
+    }
+
+    // Build export table `_E` and return it
+    const exp_slot = try root_emit.slots.alloc();
+    _ = try root.emitAd(a, .tnew, exp_slot, fmt.tnewSize(0, @intCast(mod.exports.len)), 1);
+    for (mod.exports) |exp| {
+        const mark = root_emit.slots.mark();
+        const tmp = try root_emit.slots.alloc();
+        const k = try root.addStrConst(a, exp.name);
+        _ = try root.emitAbc(a, .tgets, tmp, mod_slot, @intCast(k), 1);
+        _ = try root.emitAbc(a, .tsets, tmp, exp_slot, @intCast(k), 1);
+        root_emit.slots.restore(mark);
+    }
+
+    // Close `_M` upvalue on root exit so closures retain `_M` cleanly
+    _ = try root.emitAj(a, .uclo, 0, 0, 1);
+    _ = try root.emitAd(a, .ret1, exp_slot, 2, 1);
+    root.framesize = root_emit.slots.frameSize();
+
+    const chunkname = try std.fmt.allocPrint(a, "@{s}", .{mod.filename});
+    return fmt.serializeDump(allocator, chunkname, root);
+}
+
+fn compileFunction(
+    a: std.mem.Allocator,
+    mod: *const ir.Module,
+    f: *const ir.Function,
+    parent_local_slots: ?[]const u8,
+    parent_mod_uv: ?u16,
+) EmitError!*Proto {
+    const pt = try a.create(Proto);
+    pt.* = .{
+        .numparams = f.param_count,
+        .firstline = f.line,
+        .lastline = f.end_line,
+    };
+
+    var uv_offset: u16 = 0;
+    var mod_uv: ?u16 = null;
+    if (f.uses_module) {
+        mod_uv = 0;
+        uv_offset = 1;
+        if (f.is_top_level) {
+            try pt.upvalues.append(a, .{
+                .slot = 0,
+                .is_local = true,
+                .is_immutable = true,
+                .name = "_M",
+            });
+        } else {
+            try pt.upvalues.append(a, .{
+                .slot = parent_mod_uv orelse 0,
+                .is_local = false,
+                .is_immutable = true,
+                .name = "_M",
+            });
+        }
+    }
+
+    for (f.upvalues) |uv| {
+        if (uv.is_local) {
+            const pslot = parent_local_slots.?[uv.index];
+            try pt.upvalues.append(a, .{
+                .slot = pslot,
+                .is_local = true,
+                .is_immutable = uv.is_immutable,
+                .name = uv.name,
+            });
+        } else {
+            const puv_shift: u16 = if (parent_mod_uv != null) 1 else 0;
+            try pt.upvalues.append(a, .{
+                .slot = @as(u16, @intCast(uv.index)) + puv_shift,
+                .is_local = false,
+                .is_immutable = uv.is_immutable,
+                .name = uv.name,
+            });
+        }
+    }
+
+    // Reserve fixed slots for all IR locals up front (strict LIFO: locals at 0..N-1, temps at N..top).
+    var pool = SlotPool{};
+    const local_slots = try a.alloc(u8, f.locals.len);
+    for (0..f.locals.len) |i| {
+        local_slots[i] = try pool.alloc();
+    }
+
+    var em = FnEmitter{
+        .a = a,
+        .mod = mod,
+        .proto = pt,
+        .slots = pool,
+        .local_slots = local_slots,
+        .mod_slot = null,
+        .mod_uv = mod_uv,
+        .uv_offset = uv_offset,
+    };
+
+    for (f.body) |s| {
+        try em.emitStmt(s);
+    }
+
+    // Ensure every prototype terminates with a RET instruction
+    if (pt.code.items.len == 0 or !isRetInstruction(pt.code.items[pt.code.items.len - 1])) {
+        try em.emitCloseAllUpvals(f.end_line);
+        _ = try pt.emitAd(a, .ret0, 0, 1, f.end_line);
+    }
+
+    pt.framesize = em.slots.frameSize();
+    return pt;
+}
+
+fn isRetInstruction(ins: u32) bool {
+    const op: u8 = @truncate(ins);
+    return op == @backingInt(Op.ret) or op == @backingInt(Op.ret0) or op == @backingInt(Op.ret1);
+}
+
+const LoopCtx = struct {
+    break_jumps: std.ArrayListUnmanaged(u32) = .empty,
+    continue_jumps: std.ArrayListUnmanaged(u32) = .empty,
+};
+
+const FnEmitter = struct {
+    a: std.mem.Allocator,
+    mod: *const ir.Module,
+    proto: *Proto,
+    slots: SlotPool,
+    local_slots: []const u8,
+    mod_slot: ?u8,
+    mod_uv: ?u16,
+    uv_offset: u16,
+    loops: std.ArrayListUnmanaged(LoopCtx) = .empty,
+
+    fn emitCloseAllUpvals(self: *FnEmitter, line: u32) EmitError!void {
+        if (self.local_slots.len > 0) {
+            _ = try self.proto.emitAj(self.a, .uclo, 0, 0, line);
+        }
+    }
+
+    fn emitStmt(self: *FnEmitter, s: ir.Stmt) EmitError!void {
+        const line = s.line;
+        switch (s.kind) {
+            .let_local => |ll| {
+                const dst = self.local_slots[ll.local_id];
+                try self.emitExprInto(ll.value, dst);
+            },
+            .let_pair => |lp| {
+                const mark = self.slots.mark();
+                const call = lp.call.kind.call;
+                const base = try self.slots.allocCallFrame(@intCast(call.args.len), 2);
+                try self.emitExprInto(call.callee, base);
+                for (call.args, 0..) |arg, i| {
+                    try self.emitExprInto(arg, base + SlotPool.fr2_call_header + @as(u8, @intCast(i)));
+                }
+                _ = try self.proto.emitAbc(self.a, .call, base, 3, @intCast(call.args.len + 1), line);
+                if (lp.val_local) |vl| {
+                    _ = try self.proto.emitAd(self.a, .mov, self.local_slots[vl], base, line);
+                }
+                if (lp.err_local) |el| {
+                    _ = try self.proto.emitAd(self.a, .mov, self.local_slots[el], base + 1, line);
+                }
+                self.slots.restore(mark);
+            },
+            .set_local => |sl| {
+                const dst = self.local_slots[sl.local_id];
+                try self.emitExprInto(sl.value, dst);
+            },
+            .set_upval => |su| {
+                const mark = self.slots.mark();
+                const tmp = try self.slots.alloc();
+                try self.emitExprInto(su.value, tmp);
+                const uv_idx: u16 = @as(u16, @intCast(su.upval_idx)) + self.uv_offset;
+                _ = try self.proto.emitAd(self.a, .usetv, @intCast(uv_idx), tmp, line);
+                self.slots.restore(mark);
+            },
+            .set_field => |sf| {
+                const mark = self.slots.mark();
+                const obj = try self.slots.alloc();
+                try self.emitExprInto(sf.object, obj);
+                const val = try self.slots.alloc();
+                try self.emitExprInto(sf.value, val);
+                const k = try self.proto.addStrConst(self.a, sf.field);
+                _ = try self.proto.emitAbc(self.a, .tsets, val, obj, @intCast(k), line);
+                self.slots.restore(mark);
+            },
+            .set_list_idx => |sli| {
+                const mark = self.slots.mark();
+                const lst = try self.slots.alloc();
+                try self.emitExprInto(sli.list, lst);
+                const idx = try self.slots.alloc();
+                try self.emitExprInto(sli.index, idx);
+                const val = try self.slots.alloc();
+                try self.emitExprInto(sli.value, val);
+                try self.emitBoundsCheck(lst, idx, line);
+                const one = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .kshort, one, 1, line);
+                const lua_idx = try self.slots.alloc();
+                _ = try self.proto.emitAbc(self.a, .addvv, lua_idx, idx, one, line);
+                _ = try self.proto.emitAbc(self.a, .tsetv, val, lst, lua_idx, line);
+                self.slots.restore(mark);
+            },
+            .set_map_idx => |smi| {
+                const mark = self.slots.mark();
+                const mp = try self.slots.alloc();
+                try self.emitExprInto(smi.map, mp);
+                const k = try self.slots.alloc();
+                try self.emitExprInto(smi.key, k);
+                if (smi.key_is_number) try self.emitNanGuard(k, line);
+                const val = try self.slots.alloc();
+                try self.emitExprInto(smi.value, val);
+                _ = try self.proto.emitAbc(self.a, .tsetv, val, mp, k, line);
+                self.slots.restore(mark);
+            },
+            .list_push => |lp| {
+                const mark = self.slots.mark();
+                const lst = try self.slots.alloc();
+                try self.emitExprInto(lp.list, lst);
+                const val = try self.slots.alloc();
+                try self.emitExprInto(lp.value, val);
+                const n = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .len, n, lst, line);
+                const one = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .kshort, one, 1, line);
+                _ = try self.proto.emitAbc(self.a, .addvv, n, n, one, line);
+                _ = try self.proto.emitAbc(self.a, .tsetv, val, lst, n, line);
+                self.slots.restore(mark);
+            },
+            .expr_stmt => |e| {
+                const mark = self.slots.mark();
+                const tmp = try self.slots.alloc();
+                try self.emitExprInto(e, tmp);
+                self.slots.restore(mark);
+            },
+            .return_void => {
+                try self.emitCloseAllUpvals(line);
+                _ = try self.proto.emitAd(self.a, .ret0, 0, 1, line);
+            },
+            .return_one => |val| {
+                const mark = self.slots.mark();
+                const r = try self.slots.alloc();
+                try self.emitExprInto(val, r);
+                try self.emitCloseAllUpvals(line);
+                _ = try self.proto.emitAd(self.a, .ret1, r, 2, line);
+                self.slots.restore(mark);
+            },
+            .return_pair => |rp| {
+                const mark = self.slots.mark();
+                const base = try self.slots.allocN(2);
+                try self.emitExprInto(rp.first, base);
+                try self.emitExprInto(rp.second, base + 1);
+                try self.emitCloseAllUpvals(line);
+                _ = try self.proto.emitAd(self.a, .ret, base, 3, line);
+                self.slots.restore(mark);
+            },
+            .if_stmt => |ifs| {
+                const mark = self.slots.mark();
+                const cond_r = try self.slots.alloc();
+                try self.emitExprInto(ifs.cond, cond_r);
+                _ = try self.proto.emitAd(self.a, .isf, 0, cond_r, line);
+                const jmp_else = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                self.slots.restore(mark);
+
+                for (ifs.then_stmts) |ts| try self.emitStmt(ts);
+
+                if (ifs.else_stmts.len > 0) {
+                    const jmp_end = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                    self.proto.patchJumpHere(jmp_else);
+                    for (ifs.else_stmts) |es| try self.emitStmt(es);
+                    self.proto.patchJumpHere(jmp_end);
+                } else {
+                    self.proto.patchJumpHere(jmp_else);
+                }
+            },
+            .while_stmt => |ws| {
+                try self.loops.append(self.a, .{});
+                const start_pc = self.proto.curPc();
+                const loop_ins = try self.proto.emitAj(self.a, .loop, self.slots.mark(), 0, line);
+
+                const mark = self.slots.mark();
+                const cond_r = try self.slots.alloc();
+                try self.emitExprInto(ws.cond, cond_r);
+                _ = try self.proto.emitAd(self.a, .isf, 0, cond_r, line);
+                const jmp_exit = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                self.slots.restore(mark);
+
+                for (ws.body) |bs| try self.emitStmt(bs);
+
+                const lctx = self.loops.pop().?;
+                for (lctx.continue_jumps.items) |cj| self.proto.patchJump(cj, start_pc);
+
+                const back_pc = self.proto.curPc();
+                const back_off: i32 = @as(i32, @intCast(start_pc)) - @as(i32, @intCast(back_pc)) - 1;
+                _ = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), back_off, line);
+
+                self.proto.patchJumpHere(jmp_exit);
+                self.proto.patchJumpHere(loop_ins);
+                for (lctx.break_jumps.items) |bj| self.proto.patchJumpHere(bj);
+            },
+            .for_range => |fr| {
+                try self.loops.append(self.a, .{});
+                const mark = self.slots.mark();
+                const base = try self.slots.allocN(4); // [base]=idx, [base+1]=stop, [base+2]=step, [base+3]=ext
+                try self.emitExprInto(fr.start, base);
+                try self.emitExprInto(fr.end_val, base + 1);
+                if (!fr.inclusive) {
+                    const one = try self.slots.alloc();
+                    _ = try self.proto.emitAd(self.a, .kshort, one, 1, line);
+                    _ = try self.proto.emitAbc(self.a, .subvv, base + 1, base + 1, one, line);
+                    self.slots.restore(base + 4);
+                }
+                _ = try self.proto.emitAd(self.a, .kshort, base + 2, 1, line);
+
+                const fori_pc = try self.proto.emitAj(self.a, .fori, base, 0, line);
+                const idx_slot = self.local_slots[fr.idx_local];
+                _ = try self.proto.emitAd(self.a, .mov, idx_slot, base + 3, line);
+
+                for (fr.body) |bs| try self.emitStmt(bs);
+
+                const lctx = self.loops.pop().?;
+                const cont_target = self.proto.curPc();
+                for (lctx.continue_jumps.items) |cj| self.proto.patchJump(cj, cont_target);
+
+                if (fr.captures_loop_var) {
+                    _ = try self.proto.emitAj(self.a, .uclo, idx_slot, 0, line);
+                }
+                const forl_pc = self.proto.curPc();
+                const back_off: i32 = @as(i32, @intCast(fori_pc)) - @as(i32, @intCast(forl_pc));
+                _ = try self.proto.emitAj(self.a, .forl, base, back_off, line);
+                self.proto.patchJumpHere(fori_pc);
+                for (lctx.break_jumps.items) |bj| self.proto.patchJumpHere(bj);
+                self.slots.restore(mark);
+            },
+            .for_list => |fl| {
+                try self.loops.append(self.a, .{});
+                const mark = self.slots.mark();
+                const lst_slot = try self.slots.alloc();
+                try self.emitExprInto(fl.list, lst_slot);
+
+                const base = try self.slots.allocN(4);
+                _ = try self.proto.emitAd(self.a, .kshort, base, 1, line); // 1-based Lua start
+                _ = try self.proto.emitAd(self.a, .len, base + 1, lst_slot, line); // #list
+                _ = try self.proto.emitAd(self.a, .kshort, base + 2, 1, line); // step = 1
+
+                const fori_pc = try self.proto.emitAj(self.a, .fori, base, 0, line);
+                const item_slot = self.local_slots[fl.item_local];
+                _ = try self.proto.emitAbc(self.a, .tgetv, item_slot, lst_slot, base + 3, line);
+
+                var uclo_slot = item_slot;
+                if (fl.idx_local) |il| {
+                    const idx_slot = self.local_slots[il];
+                    const one = try self.slots.alloc();
+                    _ = try self.proto.emitAd(self.a, .kshort, one, 1, line);
+                    _ = try self.proto.emitAbc(self.a, .subvv, idx_slot, base + 3, one, line);
+                    self.slots.restore(base + 4);
+                    uclo_slot = @min(idx_slot, item_slot);
+                }
+
+                for (fl.body) |bs| try self.emitStmt(bs);
+
+                const lctx = self.loops.pop().?;
+                const cont_target = self.proto.curPc();
+                for (lctx.continue_jumps.items) |cj| self.proto.patchJump(cj, cont_target);
+
+                if (fl.captures_loop_var) {
+                    _ = try self.proto.emitAj(self.a, .uclo, uclo_slot, 0, line);
+                }
+                const forl_pc = self.proto.curPc();
+                const back_off: i32 = @as(i32, @intCast(fori_pc)) - @as(i32, @intCast(forl_pc));
+                _ = try self.proto.emitAj(self.a, .forl, base, back_off, line);
+                self.proto.patchJumpHere(fori_pc);
+                for (lctx.break_jumps.items) |bj| self.proto.patchJumpHere(bj);
+                self.slots.restore(mark);
+            },
+            .for_map => |fm| {
+                // Uses standard FR2 CALL to `next(map, k)` for clean GC64/FR2 compatibility
+                try self.loops.append(self.a, .{});
+                const mark = self.slots.mark();
+                const map_slot = try self.slots.alloc();
+                try self.emitExprInto(fm.map, map_slot);
+                const k_slot = self.local_slots[fm.key_local];
+                const v_slot = self.local_slots[fm.val_local];
+                _ = try self.proto.emitAd(self.a, .kpri, k_slot, fmt.pri_nil, line);
+
+                const start_pc = self.proto.curPc();
+                const loop_ins = try self.proto.emitAj(self.a, .loop, self.slots.mark(), 0, line);
+
+                const call_mark = self.slots.mark();
+                const cbase = try self.slots.allocCallFrame(2, 2);
+                const next_k = try self.proto.addStrConst(self.a, "next");
+                _ = try self.proto.emitAd(self.a, .gget, cbase, next_k, line);
+                _ = try self.proto.emitAd(self.a, .mov, cbase + 2, map_slot, line);
+                _ = try self.proto.emitAd(self.a, .mov, cbase + 3, k_slot, line);
+                _ = try self.proto.emitAbc(self.a, .call, cbase, 3, 3, line);
+                _ = try self.proto.emitAd(self.a, .mov, k_slot, cbase, line);
+                _ = try self.proto.emitAd(self.a, .mov, v_slot, cbase + 1, line);
+                self.slots.restore(call_mark);
+
+                _ = try self.proto.emitAd(self.a, .iseqp, k_slot, fmt.pri_nil, line);
+                const jmp_exit = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+
+                for (fm.body) |bs| try self.emitStmt(bs);
+
+                const lctx = self.loops.pop().?;
+                const cont_target = self.proto.curPc();
+                for (lctx.continue_jumps.items) |cj| self.proto.patchJump(cj, cont_target);
+
+                if (fm.captures_loop_var) {
+                    _ = try self.proto.emitAj(self.a, .uclo, @min(k_slot, v_slot), 0, line);
+                }
+                const back_pc = self.proto.curPc();
+                const back_off: i32 = @as(i32, @intCast(start_pc)) - @as(i32, @intCast(back_pc)) - 1;
+                _ = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), back_off, line);
+
+                self.proto.patchJumpHere(jmp_exit);
+                self.proto.patchJumpHere(loop_ins);
+                for (lctx.break_jumps.items) |bj| self.proto.patchJumpHere(bj);
+                self.slots.restore(mark);
+            },
+            .break_stmt => |bs| {
+                const jpc = if (bs.close_from_local) |lid|
+                    try self.proto.emitAj(self.a, .uclo, self.local_slots[lid], 0, line)
+                else
+                    try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                try self.loops.items[self.loops.items.len - 1].break_jumps.append(self.a, jpc);
+            },
+            .continue_stmt => |cs| {
+                const jpc = if (cs.close_from_local) |lid|
+                    try self.proto.emitAj(self.a, .uclo, self.local_slots[lid], 0, line)
+                else
+                    try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                try self.loops.items[self.loops.items.len - 1].continue_jumps.append(self.a, jpc);
+            },
+            .block => |blk| {
+                for (blk.stmts) |bs| try self.emitStmt(bs);
+                if (blk.close_from_local) |lid| {
+                    _ = try self.proto.emitAj(self.a, .uclo, self.local_slots[lid], 0, line);
+                }
+            },
+        }
+    }
+
+    fn emitExprInto(self: *FnEmitter, e: *const ir.Expr, dst: u8) EmitError!void {
+        const line = e.line;
+        switch (e.kind) {
+            .number => |n| try self.emitNumber(dst, n, line),
+            .string => |s| {
+                const k = try self.proto.addStrConst(self.a, s);
+                _ = try self.proto.emitAd(self.a, .kstr, dst, k, line);
+            },
+            .bool_lit => |b| {
+                _ = try self.proto.emitAd(self.a, .kpri, dst, if (b) fmt.pri_true else fmt.pri_false, line);
+            },
+            .none_lit => {
+                _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_nil, line);
+            },
+            .local => |lid| {
+                const src = self.local_slots[lid];
+                if (src != dst) _ = try self.proto.emitAd(self.a, .mov, dst, src, line);
+            },
+            .upval => |uv| {
+                _ = try self.proto.emitAd(self.a, .uget, dst, @as(u16, @intCast(uv)) + self.uv_offset, line);
+            },
+            .module_get => |name| {
+                const mark = self.slots.mark();
+                const mreg = try self.slots.alloc();
+                if (self.mod_slot) |ms| {
+                    _ = try self.proto.emitAd(self.a, .mov, mreg, ms, line);
+                } else {
+                    _ = try self.proto.emitAd(self.a, .uget, mreg, self.mod_uv.?, line);
+                }
+                const k = try self.proto.addStrConst(self.a, name);
+                _ = try self.proto.emitAbc(self.a, .tgets, dst, mreg, @intCast(k), line);
+                self.slots.restore(mark);
+            },
+            .unary => |u| {
+                const mark = self.slots.mark();
+                const r = try self.slots.alloc();
+                try self.emitExprInto(u.operand, r);
+                _ = try self.proto.emitAd(self.a, if (u.op == .neg) .unm else .not, dst, r, line);
+                self.slots.restore(mark);
+            },
+            .binary => |b| try self.emitBinary(b.op, b.lhs, b.rhs, dst, line),
+            .struct_eq => |se| try self.emitStructEq(se.lhs, se.rhs, se.struct_idx, se.negate, dst, line),
+            .enum_eq => |ee| try self.emitEnumEq(ee.lhs, ee.rhs, ee.enum_idx, ee.negate, dst, line),
+            .coalesce => |c| {
+                try self.emitExprInto(c.lhs, dst);
+                _ = try self.proto.emitAd(self.a, .isnep, dst, fmt.pri_nil, line);
+                const jmp_done = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                try self.emitExprInto(c.rhs, dst);
+                self.proto.patchJumpHere(jmp_done);
+            },
+            .try_expr => |te| {
+                const mark = self.slots.mark();
+                const call = te.call.kind.call;
+                const ret_c: u8 = call.ret_count;
+                const base = try self.slots.allocCallFrame(@intCast(call.args.len), ret_c);
+                try self.emitExprInto(call.callee, base);
+                for (call.args, 0..) |arg, i| {
+                    try self.emitExprInto(arg, base + SlotPool.fr2_call_header + @as(u8, @intCast(i)));
+                }
+                _ = try self.proto.emitAbc(self.a, .call, base, ret_c + 1, @intCast(call.args.len + 1), line);
+                const err_slot = if (ret_c == 2) base + 1 else base;
+                _ = try self.proto.emitAd(self.a, .iseqp, err_slot, fmt.pri_nil, line);
+                const jmp_ok = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+
+                // Error path: save error, run defers in LIFO order, then early return!
+                const saved_err = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .mov, saved_err, err_slot, line);
+                for (te.defers) |ds| try self.emitStmt(ds);
+                try self.emitCloseAllUpvals(line);
+                if (te.ret_has_value) {
+                    const rbase = try self.slots.allocN(2);
+                    _ = try self.proto.emitAd(self.a, .kpri, rbase, fmt.pri_nil, line);
+                    _ = try self.proto.emitAd(self.a, .mov, rbase + 1, saved_err, line);
+                    _ = try self.proto.emitAd(self.a, .ret, rbase, 3, line);
+                } else {
+                    _ = try self.proto.emitAd(self.a, .ret1, saved_err, 2, line);
+                }
+
+                self.proto.patchJumpHere(jmp_ok);
+                if (ret_c == 2) {
+                    _ = try self.proto.emitAd(self.a, .mov, dst, base, line);
+                } else {
+                    _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_nil, line);
+                }
+                self.slots.restore(mark);
+            },
+            .call => |c| {
+                const mark = self.slots.mark();
+                const base = try self.slots.allocCallFrame(@intCast(c.args.len), 1);
+                try self.emitExprInto(c.callee, base);
+                for (c.args, 0..) |arg, i| {
+                    try self.emitExprInto(arg, base + SlotPool.fr2_call_header + @as(u8, @intCast(i)));
+                }
+                _ = try self.proto.emitAbc(self.a, .call, base, 2, @intCast(c.args.len + 1), line);
+                _ = try self.proto.emitAd(self.a, .mov, dst, base, line);
+                self.slots.restore(mark);
+            },
+            .builtin_call => |bc| try self.emitBuiltin(bc.builtin, bc.args, dst, line),
+            .field_get => |fg| {
+                const mark = self.slots.mark();
+                const obj = try self.slots.alloc();
+                try self.emitExprInto(fg.object, obj);
+                const k = try self.proto.addStrConst(self.a, fg.field);
+                _ = try self.proto.emitAbc(self.a, .tgets, dst, obj, @intCast(k), line);
+                self.slots.restore(mark);
+            },
+            .list_get_checked => |lg| {
+                const mark = self.slots.mark();
+                const lst = try self.slots.alloc();
+                try self.emitExprInto(lg.list, lst);
+                const idx = try self.slots.alloc();
+                try self.emitExprInto(lg.index, idx);
+                try self.emitBoundsCheck(lst, idx, line);
+                const one = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .kshort, one, 1, line);
+                const lua_idx = try self.slots.alloc();
+                _ = try self.proto.emitAbc(self.a, .addvv, lua_idx, idx, one, line);
+                _ = try self.proto.emitAbc(self.a, .tgetv, dst, lst, lua_idx, line);
+                self.slots.restore(mark);
+            },
+            .list_get_opt => |lg| {
+                const mark = self.slots.mark();
+                const lst = try self.slots.alloc();
+                try self.emitExprInto(lg.list, lst);
+                const idx = try self.slots.alloc();
+                try self.emitExprInto(lg.index, idx);
+                const zero = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .kshort, zero, 0, line);
+                const n = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .len, n, lst, line);
+
+                _ = try self.proto.emitAd(self.a, .islt, idx, zero, line);
+                const jmp_oob1 = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                _ = try self.proto.emitAd(self.a, .isge, idx, n, line);
+                const jmp_oob2 = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+
+                const one = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .kshort, one, 1, line);
+                const lua_idx = try self.slots.alloc();
+                _ = try self.proto.emitAbc(self.a, .addvv, lua_idx, idx, one, line);
+                _ = try self.proto.emitAbc(self.a, .tgetv, dst, lst, lua_idx, line);
+                const jmp_done = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+
+                self.proto.patchJumpHere(jmp_oob1);
+                self.proto.patchJumpHere(jmp_oob2);
+                _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_nil, line);
+                self.proto.patchJumpHere(jmp_done);
+                self.slots.restore(mark);
+            },
+            .list_len => |lst_e| {
+                const mark = self.slots.mark();
+                const lst = try self.slots.alloc();
+                try self.emitExprInto(lst_e, lst);
+                _ = try self.proto.emitAd(self.a, .len, dst, lst, line);
+                self.slots.restore(mark);
+            },
+            .map_get => |mg| {
+                const mark = self.slots.mark();
+                const mp = try self.slots.alloc();
+                try self.emitExprInto(mg.map, mp);
+                const k = try self.slots.alloc();
+                try self.emitExprInto(mg.key, k);
+                _ = try self.proto.emitAbc(self.a, .tgetv, dst, mp, k, line);
+                self.slots.restore(mark);
+            },
+            .list_lit => |items| {
+                const mark = self.slots.mark();
+                const tbl = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .tnew, tbl, fmt.tnewSize(@intCast(items.len), 0), line);
+                for (items, 0..) |it, i| {
+                    const imark = self.slots.mark();
+                    const v = try self.slots.alloc();
+                    try self.emitExprInto(it, v);
+                    if (i + 1 <= 255) {
+                        _ = try self.proto.emitAbc(self.a, .tsetb, v, tbl, @intCast(i + 1), line);
+                    } else {
+                        const k = try self.slots.alloc();
+                        try self.emitNumber(k, @floatFromInt(i + 1), line);
+                        _ = try self.proto.emitAbc(self.a, .tsetv, v, tbl, k, line);
+                    }
+                    self.slots.restore(imark);
+                }
+                _ = try self.proto.emitAd(self.a, .mov, dst, tbl, line);
+                self.slots.restore(mark);
+            },
+            .map_lit => |ml| {
+                const mark = self.slots.mark();
+                const tbl = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .tnew, tbl, fmt.tnewSize(0, @intCast(ml.keys.len)), line);
+                for (ml.keys, ml.vals) |ke, ve| {
+                    const emark = self.slots.mark();
+                    const kr = try self.slots.alloc();
+                    try self.emitExprInto(ke, kr);
+                    if (ml.key_is_number) try self.emitNanGuard(kr, line);
+                    const vr = try self.slots.alloc();
+                    try self.emitExprInto(ve, vr);
+                    _ = try self.proto.emitAbc(self.a, .tsetv, vr, tbl, kr, line);
+                    self.slots.restore(emark);
+                }
+                _ = try self.proto.emitAd(self.a, .mov, dst, tbl, line);
+                self.slots.restore(mark);
+            },
+            .struct_lit => |fields| {
+                const mark = self.slots.mark();
+                const tbl = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .tnew, tbl, fmt.tnewSize(0, @intCast(fields.len)), line);
+                for (fields) |f| {
+                    const fmark = self.slots.mark();
+                    const vr = try self.slots.alloc();
+                    try self.emitExprInto(f.value, vr);
+                    const k = try self.proto.addStrConst(self.a, f.name);
+                    _ = try self.proto.emitAbc(self.a, .tsets, vr, tbl, @intCast(k), line);
+                    self.slots.restore(fmark);
+                }
+                _ = try self.proto.emitAd(self.a, .mov, dst, tbl, line);
+                self.slots.restore(mark);
+            },
+            .tagged_variant => |tv| {
+                const mark = self.slots.mark();
+                const tbl = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .tnew, tbl, fmt.tnewSize(0, @intCast(tv.fields.len + 1)), line);
+                const tr = try self.slots.alloc();
+                try self.emitNumber(tr, @floatFromInt(tv.tag), line);
+                const tk = try self.proto.addStrConst(self.a, "_tag");
+                _ = try self.proto.emitAbc(self.a, .tsets, tr, tbl, @intCast(tk), line);
+                for (tv.fields) |f| {
+                    const fmark = self.slots.mark();
+                    const vr = try self.slots.alloc();
+                    try self.emitExprInto(f.value, vr);
+                    const k = try self.proto.addStrConst(self.a, f.name);
+                    _ = try self.proto.emitAbc(self.a, .tsets, vr, tbl, @intCast(k), line);
+                    self.slots.restore(fmark);
+                }
+                _ = try self.proto.emitAd(self.a, .mov, dst, tbl, line);
+                self.slots.restore(mark);
+            },
+            .tagged_is => |ti| {
+                const mark = self.slots.mark();
+                const v = try self.slots.alloc();
+                try self.emitExprInto(ti.value, v);
+                const cbase = try self.slots.allocCallFrame(1, 1);
+                const type_k = try self.proto.addStrConst(self.a, "type");
+                _ = try self.proto.emitAd(self.a, .gget, cbase, type_k, line);
+                _ = try self.proto.emitAd(self.a, .mov, cbase + 2, v, line);
+                _ = try self.proto.emitAbc(self.a, .call, cbase, 2, 2, line);
+                const tab_k = try self.proto.addStrConst(self.a, "table");
+                _ = try self.proto.emitAd(self.a, .isnes, cbase, tab_k, line);
+                const jmp_false1 = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+
+                const tag_r = try self.slots.alloc();
+                const tk = try self.proto.addStrConst(self.a, "_tag");
+                _ = try self.proto.emitAbc(self.a, .tgets, tag_r, v, @intCast(tk), line);
+                const nk = try self.proto.addNumConst(self.a, @floatFromInt(ti.tag));
+                _ = try self.proto.emitAd(self.a, .isnen, tag_r, nk, line);
+                const jmp_false2 = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+
+                _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_true, line);
+                const jmp_done = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                self.proto.patchJumpHere(jmp_false1);
+                self.proto.patchJumpHere(jmp_false2);
+                _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_false, line);
+                self.proto.patchJumpHere(jmp_done);
+                self.slots.restore(mark);
+            },
+            .closure => |fid| {
+                const f = &self.mod.functions[fid];
+                const child = try compileFunction(self.a, self.mod, f, self.local_slots, self.mod_uv);
+                const pidx = try self.proto.addChildConst(self.a, child);
+                _ = try self.proto.emitAd(self.a, .fnew, dst, pidx, line);
+            },
+            .block_expr => |be| {
+                for (be.stmts) |bs| try self.emitStmt(bs);
+                try self.emitExprInto(be.result, dst);
+            },
+            .if_expr => |ie| {
+                const mark = self.slots.mark();
+                const cond_r = try self.slots.alloc();
+                try self.emitExprInto(ie.cond, cond_r);
+                _ = try self.proto.emitAd(self.a, .isf, 0, cond_r, line);
+                const jmp_else = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                self.slots.restore(mark);
+
+                for (ie.then_stmts) |ts| try self.emitStmt(ts);
+                try self.emitExprInto(ie.then_val, dst);
+                const jmp_end = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+
+                self.proto.patchJumpHere(jmp_else);
+                for (ie.else_stmts) |es| try self.emitStmt(es);
+                try self.emitExprInto(ie.else_val, dst);
+                self.proto.patchJumpHere(jmp_end);
+            },
+            .match_expr => |me| {
+                const scr_slot = self.local_slots[me.scrutinee_local];
+                try self.emitExprInto(me.scrutinee, scr_slot);
+
+                var end_jumps: std.ArrayListUnmanaged(u32) = .empty;
+                for (me.arms, 0..) |arm, ai| {
+                    var jmp_next: ?u32 = null;
+                    if (arm.cond) |c| {
+                        const cmark = self.slots.mark();
+                        const cr = try self.slots.alloc();
+                        try self.emitExprInto(c, cr);
+                        _ = try self.proto.emitAd(self.a, .isf, 0, cr, line);
+                        jmp_next = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                        self.slots.restore(cmark);
+                    }
+                    for (arm.binds) |bs| try self.emitStmt(bs);
+                    try self.emitExprInto(arm.body, dst);
+                    if (ai + 1 < me.arms.len) {
+                        try end_jumps.append(self.a, try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line));
+                    }
+                    if (jmp_next) |jn| self.proto.patchJumpHere(jn);
+                }
+                for (end_jumps.items) |ej| self.proto.patchJumpHere(ej);
+            },
+        }
+    }
+
+    fn emitNumber(self: *FnEmitter, dst: u8, n: f64, line: u32) EmitError!void {
+        const bits: u64 = @bitCast(n);
+        if (bits != 0x8000_0000_0000_0000 and n >= -32768.0 and n <= 32767.0) {
+            const iv: i16 = @intFromFloat(n);
+            if (@as(f64, @floatFromInt(iv)) == n) {
+                _ = try self.proto.emitAd(self.a, .kshort, dst, @bitCast(iv), line);
+                return;
+            }
+        }
+        const k = try self.proto.addNumConst(self.a, n);
+        _ = try self.proto.emitAd(self.a, .knum, dst, k, line);
+    }
+
+    fn emitBinary(self: *FnEmitter, op: ir.BinaryOp, lhs: *const ir.Expr, rhs: *const ir.Expr, dst: u8, line: u32) EmitError!void {
+        switch (op) {
+            .and_op => {
+                try self.emitExprInto(lhs, dst);
+                _ = try self.proto.emitAd(self.a, .isf, 0, dst, line);
+                const jmp_end = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                try self.emitExprInto(rhs, dst);
+                self.proto.patchJumpHere(jmp_end);
+                return;
+            },
+            .or_op => {
+                try self.emitExprInto(lhs, dst);
+                _ = try self.proto.emitAd(self.a, .ist, 0, dst, line);
+                const jmp_end = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                try self.emitExprInto(rhs, dst);
+                self.proto.patchJumpHere(jmp_end);
+                return;
+            },
+            else => {},
+        }
+
+        const mark = self.slots.mark();
+        const lr = try self.slots.alloc();
+        try self.emitExprInto(lhs, lr);
+        const rr = try self.slots.alloc();
+        try self.emitExprInto(rhs, rr);
+
+        switch (op) {
+            .add => _ = try self.proto.emitAbc(self.a, .addvv, dst, lr, rr, line),
+            .sub => _ = try self.proto.emitAbc(self.a, .subvv, dst, lr, rr, line),
+            .mul => _ = try self.proto.emitAbc(self.a, .mulvv, dst, lr, rr, line),
+            .div => _ = try self.proto.emitAbc(self.a, .divvv, dst, lr, rr, line),
+            .mod => _ = try self.proto.emitAbc(self.a, .modvv, dst, lr, rr, line),
+            .eq, .ne, .lt, .le, .gt, .ge => {
+                const cmp_op: Op = switch (op) {
+                    .eq => .iseqv,
+                    .ne => .isnev,
+                    .lt => .islt,
+                    .le => .isle,
+                    .gt => .isgt,
+                    .ge => .isge,
+                    else => unreachable,
+                };
+                _ = try self.proto.emitAd(self.a, cmp_op, lr, rr, line);
+                _ = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 2, line);
+                _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_false, line);
+                _ = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 1, line);
+                _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_true, line);
+            },
+            .and_op, .or_op => unreachable,
+        }
+        self.slots.restore(mark);
+    }
+
+    fn emitStructEq(self: *FnEmitter, lhs: *const ir.Expr, rhs: *const ir.Expr, struct_idx: u32, negate: bool, dst: u8, line: u32) EmitError!void {
+        const sdef = &self.mod.structs[struct_idx];
+        const mark = self.slots.mark();
+        const lr = try self.slots.alloc();
+        try self.emitExprInto(lhs, lr);
+        const rr = try self.slots.alloc();
+        try self.emitExprInto(rhs, rr);
+
+        var fail_jumps: std.ArrayListUnmanaged(u32) = .empty;
+        for (sdef.fields) |f| {
+            const fmark = self.slots.mark();
+            const lf = try self.slots.alloc();
+            const rf = try self.slots.alloc();
+            const k = try self.proto.addStrConst(self.a, f.name);
+            _ = try self.proto.emitAbc(self.a, .tgets, lf, lr, @intCast(k), line);
+            _ = try self.proto.emitAbc(self.a, .tgets, rf, rr, @intCast(k), line);
+            _ = try self.proto.emitAd(self.a, .isnev, lf, rf, line);
+            try fail_jumps.append(self.a, try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line));
+            self.slots.restore(fmark);
+        }
+
+        _ = try self.proto.emitAd(self.a, .kpri, dst, if (negate) fmt.pri_false else fmt.pri_true, line);
+        const jmp_done = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+        for (fail_jumps.items) |fj| self.proto.patchJumpHere(fj);
+        _ = try self.proto.emitAd(self.a, .kpri, dst, if (negate) fmt.pri_true else fmt.pri_false, line);
+        self.proto.patchJumpHere(jmp_done);
+        self.slots.restore(mark);
+    }
+
+    fn emitEnumEq(self: *FnEmitter, lhs: *const ir.Expr, rhs: *const ir.Expr, enum_idx: u32, negate: bool, dst: u8, line: u32) EmitError!void {
+        const edef = &self.mod.enums[enum_idx];
+        const mark = self.slots.mark();
+        const lr = try self.slots.alloc();
+        try self.emitExprInto(lhs, lr);
+        const rr = try self.slots.alloc();
+        try self.emitExprInto(rhs, rr);
+
+        // Fast path: identical reference or equal bare integer tags
+        _ = try self.proto.emitAd(self.a, .iseqv, lr, rr, line);
+        const jmp_eq = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+
+        // Check both are tables
+        var fail_jumps: std.ArrayListUnmanaged(u32) = .empty;
+        for ([_]u8{ lr, rr }) |reg| {
+            const cmark = self.slots.mark();
+            const cb = try self.slots.allocCallFrame(1, 1);
+            const tk = try self.proto.addStrConst(self.a, "type");
+            _ = try self.proto.emitAd(self.a, .gget, cb, tk, line);
+            _ = try self.proto.emitAd(self.a, .mov, cb + 2, reg, line);
+            _ = try self.proto.emitAbc(self.a, .call, cb, 2, 2, line);
+            const tabk = try self.proto.addStrConst(self.a, "table");
+            _ = try self.proto.emitAd(self.a, .isnes, cb, tabk, line);
+            try fail_jumps.append(self.a, try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line));
+            self.slots.restore(cmark);
+        }
+
+        // Compare `_tag`
+        const lt = try self.slots.alloc();
+        const rt = try self.slots.alloc();
+        const tag_k = try self.proto.addStrConst(self.a, "_tag");
+        _ = try self.proto.emitAbc(self.a, .tgets, lt, lr, @intCast(tag_k), line);
+        _ = try self.proto.emitAbc(self.a, .tgets, rt, rr, @intCast(tag_k), line);
+        _ = try self.proto.emitAd(self.a, .isnev, lt, rt, line);
+        try fail_jumps.append(self.a, try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line));
+
+        // Compare payload fields of the matching variant
+        var eq_jumps: std.ArrayListUnmanaged(u32) = .empty;
+        try eq_jumps.append(self.a, jmp_eq);
+        for (edef.variants) |v| {
+            if (v.fields.len == 0) continue;
+            const nk = try self.proto.addNumConst(self.a, @floatFromInt(v.tag));
+            _ = try self.proto.emitAd(self.a, .isnen, lt, nk, line);
+            const skip_v = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+            for (v.fields) |vf| {
+                const fmark = self.slots.mark();
+                const lf = try self.slots.alloc();
+                const rf = try self.slots.alloc();
+                const fk = try self.proto.addStrConst(self.a, vf.name);
+                _ = try self.proto.emitAbc(self.a, .tgets, lf, lr, @intCast(fk), line);
+                _ = try self.proto.emitAbc(self.a, .tgets, rf, rr, @intCast(fk), line);
+                _ = try self.proto.emitAd(self.a, .isnev, lf, rf, line);
+                try fail_jumps.append(self.a, try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line));
+                self.slots.restore(fmark);
+            }
+            try eq_jumps.append(self.a, try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line));
+            self.proto.patchJumpHere(skip_v);
+        }
+
+        for (eq_jumps.items) |ej| self.proto.patchJumpHere(ej);
+        _ = try self.proto.emitAd(self.a, .kpri, dst, if (negate) fmt.pri_false else fmt.pri_true, line);
+        const jmp_done = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+        for (fail_jumps.items) |fj| self.proto.patchJumpHere(fj);
+        _ = try self.proto.emitAd(self.a, .kpri, dst, if (negate) fmt.pri_true else fmt.pri_false, line);
+        self.proto.patchJumpHere(jmp_done);
+        self.slots.restore(mark);
+    }
+
+    fn emitBoundsCheck(self: *FnEmitter, lst: u8, idx: u8, line: u32) EmitError!void {
+        const mark = self.slots.mark();
+        const zero = try self.slots.alloc();
+        _ = try self.proto.emitAd(self.a, .kshort, zero, 0, line);
+        const n = try self.slots.alloc();
+        _ = try self.proto.emitAd(self.a, .len, n, lst, line);
+
+        _ = try self.proto.emitAd(self.a, .islt, idx, zero, line);
+        const oob1 = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+        _ = try self.proto.emitAd(self.a, .isge, idx, n, line);
+        const oob2 = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+        const ok = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+
+        self.proto.patchJumpHere(oob1);
+        self.proto.patchJumpHere(oob2);
+        const msg = try std.fmt.allocPrint(self.a, "list index out of bounds at {s}:{d}", .{ self.mod.filename, line });
+        try self.emitThrowError(msg, line);
+        self.proto.patchJumpHere(ok);
+        self.slots.restore(mark);
+    }
+
+    fn emitNanGuard(self: *FnEmitter, key: u8, line: u32) EmitError!void {
+        // NaN ~= NaN in IEEE-754
+        _ = try self.proto.emitAd(self.a, .iseqv, key, key, line);
+        const ok = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+        const msg = try std.fmt.allocPrint(self.a, "NaN Map key at {s}:{d}", .{ self.mod.filename, line });
+        try self.emitThrowError(msg, line);
+        self.proto.patchJumpHere(ok);
+    }
+
+    fn emitThrowError(self: *FnEmitter, msg: []const u8, line: u32) EmitError!void {
+        const mark = self.slots.mark();
+        const cb = try self.slots.allocCallFrame(1, 0);
+        const ek = try self.proto.addStrConst(self.a, "error");
+        const mk = try self.proto.addStrConst(self.a, msg);
+        _ = try self.proto.emitAd(self.a, .gget, cb, ek, line);
+        _ = try self.proto.emitAd(self.a, .kstr, cb + 2, mk, line);
+        _ = try self.proto.emitAbc(self.a, .call, cb, 1, 2, line);
+        self.slots.restore(mark);
+    }
+
+    fn emitBuiltin(self: *FnEmitter, bk: ir.BuiltinKind, args: []const *const ir.Expr, dst: u8, line: u32) EmitError!void {
+        const mark = self.slots.mark();
+        defer self.slots.restore(mark);
+
+        switch (bk) {
+            .byte_len, .len => {
+                const r = try self.slots.alloc();
+                try self.emitExprInto(args[0], r);
+                _ = try self.proto.emitAd(self.a, .len, dst, r, line);
+            },
+            .make_error => {
+                const tbl = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .tnew, tbl, fmt.tnewSize(0, 1), line);
+                const mr = try self.slots.alloc();
+                try self.emitExprInto(args[0], mr);
+                const mk = try self.proto.addStrConst(self.a, "message");
+                _ = try self.proto.emitAbc(self.a, .tsets, mr, tbl, @intCast(mk), line);
+                _ = try self.proto.emitAd(self.a, .mov, dst, tbl, line);
+            },
+            .div => {
+                const cb = try self.slots.allocCallFrame(1, 1);
+                const mt = try self.slots.alloc();
+                const mk = try self.proto.addStrConst(self.a, "math");
+                const fk = try self.proto.addStrConst(self.a, "floor");
+                _ = try self.proto.emitAd(self.a, .gget, mt, mk, line);
+                _ = try self.proto.emitAbc(self.a, .tgets, cb, mt, @intCast(fk), line);
+                const a0 = try self.slots.alloc();
+                const a1 = try self.slots.alloc();
+                try self.emitExprInto(args[0], a0);
+                try self.emitExprInto(args[1], a1);
+                _ = try self.proto.emitAbc(self.a, .divvv, cb + 2, a0, a1, line);
+                _ = try self.proto.emitAbc(self.a, .call, cb, 2, 2, line);
+                _ = try self.proto.emitAd(self.a, .mov, dst, cb, line);
+            },
+            .format => try self.emitLibCall("string", "format", args, dst, line),
+            .lower => try self.emitLibCall("string", "lower", args, dst, line),
+            .upper => try self.emitLibCall("string", "upper", args, dst, line),
+            .list_pop => try self.emitLibCall("table", "remove", args, dst, line),
+            .tostring => {
+                const cb = try self.slots.allocCallFrame(1, 1);
+                const k = try self.proto.addStrConst(self.a, "tostring");
+                _ = try self.proto.emitAd(self.a, .gget, cb, k, line);
+                try self.emitExprInto(args[0], cb + 2);
+                _ = try self.proto.emitAbc(self.a, .call, cb, 2, 2, line);
+                _ = try self.proto.emitAd(self.a, .mov, dst, cb, line);
+            },
+            .contains => {
+                // string.find(hay, needle, 1, true) ~= nil
+                const cb = try self.slots.allocCallFrame(4, 1);
+                const st = try self.slots.alloc();
+                const sk = try self.proto.addStrConst(self.a, "string");
+                const fk = try self.proto.addStrConst(self.a, "find");
+                _ = try self.proto.emitAd(self.a, .gget, st, sk, line);
+                _ = try self.proto.emitAbc(self.a, .tgets, cb, st, @intCast(fk), line);
+                try self.emitExprInto(args[0], cb + 2);
+                try self.emitExprInto(args[1], cb + 3);
+                _ = try self.proto.emitAd(self.a, .kshort, cb + 4, 1, line);
+                _ = try self.proto.emitAd(self.a, .kpri, cb + 5, fmt.pri_true, line);
+                _ = try self.proto.emitAbc(self.a, .call, cb, 2, 5, line);
+                _ = try self.proto.emitAd(self.a, .isnep, cb, fmt.pri_nil, line);
+                _ = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 2, line);
+                _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_false, line);
+                _ = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 1, line);
+                _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_true, line);
+            },
+            .list_slice => {
+                // 0-based half-open slice [start, end)
+                const lst = try self.slots.alloc();
+                try self.emitExprInto(args[0], lst);
+                const s_r = try self.slots.alloc();
+                try self.emitExprInto(args[1], s_r);
+                const e_r = try self.slots.alloc();
+                try self.emitExprInto(args[2], e_r);
+
+                const out_t = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .tnew, out_t, fmt.tnewSize(4, 0), line);
+                const out_i = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .kshort, out_i, 1, line);
+                const one = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .kshort, one, 1, line);
+                const zero = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .kshort, zero, 0, line);
+                const len_r = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .len, len_r, lst, line);
+
+                // Clamp start >= 0 and end <= #lst
+                _ = try self.proto.emitAd(self.a, .isge, s_r, zero, line);
+                _ = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 1, line);
+                _ = try self.proto.emitAd(self.a, .mov, s_r, zero, line);
+
+                _ = try self.proto.emitAd(self.a, .isle, e_r, len_r, line);
+                _ = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 1, line);
+                _ = try self.proto.emitAd(self.a, .mov, e_r, len_r, line);
+
+                const base = try self.slots.allocN(4);
+                _ = try self.proto.emitAbc(self.a, .addvv, base, s_r, one, line);
+                _ = try self.proto.emitAd(self.a, .mov, base + 1, e_r, line);
+                _ = try self.proto.emitAd(self.a, .kshort, base + 2, 1, line);
+
+                const fori_pc = try self.proto.emitAj(self.a, .fori, base, 0, line);
+                const elem = try self.slots.alloc();
+                _ = try self.proto.emitAbc(self.a, .tgetv, elem, lst, base + 3, line);
+                _ = try self.proto.emitAbc(self.a, .tsetv, elem, out_t, out_i, line);
+                _ = try self.proto.emitAbc(self.a, .addvv, out_i, out_i, one, line);
+                self.slots.restore(base + 4);
+                const forl_pc = self.proto.curPc();
+                _ = try self.proto.emitAj(self.a, .forl, base, @as(i32, @intCast(fori_pc)) - @as(i32, @intCast(forl_pc)), line);
+                self.proto.patchJumpHere(fori_pc);
+
+                _ = try self.proto.emitAd(self.a, .mov, dst, out_t, line);
+            },
+        }
+    }
+
+    fn emitLibCall(self: *FnEmitter, lib: []const u8, func: []const u8, args: []const *const ir.Expr, dst: u8, line: u32) EmitError!void {
+        const cb = try self.slots.allocCallFrame(@intCast(args.len), 1);
+        const lt = try self.slots.alloc();
+        const lk = try self.proto.addStrConst(self.a, lib);
+        const fk = try self.proto.addStrConst(self.a, func);
+        _ = try self.proto.emitAd(self.a, .gget, lt, lk, line);
+        _ = try self.proto.emitAbc(self.a, .tgets, cb, lt, @intCast(fk), line);
+        for (args, 0..) |arg, i| {
+            try self.emitExprInto(arg, cb + SlotPool.fr2_call_header + @as(u8, @intCast(i)));
+        }
+        _ = try self.proto.emitAbc(self.a, .call, cb, 2, @intCast(args.len + 1), line);
+        _ = try self.proto.emitAd(self.a, .mov, dst, cb, line);
+    }
+};

@@ -120,6 +120,16 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(pact_exe);
 
+    const vex_exe = b.addExecutable(.{
+        .name = "vex",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/vex_main.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    b.installArtifact(vex_exe);
+
     const tui_mod = b.createModule(.{
         .root_source_file = b.path("src/lib/tui.zig"),
         .target = target,
@@ -208,6 +218,15 @@ pub fn build(b: *std.Build) void {
     });
     const pact_unit_run = b.addRunArtifact(pact_unit_test);
 
+    const vex_unit_test = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/vex/compiler.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const vex_unit_run = b.addRunArtifact(vex_unit_test);
+
     const yaml_unit_test = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/lib/yaml.zig"),
@@ -224,6 +243,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(yaml_suite_regression).step);
     test_step.dependOn(&architecture_run.step);
     test_step.dependOn(&pact_unit_run.step);
+    test_step.dependOn(&vex_unit_run.step);
     test_step.dependOn(&pact_tui_test_run.step);
     test_step.dependOn(&tui_frame_run.step);
     test_step.dependOn(&raster_bitmap_run.step);
@@ -233,6 +253,7 @@ pub fn build(b: *std.Build) void {
     const unit_step = b.step("test-unit", "Run unit tests only");
     unit_step.dependOn(&unit_run.step);
     unit_step.dependOn(&pact_unit_run.step);
+    unit_step.dependOn(&vex_unit_run.step);
     unit_step.dependOn(&pact_tui_test_run.step);
     unit_step.dependOn(&tui_frame_run.step);
     unit_step.dependOn(&raster_bitmap_run.step);
