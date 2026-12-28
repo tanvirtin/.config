@@ -36,6 +36,9 @@ EOF
         cat "$dir/errors" >&2
         exit 2
     fi
+    if [ "$actual" = reject ] && [ -n "${10-}" ] && ! grep -Fq "${10}" "$dir/errors"; then
+        actual=wrong-diagnostic
+    fi
     if [ "$actual" != "$expected" ]; then
         echo "FAIL $name (expected $expected, got $actual)"
         cat "$dir/errors" >&2
@@ -80,4 +83,19 @@ probe valid-chain accept Text 'ask.choose(card.label)' 'card.kind == "permission
 probe valid-optional accept Text 'selected = ask.card.label' ask.card.label '' 'state selected: Text? = none'
 probe derived-branches reject Text 'ask.choose(label)' label '' 'derive label = true ? "ok" : false'
 probe optional-branch accept Text 'selected = none' ask.card.label '' 'state selected = true ? none : ask.card.label'
+bind='when let message = ask.card.label {'
+probe narrowed-member reject 'Text?' 'ask.choose(message)' message.typo '' '' "$bind" '}' "cannot read field 'typo' on Text"
+probe narrowed-argument reject 'Bool?' 'ask.choose(message)' message '' '' "$bind" '}' 'expects Text, got Bool'
+probe narrowed-variant reject '"permission" | "elicitation"?' 'ask.choose(message)' 'message == "permisson"' '' '' "$bind" '}' "Did you mean 'permission'?"
+probe else-scope reject 'Text?' 'ask.choose(message)' message '' '' "$bind" '} else { <text>{message}</text> }' "unknown identifier 'message'"
+probe after-scope reject 'Text?' 'ask.choose(message)' message '' '' "$bind" '} <text>{message}</text>' "unknown identifier 'message'"
+probe empty-string accept Text 'ask.choose(message)' message '' 'state valueText: Text? = ""' 'when let message = valueText {' '}'
+probe populated-string accept Text 'ask.choose(message)' message '' 'state valueText: Text? = "ready"' 'when let message = valueText {' '}'
+probe suggest-type reject Txet "$choose" ask.card.label '' '' '' '' "Did you mean 'Text'?"
+probe suggest-field reject Text "$choose" ask.card.lable '' '' '' '' "Did you mean 'label'?"
+probe direction-typo reject Text "$choose" ask.card.label '' '' '<g direction="rwo">' '</g>' "Did you mean 'row'?"
+probe direction-expression reject Text "$choose" ask.card.label '' '' '<g direction={"colum"}>' '</g>' "Did you mean 'column'?"
+for direction in row column horizontal vertical ltr rtl; do
+    probe "direction-$direction" accept Text "$choose" ask.card.label '' '' "<g direction=\"$direction\">" '</g>'
+done
 test "$failures" -eq 0

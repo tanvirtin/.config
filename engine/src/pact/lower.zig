@@ -13,6 +13,36 @@ pub const LowerError = error{
     SemanticError,
 };
 
+const Suggestion = struct {
+    input: []const u8,
+    match: ?[]const u8 = null,
+    ambiguous: bool = false,
+
+    fn isNear(a: []const u8, b: []const u8) bool {
+        if (a.len > b.len) return isNear(b, a);
+        if (b.len - a.len > 1 or a.len < 2) return false;
+        var i: usize = 0;
+        while (i < a.len and a[i] == b[i]) i += 1;
+        if (a.len != b.len) return std.mem.eql(u8, a[i..], b[i + 1 ..]);
+        if (i == a.len) return false;
+        if (std.mem.eql(u8, a[i + 1 ..], b[i + 1 ..])) return true;
+        return i + 1 < a.len and a[i] == b[i + 1] and a[i + 1] == b[i] and
+            std.mem.eql(u8, a[i + 2 ..], b[i + 2 ..]);
+    }
+
+    fn consider(self: *Suggestion, candidate: []const u8) void {
+        if (self.ambiguous or !isNear(self.input, candidate)) return;
+        if (self.match) |previous| self.ambiguous = !std.mem.eql(u8, previous, candidate);
+        self.match = candidate;
+    }
+
+    fn suffix(self: Suggestion, allocator: std.mem.Allocator) LowerError![]const u8 {
+        if (self.ambiguous) return "";
+        const candidate = self.match orelse return "";
+        return std.fmt.allocPrint(allocator, ". Did you mean '{s}'?", .{candidate});
+    }
+};
+
 const BindingInfo = struct {
     index: u32,
     type_ref: ir.TypeRef,
@@ -336,7 +366,13 @@ pub const Lowerer = struct {
             .named => |name| {
                 const resolved = self.resolveTypeName(name);
                 if (resolved == .any and !std.mem.eql(u8, name, "Any")) {
-                    try self.diagnostics.addErrorFmt(self.allocator, span, "unknown type '{s}'", .{name});
+                    var hint = Suggestion{ .input = name };
+                    for ([_][]const u8{ "Id", "Text", "Number", "Bool", "Any" }) |builtin| hint.consider(builtin);
+                    var models = self.models.keyIterator();
+                    while (models.next()) |model| hint.consider(model.*);
+                    var ports = self.ports.keyIterator();
+                    while (ports.next()) |port| hint.consider(port.*);
+                    try self.diagnostics.addErrorFmt(self.allocator, span, "unknown type '{s}'{s}", .{ name, try hint.suffix(self.allocator) });
                 }
                 return resolved;
             },
@@ -888,6 +924,20 @@ pub const Lowerer = struct {
                 .bare_true => .bare_true,
             };
 
+            if (!elem.is_component and std.mem.eql(u8, attr.name, "direction")) {
+                const directions = &[_][]const u8{ "row", "column", "horizontal", "vertical", "ltr", "rtl" };
+                switch (lowered_val) {
+                    .string => |raw| try self.validateChoice("direction", directions, raw, attr.span),
+                    .expr => |value| {
+                        if (value.kind == .string) {
+                            try self.validateChoice("direction", directions, value.kind.string, value.span);
+                        } else if (!acceptsType(.text, value.type_ref)) {
+                            try self.diagnostics.addError(self.allocator, value.span, "direction expects a text value");
+                        }
+                    },
+                    .bare_true => try self.diagnostics.addError(self.allocator, attr.span, "direction expects a text value"),
+                }
+            }
             try attrs.append(self.allocator, .{
                 .name = attr.name,
                 .category = ir.AttrCategory.classify(attr.name, elem.is_component),
@@ -1003,14 +1053,20 @@ pub const Lowerer = struct {
         return .any;
     }
 
+    fn validateChoice(self: *Lowerer, label: []const u8, choices: []const []const u8, raw: []const u8, span: Span) LowerError!void {
+        for (choices) |choice| {
+            if (std.mem.eql(u8, choice, raw)) return;
+        }
+        var hint = Suggestion{ .input = raw };
+        for (choices) |choice| hint.consider(choice);
+        try self.diagnostics.addErrorFmt(self.allocator, span, "unknown {s} '{s}', expected one of {s}{s}", .{
+            label, raw, try std.mem.join(self.allocator, ", ", choices), try hint.suffix(self.allocator),
+        });
+    }
+
     fn validateVariant(self: *Lowerer, t: ir.TypeRef, value: *const ir.Expr) LowerError!void {
         if (t != .string_union or value.kind != .string) return;
-        for (t.string_union) |variant| {
-            if (std.mem.eql(u8, variant, value.kind.string)) return;
-        }
-        try self.diagnostics.addErrorFmt(self.allocator, value.span, "unknown variant '{s}', expected one of {s}", .{
-            value.kind.string, try std.mem.join(self.allocator, ", ", t.string_union),
-        });
+        try self.validateChoice("variant", t.string_union, value.kind.string, value.span);
     }
 
     fn validateValue(self: *Lowerer, action: []const u8, index: ?usize, expected: ir.TypeRef, arg: *const ir.Expr) LowerError!void {
@@ -1102,11 +1158,13 @@ pub const Lowerer = struct {
                     if (found_type) |ft| {
                         node.type_ref = ft;
                     } else {
+                        var hint = Suggestion{ .input = mem.field };
+                        for (model_def.fields) |field| hint.consider(field.name);
                         try self.diagnostics.addErrorFmt(
                             self.allocator,
                             expr.span,
-                            "unknown field '{s}' on model '{s}'",
-                            .{ mem.field, model_name },
+                            "unknown field '{s}' on model '{s}'{s}",
+                            .{ mem.field, model_name, try hint.suffix(self.allocator) },
                         );
                     }
                 } else switch (obj.type_ref) {

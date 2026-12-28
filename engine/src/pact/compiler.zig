@@ -1371,6 +1371,63 @@ test "pact compiles standalone statusline and popup plugins with typed editor ca
     try std.testing.expect(!bad_act.isOk());
 }
 
+test "compileSource checks narrowed arguments and variants and suggests unique spelling fixes" {
+    const source =
+        \\model Notice {
+        \\  message: Text?
+        \\  kind: "permission" | "elicitation"?
+        \\  flag: Bool?
+        \\  cost: Number
+        \\  cast: Number
+        \\}
+        \\port Alerts {
+        \\  out show(label: Text)
+        \\}
+        \\export view Banner(alerts: Alerts, notice: Notice) {
+        \\  state empty: Text? = ""
+        \\  state populated: Text? = "ready"
+        \\  <svg>
+        \\    <g direction="row">
+        \\      when let msg = notice.message {
+        \\        <text on:activate={alerts.show(msg)}>{msg}</text>
+        \\      } else {
+        \\        <text>absent</text>
+        \\      }
+        \\      when let kind = notice.kind {
+        \\        <text>{kind == "permission" ? "yes" : "no"}</text>
+        \\      }
+        \\      when let a = empty { <text>{a}</text> }
+        \\      when let b = populated { <text>{b}</text> }
+        \\    </g>
+        \\  </svg>
+        \\}
+    ;
+    var valid = try compileSource(std.testing.allocator, source, .nvim);
+    defer valid.deinit();
+    try std.testing.expect(valid.isOk());
+
+    const cases = [_]struct { from: []const u8, to: []const u8, message: []const u8 }{
+        .{ .from = "message: Text?", .to = "message: Txet?", .message = "Did you mean 'Text'?" },
+        .{ .from = "notice.message", .to = "notice.mesage", .message = "Did you mean 'message'?" },
+        .{ .from = "notice.message", .to = "notice.cest", .message = "unknown field 'cest' on model 'Notice'" },
+        .{ .from = "notice.message", .to = "notice.flag", .message = "expects Text, got Bool" },
+        .{ .from = "{msg}", .to = "{msg.typo}", .message = "cannot read field 'typo' on Text" },
+        .{ .from = "absent", .to = "{msg}", .message = "unknown identifier 'msg'" },
+        .{ .from = "</g>", .to = "<text>{msg}</text></g>", .message = "unknown identifier 'msg'" },
+        .{ .from = "== \"permission\"", .to = "== \"permisson\"", .message = "Did you mean 'permission'?" },
+        .{ .from = "\"row\"", .to = "\"rwo\"", .message = "Did you mean 'row'?" },
+    };
+    for (cases) |case| {
+        const invalid = try std.mem.replaceOwned(u8, std.testing.allocator, source, case.from, case.to);
+        defer std.testing.allocator.free(invalid);
+        var result = try compileSource(std.testing.allocator, invalid, .nvim);
+        defer result.deinit();
+        try std.testing.expect(result.diagnostics.hasErrors());
+        const diagnostic = result.diagnostics.items.items[0];
+        try std.testing.expect(std.mem.endsWith(u8, diagnostic.message, case.message));
+    }
+}
+
 test "pact when let narrows optional types, checks presence against nil, and scopes binding strictly to then branch" {
     const valid_src =
         \\model Notice {

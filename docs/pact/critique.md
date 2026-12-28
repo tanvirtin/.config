@@ -29,8 +29,11 @@ export view Probe(ask: Ask) {
 
 The first run accepted all four mistakes below. The compiler now rejects
 them, alongside missing arguments and unknown model fields. The table
-gives intended wording. Suggestions and narrower declaration spans remain
-follow-up work.
+gives intended wording. The compiler suggests a correction for an unknown
+type, model field, variant or literal direction when exactly one candidate
+is one insertion, deletion, substitution or adjacent swap away. For example,
+`rwo` suggests `row`. A field named `cest` with candidates `cost` and `cast`
+gets no suggestion.
 
 | Change one expression | Diagnostic to aim for | Keep working |
 | --- | --- | --- |
@@ -39,7 +42,7 @@ follow-up work.
 | Read `ask.card.label.typo` | Text has no field typo | Reading a declared field on Card |
 | Compare kind to `"permisson"` | Expected permission or elicitation | Comparing with either declared variant |
 
-The 32 CLI cases include a view receiving `cards: List<Card>`, copying
+The 49 CLI cases include a view receiving `cards: List<Card>`, copying
 it into `state items = cards`, and deriving `rows = slice(items, 1)`.
 Inside `for card in rows key card.label`, the compiler can still check
 `card.kind` against the declared variants. Compiler tests also exercise
@@ -55,15 +58,16 @@ matches a parameter.
 
 [AskCard](../../environment/config/nvim/pact/ask_card.pact) and
 [its adapter](../../environment/config/nvim/lua/agent_ui/transcript/status_line/ask.lua)
-coordinate a presence flag and a string for each optional field. There
+now use optional values in place of nine presence flags. There
 were 36 `has_*: Bool` declarations across production views at review time.
 Some flags encode independent state. Only collapse a pair when absence is
 the sole meaning of the flag.
 
-Proposed optional binding syntax:
+The compiler checks the narrowed type in the body of `when let`. The
+binding is unavailable in the `else` branch and after the block.
 
 ```pact
-when let message = card.error {
+when let message = ask.card.error_text {
   <text fill="UiError">{message}</text>
 }
 ```
