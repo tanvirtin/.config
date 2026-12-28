@@ -11,7 +11,7 @@ return {
     ['lua/plugins'] = 1,
     ['lua/sources'] = 2,
     ['lua/surfaces'] = 23,
-    ['lua/ui'] = 274,
+    ['lua/ui'] = 264,
   },
   MODULE_HELPERS = {
     ['lua/agent_ui'] = 223,
@@ -25,7 +25,7 @@ return {
     ['lua/agent_ui'] = 60,
     ['lua/core'] = 20,
     ['lua/plugins'] = 1,
-    ['lua/ui'] = 22,
+    ['lua/ui'] = 12,
   },
   VIM_ACCESSES = {
     ['init.lua'] = 4,

@@ -2,7 +2,6 @@ local Object = require('core.Object')
 local console = require('core.console')
 local schema = require('core.schema')
 local object = require('core.utils.object')
-local View = require('ui.View')
 
 local Surface = Object:extend()
 
@@ -128,15 +127,6 @@ Surface.COMMANDS = {
     end,
   },
 }
-
-function Surface:_render_view(config)
-  self._view = View()
-  self._view:render(object.extend(config, {
-    on_destroy = function()
-      self:close()
-    end,
-  }))
-end
 
 function Surface:on(event, fn)
   self._listeners[event] = self._listeners[event] or {}
