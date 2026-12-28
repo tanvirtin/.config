@@ -464,12 +464,23 @@ pub const ZigEmitter = struct {
             } else fg_var;
 
             if (is_row) {
+                const start_col_var = if (gap > 0 and elem.children.len > 1) blk: {
+                    const tid = self.nextTemp();
+                    const name = try std.fmt.allocPrint(self.alloc, "_row_col_{d}", .{tid});
+                    try self.writeIndent();
+                    try self.writer.print("const {s} = frame.currentCol();\n", .{name});
+                    break :blk name;
+                } else null;
                 for (elem.children, 0..) |child, idx| {
                     if (idx > 0 and gap > 0) {
                         try self.writeIndent();
-                        try self.writer.print("try frame.appendSpaces({d});\n", .{gap});
+                        try self.writer.print("frame.armGap({s}, {d});\n", .{ start_col_var.?, gap });
                     }
                     try self.emitNode(child, true, gap, next_fg, in_svg);
+                }
+                if (start_col_var != null) {
+                    try self.writeIndent();
+                    try self.writer.writeAll("frame.clearGap();\n");
                 }
                 if (!in_row) {
                     try self.writeIndent();

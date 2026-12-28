@@ -3107,6 +3107,13 @@ pub const NvimEmitter = struct {
 
                     const static_zero_gap = isZeroGapAttr(gap_attr);
                     if (gap_attr != null and !static_zero_gap) {
+                        const init_row_ref = try self.b.index(try self.b.field(try self.b.ident("ctx"), "lines"), try self.b.ident("_ri"));
+                        try inner.append(self.alloc, .{
+                            .local_decl = .{
+                                .name = "_rs",
+                                .init = try self.b.unary(.len, try self.b.binary(.or_op, init_row_ref, try self.b.str(""))),
+                            },
+                        });
                         try inner.append(self.alloc, .{
                             .local_decl = .{
                                 .name = "_gn",
@@ -3136,18 +3143,47 @@ pub const NvimEmitter = struct {
                                     .cond = try self.b.binary(
                                         .and_op,
                                         try self.b.binary(.neq, try self.b.ident("_gs"), try self.b.str("")),
-                                        try self.b.binary(.and_op, row_ref, try self.b.binary(.gt, try self.b.unary(.len, row_ref), try self.b.num("0"))),
+                                        try self.b.binary(.and_op, row_ref, try self.b.binary(.gt, try self.b.unary(.len, row_ref), try self.b.ident("_rs"))),
                                     ),
-                                    .then_body = try self.b.dupeStmts(&.{.{
-                                        .assign = .{
-                                            .target = row_ref,
-                                            .value = try self.b.binary(.concat, row_ref, try self.b.ident("_gs")),
+                                    .then_body = try self.b.dupeStmts(&.{
+                                        .{
+                                            .assign = .{
+                                                .target = try self.b.field(try self.b.ident("ctx"), "pending_gap"),
+                                                .value = try self.b.ident("_gs"),
+                                            },
                                         },
-                                    }}),
+                                        .{
+                                            .assign = .{
+                                                .target = try self.b.field(try self.b.ident("ctx"), "pending_gap_row"),
+                                                .value = try self.b.ident("_ri"),
+                                            },
+                                        },
+                                    }),
                                 },
                             });
                         }
                         try self.buildNode(inner, child, style, local_defs);
+                    }
+                    if (gap_attr != null and !static_zero_gap) {
+                        try inner.append(self.alloc, .{
+                            .if_stmt = .{
+                                .cond = try self.b.binary(.eq, try self.b.field(try self.b.ident("ctx"), "pending_gap_row"), try self.b.ident("_ri")),
+                                .then_body = try self.b.dupeStmts(&.{
+                                    .{
+                                        .assign = .{
+                                            .target = try self.b.field(try self.b.ident("ctx"), "pending_gap"),
+                                            .value = try self.b.nil(),
+                                        },
+                                    },
+                                    .{
+                                        .assign = .{
+                                            .target = try self.b.field(try self.b.ident("ctx"), "pending_gap_row"),
+                                            .value = try self.b.nil(),
+                                        },
+                                    },
+                                }),
+                            },
+                        });
                     }
                     try inner.append(self.alloc, .{
                         .assign = .{ .target = try self.b.field(try self.b.ident("ctx"), "inline_row"), .value = try self.b.ident("_pi") },
@@ -4002,6 +4038,11 @@ const helper_append =
     \\  _ensure_line(ctx, row)
     \\  if clean == '' then return row end
     \\  local line = ctx.lines[row]
+    \\  if ctx.pending_gap and ctx.pending_gap_row == row then
+    \\    line = line .. ctx.pending_gap
+    \\    ctx.pending_gap = nil
+    \\    ctx.pending_gap_row = nil
+    \\  end
     \\  local c0 = #line
     \\  line = line .. clean
     \\  ctx.lines[row] = line
@@ -5580,7 +5621,7 @@ const helper_svg_core =
     \\  local tr = { ox = vb.x, oy = vb.y, sx = width_px / vb.w, sy = height_px / vb.h }
     \\  local row = ctx.inline_row or (#ctx.lines + 1)
     \\  _ensure_line(ctx, row)
-    \\  local col = #(ctx.lines[row] or '')
+    \\  local col = #(ctx.lines[row] or '') + ((ctx.pending_gap and ctx.pending_gap_row == row) and #ctx.pending_gap or 0)
     \\  local fb = fallback ~= nil and tostring(fallback) or string.rep(' ', width_cells)
     \\  local cmds = {}
     \\  ctx.surfaces[#ctx.surfaces + 1] = {

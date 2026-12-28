@@ -98,6 +98,8 @@ pub const Frame = struct {
     hits: std.ArrayListUnmanaged(HitRegion) = .empty,
     opts: RenderOptions,
     cur_row: usize = 0,
+    pending_gap: usize = 0,
+    pending_gap_row: usize = 0,
     active_svg: ?ActiveSvg = null,
 
     pub fn init(gpa: std.mem.Allocator, opts: RenderOptions) Frame {
@@ -127,11 +129,21 @@ pub const Frame = struct {
     }
 
     pub fn newLine(self: *Frame) void {
+        self.pending_gap = 0;
         self.cur_row += 1;
+    }
+
+    fn flushPendingGap(self: *Frame) !void {
+        if (self.pending_gap > 0 and self.pending_gap_row == self.cur_row) {
+            const count = self.pending_gap;
+            self.pending_gap = 0;
+            try self.appendSpaces(count);
+        }
     }
 
     pub fn append(self: *Frame, text: []const u8, fg_hex: ?[]const u8, bold: bool) !void {
         if (text.len == 0) return;
+        try self.flushPendingGap();
         const alloc = self.arena.allocator();
         try self.ensureLine(self.cur_row);
         const sanitized = try sanitizeText(alloc, text);
@@ -140,6 +152,25 @@ pub const Frame = struct {
             .fg = if (fg_hex) |hex| parseColor(hex) else null,
             .bold = bold,
         });
+    }
+
+    pub fn currentCol(self: *const Frame) usize {
+        if (self.cur_row >= self.lines.items.len) return 0;
+        return self.lines.items[self.cur_row].displayWidth();
+    }
+
+    pub fn armGap(self: *Frame, start_col: usize, count: usize) void {
+        if (count == 0) return;
+        if (self.currentCol() > start_col) {
+            self.pending_gap = count;
+            self.pending_gap_row = self.cur_row;
+        }
+    }
+
+    pub fn clearGap(self: *Frame) void {
+        if (self.pending_gap_row == self.cur_row) {
+            self.pending_gap = 0;
+        }
     }
 
     pub fn appendSpaces(self: *Frame, count: usize) !void {
@@ -276,6 +307,7 @@ pub const Frame = struct {
         fallback: []const u8,
         fg_hex: ?[]const u8,
     ) !void {
+        try self.flushPendingGap();
         try self.ensureLine(self.cur_row);
         const vb = parseViewBox(view_box, @floatFromInt(cols * cell_px_w), @floatFromInt(rows * cell_px_h));
         self.active_svg = .{

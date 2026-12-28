@@ -492,5 +492,102 @@ describe('ui.pact:', function()
       assert.is_false(vim.api.nvim_win_is_valid(handle.win))
       fs.remove_file(tmp)
     end)
+
+    it('exercises bundle.render with an actual bound port and rejects missing bindings in strict mode', function()
+      local bundle, bundle_err = pact.load_bundle()
+      assert.is_nil(bundle_err)
+
+      local missing_res, missing_err = bundle.render('agent_feed', 'LiveTranscript', {
+        strict_ports = true,
+      })
+      assert.is_nil(missing_res)
+      assert.is_truthy(missing_err and missing_err:find('unregistered port AgentSession', 1, true))
+
+      local manifest = bundle.modules.agent_feed.__manifest
+      local channel = bundle.port.create('AgentSession', manifest.ports.AgentSession, {
+        models = manifest.models,
+        initial = {
+          thread = {
+            id = 'bound-1',
+            tools = {
+              { id = 't1', title = 'Bound Port Tool', status = 'completed', diffs = {} },
+            },
+          },
+        },
+      })
+
+      local rendered, render_err = bundle.render('agent_feed', 'LiveTranscript', {
+        ports = { session = channel },
+        strict_ports = true,
+      })
+      assert.is_nil(render_err)
+      eq(channel, rendered.ports.session)
+      assert.is_truthy(table.concat(rendered.plan.lines, '\n'):find('Bound Port Tool', 1, true))
+    end)
+
+    it('preserves row spacing and activation in a keyed row after hiding a conditional icon', function()
+      local tmp = fs.tmpname() .. '.pact'
+      fs.write_file(tmp, {
+        'model Entry {',
+        '  id: Id',
+        '  label: Text',
+        '  show_icon: Bool',
+        '}',
+        'port EntryFeed {',
+        '  in entries: List<Entry>',
+        '}',
+        'export view ConditionalIconList(feed: EntryFeed) {',
+        '  state picked: Id? = none',
+        '  <buffer mode="generated" key="cond-icon-list">',
+        '    for entry in feed.entries key entry.id {',
+        '      <g direction="row" gap={1} on:activate={picked = entry.id}>',
+        '        when entry.show_icon {',
+        '          <svg width={2} height={1} viewBox="0 0 16 16" fallback="*">',
+        '            <circle cx={8} cy={8} r={5} fill="#9ece6a" />',
+        '          </svg>',
+        '        }',
+        '        <text fill={picked == entry.id ? "#9ece6a" : "#c0caf5"}>{entry.label}</text>',
+        '        when picked == entry.id {',
+        '          <text fill="#9ece6a">[active]</text>',
+        '        }',
+        '      </g>',
+        '    }',
+        '  </buffer>',
+        '}',
+      })
+
+      local mod, err = loader.compile_file(tmp, { target = 'nvim' })
+      assert.is_nil(err)
+
+      local handle = mod.ConditionalIconList.mount({
+        initial_ports = {
+          feed = {
+            entries = {
+              { id = 'a', label = 'Alpha', show_icon = true },
+              { id = 'b', label = 'Beta', show_icon = false },
+            },
+          },
+        },
+        pixels = false,
+      })
+
+      eq({ '* Alpha', 'Beta' }, handle:get_lines())
+      assert.is_true(handle:dispatch('activate', 0))
+      eq({ '* Alpha [active]', 'Beta' }, handle:get_lines())
+
+      assert.is_true(handle.ports.feed:push('entries', {
+        { id = 'a', label = 'Alpha', show_icon = false },
+        { id = 'b', label = 'Beta', show_icon = false },
+      }, 2))
+
+      eq({ 'Alpha [active]', 'Beta' }, handle:get_lines())
+      assert.is_true(handle:dispatch('activate', 1))
+      eq({ 'Alpha', 'Beta [active]' }, handle:get_lines())
+      assert.is_true(handle:dispatch('activate', 0))
+      eq({ 'Alpha [active]', 'Beta' }, handle:get_lines())
+
+      handle:unmount()
+      fs.remove_file(tmp)
+    end)
   end)
 end)
