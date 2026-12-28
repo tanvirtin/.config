@@ -148,9 +148,7 @@ function ThreadPanel:refresh()
 end
 
 function ThreadPanel:target_at(lnum)
-  local offset = #self:_content() - #self._lines
-
-  for row = lnum - offset, 1, -1 do
+  for row = lnum - Panel.HEADER_LINES, 1, -1 do
     if self._targets[row] then return self._targets[row] end
   end
 end
@@ -187,21 +185,28 @@ end
 function ThreadPanel:open()
   Panel.open(self)
 
-  self._body:with_element(function(element)
-    local win = element:get_window()
+  local win = self._body and self._body.win and Window(self._body.win) or nil
 
-    if not (win and win:is_valid()) then return end
-
+  if win and win:is_valid() then
     local winhl = win:get_option('winhl') or ''
 
     if not winhl:find('NonText:', 1, true) then win:set_option('winhl', winhl .. ',NonText:UiMuted') end
-  end)
-
-  for _, key in ipairs({ '<CR>', 'gd' }) do
-    self._body:set_keymap('n', key, function()
-      self:jump()
-    end, 'Open the transcript this message landed in')
   end
+
+  self._body:bind_keys({
+    ['<CR>'] = {
+      function()
+        self:jump()
+      end,
+      desc = 'Open the transcript this message landed in',
+    },
+    gd = {
+      function()
+        self:jump()
+      end,
+      desc = 'Open the transcript this message landed in',
+    },
+  })
 
   self._unwatch = client.on({ 'event' }, function(_, update)
     if not self:is_open() then return self:close() end

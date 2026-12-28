@@ -10,6 +10,7 @@ local schema = require('core.schema')
 local Panel = Surface:extend()
 
 Panel.MARKDOWN = 'markdown_surface'
+Panel.HEADER_LINES = 2
 
 function Panel:constructor(opts)
   local instance = Surface.constructor(self, { kind = 'panel', title = opts.title or 'Panel', owner = opts.owner })

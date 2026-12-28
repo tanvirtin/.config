@@ -156,7 +156,7 @@ pub fn compileFile(gpa: std.mem.Allocator, io: std.Io, file_path: []const u8, ta
         },
         .nvim => {
             var lua_buf = std.Io.Writer.Allocating.init(alloc);
-            try nvim_backend.NvimEmitter.emitModule(&lua_buf.writer, lowered);
+            try nvim_backend.NvimEmitter.emitModule(alloc, &lua_buf.writer, lowered);
             result.lua_source = lua_buf.written();
         },
         .ir => {},
@@ -213,7 +213,7 @@ pub fn compileSourceWithImports(
         },
         .nvim => {
             var lua_buf = std.Io.Writer.Allocating.init(alloc);
-            try nvim_backend.NvimEmitter.emitModule(&lua_buf.writer, lowered);
+            try nvim_backend.NvimEmitter.emitModule(alloc, &lua_buf.writer, lowered);
             result.lua_source = lua_buf.written();
         },
         .ir => {},
@@ -236,6 +236,7 @@ comptime {
     _ = @import("lexer.zig");
     _ = @import("parser.zig");
     _ = @import("lower.zig");
+    _ = @import("backend/lua_ast.zig");
 }
 
 test "compileToLua compiles SVG-templated reactive component end to end" {
@@ -413,4 +414,45 @@ test "compileSource target nvim emits direct vim.api Lua with zero scene-tree ru
     try std.testing.expect(std.mem.indexOf(u8, lua, "ui.pact.scene") == null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "ui.pact.project") == null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "ui.pact.Mount") == null);
+}
+
+test "nvim backend tree-shakes unused helpers and bounds LuaJIT local slots on large views" {
+    const simple_src =
+        \\export component Label(text: Text) {
+        \\  <text fill="UiAccent">{text}</text>
+        \\}
+    ;
+    var simple_res = try compileSource(std.testing.allocator, simple_src, .nvim);
+    defer simple_res.deinit();
+    try std.testing.expect(simple_res.isOk());
+    const simple_lua = simple_res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, simple_lua, "_open_box") == null);
+    try std.testing.expect(std.mem.indexOf(u8, simple_lua, "_display_width") == null);
+    try std.testing.expect(std.mem.indexOf(u8, simple_lua, "_open_window") == null);
+    try std.testing.expect(std.mem.indexOf(u8, simple_lua, "_load_direct") == null);
+    try std.testing.expect(std.mem.indexOf(u8, simple_lua, "local _B =") == null);
+
+    var large_buf = std.Io.Writer.Allocating.init(std.testing.allocator);
+    defer large_buf.deinit();
+    try large_buf.writer.writeAll("export view Huge() {\n  <g direction=\"column\" gap={0}>\n");
+    for (0..80) |idx| {
+        try large_buf.writer.print("    <text fill=\"UiTitle\">line {d}</text>\n", .{idx});
+    }
+    try large_buf.writer.writeAll("  </g>\n}\n");
+
+    var large_res = try compileSource(std.testing.allocator, large_buf.written(), .nvim);
+    defer large_res.deinit();
+    try std.testing.expect(large_res.isOk());
+
+    var ast_arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer ast_arena.deinit();
+    const stmts = try nvim_backend.NvimEmitter.buildModuleStmtsLeaky(ast_arena.allocator(), large_res.ir_module.?);
+    const lua_ast = @import("backend/lua_ast.zig");
+    var max_slots: usize = 0;
+    for (stmts) |stmt| {
+        if (stmt == .func_decl) {
+            max_slots = @max(max_slots, lua_ast.maxLocalSlots(stmt.func_decl.body));
+        }
+    }
+    try std.testing.expect(max_slots < 32);
 }
