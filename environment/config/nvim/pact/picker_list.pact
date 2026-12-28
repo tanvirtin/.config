@@ -1,4 +1,4 @@
-use { StyledSpan } from "./primitives.pact"
+use { StyledSpan, StyledSpans } from "./primitives.pact"
 
 model PickerListItem {
   id: Id
@@ -53,23 +53,11 @@ export view PickerList(list_port: PickerListPort) {
             }
             <text fill={item.icon_hl}>{item.icon}</text>
             <text>{" "}</text>
-            for seg in item.label_segments key seg.id {
-              when seg.has_hl {
-                <text fill={seg.hl}>{seg.text}</text>
-              } else {
-                <text>{seg.text}</text>
-              }
-            }
+            <StyledSpans spans={item.label_segments} />
             when let gap = item.gap {
               <text>{gap}</text>
             }
-            for cell in item.tail_segments key cell.id {
-              when cell.has_hl {
-                <text fill={cell.hl}>{cell.text}</text>
-              } else {
-                <text>{cell.text}</text>
-              }
-            }
+            <StyledSpans spans={item.tail_segments} />
           </g>
         }
       }

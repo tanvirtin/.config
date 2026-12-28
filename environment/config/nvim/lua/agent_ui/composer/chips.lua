@@ -13,7 +13,6 @@ function chips.render(selection)
       items[#items + 1] = {
         id = tostring(i),
         text = ' ' .. text.truncate(label, 36) .. ' ',
-        has_hl = true,
         hl = 'UiChip',
       }
     end

@@ -1,4 +1,4 @@
-use { StyledSpan } from "./primitives.pact"
+use { StyledSpan, StyledSpans } from "./primitives.pact"
 
 model SearchIcon {
   glyph: Text
@@ -32,13 +32,7 @@ export view SearchResults(results: SearchResultsPort) {
             <text fill={icon.hl}>{icon.glyph}</text>
             <text>{" "}</text>
           }
-          for seg in row.label_segments key seg.id {
-            when seg.has_hl {
-              <text fill={seg.hl}>{seg.text}</text>
-            } else {
-              <text>{seg.text}</text>
-            }
-          }
+          <StyledSpans spans={row.label_segments} />
           when let desc = row.description {
             <text>{"  "}</text>
             <text fill="UiMuted">{desc}</text>

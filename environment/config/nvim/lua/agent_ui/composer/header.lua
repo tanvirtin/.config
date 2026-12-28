@@ -20,7 +20,6 @@ function header.build(session, chips, answering, anchored)
     chip_items[#chip_items + 1] = {
       id = tostring(index),
       text = tostring(chip[1] or ''),
-      has_hl = chip[2] ~= nil,
       hl = chip[2] or 'UiChip',
     }
   end

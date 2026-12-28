@@ -17,8 +17,19 @@ model TonedRow {
 model StyledSpan {
   id: Id
   text: Text
-  has_hl: Bool
-  hl: Text
+  hl: Text?
+}
+
+export component StyledSpans(spans: List<StyledSpan>) {
+  <g direction="row" gap={0}>
+    for span in spans key span.id {
+      when let hl = span.hl {
+        <text fill={hl}>{span.text}</text>
+      } else {
+        <text>{span.text}</text>
+      }
+    }
+  </g>
 }
 
 export component SectionHeader(title: Text) {

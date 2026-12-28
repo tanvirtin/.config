@@ -6100,11 +6100,11 @@ const helper_bundle_runtime =
     \\  function bundle.build_spans(chunks)
     \\    local out = {}
     \\    for index, chunk in ipairs(chunks or {}) do
+    \\      local hl = chunk[2]
     \\      out[#out + 1] = {
     \\        id = tostring(index),
     \\        text = tostring(chunk[1] or ''),
-    \\        has_hl = chunk[2] ~= nil,
-    \\        hl = chunk[2] or '',
+    \\        hl = (hl ~= nil and hl ~= '') and hl or nil,
     \\      }
     \\    end
     \\    return out

@@ -210,25 +210,21 @@ function Canvas._build_rows(shown, highlights)
 
     for _, mark in ipairs(marks) do
       if mark.from > cursor then
-        spans[#spans + 1] =
-          { id = tostring(#spans + 1), text = line:sub(cursor + 1, mark.from), has_hl = false, hl = '' }
+        spans[#spans + 1] = { id = tostring(#spans + 1), text = line:sub(cursor + 1, mark.from) }
       end
       if mark.to > mark.from and mark.from >= cursor then
-        local hl = mark.hl or ''
+        local hl = mark.hl
         spans[#spans + 1] = {
           id = tostring(#spans + 1),
           text = line:sub(mark.from + 1, mark.to),
-          has_hl = hl ~= '',
-          hl = hl,
+          hl = (hl ~= nil and hl ~= '') and hl or nil,
         }
         cursor = mark.to
       end
     end
 
-    if cursor < #line then
-      spans[#spans + 1] = { id = tostring(#spans + 1), text = line:sub(cursor + 1), has_hl = false, hl = '' }
-    end
-    if #spans == 0 then spans[1] = { id = '1', text = '', has_hl = false, hl = '' } end
+    if cursor < #line then spans[#spans + 1] = { id = tostring(#spans + 1), text = line:sub(cursor + 1) } end
+    if #spans == 0 then spans[1] = { id = '1', text = '' } end
 
     rows[row] = { id = tostring(row), spans = spans }
   end

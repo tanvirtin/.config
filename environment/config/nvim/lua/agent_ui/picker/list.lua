@@ -43,12 +43,10 @@ function list._build_column_header()
 end
 
 function list._build_column_tail(cells)
-  local parts, segments = {}, {}
-
-  segments[#segments + 1] = { id = '0', text = ' ', has_hl = true, hl = 'UiMuted' }
+  local parts, segments = {}, { { id = '0', text = ' ', hl = 'UiMuted' } }
 
   for i, column in ipairs(COLUMNS) do
-    if i > 1 then segments[#segments + 1] = { id = tostring(#segments), text = ' ', has_hl = true, hl = 'UiMuted' } end
+    if i > 1 then segments[#segments + 1] = { id = tostring(#segments), text = ' ', hl = 'UiMuted' } end
 
     local cell = cells[i] or column
     local value = shorten(cell.text or '', column.width)
@@ -57,22 +55,17 @@ function list._build_column_tail(cells)
     parts[#parts + 1] = column.right and (pad .. value) or (value .. pad)
 
     if column.right and #pad > 0 then
-      segments[#segments + 1] = { id = tostring(#segments), text = pad, has_hl = true, hl = 'UiMuted' }
+      segments[#segments + 1] = { id = tostring(#segments), text = pad, hl = 'UiMuted' }
     end
     if #value > 0 then
-      segments[#segments + 1] = {
-        id = tostring(#segments),
-        text = value,
-        has_hl = true,
-        hl = cell.hl or 'UiMuted',
-      }
+      segments[#segments + 1] = { id = tostring(#segments), text = value, hl = cell.hl or 'UiMuted' }
     end
     if not column.right and #pad > 0 then
-      segments[#segments + 1] = { id = tostring(#segments), text = pad, has_hl = true, hl = 'UiMuted' }
+      segments[#segments + 1] = { id = tostring(#segments), text = pad, hl = 'UiMuted' }
     end
   end
 
-  segments[#segments + 1] = { id = tostring(#segments), text = ' ', has_hl = true, hl = 'UiMuted' }
+  segments[#segments + 1] = { id = tostring(#segments), text = ' ', hl = 'UiMuted' }
 
   return { text = table.concat(parts, ' '), segments = segments }
 end
@@ -102,15 +95,13 @@ function list._build_label_segments(label, label_hl, positions)
       segments[#segments + 1] = {
         id = tostring(#segments + 1),
         text = label:sub(cursor, range[1] - 1),
-        has_hl = label_hl ~= nil,
-        hl = label_hl or '',
+        hl = label_hl,
       }
     end
 
     segments[#segments + 1] = {
       id = tostring(#segments + 1),
       text = label:sub(range[1], range[2]),
-      has_hl = true,
       hl = 'UiAccent',
     }
     cursor = range[2] + 1
@@ -120,8 +111,7 @@ function list._build_label_segments(label, label_hl, positions)
     segments[#segments + 1] = {
       id = tostring(#segments + 1),
       text = label:sub(cursor),
-      has_hl = label_hl ~= nil,
-      hl = label_hl or '',
+      hl = label_hl,
     }
   end
 
@@ -263,7 +253,7 @@ function list:_build_list_model(width)
     if column_tail then
       tail_segments = column_tail.segments
     elseif meta ~= '' then
-      tail_segments[1] = { id = '1', text = tail_text, has_hl = true, hl = 'UiMuted' }
+      tail_segments[1] = { id = '1', text = tail_text, hl = 'UiMuted' }
     end
 
     local indicator = loading and { 'loading', 'accent' } or row.indicator

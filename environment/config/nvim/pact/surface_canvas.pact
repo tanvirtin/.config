@@ -1,4 +1,4 @@
-use { StyledSpan } from "./primitives.pact"
+use { StyledSpan, StyledSpans } from "./primitives.pact"
 
 model CanvasLine {
   id: Id
@@ -23,13 +23,7 @@ export view CanvasView(canvas: CanvasPort) {
       <g direction="column" gap={0}>
         for row in canvas.model.rows key row.id {
           <g direction="row" gap={0}>
-            for span in row.spans key span.id {
-              when span.has_hl {
-                <text fill={span.hl}>{span.text}</text>
-              } else {
-                <text>{span.text}</text>
-              }
-            }
+            <StyledSpans spans={row.spans} />
           </g>
         }
       </g>

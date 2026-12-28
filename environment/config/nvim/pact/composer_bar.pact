@@ -1,4 +1,4 @@
-use { KeyHint, StyledSpan } from "./primitives.pact"
+use { KeyHint, StyledSpan, StyledSpans } from "./primitives.pact"
 
 model ComposerHint {
   id: Id
@@ -34,11 +34,7 @@ port ComposerBarPort {
 
 export view ChipBar(bar: ChipBarPort) {
   <buffer mode="generated" key={bar.model.id}>
-    <g direction="row" gap={0}>
-      for chip in bar.model.chips key chip.id {
-        <text fill={chip.hl}>{chip.text}</text>
-      }
-    </g>
+    <StyledSpans spans={bar.model.chips} />
   </buffer>
 }
 
@@ -51,9 +47,7 @@ export view ComposerBar(bar: ComposerBarPort) {
       when let mode_label = bar.model.mode_label {
         <text fill="UiAccent">{mode_label}</text>
       }
-      for chip in bar.model.chips key chip.id {
-        <text fill={chip.hl}>{chip.text}</text>
-      }
+      <StyledSpans spans={bar.model.chips} />
       when let queue_label = bar.model.queue_label {
         <text fill="UiMuted">{queue_label}</text>
       }

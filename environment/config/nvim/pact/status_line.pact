@@ -1,4 +1,4 @@
-use { KeyHint, StyledSpan } from "./primitives.pact"
+use { KeyHint, StyledSpan, StyledSpans } from "./primitives.pact"
 
 model StatusLineModel {
   id: Id
@@ -28,64 +28,28 @@ export view StatusLine(status: StatusLinePort) {
         <text fill="UiMuted">{" (max_running)"}</text>
       } else {
         when status.model.kind == "loading" {
-          for span in status.model.lead_spans key span.id {
-            when span.has_hl {
-              <text fill={span.hl}>{span.text}</text>
-            } else {
-              <text>{span.text}</text>
-            }
-          }
+          <StyledSpans spans={status.model.lead_spans} />
           <text fill="UiMuted">{status.model.tail_text}</text>
         } else {
           when status.model.kind == "subagents" {
-            for span in status.model.lead_spans key span.id {
-              when span.has_hl {
-                <text fill={span.hl}>{span.text}</text>
-              } else {
-                <text>{span.text}</text>
-              }
-            }
+            <StyledSpans spans={status.model.lead_spans} />
             <text fill="UiMuted">{status.model.tail_text}</text>
           } else {
             when status.model.kind == "waiting" {
               <text>{" "}</text>
-              for span in status.model.lead_spans key span.id {
-                when span.has_hl {
-                  <text fill={span.hl}>{span.text}</text>
-                } else {
-                  <text>{span.text}</text>
-                }
-              }
+              <StyledSpans spans={status.model.lead_spans} />
               <text>{" "}</text>
-              for span in status.model.mid_spans key span.id {
-                when span.has_hl {
-                  <text fill={span.hl}>{span.text}</text>
-                } else {
-                  <text>{span.text}</text>
-                }
-              }
+              <StyledSpans spans={status.model.mid_spans} />
               <text fill="UiPromptBar">{status.model.prompt_text}</text>
               <text fill="UiMuted">{" · answer the prompt, or "}</text>
               <KeyHint shortcut={status.model.interrupt_key} label=" to interrupt" />
             } else {
               <text>{" "}</text>
-              for span in status.model.lead_spans key span.id {
-                when span.has_hl {
-                  <text fill={span.hl}>{span.text}</text>
-                } else {
-                  <text>{span.text}</text>
-                }
-              }
+              <StyledSpans spans={status.model.lead_spans} />
               when status.model.has_mid_space {
                 <text>{" "}</text>
               }
-              for span in status.model.mid_spans key span.id {
-                when span.has_hl {
-                  <text fill={span.hl}>{span.text}</text>
-                } else {
-                  <text>{span.text}</text>
-                }
-              }
+              <StyledSpans spans={status.model.mid_spans} />
               when let elapsed = status.model.elapsed_text {
                 <text fill="UiMuted">{elapsed}</text>
               }

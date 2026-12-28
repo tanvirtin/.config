@@ -105,20 +105,16 @@ function Picker._build_label_segments(label, ranges)
   for _, range in ipairs(ranges or {}) do
     local from, to = range[1], range[2]
     if from > cursor then
-      segments[#segments + 1] =
-        { id = tostring(#segments + 1), text = label:sub(cursor + 1, from), has_hl = false, hl = '' }
+      segments[#segments + 1] = { id = tostring(#segments + 1), text = label:sub(cursor + 1, from) }
     end
     if to > from and from >= cursor then
-      segments[#segments + 1] =
-        { id = tostring(#segments + 1), text = label:sub(from + 1, to), has_hl = true, hl = 'UiMatch' }
+      segments[#segments + 1] = { id = tostring(#segments + 1), text = label:sub(from + 1, to), hl = 'UiMatch' }
       cursor = to
     end
   end
 
-  if cursor < #label then
-    segments[#segments + 1] = { id = tostring(#segments + 1), text = label:sub(cursor + 1), has_hl = false, hl = '' }
-  end
-  if #segments == 0 then segments[1] = { id = '1', text = '', has_hl = false, hl = '' } end
+  if cursor < #label then segments[#segments + 1] = { id = tostring(#segments + 1), text = label:sub(cursor + 1) } end
+  if #segments == 0 then segments[1] = { id = '1', text = '' } end
 
   return segments
 end
