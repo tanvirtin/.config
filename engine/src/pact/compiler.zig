@@ -938,7 +938,8 @@ test "nvim backend compiles multi-pane flex window layouts in emit and bundle wi
     try std.testing.expect(std.mem.indexOf(u8, lua, "filetype = 'agent_ui'") != null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "breakindentopt = 'list:-1'") != null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "conceallevel = 2") != null);
-    try std.testing.expect(std.mem.indexOf(u8, lua, "require('ui.pact.Pane')") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _create_pane(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "ui.pact.Pane") == null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "elements = panes") != null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "WinLeave") != null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "nvim_create_buf") == null);
@@ -987,7 +988,127 @@ test "nvim backend compiles multi-pane flex window layouts in emit and bundle wi
     defer single_res.deinit();
     try std.testing.expect(single_res.isOk());
     const single_lua = single_res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, single_lua, "_create_pane") == null);
     try std.testing.expect(std.mem.indexOf(u8, single_lua, "_mount_pane_group") == null);
     try std.testing.expect(std.mem.indexOf(u8, single_lua, "_pane_mount_node") == null);
     try std.testing.expect(std.mem.indexOf(u8, single_lua, "pane_tree") == null);
+}
+
+test "nvim backend compiles single-pane split and floating views with self-contained _create_pane and tree-shaking" {
+    const composer_src =
+        \\export view ComposerWindow(
+        \\  inline: Bool = false,
+        \\  winbar: Text = "",
+        \\  filetype: Text = "agent_ui_composer",
+        \\  anchor_win: Number = -1,
+        \\  height: Number = 8,
+        \\  win_plot: Any = none,
+        \\  surface: Any = none
+        \\) {
+        \\  <window mode={inline ? "floating" : "split"} auto_dismiss={false}>
+        \\    <pane
+        \\      id="composer"
+        \\      buftype="acwrite"
+        \\      bufhidden="wipe"
+        \\      swapfile={false}
+        \\      buflisted={false}
+        \\      filetype={filetype}
+        \\      editable={true}
+        \\      split="below"
+        \\      win={anchor_win}
+        \\      height={height}
+        \\      focus={true}
+        \\      winbar={inline ? none : winbar}
+        \\      winfixheight={inline ? none : true}
+        \\      winpinned={inline ? none : true}
+        \\      fillchars="eob: "
+        \\      wrap={true}
+        \\      smoothscroll={true}
+        \\      linebreak={true}
+        \\      conceallevel={2}
+        \\      concealcursor=""
+        \\      number={false}
+        \\      relativenumber={false}
+        \\      signcolumn="no"
+        \\      winhl="Normal:UiComposer,EndOfBuffer:UiComposer"
+        \\      win_plot={win_plot}
+        \\      surface={surface}
+        \\    />
+        \\  </window>
+        \\}
+    ;
+
+    var res = try compileSource(std.testing.allocator, composer_src, .nvim);
+    defer res.deinit();
+
+    try std.testing.expect(res.isOk());
+    const lua = res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _create_pane(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _mount_pane_group(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _pane_mount_direct(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "ui.pact.Pane") == null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "['auto_dismiss'] = false") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "buftype = 'acwrite'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "swapfile = false") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "split = 'below'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "smoothscroll = true") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "winbar =") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "winfixheight =") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "winpinned =") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "win_plot = props.win_plot") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "surface = props.surface") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "function _PANE_METHODS:place_extmark_virt_lines(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "function _PANE_METHODS:attach_to_changes(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "function _PANE_METHODS:set_footer(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "function _PANE_METHODS:forget(") != null);
+
+    const lens_src =
+        \\export view LensPane(win: Number, bufpos: Any, width: Number, height: Number) {
+        \\  <window mode="floating" auto_dismiss={false}>
+        \\    <pane
+        \\      id="lens"
+        \\      relative="win"
+        \\      win={win}
+        \\      bufpos={bufpos}
+        \\      anchor="NW"
+        \\      row={2}
+        \\      col={0}
+        \\      width={width}
+        \\      height={height}
+        \\      border="none"
+        \\      focus={true}
+        \\      focusable={true}
+        \\      zindex={60}
+        \\      surface={{ elevation: "raised", fill: "UiComposer", focus: "UiAccent" }}
+        \\    />
+        \\  </window>
+        \\}
+    ;
+
+    var lens_res = try compileSource(std.testing.allocator, lens_src, .nvim);
+    defer lens_res.deinit();
+
+    try std.testing.expect(lens_res.isOk());
+    const lens_lua = lens_res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, lens_lua, "local function _create_pane(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lens_lua, "ui.pact.Pane") == null);
+    try std.testing.expect(std.mem.indexOf(u8, lens_lua, "relative = 'win'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lens_lua, "bufpos = props.bufpos") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lens_lua, "anchor = 'NW'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lens_lua, "elevation = 'raised'") != null);
+
+    const plain_src =
+        \\export view PlainText() {
+        \\  <buffer mode="generated" key="plain">
+        \\    <text>plain</text>
+        \\  </buffer>
+        \\}
+    ;
+    var plain_res = try compileSource(std.testing.allocator, plain_src, .nvim);
+    defer plain_res.deinit();
+    try std.testing.expect(plain_res.isOk());
+    const plain_lua = plain_res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, plain_lua, "_create_pane") == null);
+    try std.testing.expect(std.mem.indexOf(u8, plain_lua, "_mount_pane_group") == null);
+    try std.testing.expect(std.mem.indexOf(u8, plain_lua, "_PANE_METHODS") == null);
 }

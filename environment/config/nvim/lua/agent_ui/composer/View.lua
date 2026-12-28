@@ -1,11 +1,11 @@
 local lazy = require('core.lazy')
 
 local Lens = lazy('ui.Lens')
+local pact = require('ui.pact')
 local Timer = lazy('core.Timer')
 local event = lazy('core.event')
 local motion = lazy('ui.motion')
 local surfaces = lazy('surfaces')
-local Pane = lazy('ui.pact.Pane')
 local Object = lazy('core.Object')
 local str = lazy('core.utils.str')
 local list = lazy('core.utils.list')
@@ -822,57 +822,36 @@ function ComposerView:mount(insert, source, selection)
   local place = self.place
   local view = not place and self.display and self.display.view_of(session) or nil
   local anchor = ComposerView.anchor_for(view)
-  local win_options = {
-    winbar = ComposerView.WINBAR,
-    winfixheight = true,
-    winpinned = true,
-    fillchars = 'eob: ',
-    wrap = true,
-    smoothscroll = true,
-    linebreak = true,
-    conceallevel = 2,
-    concealcursor = '',
-    number = false,
-    relativenumber = false,
-    signcolumn = 'no',
-    winhl = 'Normal:UiComposer,EndOfBuffer:UiComposer',
-  }
-  local win_plot = {
-    split = 'below',
-    win = anchor and anchor.win_id or -1,
-    height = ComposerView._should_ease() and 1 or settings.composer:get('height'),
-    focus = true,
-  }
+  local height = ComposerView._should_ease() and 1 or settings.composer:get('height')
+  local win_plot
 
   if place then
-    win_options.winbar, win_options.winfixheight, win_options.winpinned = nil, nil, nil
     place:reserve(composer_geometry.inline_height())
-
     win_plot = place:plot(composer_geometry.inline_height())
   end
-
-  local element = Pane({
-    buf_options = {
-      buftype = 'acwrite',
-      bufhidden = 'wipe',
-      swapfile = false,
-      buflisted = false,
-      filetype = ComposerView.FILETYPE,
-    },
-    window_mode = place and 'floating' or nil,
-    win_options = win_options,
-    win_plot = win_plot,
-    surface = not place and { elevation = 'raised', fill = 'UiComposer', focus = 'UiAccent' } or nil,
-  })
 
   self.anchor = anchor
   self.origin = place and place.window.win_id or Window.get_current().win_id
   self:set_source(source or (view and view.source) or {}, selection)
-  self.element = element
 
   if view then view:watch() end
 
-  element:mount()
+  local handle, err = pact.mount('composer_window', 'ComposerWindow', {
+    props = {
+      inline = place ~= nil,
+      winbar = ComposerView.WINBAR,
+      filetype = ComposerView.FILETYPE,
+      anchor_win = anchor and anchor.win_id or -1,
+      height = height,
+      win_plot = win_plot,
+      surface = not place and { elevation = 'raised', fill = 'UiComposer', focus = 'UiAccent' } or nil,
+    },
+    auto_dismiss = false,
+  })
+  if err then error(err) end
+
+  local element = handle:get_pane('composer')
+  self.element = element
 
   if view then view:hold_end() end
 

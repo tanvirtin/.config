@@ -111,6 +111,10 @@ const InheritedStyle = struct {
 };
 
 const pane_win_opt_attrs = std.StaticStringMap(void).initComptime(.{
+    .{ "winbar", {} },
+    .{ "winfixheight", {} },
+    .{ "winpinned", {} },
+    .{ "smoothscroll", {} },
     .{ "wrap", {} },
     .{ "cursorline", {} },
     .{ "linebreak", {} },
@@ -127,8 +131,23 @@ const pane_win_opt_attrs = std.StaticStringMap(void).initComptime(.{
     .{ "winhl", {} },
 });
 
+const pane_buf_opt_attrs = std.StaticStringMap(void).initComptime(.{
+    .{ "buftype", {} },
+    .{ "swapfile", {} },
+    .{ "buflisted", {} },
+    .{ "bufhidden", {} },
+});
+
 const pane_direct_attrs = std.StaticStringMap(void).initComptime(.{
     .{ "id", {} },
+    .{ "mode", {} },
+    .{ "window_mode", {} },
+    .{ "split", {} },
+    .{ "win", {} },
+    .{ "relative", {} },
+    .{ "bufpos", {} },
+    .{ "row", {} },
+    .{ "col", {} },
     .{ "height", {} },
     .{ "width", {} },
     .{ "min_height", {} },
@@ -146,6 +165,7 @@ const pane_direct_attrs = std.StaticStringMap(void).initComptime(.{
     .{ "modifiable", {} },
     .{ "filetype", {} },
     .{ "surface", {} },
+    .{ "win_plot", {} },
 });
 
 const pane_flex_attrs = std.StaticStringMap(void).initComptime(.{
@@ -3454,6 +3474,11 @@ pub const NvimEmitter = struct {
                                 .key = .{ .ident = attr.name },
                                 .value = try self.buildAttrValue(attr.value),
                             });
+                        } else if (pane_buf_opt_attrs.has(attr.name)) {
+                            try flat_buf_opts.append(self.alloc, .{
+                                .key = .{ .ident = attr.name },
+                                .value = try self.buildAttrValue(attr.value),
+                            });
                         }
                     }
                 }
@@ -3491,7 +3516,7 @@ pub const NvimEmitter = struct {
                     .key = .{ .ident = attr.name },
                     .value = try self.buildAttrValue(attr.value),
                 });
-            } else if (std.mem.eql(u8, attr.name, "buflisted") or std.mem.eql(u8, attr.name, "bufhidden")) {
+            } else if (pane_buf_opt_attrs.has(attr.name)) {
                 try flat_buf_opts.append(self.alloc, .{
                     .key = .{ .ident = attr.name },
                     .value = try self.buildAttrValue(attr.value),
@@ -3519,6 +3544,12 @@ pub const NvimEmitter = struct {
                 .key = .{ .ident = "buf_options" },
                 .value = try self.buildAttrValue(eb),
             });
+            for (flat_buf_opts.items) |fb| {
+                const key_name = fb.key.?.ident;
+                if (!pane_direct_attrs.has(key_name)) {
+                    try fields.append(self.alloc, fb);
+                }
+            }
         } else if (flat_buf_opts.items.len > 0) {
             try fields.append(self.alloc, .{
                 .key = .{ .ident = "buf_options" },
@@ -4191,7 +4222,12 @@ const helper_window =
 
 const helper_pane_group =
     \\local _PANE_GROUP_SEQ = 0
+    \\local _PANE_HL_LOADED = false
     \\local _PANE_WIN_OPT_KEYS = {
+    \\  winbar = true,
+    \\  winfixheight = true,
+    \\  winpinned = true,
+    \\  smoothscroll = true,
     \\  wrap = true,
     \\  cursorline = true,
     \\  linebreak = true,
@@ -4207,6 +4243,449 @@ const helper_pane_group =
     \\  signcolumn = true,
     \\  winhl = true,
     \\}
+    \\local _PANE_BUF_OPT_KEYS = {
+    \\  buftype = true,
+    \\  swapfile = true,
+    \\  buflisted = true,
+    \\  bufhidden = true,
+    \\  filetype = true,
+    \\}
+    \\local _PANE_PLOT_KEYS = {
+    \\  relative = true,
+    \\  split = true,
+    \\  win = true,
+    \\  bufpos = true,
+    \\  anchor = true,
+    \\  row = true,
+    \\  col = true,
+    \\  width = true,
+    \\  height = true,
+    \\  border = true,
+    \\  focus = true,
+    \\  focusable = true,
+    \\  zindex = true,
+    \\}
+    \\
+    \\local function _pane_resolve_dim(value, total)
+    \\  if type(value) == 'number' then return value end
+    \\  if type(value) ~= 'string' then return nil end
+    \\  local pct = value:match('^(%d+)vw$') or value:match('^(%d+)vh$') or value:match('^(%d+)%%$')
+    \\  if pct then return math.floor(total * tonumber(pct) / 100) end
+    \\  return tonumber(value)
+    \\end
+    \\
+    \\local _PANE_METHODS = {}
+    \\local _PANE_MT = { __index = _PANE_METHODS }
+    \\
+    \\function _PANE_METHODS:_is_float()
+    \\  local mode = self._config.window_mode
+    \\  return mode == 'floating' or mode == 'popup' or mode == 'lens'
+    \\end
+    \\
+    \\function _PANE_METHODS:_is_split()
+    \\  local plot = self._win_plot or {}
+    \\  return not self:_is_float() and (plot.relative or '') == ''
+    \\end
+    \\
+    \\function _PANE_METHODS:_resolve_surface()
+    \\  local Backdrop = require('ui.pixel.Backdrop')
+    \\  if not self._surface_prop or not Backdrop.available() then return nil end
+    \\  if not self:_is_float() and not self:_is_split() then return nil end
+    \\  return require('ui.pixel.surface').resolve(self._surface_prop)
+    \\end
+    \\
+    \\function _PANE_METHODS:_build_window_options()
+    \\  local options = self._config.win_options
+    \\  if not self._surface then return options end
+    \\  local object = require('core.utils.object')
+    \\  local surface = require('ui.pixel.surface')
+    \\  if self:_is_float() then return object.extend(options, { winhl = surface.winhl(options.winhl) }) end
+    \\  local list = require('core.utils.list')
+    \\  local extra = {}
+    \\  if options.winbar and options.winbar ~= '' then
+    \\    for _, group in ipairs(surface.winbar_groups) do
+    \\      extra[#extra + 1] = group .. ':' .. group
+    \\    end
+    \\  end
+    \\  local winhl = table.concat(list.extend({ options.winhl or '' }, extra), ',')
+    \\  return object.extend(options, { winhl = surface.winhl(winhl), statuscolumn = ' ' })
+    \\end
+    \\
+    \\function _PANE_METHODS:_apply_win_options()
+    \\  if not self._window or not self._window:is_valid() then return self end
+    \\  for key, value in pairs(self:_build_window_options()) do
+    \\    self._window:set_option(key, value)
+    \\  end
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:_mount_backdrop()
+    \\  if not self._surface then return self end
+    \\  local Backdrop = require('ui.pixel.Backdrop')
+    \\  local surface = require('ui.pixel.surface')
+    \\  local card = self._surface
+    \\  local window = self._window
+    \\  self._backdrop = Backdrop({
+    \\    window = window,
+    \\    key = card.focus and function()
+    \\      return tostring(window:is_focused())
+    \\    end or nil,
+    \\    draw = function(bitmap, size)
+    \\      surface.draw(bitmap, size, card, window:is_focused())
+    \\    end,
+    \\  })
+    \\  self._backdrop:refresh()
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:_destroy_backdrop()
+    \\  if self._backdrop then self._backdrop:destroy() end
+    \\  self._backdrop = nil
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:_refresh_backdrop()
+    \\  if self._backdrop then self._backdrop:refresh() end
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:is_mounted()
+    \\  return self._mounted
+    \\end
+    \\
+    \\function _PANE_METHODS:is_valid()
+    \\  return self._mounted and self._buffer and self._buffer:is_valid() and self._window and self._window:is_valid()
+    \\end
+    \\
+    \\function _PANE_METHODS:set_window_mode(mode)
+    \\  self._config.window_mode = mode
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:apply_layout(win_plot)
+    \\  local Window = require('core.editor.Window')
+    \\  local object = require('core.utils.object')
+    \\  local border = self._win_plot and self._win_plot.border
+    \\  local slot = win_plot.slot
+    \\  win_plot = object.assign({}, win_plot)
+    \\  win_plot.slot = nil
+    \\  if slot and border and win_plot.width and win_plot.height then
+    \\    local bounds = Window.border_sides(border)
+    \\    win_plot.width = math.max(1, win_plot.width - bounds.left - bounds.right)
+    \\    win_plot.height = math.max(1, win_plot.height - bounds.top - bounds.bottom)
+    \\  end
+    \\  local focusable = self._win_plot and self._win_plot.focusable
+    \\  self._win_plot = object.assign(self._win_plot or {}, win_plot)
+    \\  if focusable ~= nil then self._win_plot.focusable = focusable end
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:mount()
+    \\  if self._mounted then return self end
+    \\  local Buffer = require('core.editor.Buffer')
+    \\  local Window = require('core.editor.Window')
+    \\  local object = require('core.utils.object')
+    \\  local surface = require('ui.pixel.surface')
+    \\  self._buffer = Buffer():create()
+    \\  self._buffer:assign_options(self._config.buf_options)
+    \\  local win_plot = object.assign({}, self._win_plot or {})
+    \\  local window_mode = self._config.window_mode or 'popup'
+    \\  if win_plot.width then win_plot.width = _pane_resolve_dim(win_plot.width, Window.screen_width()) end
+    \\  if win_plot.height then win_plot.height = _pane_resolve_dim(win_plot.height, Window.screen_height()) end
+    \\  if (window_mode == 'screen' or window_mode == 'split') and not win_plot.split then
+    \\    win_plot = object.extend(win_plot, { win_options = self._config.win_options })
+    \\    win_plot.mode = window_mode
+    \\  elseif window_mode == 'split' and win_plot.split then
+    \\    win_plot.mode = 'popup'
+    \\  else
+    \\    win_plot.mode = window_mode
+    \\  end
+    \\  self._surface = self:_resolve_surface()
+    \\  if self._surface and self:_is_float() then win_plot.border = surface.window_border(self._surface) end
+    \\  self._window = Window:open(self._buffer, win_plot)
+    \\  self:_apply_win_options()
+    \\  self:_mount_backdrop()
+    \\  self._mounted = true
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:forget()
+    \\  if not self._mounted then return self end
+    \\  self:_destroy_backdrop()
+    \\  if self._window and self._window:is_valid() then self._window:close() end
+    \\  self._window, self._buffer, self._surface = nil, nil, nil
+    \\  self._mounted = false
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:unmount()
+    \\  if not self._mounted then return self end
+    \\  local buffer = self._buffer
+    \\  self:forget()
+    \\  if buffer and buffer:is_valid() then buffer:delete({ force = true }) end
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:get_buffer()
+    \\  return self._buffer
+    \\end
+    \\
+    \\function _PANE_METHODS:get_window()
+    \\  return self._window
+    \\end
+    \\
+    \\function _PANE_METHODS:get_lines()
+    \\  if not self:is_valid() then return {} end
+    \\  return self._buffer:get_lines()
+    \\end
+    \\
+    \\function _PANE_METHODS:set_lines(lines)
+    \\  if not self:is_valid() then return self end
+    \\  self._buffer:set_lines(lines)
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:set_text(row, col, text, end_row, end_col)
+    \\  if not self:is_valid() then return self end
+    \\  self._buffer:set_text(row, col, text, end_row, end_col)
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:get_line_count()
+    \\  if not self:is_valid() then return 0 end
+    \\  return self._buffer:get_line_count()
+    \\end
+    \\
+    \\function _PANE_METHODS:get_cursor()
+    \\  if not self:is_valid() then return { 1, 0 } end
+    \\  return self._window:get_cursor()
+    \\end
+    \\
+    \\function _PANE_METHODS:set_cursor(cursor)
+    \\  if not self:is_valid() then return self end
+    \\  self._window:set_cursor(cursor)
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:get_lnum()
+    \\  if not self:is_valid() then return 1 end
+    \\  return self._window:get_lnum()
+    \\end
+    \\
+    \\function _PANE_METHODS:set_lnum(lnum)
+    \\  if not self:is_valid() then return self end
+    \\  self._window:set_lnum(lnum)
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:scroll_to(placement, offset)
+    \\  if not self:is_valid() then return self end
+    \\  self._window:scroll_to(placement, offset)
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:get_width()
+    \\  if not self:is_valid() then return 0 end
+    \\  return self._window:get_width()
+    \\end
+    \\
+    \\function _PANE_METHODS:set_width(width)
+    \\  if not self:is_valid() then return self end
+    \\  self._window:set_width(width)
+    \\  self:_refresh_backdrop()
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:get_height()
+    \\  if not self:is_valid() then return 0 end
+    \\  return self._window:get_height()
+    \\end
+    \\
+    \\function _PANE_METHODS:set_height(height)
+    \\  if not self:is_valid() then return self end
+    \\  self._window:set_height(height)
+    \\  self:_refresh_backdrop()
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:focus()
+    \\  if not self:is_valid() then return self end
+    \\  self._window:focus()
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:is_focused()
+    \\  if not self:is_valid() then return false end
+    \\  return self._window:is_focused()
+    \\end
+    \\
+    \\function _PANE_METHODS:start_insert()
+    \\  if not self:is_valid() then return self end
+    \\  self._window:start_insert()
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:stop_insert()
+    \\  if not self:is_valid() then return self end
+    \\  require('core.editor.Window').stop_insert()
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:set_name(name)
+    \\  if not self:is_valid() then return self end
+    \\  self._buffer:set_name(name)
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:set_filetype(filetype)
+    \\  if not self:is_valid() then return self end
+    \\  self._buffer:set_option('filetype', filetype)
+    \\  self._buffer:set_option('syntax', filetype)
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:set_footer(footer)
+    \\  if not self:is_valid() then return self end
+    \\  local config = self._window:get_config()
+    \\  if config.relative == '' or not config.border or config.border == 'none' then return self end
+    \\  config.footer = type(footer) == 'string' and { { footer, 'UiMuted' } } or footer
+    \\  config.footer_pos = 'center'
+    \\  self._window:set_config(config)
+    \\  self:_refresh_backdrop()
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:set_buf_option(key, value)
+    \\  if not self:is_valid() then return self end
+    \\  self._buffer:set_option(key, value)
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:set_buf_var(key, value)
+    \\  if not self:is_valid() then return self end
+    \\  self._buffer:set_var(key, value)
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:set_win_option(key, value)
+    \\  if not self:is_valid() then return self end
+    \\  self._window:set_option(key, value)
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:set_config(config)
+    \\  if not self:is_valid() then return self end
+    \\  if self._surface and self:_is_float() then
+    \\    local object = require('core.utils.object')
+    \\    local surface = require('ui.pixel.surface')
+    \\    config = object.extend(config, { border = surface.window_border(self._surface) })
+    \\  end
+    \\  self._window:set_config(config)
+    \\  self:_refresh_backdrop()
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:place_extmark_text(opts)
+    \\  if not self:is_valid() then return nil end
+    \\  return self._buffer:place_extmark_text(opts)
+    \\end
+    \\
+    \\function _PANE_METHODS:place_extmark_highlight(opts)
+    \\  if not self:is_valid() then return nil end
+    \\  return self._buffer:place_extmark_highlight(opts)
+    \\end
+    \\
+    \\function _PANE_METHODS:place_extmark_virt_lines(opts)
+    \\  if not self:is_valid() then return nil end
+    \\  return self._buffer:place_extmark_virt_lines(opts)
+    \\end
+    \\
+    \\function _PANE_METHODS:clear_extmarks()
+    \\  if not self:is_valid() then return self end
+    \\  self._buffer:clear_extmarks()
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:clear_extmark_texts()
+    \\  if not self:is_valid() then return self end
+    \\  self._buffer:clear_extmark_texts()
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:clear_extmark_highlights(from, to)
+    \\  if not self:is_valid() then return self end
+    \\  self._buffer:clear_extmark_highlights(from, to)
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:set_keymap(opts_or_mode, callback_or_key, handler, desc)
+    \\  if not self:is_valid() then return self end
+    \\  local event = require('core.event')
+    \\  if type(opts_or_mode) == 'table' then
+    \\    self._buffer:set_keymap(opts_or_mode, opts_or_mode.expr and callback_or_key or event.async(callback_or_key))
+    \\  else
+    \\    self._buffer:set_keymap({
+    \\      mode = opts_or_mode,
+    \\      key = callback_or_key,
+    \\      desc = desc or '',
+    \\    }, event.async(handler))
+    \\  end
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:on_event(event_name, callback)
+    \\  if not self:is_valid() then return self end
+    \\  self._buffer:on(event_name, callback)
+    \\  return self
+    \\end
+    \\
+    \\function _PANE_METHODS:on_click(clicks, opts)
+    \\  if not self:is_valid() then
+    \\    return function() end
+    \\  end
+    \\  local mouse = require('core.editor.mouse')
+    \\  local object = require('core.utils.object')
+    \\  return mouse.attach(self._buffer, object.extend(opts or {}, { clicks = clicks }))
+    \\end
+    \\
+    \\function _PANE_METHODS:attach_to_changes(opts)
+    \\  if not self:is_valid() then return self end
+    \\  self._buffer:attach_to_changes(opts)
+    \\  return self
+    \\end
+    \\
+    \\local function _create_pane(props)
+    \\  props = props or {}
+    \\  if not _PANE_HL_LOADED then
+    \\    _PANE_HL_LOADED = true
+    \\    require('ui.hl')
+    \\  end
+    \\  local object = require('core.utils.object')
+    \\  return setmetatable({
+    \\    _buffer = nil,
+    \\    _window = nil,
+    \\    _mounted = false,
+    \\    _surface_prop = props.surface,
+    \\    _surface = nil,
+    \\    _backdrop = nil,
+    \\    _win_plot = object.assign({}, props.win_plot or {}),
+    \\    _config = {
+    \\      window_mode = props.window_mode,
+    \\      buf_options = props.buf_options or {
+    \\        modifiable = false,
+    \\        buflisted = false,
+    \\        bufhidden = 'wipe',
+    \\      },
+    \\      win_options = props.win_options or {
+    \\        winhl = 'Normal:UiNormal',
+    \\        signcolumn = 'auto',
+    \\        wrap = false,
+    \\        number = false,
+    \\        cursorline = false,
+    \\      },
+    \\    },
+    \\  }, _PANE_MT)
+    \\end
     \\
     \\local function _pane_convert_dim(value, parent_dim)
     \\  if value == nil then return nil end
@@ -4278,41 +4757,129 @@ const helper_pane_group =
     \\  return row, col
     \\end
     \\
-    \\local function _pane_mount_node(Pane, node, bounds, mode, zindex, panes, pane_list, slotted)
+    \\local function _pane_merge_plot(dst, src)
+    \\  if type(src) ~= 'table' then return dst end
+    \\  if src.relative ~= nil then
+    \\    dst.split = nil
+    \\  elseif src.split ~= nil then
+    \\    dst.relative = nil
+    \\    dst.bufpos = nil
+    \\    dst.row = nil
+    \\    dst.col = nil
+    \\    dst.anchor = nil
+    \\    dst.border = nil
+    \\    dst.style = nil
+    \\    dst.zindex = nil
+    \\  end
+    \\  for k, v in pairs(src) do
+    \\    dst[k] = v
+    \\  end
+    \\  return dst
+    \\end
+    \\
+    \\local function _pane_build_opts(node, extra_buf_opts, extra_win_opts)
+    \\  local buf_opts = {
+    \\    buflisted = false,
+    \\    bufhidden = 'wipe',
+    \\  }
+    \\  if type(node.buf_options) == 'table' then
+    \\    for k, v in pairs(node.buf_options) do buf_opts[k] = v end
+    \\  end
+    \\  for k in pairs(_PANE_BUF_OPT_KEYS) do
+    \\    if node[k] ~= nil then buf_opts[k] = node[k] end
+    \\  end
+    \\  if node.editable ~= nil then buf_opts.modifiable = node.editable == true end
+    \\  if node.modifiable ~= nil then buf_opts.modifiable = node.modifiable == true end
+    \\  if type(extra_buf_opts) == 'table' then
+    \\    for k, v in pairs(extra_buf_opts) do buf_opts[k] = v end
+    \\  end
+    \\  if buf_opts.modifiable == nil then
+    \\    buf_opts.modifiable = buf_opts.buftype == 'acwrite'
+    \\  end
+    \\  local win_opts = {
+    \\    winhl = 'Normal:UiNormal',
+    \\    wrap = false,
+    \\    number = false,
+    \\    relativenumber = false,
+    \\    cursorline = false,
+    \\  }
+    \\  if type(node.win_options) == 'table' then
+    \\    for k, v in pairs(node.win_options) do win_opts[k] = v end
+    \\  end
+    \\  for k in pairs(_PANE_WIN_OPT_KEYS) do
+    \\    if node[k] ~= nil then win_opts[k] = node[k] end
+    \\  end
+    \\  if type(extra_win_opts) == 'table' then
+    \\    for k, v in pairs(extra_win_opts) do win_opts[k] = v end
+    \\  end
+    \\  return buf_opts, win_opts
+    \\end
+    \\
+    \\local function _pane_mount_direct(spec, node, opts, panes, pane_list)
+    \\  local buf_opts, win_opts = _pane_build_opts(node, opts.buf_options, opts.win_options)
+    \\  local plot = {}
+    \\  local spec_plot = {}
+    \\  for k in pairs(_PANE_PLOT_KEYS) do
+    \\    if spec[k] ~= nil then spec_plot[k] = spec[k] end
+    \\  end
+    \\  _pane_merge_plot(plot, spec_plot)
+    \\  local node_plot = {}
+    \\  for k in pairs(_PANE_PLOT_KEYS) do
+    \\    if node[k] ~= nil then node_plot[k] = node[k] end
+    \\  end
+    \\  _pane_merge_plot(plot, node_plot)
+    \\  if type(node.win_plot) == 'table' then _pane_merge_plot(plot, node.win_plot) end
+    \\  if type(spec.win_plot) == 'table' then _pane_merge_plot(plot, spec.win_plot) end
+    \\  if type(opts.win_plot) == 'table' then _pane_merge_plot(plot, opts.win_plot) end
+    \\  local window_mode = spec.window_mode
+    \\  if window_mode == nil then window_mode = spec.mode end
+    \\  if node.window_mode ~= nil then window_mode = node.window_mode end
+    \\  if node.mode ~= nil then window_mode = node.mode end
+    \\  if opts.mode ~= nil then window_mode = opts.mode end
+    \\  if opts.window_mode ~= nil then window_mode = opts.window_mode end
+    \\  if plot.split ~= nil then
+    \\    window_mode = 'split'
+    \\  elseif plot.relative ~= nil and plot.relative ~= '' then
+    \\    if window_mode == nil or window_mode == 'split' or window_mode == 'screen' then
+    \\      window_mode = 'floating'
+    \\    end
+    \\  end
+    \\  local pane_surface = node.surface
+    \\  if pane_surface == nil and spec.surface ~= nil then pane_surface = spec.surface end
+    \\  if opts.surface ~= nil then pane_surface = opts.surface end
+    \\  if pane_surface == false then pane_surface = nil end
+    \\  local pane = _create_pane({
+    \\    buf_options = buf_opts,
+    \\    win_options = win_opts,
+    \\    win_plot = plot,
+    \\    window_mode = window_mode,
+    \\    surface = pane_surface,
+    \\  })
+    \\  pane:mount()
+    \\  if node.id ~= nil then panes[node.id] = pane end
+    \\  pane_list[#pane_list + 1] = pane
+    \\  if node.focus or plot.focus then pane:focus() end
+    \\end
+    \\
+    \\local function _pane_mount_node(node, bounds, mode, zindex, panes, pane_list, slotted, single_opts)
     \\  if not node then return end
     \\  if node.kind == 'pane' then
-    \\    local buf_opts = {
-    \\      modifiable = false,
-    \\      buflisted = false,
-    \\      bufhidden = 'wipe',
-    \\    }
-    \\    if node.editable ~= nil then buf_opts.modifiable = node.editable == true end
-    \\    if node.modifiable ~= nil then buf_opts.modifiable = node.modifiable == true end
-    \\    if node.filetype ~= nil then buf_opts.filetype = node.filetype end
-    \\    if type(node.buf_options) == 'table' then
-    \\      for k, v in pairs(node.buf_options) do buf_opts[k] = v end
-    \\    end
-    \\    local win_opts = {
-    \\      winhl = 'Normal:UiNormal',
-    \\      wrap = false,
-    \\      number = false,
-    \\      relativenumber = false,
-    \\      cursorline = false,
-    \\    }
-    \\    if type(node.win_options) == 'table' then
-    \\      for k, v in pairs(node.win_options) do win_opts[k] = v end
-    \\    end
-    \\    for k in pairs(_PANE_WIN_OPT_KEYS) do
-    \\      if node[k] ~= nil then win_opts[k] = node[k] end
-    \\    end
+    \\    local buf_opts, win_opts = _pane_build_opts(
+    \\      node,
+    \\      single_opts and single_opts.buf_options or nil,
+    \\      single_opts and single_opts.win_options or nil
+    \\    )
     \\    local init_plot = {}
     \\    if node.focusable ~= nil then init_plot.focusable = node.focusable end
     \\    if node.border ~= nil then init_plot.border = node.border end
-    \\    local pane = Pane({
+    \\    local pane_surface = node.surface
+    \\    if single_opts and single_opts.surface ~= nil then pane_surface = single_opts.surface end
+    \\    if pane_surface == false then pane_surface = nil end
+    \\    local pane = _create_pane({
     \\      buf_options = buf_opts,
     \\      win_options = win_opts,
     \\      win_plot = init_plot,
-    \\      surface = node.surface,
+    \\      surface = pane_surface,
     \\    })
     \\    pane:set_window_mode(mode)
     \\    pane:apply_layout({
@@ -4404,7 +4971,7 @@ const helper_pane_group =
     \\    if child.anchor then
     \\      cr, cc = _pane_anchor_pos(bounds, child.anchor, cw, ch, child.offset)
     \\    end
-    \\    _pane_mount_node(Pane, child, { row = cr, col = cc, width = cw, height = ch }, mode, zindex, panes, pane_list, true)
+    \\    _pane_mount_node(child, { row = cr, col = cc, width = cw, height = ch }, mode, zindex, panes, pane_list, true, nil)
     \\    pos = pos + sz + gap
     \\  end
     \\end
@@ -4419,40 +4986,101 @@ const helper_pane_group =
     \\    for k, v in pairs(opts.window) do spec[k] = v end
     \\  end
     \\  if opts.mode ~= nil then spec.mode = opts.mode end
+    \\  if opts.window_mode ~= nil then spec.window_mode = opts.window_mode end
     \\  if opts.width ~= nil then spec.width = opts.width end
     \\  if opts.height ~= nil then spec.height = opts.height end
     \\  if opts.anchor ~= nil then spec.anchor = opts.anchor end
     \\  if opts.zindex ~= nil then spec.zindex = opts.zindex end
-    \\  local mode = spec.mode or 'popup'
-    \\  local zindex = spec.zindex or 2
-    \\  local vp = { row = 0, col = 0, width = vim.o.columns, height = vim.o.lines }
-    \\  local width = _pane_convert_dim(spec.width ~= nil and spec.width or '80vw', vp.width) or vp.width
-    \\  local height = _pane_convert_dim(spec.height ~= nil and spec.height or '60vh', vp.height) or vp.height
-    \\  width = _pane_apply_constraints(width, spec.min_width, spec.max_width, vp.width)
-    \\  height = _pane_apply_constraints(height, spec.min_height, spec.max_height, vp.height)
-    \\  local anchor = spec.anchor
-    \\  if anchor == nil and spec.row == nil and spec.col == nil then anchor = 'center' end
-    \\  local row, col
-    \\  if anchor then
-    \\    local ref = vp
-    \\    if spec.row ~= nil or spec.col ~= nil then
-    \\      ref = {
-    \\        row = _pane_convert_dim(spec.row, vp.height) or 0,
-    \\        col = _pane_convert_dim(spec.col, vp.width) or 0,
-    \\        width = 1,
-    \\        height = 1,
-    \\      }
+    \\  local root_node = tree
+    \\  if
+    \\    root_node
+    \\    and root_node.kind == 'flex'
+    \\    and type(root_node.children) == 'table'
+    \\    and #root_node.children == 1
+    \\    and root_node.children[1].kind == 'pane'
+    \\  then
+    \\    local only = root_node.children[1]
+    \\    if
+    \\      type(opts.win_plot) == 'table'
+    \\      or type(spec.win_plot) == 'table'
+    \\      or type(only.win_plot) == 'table'
+    \\      or spec.mode == 'split'
+    \\      or spec.mode == 'screen'
+    \\      or spec.window_mode == 'split'
+    \\      or spec.window_mode == 'screen'
+    \\      or only.mode == 'split'
+    \\      or only.mode == 'screen'
+    \\      or only.split ~= nil
+    \\      or spec.split ~= nil
+    \\      or only.bufpos ~= nil
+    \\      or spec.bufpos ~= nil
+    \\      or only.win ~= nil
+    \\      or spec.win ~= nil
+    \\      or only.relative ~= nil
+    \\      or spec.relative ~= nil
+    \\    then
+    \\      root_node = only
     \\    end
-    \\    row, col = _pane_anchor_pos(ref, anchor, width, height, spec.offset)
-    \\  else
-    \\    row = _pane_convert_dim(spec.row, vp.height) or 0
-    \\    col = _pane_convert_dim(spec.col, vp.width) or 0
     \\  end
-    \\  local Pane = require('ui.pact.Pane')
+    \\  local resolved_mode = spec.window_mode
+    \\  if resolved_mode == nil then resolved_mode = spec.mode end
+    \\  if root_node and root_node.kind == 'pane' then
+    \\    if root_node.window_mode ~= nil then resolved_mode = root_node.window_mode end
+    \\    if root_node.mode ~= nil then resolved_mode = root_node.mode end
+    \\  end
+    \\  if opts.mode ~= nil then resolved_mode = opts.mode end
+    \\  if opts.window_mode ~= nil then resolved_mode = opts.window_mode end
     \\  local panes = {}
     \\  local pane_list = {}
-    \\  local root_bounds = { row = row, col = col, width = width, height = height }
-    \\  _pane_mount_node(Pane, tree, root_bounds, mode, zindex, panes, pane_list, false)
+    \\  local is_direct_single = root_node
+    \\    and root_node.kind == 'pane'
+    \\    and (
+    \\      type(opts.win_plot) == 'table'
+    \\      or type(spec.win_plot) == 'table'
+    \\      or type(root_node.win_plot) == 'table'
+    \\      or resolved_mode == 'split'
+    \\      or resolved_mode == 'screen'
+    \\      or root_node.split ~= nil
+    \\      or spec.split ~= nil
+    \\      or root_node.bufpos ~= nil
+    \\      or spec.bufpos ~= nil
+    \\      or root_node.win ~= nil
+    \\      or spec.win ~= nil
+    \\      or root_node.relative ~= nil
+    \\      or spec.relative ~= nil
+    \\    )
+    \\  if is_direct_single then
+    \\    _pane_mount_direct(spec, root_node, opts, panes, pane_list)
+    \\  else
+    \\    local mode = resolved_mode or 'popup'
+    \\    local zindex = spec.zindex or 2
+    \\    local vp = { row = 0, col = 0, width = vim.o.columns, height = vim.o.lines }
+    \\    local width = _pane_convert_dim(spec.width ~= nil and spec.width or '80vw', vp.width) or vp.width
+    \\    local height = _pane_convert_dim(spec.height ~= nil and spec.height or '60vh', vp.height) or vp.height
+    \\    width = _pane_apply_constraints(width, spec.min_width, spec.max_width, vp.width)
+    \\    height = _pane_apply_constraints(height, spec.min_height, spec.max_height, vp.height)
+    \\    local anchor = spec.anchor
+    \\    if anchor == nil and spec.row == nil and spec.col == nil then anchor = 'center' end
+    \\    local row, col
+    \\    if anchor then
+    \\      local ref = vp
+    \\      if spec.row ~= nil or spec.col ~= nil then
+    \\        ref = {
+    \\          row = _pane_convert_dim(spec.row, vp.height) or 0,
+    \\          col = _pane_convert_dim(spec.col, vp.width) or 0,
+    \\          width = 1,
+    \\          height = 1,
+    \\        }
+    \\      end
+    \\      row, col = _pane_anchor_pos(ref, anchor, width, height, spec.offset)
+    \\    else
+    \\      row = _pane_convert_dim(spec.row, vp.height) or 0
+    \\      col = _pane_convert_dim(spec.col, vp.width) or 0
+    \\    end
+    \\    local root_bounds = { row = row, col = col, width = width, height = height }
+    \\    local single_opts = root_node and root_node.kind == 'pane' and opts or nil
+    \\    _pane_mount_node(root_node, root_bounds, mode, zindex, panes, pane_list, false, single_opts)
+    \\  end
     \\  local augroup = nil
     \\  local dismiss_timer = nil
     \\  local function cleanup_listener()
@@ -4511,7 +5139,9 @@ const helper_pane_group =
     \\  function handle:destroy()
     \\    self:unmount()
     \\  end
-    \\  if opts.auto_dismiss ~= false then
+    \\  local auto_dismiss = spec.auto_dismiss
+    \\  if opts.auto_dismiss ~= nil then auto_dismiss = opts.auto_dismiss end
+    \\  if auto_dismiss ~= false then
     \\    _PANE_GROUP_SEQ = _PANE_GROUP_SEQ + 1
     \\    augroup = vim.api.nvim_create_augroup('PactPaneGroup_' .. tostring(_PANE_GROUP_SEQ), { clear = true })
     \\    vim.api.nvim_create_autocmd('WinLeave', {

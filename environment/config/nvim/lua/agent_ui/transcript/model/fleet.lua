@@ -1,3 +1,4 @@
+local pact = require('ui.pact')
 local json = require('core.utils.json')
 local Block = require('agent_ui.transcript.model.Block')
 
@@ -16,8 +17,6 @@ fleet.VERBS = {
 }
 
 fleet.SETTLED = { [Block.STATUS.completed] = true, [Block.STATUS.failed] = true }
-
-fleet.ROW = '   '
 
 function fleet.verb(block)
   if block.kind ~= Block.KIND.tool or block.parent or block.grouped then return nil end
@@ -121,15 +120,39 @@ function fleet.members(run)
   return members
 end
 
+function fleet._render_summary(id, members)
+  local rows = {}
+
+  for index, member in ipairs(members) do
+    rows[index] = {
+      id = member.key,
+      key = member.key,
+      tone = member.spawned and 'UiTitle' or 'UiMuted',
+    }
+  end
+
+  local projected, err = pact.render('fleet_summary', 'FleetSummary', {
+    initial_ports = {
+      summary = {
+        model = {
+          id = id,
+          title = 'fleet',
+          members = rows,
+        },
+      },
+    },
+  })
+  if err then error(err) end
+
+  return projected.plan.lines
+end
+
 function fleet.block(run)
+  local id = 'fleet:' .. (run[1].id or '')
   local members = fleet.members(run)
-  local lines = { '-> fleet' }
+  local lines = fleet._render_summary(id, members)
   local settled = true
   local failed = false
-
-  for _, member in ipairs(members) do
-    lines[#lines + 1] = fleet.ROW .. member.key
-  end
 
   for _, block in ipairs(run) do
     if not fleet.SETTLED[block.status] then settled = false end
@@ -137,7 +160,7 @@ function fleet.block(run)
   end
 
   return Block.make(Block.KIND.fleet, lines, {
-    id = 'fleet:' .. (run[1].id or ''),
+    id = id,
     name = 'fleet',
     status = settled and (failed and Block.STATUS.failed or Block.STATUS.completed) or Block.STATUS.in_progress,
     members = members,
