@@ -516,6 +516,50 @@ describe('ui.pact codegen gates:', function()
         eq(nil, next(cancel_handle._timers or {}))
       end
     )
+
+    it('mounts a host-owned editable input buffer, fires on:change and on:submit, and cleans up', function()
+      local src = {
+        'popup QuickFilter(title = "Filter", width = 44) {',
+        '  state query: Text = ""',
+        '  state submitted: Text = ""',
+        '  <svg>',
+        '    <input value={query} placeholder="Type to filter..." prompt="> " on:change={query = value} on:submit={submitted = value} />',
+        '    <text on:activate={query = ""}>{format("q=%s s=%s", query, submitted)}</text>',
+        '  </svg>',
+        '}',
+      }
+      local mod, err = compile_temp_pact(src)
+      assert.is_nil(err)
+
+      mod.activate()
+      local handle = mod.QuickFilter.open()
+      assert.is_true(vim.api.nvim_win_is_valid(handle.win))
+      assert.is_true(vim.api.nvim_buf_is_valid(handle.input_buf))
+      assert.is_true(vim.api.nvim_win_is_valid(handle.input_win))
+      assert.is_true(vim.bo[handle.input_buf].modifiable)
+      eq({ '> Type to filter...', 'q= s=' }, handle:get_lines())
+
+      vim.api.nvim_buf_set_lines(handle.input_buf, 0, -1, false, { 'pact' })
+      vim.api.nvim_exec_autocmds('TextChanged', { buffer = handle.input_buf })
+      eq({ '> pact', 'q=pact s=' }, handle:get_lines())
+      eq({ 'pact' }, vim.api.nvim_buf_get_lines(handle.input_buf, 0, -1, false))
+
+      vim.api.nvim_set_current_win(handle.input_win)
+      local cr = vim.api.nvim_replace_termcodes('<CR>', true, false, true)
+      vim.api.nvim_feedkeys(cr, 'xt', false)
+      eq({ '> pact', 'q=pact s=pact' }, handle:get_lines())
+
+      assert.is_true(handle:dispatch('activate', 1))
+      eq({ '> Type to filter...', 'q= s=pact' }, handle:get_lines())
+      eq({ '' }, vim.api.nvim_buf_get_lines(handle.input_buf, 0, -1, false))
+
+      local input_buf = handle.input_buf
+      local input_win = handle.input_win
+      mod.deactivate()
+      assert.is_false(vim.api.nvim_win_is_valid(input_win))
+      assert.is_false(vim.api.nvim_buf_is_valid(input_buf))
+      eq(0, #vim.api.nvim_get_autocmds({ group = 'PactInput_' .. tostring(input_buf) }))
+    end)
   end)
 
   describe('Step 3 host lifecycle parity (statusline alone, popup alone, and both combined):', function()

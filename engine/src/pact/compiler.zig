@@ -1675,3 +1675,57 @@ test "pact compiles declarative every and after timers with type checks and tree
     defer r_dup.deinit();
     try std.testing.expect(!r_dup.isOk());
 }
+
+test "pact compiles editable input with typed Text value binding and tree-shaken sync_input" {
+    const valid_src =
+        \\popup QuickFilter(title = "Filter", width = 40) {
+        \\  state query: Text = ""
+        \\  state submitted: Text = ""
+        \\  <svg>
+        \\    <input value={query} placeholder="Type..." prompt="> " on:change={query = value} on:submit={submitted = value} />
+        \\    <text>{format("q=%s s=%s", query, submitted)}</text>
+        \\  </svg>
+        \\}
+    ;
+    var res = try compileSource(std.testing.allocator, valid_src, .nvim);
+    defer res.deinit();
+    try std.testing.expect(res.isOk());
+    const lua = res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local _sync_input =") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_sync_input(handle, plan.inputs)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_sync_input(self, nil)") != null);
+
+    const no_input_src =
+        \\export view Plain() {
+        \\  <svg><text>plain</text></svg>
+        \\}
+    ;
+    var plain = try compileSource(std.testing.allocator, no_input_src, .nvim);
+    defer plain.deinit();
+    try std.testing.expect(plain.isOk());
+    try std.testing.expect(std.mem.indexOf(u8, plain.lua_source.?, "_sync_input") == null);
+
+    const bad_value_type =
+        \\export view BadInput() {
+        \\  state count: Number = 0
+        \\  <svg>
+        \\    <input value={count} />
+        \\  </svg>
+        \\}
+    ;
+    var r_bad = try compileSource(std.testing.allocator, bad_value_type, .nvim);
+    defer r_bad.deinit();
+    try std.testing.expect(!r_bad.isOk());
+
+    const bad_assign_type =
+        \\export view BadAssign() {
+        \\  state count: Number = 0
+        \\  <svg>
+        \\    <input value="" on:change={count = value} />
+        \\  </svg>
+        \\}
+    ;
+    var r_assign = try compileSource(std.testing.allocator, bad_assign_type, .nvim);
+    defer r_assign.deinit();
+    try std.testing.expect(!r_assign.isOk());
+}

@@ -481,6 +481,13 @@ pub const Module = struct {
         return false;
     }
 
+    pub fn hasInput(self: *const Module) bool {
+        for (self.components) |comp| {
+            if (nodesHaveInput(comp.body)) return true;
+        }
+        return false;
+    }
+
     pub fn dump(self: *const Module, writer: *std.Io.Writer) !void {
         for (self.imports) |imp| {
             try writer.print("import ", .{});
@@ -648,6 +655,28 @@ pub fn nodesHavePane(nodes: []const Node) bool {
             },
             .when_let => |wl| {
                 if (nodesHavePane(wl.then_body) or nodesHavePane(wl.else_body)) return true;
+            },
+            .text_literal, .text_expr => {},
+        }
+    }
+    return false;
+}
+
+pub fn nodesHaveInput(nodes: []const Node) bool {
+    for (nodes) |node| {
+        switch (node) {
+            .element => |elem| {
+                if (elem.kind == .input) return true;
+                if (nodesHaveInput(elem.children)) return true;
+            },
+            .repeat => |rep| {
+                if (nodesHaveInput(rep.body)) return true;
+            },
+            .conditional => |cond| {
+                if (nodesHaveInput(cond.then_body) or nodesHaveInput(cond.else_body)) return true;
+            },
+            .when_let => |wl| {
+                if (nodesHaveInput(wl.then_body) or nodesHaveInput(wl.else_body)) return true;
             },
             .text_literal, .text_expr => {},
         }

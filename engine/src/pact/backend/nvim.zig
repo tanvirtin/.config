@@ -198,6 +198,7 @@ pub const NvimEmitter = struct {
     imported_defs: []const ir.DefEntry = &.{},
     module_has_svg: bool = false,
     module_has_timers: bool = false,
+    module_has_input: bool = false,
     bundle_targets: ?*const std.StringHashMapUnmanaged([]const u8) = null,
     temp_counter: usize = 0,
     line_starts: std.ArrayListUnmanaged(usize) = .empty,
@@ -223,6 +224,7 @@ pub const NvimEmitter = struct {
             .imported_defs = module.imported_defs,
             .module_has_svg = module.hasSvg(),
             .module_has_timers = module.hasTimers(),
+            .module_has_input = module.hasInput(),
         };
 
         const body = try emitter.buildModuleBodyLeaky(module);
@@ -264,6 +266,7 @@ pub const NvimEmitter = struct {
                 .imported_defs = module.imported_defs,
                 .module_has_svg = module.hasSvg(),
                 .module_has_timers = module.hasTimers(),
+                .module_has_input = module.hasInput(),
                 .bundle_targets = &bundle_targets,
             };
 
@@ -1093,6 +1096,12 @@ pub const NvimEmitter = struct {
                 .value = try self.b.table(&.{}),
             });
         }
+        if (self.module_has_input) {
+            try ctx_fields.append(self.alloc, .{
+                .key = .{ .ident = "inputs" },
+                .value = try self.b.table(&.{}),
+            });
+        }
 
         try body.append(self.alloc, .{
             .local_decl = .{
@@ -1248,6 +1257,12 @@ pub const NvimEmitter = struct {
             try ret_fields.append(self.alloc, .{
                 .key = .{ .ident = "timers" },
                 .value = try self.b.field(try self.b.ident("ctx"), "timers"),
+            });
+        }
+        if (self.module_has_input) {
+            try ret_fields.append(self.alloc, .{
+                .key = .{ .ident = "inputs" },
+                .value = try self.b.field(try self.b.ident("ctx"), "inputs"),
             });
         }
 
@@ -1811,6 +1826,17 @@ pub const NvimEmitter = struct {
                     &.{
                         try self.b.ident("handle"),
                         try self.b.field(try self.b.ident("plan"), "timers"),
+                    },
+                ),
+            });
+        }
+        if (self.module_has_input) {
+            try render_body.append(self.alloc, .{
+                .expr_call = try self.b.call(
+                    try self.b.ident("_sync_input"),
+                    &.{
+                        try self.b.ident("handle"),
+                        try self.b.field(try self.b.ident("plan"), "inputs"),
                     },
                 ),
             });
@@ -2622,6 +2648,14 @@ pub const NvimEmitter = struct {
                 ),
             });
         }
+        if (self.module_has_input) {
+            try unmount_stmts.append(self.alloc, .{
+                .expr_call = try self.b.call(
+                    try self.b.ident("_sync_input"),
+                    &.{ self_id, try self.b.nil() },
+                ),
+            });
+        }
         if (self.module_has_svg) {
             try unmount_stmts.append(self.alloc, .{
                 .expr_call = try self.b.call(
@@ -3221,8 +3255,11 @@ pub const NvimEmitter = struct {
                 var block: std.ArrayListUnmanaged(ast.Stmt) = .empty;
                 const val_expr = if (findAttr(elem.attrs, "value")) |v| try self.buildAttrValue(v) else try self.b.str("");
                 const ph_expr = if (findAttr(elem.attrs, "placeholder")) |p| try self.buildAttrValue(p) else try self.b.str("");
+                const prompt_attr = findAttr(elem.attrs, "prompt");
+                const prompt_expr = if (prompt_attr) |pr| try self.buildAttrValue(pr) else try self.b.str("");
                 try block.append(self.alloc, .{ .local_decl = .{ .name = "_iv", .init = val_expr } });
                 try block.append(self.alloc, .{ .local_decl = .{ .name = "_ip", .init = ph_expr } });
+                try block.append(self.alloc, .{ .local_decl = .{ .name = "_pr", .init = prompt_expr } });
                 try block.append(self.alloc, .{
                     .local_decl = .{
                         .name = "_ir",
@@ -3239,12 +3276,21 @@ pub const NvimEmitter = struct {
                 try block.append(self.alloc, .{
                     .assign = .{ .target = try self.b.field(try self.b.ident("ctx"), "inline_row"), .value = try self.b.ident("_ir") },
                 });
-                try block.append(self.alloc, .{
-                    .expr_call = try self.b.call(
-                        try self.b.ident("_append"),
-                        &.{ try self.b.ident("ctx"), try self.b.str("[ "), try self.b.str("#3b4261"), try self.b.boolLit(false) },
-                    ),
-                });
+                if (prompt_attr != null) {
+                    try block.append(self.alloc, .{
+                        .expr_call = try self.b.call(
+                            try self.b.ident("_append"),
+                            &.{ try self.b.ident("ctx"), try self.b.ident("_pr"), try self.b.str("UiAccent"), try self.b.boolLit(false) },
+                        ),
+                    });
+                } else {
+                    try block.append(self.alloc, .{
+                        .expr_call = try self.b.call(
+                            try self.b.ident("_append"),
+                            &.{ try self.b.ident("ctx"), try self.b.str("[ "), try self.b.str("#3b4261"), try self.b.boolLit(false) },
+                        ),
+                    });
+                }
                 try block.append(self.alloc, .{
                     .local_decl = .{
                         .name = "_is",
@@ -3273,11 +3319,58 @@ pub const NvimEmitter = struct {
                         }}),
                     },
                 });
+                if (prompt_attr == null) {
+                    try block.append(self.alloc, .{
+                        .expr_call = try self.b.call(
+                            try self.b.ident("_append"),
+                            &.{ try self.b.ident("ctx"), try self.b.str(" ]"), try self.b.str("#3b4261"), try self.b.boolLit(false) },
+                        ),
+                    });
+                }
+                var input_fields: std.ArrayListUnmanaged(ast.TableField) = .empty;
+                try input_fields.appendSlice(self.alloc, &.{
+                    .{ .key = .{ .ident = "row" }, .value = try self.b.binary(.sub, try self.b.ident("_ir"), try self.b.num("1")) },
+                    .{ .key = .{ .ident = "value" }, .value = try self.b.ident("_is") },
+                    .{
+                        .key = .{ .ident = "placeholder" },
+                        .value = try self.b.call(try self.b.ident("_sanitize"), &.{try self.b.ident("_ip")}),
+                    },
+                    .{
+                        .key = .{ .ident = "prompt" },
+                        .value = try self.b.call(try self.b.ident("_sanitize"), &.{try self.b.ident("_pr")}),
+                    },
+                });
+                for (elem.events) |ev| {
+                    if (std.mem.eql(u8, ev.event, "change") or std.mem.eql(u8, ev.event, "submit")) {
+                        const cb_key = if (std.mem.eql(u8, ev.event, "change")) "on_change" else "on_submit";
+                        try input_fields.append(self.alloc, .{
+                            .key = .{ .ident = cb_key },
+                            .value = try self.b.funcExpr(
+                                &.{ "event", "value" },
+                                &.{.{
+                                    .return_stmt = try self.b.dupeExprs(&.{try self.buildExpr(ev.body)}),
+                                }},
+                            ),
+                        });
+                    }
+                }
                 try block.append(self.alloc, .{
-                    .expr_call = try self.b.call(
-                        try self.b.ident("_append"),
-                        &.{ try self.b.ident("ctx"), try self.b.str(" ]"), try self.b.str("#3b4261"), try self.b.boolLit(false) },
-                    ),
+                    .if_stmt = .{
+                        .cond = try self.b.field(try self.b.ident("ctx"), "inputs"),
+                        .then_body = try self.b.dupeStmts(&.{.{
+                            .assign = .{
+                                .target = try self.b.index(
+                                    try self.b.field(try self.b.ident("ctx"), "inputs"),
+                                    try self.b.binary(
+                                        .add,
+                                        try self.b.unary(.len, try self.b.field(try self.b.ident("ctx"), "inputs")),
+                                        try self.b.num("1"),
+                                    ),
+                                ),
+                                .value = try self.b.table(input_fields.items),
+                            },
+                        }}),
+                    },
                 });
                 try block.append(self.alloc, .{
                     .assign = .{ .target = try self.b.field(try self.b.ident("ctx"), "inline_row"), .value = try self.b.ident("_pi") },

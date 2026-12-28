@@ -63,6 +63,7 @@ const Scope = struct {
     editor_deps: ir.EditorDeps = .{},
     allow_state_mutation: bool = false,
     allow_host_actions: bool = false,
+    input_value_text: bool = false,
 };
 
 const builtins = std.StaticStringMap(void).initComptime(.{
@@ -980,6 +981,15 @@ pub const Lowerer = struct {
                     .bare_true => try self.diagnostics.addError(self.allocator, attr.span, "direction expects a text value"),
                 }
             }
+            if (!elem.is_component and kind == .input and
+                (std.mem.eql(u8, attr.name, "value") or
+                    std.mem.eql(u8, attr.name, "placeholder") or
+                    std.mem.eql(u8, attr.name, "prompt")))
+            {
+                if (lowered_val == .expr) {
+                    try self.validateValue(attr.name, null, .text, lowered_val.expr);
+                }
+            }
             try attrs.append(self.allocator, .{
                 .name = attr.name,
                 .category = ir.AttrCategory.classify(attr.name, elem.is_component),
@@ -991,14 +1001,18 @@ pub const Lowerer = struct {
         var events: std.ArrayListUnmanaged(ir.EventHandler) = .empty;
         const prev_mutate = scope.allow_state_mutation;
         const prev_actions = scope.allow_host_actions;
+        const prev_input_val = scope.input_value_text;
         scope.allow_state_mutation = true;
         scope.allow_host_actions = true;
         defer {
             scope.allow_state_mutation = prev_mutate;
             scope.allow_host_actions = prev_actions;
+            scope.input_value_text = prev_input_val;
         }
 
         for (elem.events) |ev| {
+            scope.input_value_text = kind == .input and
+                (std.mem.eql(u8, ev.event, "change") or std.mem.eql(u8, ev.event, "submit"));
             try events.append(self.allocator, .{
                 .event = ev.event,
                 .body = try self.lowerExpr(scope, ev.handler),
@@ -1008,6 +1022,7 @@ pub const Lowerer = struct {
 
         scope.allow_state_mutation = prev_mutate;
         scope.allow_host_actions = prev_actions;
+        scope.input_value_text = prev_input_val;
 
         var children: std.ArrayListUnmanaged(ir.Node) = .empty;
         for (elem.children) |child| {
@@ -1484,6 +1499,9 @@ pub const Lowerer = struct {
                 .kind = .{ .param_ref = .{ .index = info.index, .name = name } },
                 .type_ref = info.type_ref,
             };
+        }
+        if (scope.input_value_text and std.mem.eql(u8, name, "value")) {
+            return .{ .kind = .{ .host_ref = "value" }, .type_ref = .text };
         }
         if (std.mem.eql(u8, name, "editor")) {
             return .{ .kind = .{ .host_ref = "editor" }, .type_ref = .{ .model = "Editor" } };
