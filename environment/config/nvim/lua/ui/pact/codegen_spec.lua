@@ -181,6 +181,107 @@ describe('ui.pact codegen gates:', function()
       vim.diagnostic.reset(ns, buf)
       if vim.api.nvim_buf_is_valid(buf) then vim.api.nvim_buf_delete(buf, { force = true }) end
     end)
+
+    it('patches buffers incrementally across no-op, append, prepend, middle insert/delete and drift', function()
+      local ensure_hl = load_runtime_factory('ensure_hl')({}).ensure_hl
+      local patch_buffer = load_runtime_factory('patch_buffer')({ ensure_hl = ensure_hl }).patch_buffer
+
+      local buf = vim.api.nvim_create_buf(false, true)
+      local ns = vim.api.nvim_create_namespace('pact.patch.unit')
+      local handle = { bufnr = buf, namespace = ns, mark_ids = {} }
+
+      local function get_marks()
+        local raw = vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })
+        local out = {}
+        for _, m in ipairs(raw) do
+          out[#out + 1] = { row = m[2], col = m[3], end_col = m[4].end_col, hl = m[4].hl_group }
+        end
+        return out
+      end
+
+      local r1 = patch_buffer(buf, ns, handle, { 'alpha', 'beta', 'gamma' }, {
+        { row = 0, col_start = 0, col_end = 5, fill = 'UiTitle', bold = false },
+        { row = 2, col_start = 0, col_end = 5, fill = 'UiMuted', bold = false },
+      })
+      assert.is_true(r1.full_sync)
+      assert.is_true(r1.lines_changed)
+      assert.is_true(r1.marks_changed)
+      eq({ 'alpha', 'beta', 'gamma' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+      eq({
+        { row = 0, col = 0, end_col = 5, hl = 'UiTitle' },
+        { row = 2, col = 0, end_col = 5, hl = 'UiMuted' },
+      }, get_marks())
+
+      local before_ids = table.concat(handle.mark_ids, ',')
+      local r2 = patch_buffer(buf, ns, handle, { 'alpha', 'beta', 'gamma' }, {
+        { row = 0, col_start = 0, col_end = 5, fill = 'UiTitle', bold = false },
+        { row = 2, col_start = 0, col_end = 5, fill = 'UiMuted', bold = false },
+      })
+      assert.is_false(r2.full_sync)
+      assert.is_false(r2.lines_changed)
+      assert.is_false(r2.marks_changed)
+      eq(before_ids, table.concat(handle.mark_ids, ','))
+
+      local r3 = patch_buffer(buf, ns, handle, { 'alpha', 'beta', 'gamma', 'delta' }, {
+        { row = 0, col_start = 0, col_end = 5, fill = 'UiTitle', bold = false },
+        { row = 2, col_start = 0, col_end = 5, fill = 'UiMuted', bold = false },
+        { row = 3, col_start = 0, col_end = 5, fill = 'UiAccent', bold = false },
+      })
+      assert.is_false(r3.full_sync)
+      assert.is_true(r3.lines_changed)
+      eq(3, r3.start_row)
+      eq(3, r3.end_row)
+      eq({ 'alpha', 'beta', 'gamma', 'delta' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+      eq({
+        { row = 0, col = 0, end_col = 5, hl = 'UiTitle' },
+        { row = 2, col = 0, end_col = 5, hl = 'UiMuted' },
+        { row = 3, col = 0, end_col = 5, hl = 'UiAccent' },
+      }, get_marks())
+
+      local r4 = patch_buffer(buf, ns, handle, { 'head', 'alpha', 'beta', 'gamma', 'delta' }, {
+        { row = 0, col_start = 0, col_end = 4, fill = 'UiWarn', bold = false },
+        { row = 1, col_start = 0, col_end = 5, fill = 'UiTitle', bold = false },
+        { row = 3, col_start = 0, col_end = 5, fill = 'UiMuted', bold = false },
+        { row = 4, col_start = 0, col_end = 5, fill = 'UiAccent', bold = false },
+      })
+      assert.is_false(r4.full_sync)
+      eq(0, r4.start_row)
+      eq(0, r4.end_row)
+      eq({ 'head', 'alpha', 'beta', 'gamma', 'delta' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+      eq({
+        { row = 0, col = 0, end_col = 4, hl = 'UiWarn' },
+        { row = 1, col = 0, end_col = 5, hl = 'UiTitle' },
+        { row = 3, col = 0, end_col = 5, hl = 'UiMuted' },
+        { row = 4, col = 0, end_col = 5, hl = 'UiAccent' },
+      }, get_marks())
+
+      local r5 = patch_buffer(buf, ns, handle, { 'head', 'delta' }, {
+        { row = 0, col_start = 0, col_end = 4, fill = 'UiWarn', bold = false },
+        { row = 1, col_start = 0, col_end = 5, fill = 'UiAccent', bold = false },
+      })
+      assert.is_false(r5.full_sync)
+      eq({ 'head', 'delta' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+      eq({
+        { row = 0, col = 0, end_col = 4, hl = 'UiWarn' },
+        { row = 1, col = 0, end_col = 5, hl = 'UiAccent' },
+      }, get_marks())
+
+      vim.bo[buf].modifiable = true
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'drifted' })
+      vim.bo[buf].modifiable = false
+      local r6 = patch_buffer(buf, ns, handle, { 'head', 'delta' }, {
+        { row = 0, col_start = 0, col_end = 4, fill = 'UiWarn', bold = false },
+        { row = 1, col_start = 0, col_end = 5, fill = 'UiAccent', bold = false },
+      })
+      assert.is_true(r6.full_sync)
+      eq({ 'head', 'delta' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+      eq({
+        { row = 0, col = 0, end_col = 4, hl = 'UiWarn' },
+        { row = 1, col = 0, end_col = 5, hl = 'UiAccent' },
+      }, get_marks())
+
+      if vim.api.nvim_buf_is_valid(buf) then vim.api.nvim_buf_delete(buf, { force = true }) end
+    end)
   end)
 
   describe('Gate 1 headless Neovim parse and load of all production .pact files:', function()

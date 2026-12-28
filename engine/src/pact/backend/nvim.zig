@@ -470,9 +470,6 @@ pub const NvimEmitter = struct {
         const need_popup_host = usage.usesIdent("_attach_popup_host");
 
         const need_virt_lines = usage.usesIdent("_render_virt_lines");
-        if (usage.usesIdent("_ensure_hl") or need_virt_lines or need_statusline) {
-            try out.append(self.alloc, .{ .raw_block = helper_ensure_hl });
-        }
 
         const need_svg_rect = usage.usesIdent("_svg_rect");
         const need_svg_circle = usage.usesIdent("_svg_circle");
@@ -496,6 +493,7 @@ pub const NvimEmitter = struct {
         const need_box = usage.usesIdent("_open_box") or usage.usesIdent("_close_box");
         var helpers: runtime.Registry = .{};
         try helpers.requireUsed(self.b, out, usage);
+        if (need_virt_lines or need_statusline) try helpers.require(self.b, out, .ensure_hl);
         if (need_svg_core) try helpers.require(self.b, out, .append);
         if (need_box) {
             try helpers.require(self.b, out, .display_width);
@@ -1529,37 +1527,6 @@ pub const NvimEmitter = struct {
                 .value = try self.b.ident("plan"),
             },
         });
-        try render_body.append(self.alloc, .{
-            .if_stmt = .{
-                .cond = try self.b.binary(.neq, try self.b.field(try self.b.ident("plan"), "buffer_mode"), try self.b.str("attached")),
-                .then_body = try self.b.dupeStmts(&.{
-                    .{ .assign = .{ .target = try self.b.field(buf_opt, "modifiable"), .value = try self.b.boolLit(true) } },
-                    .{
-                        .expr_call = try self.b.call(
-                            try self.b.field(vim_api, "nvim_buf_set_lines"),
-                            &.{
-                                try self.b.ident("buf"),
-                                try self.b.num("0"),
-                                try self.b.num("-1"),
-                                try self.b.boolLit(false),
-                                try self.b.field(try self.b.ident("plan"), "lines"),
-                            },
-                        ),
-                    },
-                    .{ .assign = .{ .target = try self.b.field(buf_opt, "modifiable"), .value = try self.b.boolLit(false) } },
-                }),
-            },
-        });
-        try render_body.append(self.alloc, .{
-            .expr_call = try self.b.call(
-                try self.b.ident("_clear_marks"),
-                &.{
-                    try self.b.ident("buf"),
-                    try self.b.ident("ns"),
-                    try self.b.field(try self.b.ident("handle"), "mark_ids"),
-                },
-            ),
-        });
         const use_virt_lines_cond = try self.b.binary(
             .and_op,
             try self.b.binary(.eq, try self.b.field(try self.b.ident("plan"), "buffer_mode"), try self.b.str("attached")),
@@ -1613,21 +1580,50 @@ pub const NvimEmitter = struct {
         };
         try render_body.append(self.alloc, .{
             .if_stmt = .{
-                .cond = use_virt_lines_cond,
+                .cond = try self.b.binary(.neq, try self.b.field(try self.b.ident("plan"), "buffer_mode"), try self.b.str("attached")),
                 .then_body = try self.b.dupeStmts(&.{.{
                     .expr_call = try self.b.call(
-                        try self.b.ident("_render_virt_lines"),
+                        try self.b.ident("_patch_buffer"),
                         &.{
                             try self.b.ident("buf"),
                             try self.b.ident("ns"),
-                            try self.b.field(try self.b.ident("handle"), "mark_ids"),
-                            try self.b.field(try self.b.ident("plan"), "chunks"),
-                            try self.b.binary(.or_op, try self.b.field(try self.b.ident("opts"), "anchor_row"), try self.b.num("0")),
-                            try self.b.binary(.eq, try self.b.field(try self.b.ident("opts"), "virt_lines_above"), try self.b.boolLit(true)),
+                            try self.b.ident("handle"),
+                            try self.b.field(try self.b.ident("plan"), "lines"),
+                            try self.b.field(try self.b.ident("plan"), "highlights"),
                         },
                     ),
                 }}),
-                .else_body = try self.b.dupeStmts(&.{hl_loop_stmt}),
+                .else_body = try self.b.dupeStmts(&.{
+                    .{
+                        .expr_call = try self.b.call(
+                            try self.b.ident("_clear_marks"),
+                            &.{
+                                try self.b.ident("buf"),
+                                try self.b.ident("ns"),
+                                try self.b.field(try self.b.ident("handle"), "mark_ids"),
+                            },
+                        ),
+                    },
+                    .{
+                        .if_stmt = .{
+                            .cond = use_virt_lines_cond,
+                            .then_body = try self.b.dupeStmts(&.{.{
+                                .expr_call = try self.b.call(
+                                    try self.b.ident("_render_virt_lines"),
+                                    &.{
+                                        try self.b.ident("buf"),
+                                        try self.b.ident("ns"),
+                                        try self.b.field(try self.b.ident("handle"), "mark_ids"),
+                                        try self.b.field(try self.b.ident("plan"), "chunks"),
+                                        try self.b.binary(.or_op, try self.b.field(try self.b.ident("opts"), "anchor_row"), try self.b.num("0")),
+                                        try self.b.binary(.eq, try self.b.field(try self.b.ident("opts"), "virt_lines_above"), try self.b.boolLit(true)),
+                                    },
+                                ),
+                            }}),
+                            .else_body = try self.b.dupeStmts(&.{hl_loop_stmt}),
+                        },
+                    },
+                }),
             },
         });
         if (self.module_has_svg) {
@@ -4289,21 +4285,6 @@ const helper_default_theme =
     \\  added = '#9ece6a',
     \\  normal = '#c0caf5',
     \\}
-;
-
-const helper_ensure_hl =
-    \\local _HL_CACHE = {}
-    \\local function _ensure_hl(fill, bold)
-    \\  if type(fill) ~= 'string' or fill == '' then return nil end
-    \\  if fill:sub(1, 1) ~= '#' then return fill end
-    \\  local key = fill .. (bold and '_b' or '')
-    \\  local group = _HL_CACHE[key]
-    \\  if group then return group end
-    \\  group = 'PactDirect_' .. fill:gsub('[^%w]', '') .. (bold and '_B' or '')
-    \\  vim.api.nvim_set_hl(0, group, { fg = fill, bold = bold == true })
-    \\  _HL_CACHE[key] = group
-    \\  return group
-    \\end
 ;
 
 const helper_box =

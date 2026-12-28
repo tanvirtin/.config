@@ -6,6 +6,8 @@ pub const Helper = enum {
     display_width,
     ensure_line,
     append,
+    ensure_hl,
+    patch_buffer,
     read_buffer,
     read_cursor,
     read_diagnostics,
@@ -14,8 +16,9 @@ pub const Helper = enum {
 
     fn dependencies(self: Helper) []const Helper {
         return switch (self) {
-            .sanitize, .display_width, .ensure_line, .read_buffer, .read_cursor, .read_diagnostics, .read_editor, .editor_action => &.{},
+            .sanitize, .display_width, .ensure_line, .ensure_hl, .read_buffer, .read_cursor, .read_diagnostics, .read_editor, .editor_action => &.{},
             .append => &.{ .sanitize, .ensure_line },
+            .patch_buffer => &.{.ensure_hl},
         };
     }
 
@@ -81,6 +84,10 @@ test "text dependencies precede their users and stay unique across roots" {
     try std.testing.expectEqualStrings("_sanitize", out.items[0].local_decl.name);
     try std.testing.expectEqualStrings("_ensure_line", out.items[1].local_decl.name);
     try std.testing.expectEqualStrings("_append", out.items[2].local_decl.name);
+    try registry.require(b, &out, .patch_buffer);
+    try std.testing.expectEqual(5, out.items.len);
+    try std.testing.expectEqualStrings("_ensure_hl", out.items[3].local_decl.name);
+    try std.testing.expectEqualStrings("_patch_buffer", out.items[4].local_decl.name);
     registry.visiting.insert(.display_width);
     try std.testing.expectError(error.CyclicHelper, registry.require(b, &out, .display_width));
 }
