@@ -235,6 +235,27 @@ test "parse handles flow mapping values containing braces" {
     try std.testing.expect(doc2.value.getMapping("pattern") != null);
 }
 
+test "optional fields distinguish absence from invalid data and allocation failure" {
+    var doc = try parse(std.testing.allocator, "name: demo\ninvalid: [one, two]\n");
+    defer doc.deinit();
+
+    const fields = try decode(struct { missing: ?bool }, std.testing.allocator, doc);
+    try std.testing.expect(fields.missing == null);
+    try std.testing.expectError(error.TypeMismatch, decode(struct { invalid: ?[]const u8 }, std.testing.allocator, doc));
+    var empty = std.heap.FixedBufferAllocator.init(&.{});
+    try std.testing.expectError(error.OutOfMemory, decode(struct { name: ?[]const u8 }, empty.allocator(), doc));
+}
+
+test "sequence allocation failure is not a type mismatch" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var doc = try parse(failing.allocator(), "steps: [one, two]\n");
+    defer doc.deinit();
+    failing.fail_index = failing.alloc_index;
+
+    const steps = doc.value.get("steps").?;
+    try std.testing.expectError(error.OutOfMemory, decodeValue([]const []const u8, std.testing.allocator, steps));
+}
+
 test "Value.getBool parses YAML booleans consistently" {
     var doc = try parse(std.testing.allocator, "a: true\nb: yes\nc: on\nd: false\ne: no\nf: off\ng: maybe\n");
     defer doc.deinit();

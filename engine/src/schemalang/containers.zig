@@ -65,7 +65,7 @@ pub fn declareInScope(v: *Validator, value: yaml.Value, span: Span) !void {
 }
 
 pub fn validateSequence(v: *Validator, seq: *SeqSchema, value: yaml.Value, span: Span) !void {
-    const items = value.getSequence() orelse {
+    const items = try value.getSequence() orelse {
         try v.emit(span, "type_mismatch", "expected sequence");
         return;
     };

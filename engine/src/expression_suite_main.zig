@@ -21,7 +21,7 @@ pub fn main(init: std.process.Init) !void {
     const content = try std.Io.Dir.cwd().readFileAlloc(runtime.io(), corpus_path, allocator, .limited(4 * 1024 * 1024));
 
     const doc = try yaml.parse(allocator, content);
-    const seq = doc.value.getSequence() orelse {
+    const seq = try doc.value.getSequence() orelse {
         std.debug.print("corpus is not a sequence\n", .{});
         return error.InvalidSuite;
     };

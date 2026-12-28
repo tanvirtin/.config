@@ -168,8 +168,8 @@ const formatters = [_]SkillFormatter{
 };
 
 fn findAndRenderSkill(allocator: std.mem.Allocator, engine: *const Artifact, id: []const u8, format_name: []const u8) bool {
-    const skills = engine.discoverSkills(allocator) catch return false;
-    const rules = engine.discoverRules(allocator) catch {
+    const skills = engine.discoverSkills(allocator, .best_effort) catch return false;
+    const rules = engine.discoverRules(allocator, .best_effort) catch {
         output.err("failed to discover rules", .{});
         return false;
     };
@@ -250,7 +250,7 @@ fn list(allocator: std.mem.Allocator, engine: *const Artifact, args: []const []c
     const filter = if (args.len > 0) args[0] else "";
 
     if (filter.len == 0 or std.mem.eql(u8, filter, "skills")) {
-        const skills = engine.discoverSkills(allocator) catch {
+        const skills = engine.discoverSkills(allocator, .best_effort) catch {
             output.err("failed to discover skills", .{});
             return 1;
         };
@@ -268,7 +268,7 @@ fn list(allocator: std.mem.Allocator, engine: *const Artifact, args: []const []c
     }
 
     if (filter.len == 0 or std.mem.eql(u8, filter, "agents")) {
-        const agents = engine.discoverAgents(allocator) catch {
+        const agents = engine.discoverAgents(allocator, .best_effort) catch {
             output.err("failed to discover agents", .{});
             return 1;
         };
@@ -321,11 +321,11 @@ fn exportTarget(allocator: std.mem.Allocator, engine: *const Artifact, env: *con
         return 1;
     }
 
-    const skills = engine.discoverSkillsStrict(allocator) catch |e| {
+    const skills = engine.discoverSkills(allocator, .strict) catch |e| {
         output.err("failed to discover skills: {s}", .{@errorName(e)});
         return 1;
     };
-    const rules = engine.discoverRulesStrict(allocator) catch |e| {
+    const rules = engine.discoverRules(allocator, .strict) catch |e| {
         output.err("failed to discover rules: {s}", .{@errorName(e)});
         return 1;
     };
@@ -365,11 +365,11 @@ fn exportAgents(
     rules: []const Artifact.Rule,
     dry_run: bool,
 ) u8 {
-    const agents = engine.discoverAgents(allocator) catch |e| {
+    const agents = engine.discoverAgents(allocator, .strict) catch |e| {
         output.err("failed to discover agents: {s}", .{@errorName(e)});
         return 1;
     };
-    const servers = engine.discoverMcp(allocator) catch |e| {
+    const servers = engine.discoverMcp(allocator, .strict) catch |e| {
         output.err("failed to discover MCP servers: {s}", .{@errorName(e)});
         return 1;
     };

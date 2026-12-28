@@ -2,7 +2,6 @@ const std = @import("std");
 const value_mod = @import("value.zig");
 
 const Value = value_mod.Value;
-const ParseError = value_mod.ParseError;
 
 pub const DecodeError = error{
     InvalidYaml,
@@ -15,7 +14,8 @@ pub fn decode(comptime T: type, allocator: std.mem.Allocator, val: Value) Decode
     const info = @typeInfo(T);
 
     if (info == .optional) {
-        return decode(info.optional.child, allocator, val) catch return null;
+        if (val.tree.nodes.items[val.idx].tag == .null) return null;
+        return try decode(info.optional.child, allocator, val);
     }
 
     if (T == []const u8) {
@@ -23,12 +23,7 @@ pub fn decode(comptime T: type, allocator: std.mem.Allocator, val: Value) Decode
         return allocator.dupe(u8, s) catch return DecodeError.OutOfMemory;
     }
 
-    if (T == bool) {
-        const s = val.getString() orelse return DecodeError.TypeMismatch;
-        if (std.mem.eql(u8, s, "true") or std.mem.eql(u8, s, "yes") or std.mem.eql(u8, s, "on")) return true;
-        if (std.mem.eql(u8, s, "false") or std.mem.eql(u8, s, "no") or std.mem.eql(u8, s, "off")) return false;
-        return DecodeError.TypeMismatch;
-    }
+    if (T == bool) return val.getBool() orelse DecodeError.TypeMismatch;
 
     if (info == .int) {
         const s = val.getString() orelse return DecodeError.TypeMismatch;
@@ -48,12 +43,7 @@ pub fn decode(comptime T: type, allocator: std.mem.Allocator, val: Value) Decode
     if (info == .pointer and info.pointer.size == .slice and info.pointer.attrs.@"const") {
         const Child = info.pointer.child;
 
-        if (Child == u8) {
-            const s = val.getString() orelse return DecodeError.TypeMismatch;
-            return allocator.dupe(u8, s) catch return DecodeError.OutOfMemory;
-        }
-
-        const seq = val.getSequence() orelse return DecodeError.TypeMismatch;
+        const seq = try val.getSequence() orelse return DecodeError.TypeMismatch;
         var items: std.ArrayListUnmanaged(Child) = .empty;
         defer items.deinit(allocator);
 

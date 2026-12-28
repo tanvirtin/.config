@@ -31,7 +31,7 @@ pub fn compileConstant(allocator: std.mem.Allocator, value: yaml.Value) CompileE
 
 pub fn compileEnum(allocator: std.mem.Allocator, value: yaml.Value) CompileError![]ConstValue {
     const values_val = value.get("values") orelse return error.InvalidSchema;
-    const items = values_val.getSequence() orelse return error.InvalidSchema;
+    const items = try values_val.getSequence() orelse return error.InvalidSchema;
 
     var result = try allocator.alloc(ConstValue, items.len);
     for (items, 0..) |item, i| {
@@ -42,12 +42,12 @@ pub fn compileEnum(allocator: std.mem.Allocator, value: yaml.Value) CompileError
 pub fn compileRefinements(allocator: std.mem.Allocator, value: yaml.Value) CompileError![]const Refinement {
     const ref_val = value.get("refinements") orelse return &[_]Refinement{};
 
-    const seq = ref_val.getSequence() orelse return error.InvalidSchema;
+    const seq = try ref_val.getSequence() orelse return error.InvalidSchema;
 
     var result = try allocator.alloc(Refinement, seq.len);
     for (seq, 0..) |item, i| {
         if (item.get("forbid_pair")) |fpv| {
-            const pair_seq = fpv.getSequence() orelse return error.InvalidSchema;
+            const pair_seq = try fpv.getSequence() orelse return error.InvalidSchema;
             if (pair_seq.len != 2) return error.InvalidSchema;
             const a = pair_seq[0].getString() orelse return error.InvalidSchema;
             const b = pair_seq[1].getString() orelse return error.InvalidSchema;
@@ -55,7 +55,7 @@ pub fn compileRefinements(allocator: std.mem.Allocator, value: yaml.Value) Compi
                 .forbid_pair = .{ try allocator.dupe(u8, a), try allocator.dupe(u8, b) },
             };
         } else if (item.get("require_one_of")) |rov| {
-            const list_seq = rov.getSequence() orelse return error.InvalidSchema;
+            const list_seq = try rov.getSequence() orelse return error.InvalidSchema;
             var list = try allocator.alloc([]const u8, list_seq.len);
             for (list_seq, 0..) |sv, j| {
                 const s = sv.getString() orelse return error.InvalidSchema;

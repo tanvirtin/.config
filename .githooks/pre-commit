@@ -15,12 +15,14 @@ SECRET_PATTERNS=(
 
 SKIP_PATTERNS='(^|/)(test|tests|example|examples|fixtures?)/|\.(ttf|woff2?|png|jpg|jpeg|ico|pdf|zip|gz)$'
 
-STAGED=$(git diff --cached --name-only -z | xargs -0 -I{} bash -c '
-  f="$1"
-  [[ "$f" =~ '"$SKIP_PATTERNS"' ]] && exit 0
-  file "$f" 2>/dev/null | grep -qE "text|script|source|empty" || exit 0
-  grep -lE "$2" "$f" 2>/dev/null
-' _ "{}" "$(IFS='|'; echo "${SECRET_PATTERNS[*]}")")
+set -o pipefail
+pattern=$(IFS='|'; echo "${SECRET_PATTERNS[*]}")
+STAGED=$(git diff --cached --name-only --diff-filter=ACMRT -z | while IFS= read -r -d '' path; do
+  [[ "$path" =~ $SKIP_PATTERNS ]] && continue
+  git --literal-pathspecs grep --cached -I -l -E -e "$pattern" -- "$path" || {
+    [ "$?" -eq 1 ] || exit 2
+  }
+done) || { echo "[tin] ERROR: Could not scan the index." >&2; exit 1; }
 
 if [ -n "$STAGED" ]; then
   echo "[tin] ERROR: Staged files contain what looks like a secret (API key / private key):"

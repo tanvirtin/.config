@@ -118,7 +118,7 @@ pub const Value = struct {
         return self.tree.nodes.items[self.idx].source_map;
     }
 
-    pub fn getSequence(self: Value) ?[]const Value {
+    pub fn getSequence(self: Value) !?[]const Value {
         const node = self.tree.nodes.items[self.idx];
         if (node.tag != .sequence) return null;
 
@@ -126,7 +126,7 @@ pub const Value = struct {
         var child = node.first_child;
         while (child != 0) : (child = self.tree.nodes.items[child].next_sibling) count += 1;
 
-        const slice = self.arena.allocator().alloc(Value, count) catch return null;
+        const slice = try self.arena.allocator().alloc(Value, count);
         child = node.first_child;
         var i: usize = 0;
         while (child != 0) : (child = self.tree.nodes.items[child].next_sibling) {

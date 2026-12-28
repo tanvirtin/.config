@@ -184,8 +184,8 @@ pub fn inspectSkill(
     var engine = try Artifact.init(allocator, paths.tin_dir, artifacts_dir);
     defer engine.deinit();
 
-    const skills = try engine.discoverSkillsStrict(allocator);
-    const rules = try engine.discoverRulesStrict(allocator);
+    const skills = try engine.discoverSkills(allocator, .strict);
+    const rules = try engine.discoverRules(allocator, .strict);
 
     const skill = findSkill(skills, skill_id) orelse return Error.UnknownSkill;
     const name = try utils.slugify(allocator, skill.id);
@@ -389,8 +389,8 @@ fn environmentFor(a: std.mem.Allocator, f: Fixture, config_body: []const u8) !En
 fn seedExport(a: std.mem.Allocator, f: Fixture, target_dir: []const u8) !void {
     var engine = try Artifact.init(a, f.tin_dir, f.artifacts_dir);
     defer engine.deinit();
-    const skills = try engine.discoverSkillsStrict(a);
-    const rules = try engine.discoverRulesStrict(a);
+    const skills = try engine.discoverSkills(a, .strict);
+    const rules = try engine.discoverRules(a, .strict);
     const prepared = try export_mod.prepare(a, target_dir, skills, rules);
     try export_mod.apply(a, prepared);
 }

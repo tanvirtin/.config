@@ -71,7 +71,7 @@ pub fn compileMapping(allocator: std.mem.Allocator, value: yaml.Value) CompileEr
 
 pub fn compileObject(allocator: std.mem.Allocator, value: yaml.Value) CompileError!*ObjectSchema {
     const fields = if (value.get("fields")) |fv| blk: {
-        const seq = fv.getSequence() orelse return error.InvalidSchema;
+        const seq = try fv.getSequence() orelse return error.InvalidSchema;
         var result = try allocator.alloc(Field, seq.len);
         for (seq, 0..) |item, i| {
             const name_val = item.get("name") orelse return error.InvalidSchema;
@@ -123,7 +123,7 @@ pub fn compileObject(allocator: std.mem.Allocator, value: yaml.Value) CompileErr
     } else null;
 
     const dependencies = if (value.get("dependencies")) |dv| blk: {
-        const seq = dv.getSequence() orelse return error.InvalidSchema;
+        const seq = try dv.getSequence() orelse return error.InvalidSchema;
         var result = try allocator.alloc(FieldDependency, seq.len);
         for (seq, 0..) |item, i| {
             const field_val = item.get("field") orelse return error.InvalidSchema;
@@ -131,7 +131,7 @@ pub fn compileObject(allocator: std.mem.Allocator, value: yaml.Value) CompileErr
             const field_dup = try allocator.dupe(u8, field);
 
             const requires_val = item.get("requires") orelse return error.InvalidSchema;
-            const requires_seq = requires_val.getSequence() orelse return error.InvalidSchema;
+            const requires_seq = try requires_val.getSequence() orelse return error.InvalidSchema;
             var requires = try allocator.alloc([]const u8, requires_seq.len);
             for (requires_seq, 0..) |rv, j| {
                 const r = rv.getString() orelse return error.InvalidSchema;
@@ -156,7 +156,7 @@ pub fn compileObject(allocator: std.mem.Allocator, value: yaml.Value) CompileErr
 
 pub fn compileSchemasList(allocator: std.mem.Allocator, value: yaml.Value) CompileError![]*Schema {
     const schemas_val = value.get("schemas") orelse return error.InvalidSchema;
-    const seq = schemas_val.getSequence() orelse return error.InvalidSchema;
+    const seq = try schemas_val.getSequence() orelse return error.InvalidSchema;
 
     var result = try allocator.alloc(*Schema, seq.len);
     for (seq, 0..) |item, i| {
@@ -246,7 +246,7 @@ pub fn compileSwitch(allocator: std.mem.Allocator, value: yaml.Value) CompileErr
     const on_dup = try allocator.dupe(u8, on);
 
     const cases_val = value.get("cases") orelse return error.InvalidSchema;
-    const seq = cases_val.getSequence() orelse return error.InvalidSchema;
+    const seq = try cases_val.getSequence() orelse return error.InvalidSchema;
 
     var cases = try allocator.alloc(SwitchCase, seq.len);
     for (seq, 0..) |item, i| {

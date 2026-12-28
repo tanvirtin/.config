@@ -128,6 +128,14 @@ pub fn validate(self: *Artifact) !void {
     }
 }
 
+fn openArtifactDir(path: []const u8, mode: Discovery, required: bool) !?std.Io.Dir {
+    return std.Io.Dir.openDirAbsolute(runtime.io(), path, .{ .iterate = true }) catch |err| {
+        if (mode == .best_effort) return null;
+        if (err == error.FileNotFound and !required and !fs.pathPresent(path)) return null;
+        return err;
+    };
+}
+
 fn processArtifacts(
     self: *Artifact,
     sub_dir: []const u8,
@@ -139,7 +147,7 @@ fn processArtifacts(
     const base_dir = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ self.artifacts_dir, sub_dir });
     defer self.allocator.free(base_dir);
 
-    var dir = std.Io.Dir.openDirAbsolute(runtime.io(), base_dir, .{ .iterate = true }) catch return;
+    var dir = try openArtifactDir(base_dir, .strict, false) orelse return;
     defer dir.close(runtime.io());
 
     var ctx = ValidateCtx{
@@ -150,7 +158,7 @@ fn processArtifacts(
         .pending = all_pending_refs,
         .diagnostics = all_diagnostics,
     };
-    try walkYmlFiles(self.allocator, dir, base_dir, &ctx, processArtifactFile);
+    try walkYmlFiles(self.allocator, dir, base_dir, 0, .strict, &ctx, processArtifactFile);
 }
 
 const ValidateCtx = struct {
@@ -164,7 +172,7 @@ const ValidateCtx = struct {
 
 fn processArtifactFile(ctx: *ValidateCtx, file_path: []const u8) anyerror!void {
     const self = ctx.artifact;
-    const content = fs.readFileAlloc(self.allocator, file_path) catch return;
+    const content = try fs.readFileAlloc(self.allocator, file_path);
     defer self.allocator.free(content);
     const id = try deriveId(self.allocator, ctx.base_dir, file_path);
     defer self.allocator.free(id);
@@ -195,42 +203,46 @@ fn processArtifactFile(ctx: *ValidateCtx, file_path: []const u8) anyerror!void {
 
 const max_walk_depth: u8 = 16;
 
+pub const Discovery = enum { strict, best_effort };
+
 fn walkYmlFiles(
     allocator: std.mem.Allocator,
     dir: std.Io.Dir,
     current_dir: []const u8,
-    ctx: anytype,
-    comptime onFile: anytype,
-) anyerror!void {
-    try walkYmlFilesBounded(allocator, dir, current_dir, 0, ctx, onFile);
-}
-
-fn walkYmlFilesBounded(
-    allocator: std.mem.Allocator,
-    dir: std.Io.Dir,
-    current_dir: []const u8,
     depth: u8,
+    comptime mode: Discovery,
     ctx: anytype,
     comptime onFile: anytype,
 ) anyerror!void {
-    if (depth >= max_walk_depth) return;
+    if (depth >= max_walk_depth) {
+        if (mode == .strict) return error.ArtifactDepthExceeded;
+        return;
+    }
 
     var iter = dir.iterate();
     while (try iter.next(runtime.io())) |entry| {
         const kind = switch (entry.kind) {
-            .sym_link => (dir.statFile(runtime.io(), entry.name, .{ .follow_symlinks = true }) catch continue).kind,
+            .sym_link => (dir.statFile(runtime.io(), entry.name, .{ .follow_symlinks = true }) catch |err| {
+                if (mode == .strict) return err;
+                continue;
+            }).kind,
             else => entry.kind,
         };
         if (kind == .directory) {
             const sub_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ current_dir, entry.name });
             defer allocator.free(sub_path);
-            var sub_dir = dir.openDir(runtime.io(), entry.name, .{ .iterate = true }) catch continue;
+            var sub_dir = dir.openDir(runtime.io(), entry.name, .{ .iterate = true }) catch |err| {
+                if (mode == .strict) return err;
+                continue;
+            };
             defer sub_dir.close(runtime.io());
-            try walkYmlFilesBounded(allocator, sub_dir, sub_path, depth + 1, ctx, onFile);
+            try walkYmlFiles(allocator, sub_dir, sub_path, depth + 1, mode, ctx, onFile);
         } else if (kind == .file and std.mem.endsWith(u8, entry.name, ".yml")) {
             const file_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ current_dir, entry.name });
             defer allocator.free(file_path);
-            try onFile(ctx, file_path);
+            onFile(ctx, file_path) catch |err| {
+                if (mode == .strict or err == error.OutOfMemory) return err;
+            };
         }
     }
 }
@@ -253,121 +265,45 @@ fn cloneDiagnostic(allocator: std.mem.Allocator, d: validate_mod.Diagnostic) !va
     };
 }
 
-pub fn discoverSkills(self: *const Artifact, allocator: std.mem.Allocator) ![]Skill {
+pub fn discoverSkills(self: *const Artifact, allocator: std.mem.Allocator, comptime mode: Discovery) ![]Skill {
     const dir = try std.fmt.allocPrint(allocator, "{s}/skills", .{self.artifacts_dir});
     defer allocator.free(dir);
-    return discover(Skill, allocator, dir);
+    return discover(Skill, allocator, dir, mode);
 }
 
-pub fn discoverRules(self: *const Artifact, allocator: std.mem.Allocator) ![]Rule {
+pub fn discoverRules(self: *const Artifact, allocator: std.mem.Allocator, comptime mode: Discovery) ![]Rule {
     const dir = try std.fmt.allocPrint(allocator, "{s}/rules", .{self.artifacts_dir});
     defer allocator.free(dir);
-    return discover(Rule, allocator, dir);
+    return discover(Rule, allocator, dir, mode);
 }
 
-pub fn discoverSkillsStrict(self: *const Artifact, allocator: std.mem.Allocator) ![]Skill {
-    const dir = try std.fmt.allocPrint(allocator, "{s}/skills", .{self.artifacts_dir});
-    defer allocator.free(dir);
-    return discoverStrict(Skill, allocator, dir, true);
-}
-
-pub fn discoverRulesStrict(self: *const Artifact, allocator: std.mem.Allocator) ![]Rule {
-    const dir = try std.fmt.allocPrint(allocator, "{s}/rules", .{self.artifacts_dir});
-    defer allocator.free(dir);
-    return discoverStrict(Rule, allocator, dir, false);
-}
-
-pub fn discoverMcp(self: *const Artifact, allocator: std.mem.Allocator) ![]mcp.Server {
+pub fn discoverMcp(self: *const Artifact, allocator: std.mem.Allocator, comptime mode: Discovery) ![]mcp.Server {
     const dir = try std.fmt.allocPrint(allocator, "{s}/mcp", .{self.artifacts_dir});
     defer allocator.free(dir);
-    return discoverWith(mcp.Server, allocator, dir, mcp.parseServer);
+    return discover(mcp.Server, allocator, dir, mode);
 }
 
-pub fn discoverAgents(self: *const Artifact, allocator: std.mem.Allocator) ![]Agent {
+pub fn discoverAgents(self: *const Artifact, allocator: std.mem.Allocator, comptime mode: Discovery) ![]Agent {
     const dir = try std.fmt.allocPrint(allocator, "{s}/agents", .{self.artifacts_dir});
     defer allocator.free(dir);
-    return discoverWith(Agent, allocator, dir, Agent.parse);
+    return discover(Agent, allocator, dir, mode);
 }
 
-pub fn discoverDialects(self: *const Artifact, allocator: std.mem.Allocator) ![]mcp.Dialect {
+pub fn discoverDialects(self: *const Artifact, allocator: std.mem.Allocator, comptime mode: Discovery) ![]mcp.Dialect {
     const dir = try std.fmt.allocPrint(allocator, "{s}/dialects", .{self.artifacts_dir});
     defer allocator.free(dir);
-    return discoverWith(mcp.Dialect, allocator, dir, mcp.parseDialect);
+    return discover(mcp.Dialect, allocator, dir, mode);
 }
 
-fn discover(comptime T: type, allocator: std.mem.Allocator, base_dir: []const u8) ![]T {
-    var items: std.ArrayListUnmanaged(T) = .empty;
-
-    var dir = std.Io.Dir.openDirAbsolute(runtime.io(), base_dir, .{ .iterate = true }) catch return items.toOwnedSlice(allocator);
+fn discover(comptime T: type, allocator: std.mem.Allocator, base_dir: []const u8, comptime mode: Discovery) ![]T {
+    var dir = try openArtifactDir(base_dir, mode, T == Skill) orelse return &.{};
     defer dir.close(runtime.io());
 
+    var items: std.ArrayListUnmanaged(T) = .empty;
+    errdefer items.deinit(allocator);
     var ctx = ParseCtx(T){ .allocator = allocator, .base_dir = base_dir, .items = &items };
-    try walkYmlFiles(allocator, dir, base_dir, &ctx, parseOneFile);
-
+    try walkYmlFiles(allocator, dir, base_dir, 0, mode, &ctx, parseOneFile);
     return items.toOwnedSlice(allocator);
-}
-
-fn discoverStrict(comptime T: type, allocator: std.mem.Allocator, base_dir: []const u8, require_root: bool) ![]T {
-    var items: std.ArrayListUnmanaged(T) = .empty;
-
-    var dir = std.Io.Dir.openDirAbsolute(runtime.io(), base_dir, .{ .iterate = true }) catch |e| {
-        if (!require_root and e == error.FileNotFound) return items.toOwnedSlice(allocator);
-        return e;
-    };
-    defer dir.close(runtime.io());
-
-    var ctx = ParseCtx(T){ .allocator = allocator, .base_dir = base_dir, .items = &items };
-    try walkYmlFiles(allocator, dir, base_dir, &ctx, parseOneFileStrict);
-
-    return items.toOwnedSlice(allocator);
-}
-
-fn discoverWith(
-    comptime T: type,
-    allocator: std.mem.Allocator,
-    base_dir: []const u8,
-    comptime parseFn: anytype,
-) ![]T {
-    var items: std.ArrayListUnmanaged(T) = .empty;
-
-    var dir = std.Io.Dir.openDirAbsolute(runtime.io(), base_dir, .{ .iterate = true }) catch return items.toOwnedSlice(allocator);
-    defer dir.close(runtime.io());
-
-    var ctx = CustomCtx(T, parseFn){ .allocator = allocator, .base_dir = base_dir, .items = &items };
-    try walkYmlFiles(allocator, dir, base_dir, &ctx, parseCustomFile);
-
-    return items.toOwnedSlice(allocator);
-}
-
-fn CustomCtx(comptime T: type, comptime parseFn: anytype) type {
-    return struct {
-        allocator: std.mem.Allocator,
-        base_dir: []const u8,
-        items: *std.ArrayListUnmanaged(T),
-
-        const Parse = parseFn;
-        const Item = T;
-    };
-}
-
-fn parseCustomFile(ctx: anytype, file_path: []const u8) anyerror!void {
-    const Ctx = @TypeOf(ctx.*);
-    const allocator = ctx.allocator;
-    const content = fs.readFileAlloc(allocator, file_path) catch return;
-    defer allocator.free(content);
-    const id = deriveId(allocator, ctx.base_dir, file_path) catch return;
-
-    var doc = yaml.parse(allocator, content) catch {
-        allocator.free(id);
-        return;
-    };
-    defer doc.deinit();
-    var item = Ctx.Parse(allocator, doc.value) catch {
-        allocator.free(id);
-        return;
-    };
-    item.id = id;
-    try ctx.items.append(allocator, item);
 }
 
 fn ParseCtx(comptime T: type) type {
@@ -383,30 +319,10 @@ fn ParseCtx(comptime T: type) type {
 fn parseOneFile(ctx: anytype, file_path: []const u8) anyerror!void {
     const T = @TypeOf(ctx.*).Item;
     const allocator = ctx.allocator;
-    const content = fs.readFileAlloc(allocator, file_path) catch return;
-    defer allocator.free(content);
-    const id = deriveId(allocator, ctx.base_dir, file_path) catch return;
-
-    var item = parseYaml(T, allocator, content) catch {
-        allocator.free(id);
-        return;
-    };
-    item.id = id;
-    if (@hasField(T, "source_path")) {
-        item.source_path = allocator.dupe(u8, file_path) catch null;
-    }
-    try ctx.items.append(allocator, item);
-}
-
-fn parseOneFileStrict(ctx: anytype, file_path: []const u8) anyerror!void {
-    const T = @TypeOf(ctx.*).Item;
-    const allocator = ctx.allocator;
     const content = try fs.readFileAlloc(allocator, file_path);
     defer allocator.free(content);
-    const id = try deriveId(allocator, ctx.base_dir, file_path);
-
     var item = try parseYaml(T, allocator, content);
-    item.id = id;
+    item.id = try deriveId(allocator, ctx.base_dir, file_path);
     if (@hasField(T, "source_path")) {
         item.source_path = try allocator.dupe(u8, file_path);
     }
@@ -414,9 +330,19 @@ fn parseOneFileStrict(ctx: anytype, file_path: []const u8) anyerror!void {
 }
 
 fn parseYaml(comptime T: type, allocator: std.mem.Allocator, content: []const u8) !T {
-    var doc = yaml.parse(allocator, content) catch return Error.ParseFailed;
+    var doc = yaml.parse(allocator, content) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return Error.ParseFailed,
+    };
     defer doc.deinit();
-    const item = yaml.decode(T, allocator, doc) catch return Error.ParseFailed;
+    if (T == Agent) return Agent.parse(allocator, doc.value);
+    if (T == mcp.Server) return mcp.parseServer(allocator, doc.value);
+    if (T == mcp.Dialect) return mcp.parseDialect(allocator, doc.value);
+
+    const item = yaml.decode(T, allocator, doc) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return Error.ParseFailed,
+    };
     if (@hasDecl(T, "validate")) try item.validate();
     return item;
 }
@@ -478,7 +404,7 @@ test {
     _ = @import("artifact/export.zig");
 }
 
-test "discoverStrict propagates failures and records source_path" {
+test "strict discovery propagates failures and records source_path" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -492,19 +418,19 @@ test "discoverStrict propagates failures and records source_path" {
     try fs.ensureDirectoryExists(skills_dir);
     try fs.writeFile(try std.fs.path.join(a, &.{ skills_dir, "alpha.yml" }), "description: a\nsystem: s\n");
 
-    const found = try discoverStrict(Skill, a, skills_dir, true);
+    const found = try discover(Skill, a, skills_dir, .strict);
     try std.testing.expectEqual(@as(usize, 1), found.len);
     try std.testing.expectEqualStrings("alpha", found[0].id);
     try std.testing.expect(found[0].source_path != null);
 
     const missing = try std.fs.path.join(a, &.{ base, "nope" });
-    try std.testing.expectError(error.FileNotFound, discoverStrict(Skill, a, missing, true));
+    try std.testing.expectError(error.FileNotFound, discover(Skill, a, missing, .strict));
 
     try fs.writeFile(try std.fs.path.join(a, &.{ skills_dir, "bad.yml" }), "description: [unterminated\n");
-    try std.testing.expectError(Error.ParseFailed, discoverStrict(Skill, a, skills_dir, true));
+    try std.testing.expectError(Error.ParseFailed, discover(Skill, a, skills_dir, .strict));
 }
 
-test "discoverStrict follows symlinked skill files and directories" {
+test "strict discovery follows symlinked skill files and directories" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -529,6 +455,6 @@ test "discoverStrict follows symlinked skill files and directories" {
     try std.Io.Dir.symLinkAbsolute(runtime.io(), src_file, dst_file, .{});
     try std.Io.Dir.symLinkAbsolute(runtime.io(), tracked_sub, dst_sub, .{ .is_directory = true });
 
-    const found = try discoverStrict(Skill, a, skills_dir, true);
+    const found = try discover(Skill, a, skills_dir, .strict);
     try std.testing.expectEqual(@as(usize, 2), found.len);
 }

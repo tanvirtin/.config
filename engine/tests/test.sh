@@ -487,11 +487,75 @@ else
     fail "artifact validate accepts valid artifacts"
 fi
 
+hook="$ENGINE_DIR/../.githooks/pre-commit"
+if [ -x "$hook" ]; then
+    (
+        mkdir -p "$TEST_ROOT/hook/engine/zig-out/bin"
+        cd "$TEST_ROOT/hook"
+        ln -s "$TIN" engine/zig-out/bin/tin
+        git init -q
+        printf 'sk-%045d\n' 0 > "partial file"
+        git add "partial file"
+        echo clean > "partial file"
+        if "$hook" >hook.log 2>&1; then
+            echo "pre-commit accepted a staged credential marker" >&2
+            exit 1
+        fi
+        grep -q 'partial file' hook.log
+        git add "partial file"
+        printf 'sk-%045d\n' 0 > "partial file"
+        "$hook" >hook.log 2>&1
+    )
+    pass "pre-commit scans the index for partially staged files"
+fi
+
 if "$TIN" artifact list 2>&1 | grep -q "demo/plan"; then
     pass "artifact list shows discovered skill"
 else
     fail "artifact list shows discovered skill"
 fi
+
+cat >> "$HOME/.config/tin/tinrc.yml" << 'EOF'
+
+exports:
+  agents:
+    dir: ~/exported-skills
+  nvim:
+    agents: ~/agents.json
+EOF
+ln -s "$HOME/source.yml" "$ARTIFACTS_DIR/skills/linked.yml"
+printf 'description: linked\nsystem: hello\n' > "$HOME/source.yml"
+"$TIN" artifact export agents >/dev/null
+linked="$HOME/exported-skills/linked/SKILL.md"
+cp "$linked" "$HOME/original.md"
+mv "$HOME/source.yml" "$HOME/moved.yml"
+if "$TIN" artifact export agents >/dev/null 2>&1; then
+    fail "export accepted a broken skill link"
+elif cmp -s "$linked" "$HOME/original.md"; then
+    pass "broken skill links preserve managed output"
+else
+    fail "failed discovery changed managed output"
+fi
+rm "$ARTIFACTS_DIR/skills/linked.yml"
+
+mkdir "$HOME/agent-sources"
+ln -s "$HOME/agent-sources" "$ARTIFACTS_DIR/agents"
+printf 'description: demo\ncommand: echo\n' > "$HOME/agent-sources/demo.yml"
+"$TIN" artifact export nvim >/dev/null
+grep -q 'demo' "$HOME/agents.json"
+cp "$HOME/agents.json" "$HOME/original.json"
+mv "$HOME/agent-sources" "$HOME/moved-agents"
+if "$TIN" artifact validate >/dev/null 2>&1; then
+    fail "validation accepted a dangling artifact directory"
+else
+    pass "validation rejects a dangling artifact directory"
+fi
+if "$TIN" artifact export nvim >/dev/null 2>&1 || ! cmp -s "$HOME/agents.json" "$HOME/original.json"; then
+    fail "incomplete discovery must not overwrite agents.json"
+else
+    pass "broken agent directory preserves the last exported agents.json"
+fi
+rm "$ARTIFACTS_DIR/agents"
 
 cat > "$ARTIFACTS_DIR/skills/demo/broken.yml" << 'EOF'
 description: A skill with a broken include

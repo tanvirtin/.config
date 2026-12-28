@@ -55,11 +55,12 @@ const Loaded = struct {
     runtimes: []const Environment.RecipeManager.Runtime,
 };
 
-fn load(allocator: std.mem.Allocator, environment: *const Environment) !Loaded {
+fn load(allocator: std.mem.Allocator, environment: *const Environment, comptime mode: Artifact.Discovery) !Loaded {
     const artifacts_dir = try environment.paths.artifactsDir(allocator);
     var artifact = try Artifact.init(allocator, environment.tin_dir, artifacts_dir);
-    const servers = try artifact.discoverMcp(allocator);
-    const dialects = try artifact.discoverDialects(allocator);
+    errdefer artifact.deinit();
+    const servers = try artifact.discoverMcp(allocator, mode);
+    const dialects = try artifact.discoverDialects(allocator, mode);
     const runtimes = try Environment.RecipeManager.getRuntimes(allocator, environment.config, environment.paths);
     return .{ .artifact = artifact, .servers = servers, .dialects = dialects, .runtimes = runtimes };
 }
@@ -72,7 +73,7 @@ fn findDialect(dialects: []const mcp.Dialect, id: []const u8) ?mcp.Dialect {
 }
 
 fn list(allocator: std.mem.Allocator, environment: *const Environment) u8 {
-    var loaded = load(allocator, environment) catch {
+    var loaded = load(allocator, environment, .best_effort) catch {
         output.err("could not load MCP artifacts from {s}", .{environment.paths.artifactsDir(allocator) catch "artifacts"});
         return 1;
     };
@@ -109,7 +110,7 @@ fn project(
     mode: Mode,
     targets: []const []const u8,
 ) u8 {
-    var loaded = load(allocator, environment) catch {
+    var loaded = load(allocator, environment, .strict) catch {
         output.err("could not load MCP artifacts", .{});
         return 1;
     };

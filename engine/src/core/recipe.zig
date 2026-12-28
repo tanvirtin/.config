@@ -78,7 +78,7 @@ pub fn parse(allocator: std.mem.Allocator, content: []const u8) !Recipe {
     } else null;
 
     const steps_val = doc.getMapping("steps") orelse return RecipeError.MissingSteps;
-    const steps_seq = steps_val.getSequence() orelse return RecipeError.MissingSteps;
+    const steps_seq = try steps_val.getSequence() orelse return RecipeError.MissingSteps;
 
     var steps: std.ArrayListUnmanaged(Step) = .empty;
     defer steps.deinit(allocator);

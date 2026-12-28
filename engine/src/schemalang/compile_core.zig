@@ -97,7 +97,7 @@ pub fn compileSchemaValue(allocator: std.mem.Allocator, value: yaml.Value, span:
                 child = value.tree.nodes.items[val_idx].next_sibling;
             }
         } else if (node.tag == .sequence) {
-            const items = ctx_val.getSequence() orelse return error.InvalidSchema;
+            const items = try ctx_val.getSequence() orelse return error.InvalidSchema;
             for (items) |item| {
                 const name = item.getString() orelse return error.InvalidSchema;
                 const any_s = try allocator.create(schema_mod.Schema);

@@ -93,7 +93,7 @@ pub fn optStringDup(allocator: std.mem.Allocator, val: yaml.Value, key: []const 
 
 pub fn stringSeq(allocator: std.mem.Allocator, val: yaml.Value, key: []const u8) ![]const []const u8 {
     const v = val.getMapping(key) orelse return &.{};
-    const seq = v.getSequence() orelse return &.{};
+    const seq = try v.getSequence() orelse return &.{};
     var list: std.ArrayListUnmanaged([]const u8) = .empty;
     for (seq) |item| {
         const s = item.getString() orelse continue;
@@ -105,7 +105,7 @@ pub fn stringSeq(allocator: std.mem.Allocator, val: yaml.Value, key: []const u8)
 fn valueToFieldValue(allocator: std.mem.Allocator, val: yaml.Value) std.mem.Allocator.Error!?FieldValue {
     if (val.getString()) |s| return FieldValue{ .string = try allocator.dupe(u8, s) };
 
-    if (val.getSequence()) |seq| {
+    if (try val.getSequence()) |seq| {
         var items: std.ArrayListUnmanaged([]const u8) = .empty;
         for (seq) |item| {
             const s = item.getString() orelse continue;

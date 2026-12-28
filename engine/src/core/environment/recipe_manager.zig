@@ -13,7 +13,7 @@ pub const InstallStep = union(enum) {
 
 pub fn getInstallSteps(allocator: std.mem.Allocator, config: Config) ![]const InstallStep {
     const install_section = config.getMapping("install") orelse return &.{};
-    const steps = install_section.getSequence() orelse return &.{};
+    const steps = try install_section.getSequence() orelse return &.{};
 
     var collected: std.ArrayListUnmanaged(InstallStep) = .empty;
 
@@ -41,7 +41,7 @@ pub fn getInstallSteps(allocator: std.mem.Allocator, config: Config) ![]const In
 pub fn getRecipeGroup(allocator: std.mem.Allocator, config: Config, group: []const u8) ![]const []const u8 {
     const recipes_section = config.getMapping("recipes") orelse return &.{};
     const group_val = recipes_section.getMapping(group) orelse return &.{};
-    const items = group_val.getSequence() orelse return &.{};
+    const items = try group_val.getSequence() orelse return &.{};
 
     var names: std.ArrayListUnmanaged([]const u8) = .empty;
     for (items) |item| {
@@ -73,7 +73,7 @@ pub fn getManagedSymlinks(allocator: std.mem.Allocator, config: Config, paths: P
         if (val_idx == 0) break;
 
         const group_val = yaml.Value{ .tree = symlinks_section.tree, .idx = val_idx, .arena = symlinks_section.arena };
-        const entries = group_val.getSequence() orelse {
+        const entries = try group_val.getSequence() orelse {
             key_idx = symlinks_section.tree.nodes.items[val_idx].next_sibling;
             continue;
         };
