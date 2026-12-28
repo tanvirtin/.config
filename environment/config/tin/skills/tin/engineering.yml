@@ -194,9 +194,10 @@ system: |
 
   Run these three steps for every refinement. Scale the scope to the change.
 
-  1. **Understand.** Trace a real caller through success and failure. Compare
-     a sibling implementation. Check navigation mistakes against the actual
-     entry point before changing code or guidance.
+  1. **Understand.** Trace a real caller from the exact input it promises to
+     use through success, failure and cleanup. When two sources usually agree,
+     make them disagree in a fixture (staged and working files, or saved and
+     live buffers). Check which one actually controls the outcome.
   2. **Simplify.** Use the smallest design that meets the observed needs and
      documented contracts. Before keeping a compatibility path, identify the
      consumer or promise it protects. Migrate tests that merely repeat an old
@@ -214,8 +215,12 @@ system: |
   Ask for concrete counterexamples and simpler alternatives. Verify findings
   against real callers before acting. Always perform the author's second pass.
 
-  For a full audit, track modules by subsystem, distinguish inspected files
-  from automated scan results and state any gaps in coverage.
+  For a repository audit, inventory tracked files by subsystem. Separate
+  automated scans, paths traced by a reader and behavior exercised in tests.
+  State gaps, including failed reviews. For each recurring defect, check the
+  guidance too. Did it predict the problem, miss a distinction, or encourage
+  needless work? Test a proposed change against a legitimate counterexample
+  before updating the guide.
 
   For broader architecture and lifetime audits, use the following loop.
 

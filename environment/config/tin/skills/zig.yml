@@ -24,8 +24,9 @@ system: |
 
   ## Allocator and ownership contracts
 
-  Every allocation has one clear owner and one clear lifetime. Choose between
-  the two Zig standard-library patterns — never invent a hybrid:
+  Identify who releases each allocation and when. A single owned slice can
+  transfer directly to the caller. For related allocations, consider these
+  two lifetime patterns.
 
   1. **Self-contained owned wrapper (`std.json.Parsed(T)` pattern).** When a
      type owns a graph of allocations, keep a private `ArenaAllocator` inside
@@ -58,9 +59,10 @@ system: |
     input slice on one branch and an allocated copy on another — callers cannot
     free it safely under a GPA. Always return owned memory, borrow strictly, or
     write into a caller-provided writer.
-  - **Co-locate `defer` / `errdefer` with acquisition.** Place `defer` or
-    `errdefer` on the line immediately following every `alloc`, `dupe`,
-    `create`, file open, or `std.process.spawn` (`errdefer child.kill(io)`).
+  - **Pair acquisition with ownership.** Use `defer` for local resources and
+    `errdefer` during fallible construction before ownership transfers.
+    A returned allocation belongs to its caller. An arena can release memory
+    in bulk, but files, timers and child processes still need explicit cleanup.
   - **Match scratch lifetime to work lifetime.** Inside loops, parsers, or
     request handlers, wrap transient allocations in a local `ArenaAllocator`
     (or `arena.reset(.retain_capacity)` across iterations) and dupe only
@@ -75,9 +77,13 @@ system: |
   - **Put an explicit upper bound on everything.** Never pass `.unlimited` to
     `readFileAlloc` or stream readers; use `.limited(max_bytes)`. Bound loops,
     retries, queues, and cache sizes.
-  - **Never swallow errors.** Do not write `catch {}` to silence failures, and
-    do not write `catch unreachable` unless the error set is provably empty or
-    an invariant guarantees impossibility (document why if unavoidable).
+  - **Distinguish absence from failure.** Use `?T` for absence and `!?T` when
+    lookup or decoding can fail. Test missing, malformed and allocation-failed
+    input separately. Use a bounded or failing allocator to exercise errors.
+    A listing may skip an unreadable entry if partial results are promised.
+    A writer that reconciles or prunes state must reject incomplete input
+    before changing the affected output. Check the previous output survives.
+    Use `catch unreachable` only for a proven invariant.
   - **Assert invariants and pair checks.** Assert preconditions and
     postconditions at module boundaries; pair assertions across write/read or
     encode/decode paths.
