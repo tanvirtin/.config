@@ -907,9 +907,9 @@ test "compileBundle emits one shared preamble and resolves intra-bundle imports 
     try std.testing.expect(res.isOk());
     const lua = res.lua_source.?;
 
-    const first_append = std.mem.indexOf(u8, lua, "local function _append(");
+    const first_append = std.mem.indexOf(u8, lua, "local _append = (function(");
     try std.testing.expect(first_append != null);
-    const second_append = std.mem.indexOfPos(u8, lua, first_append.? + 1, "local function _append(");
+    const second_append = std.mem.indexOfPos(u8, lua, first_append.? + 1, "local _append = (function(");
     try std.testing.expect(second_append == null);
 
     try std.testing.expect(std.mem.indexOf(u8, lua, "local function _mod_panel()") != null);

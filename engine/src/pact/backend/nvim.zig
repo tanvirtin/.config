@@ -1,4 +1,5 @@
 const std = @import("std");
+const runtime = @import("runtime.zig");
 const ir = @import("../ir.zig");
 const ast = @import("lua_ast.zig");
 
@@ -467,22 +468,11 @@ pub const NvimEmitter = struct {
             need_svg_raster;
 
         const need_box = usage.usesIdent("_open_box") or usage.usesIdent("_close_box");
-        const need_append = usage.usesIdent("_append") or need_svg_core;
-        const need_sanitize = need_append or usage.usesIdent("_sanitize");
-        const need_ensure_line = need_append or need_box or need_svg_core or usage.usesIdent("_ensure_line");
-
-        if (need_sanitize) {
-            try out.append(self.alloc, .{ .raw_block = helper_sanitize });
-        }
-        if (need_box) {
-            try out.append(self.alloc, .{ .raw_block = helper_display_width });
-        }
-        if (need_ensure_line) {
-            try out.append(self.alloc, .{ .raw_block = helper_ensure_line });
-        }
-        if (need_append) {
-            try out.append(self.alloc, .{ .raw_block = helper_append });
-        }
+        var helpers: runtime.Registry = .{};
+        if (usage.usesIdent("_append") or need_svg_core) try helpers.require(self.b, out, .append);
+        if (usage.usesIdent("_sanitize")) try helpers.require(self.b, out, .sanitize);
+        if (need_box or usage.usesIdent("_display_width")) try helpers.require(self.b, out, .display_width);
+        if (need_box or usage.usesIdent("_ensure_line")) try helpers.require(self.b, out, .ensure_line);
         if (need_box) {
             try out.append(self.alloc, .{ .raw_block = helper_box });
         }
@@ -4236,66 +4226,6 @@ const helper_ensure_hl =
     \\  vim.api.nvim_set_hl(0, group, { fg = fill, bold = bold == true })
     \\  _HL_CACHE[key] = group
     \\  return group
-    \\end
-;
-
-const helper_sanitize =
-    \\local function _sanitize(raw)
-    \\  if raw == nil then return '' end
-    \\  return (tostring(raw):gsub('[\r\n]+', ' '))
-    \\end
-;
-
-const helper_display_width =
-    \\local function _display_width(s)
-    \\  if vim and vim.fn and vim.fn.strdisplaywidth then return vim.fn.strdisplaywidth(s) end
-    \\  return #s
-    \\end
-;
-
-const helper_ensure_line =
-    \\local function _ensure_line(ctx, row)
-    \\  if ctx.lines[row] ~= nil then return end
-    \\  local prefix = ''
-    \\  for _, f in ipairs(ctx.frames) do
-    \\    local p = string.rep(' ', f.outer_indent)
-    \\    local v = '│'
-    \\    local c0 = #prefix + #p
-    \\    prefix = prefix .. p .. v .. string.rep(' ', f.inner_pad)
-    \\    if f.stroke then
-    \\      ctx.highlights[#ctx.highlights + 1] = { row = row - 1, col_start = c0, col_end = c0 + #v, fill = f.stroke, bold = false }
-    \\    end
-    \\  end
-    \\  if ctx.indent > 0 then prefix = prefix .. string.rep(' ', ctx.indent) end
-    \\  ctx.lines[row] = prefix
-    \\end
-;
-
-const helper_append =
-    \\local function _append(ctx, text, fill, bold)
-    \\  local clean = _sanitize(text)
-    \\  local row = ctx.inline_row or (#ctx.lines + 1)
-    \\  _ensure_line(ctx, row)
-    \\  if clean == '' then return row end
-    \\  local line = ctx.lines[row]
-    \\  if ctx.pending_gap and ctx.pending_gap_row == row then
-    \\    line = line .. ctx.pending_gap
-    \\    ctx.pending_gap = nil
-    \\    ctx.pending_gap_row = nil
-    \\  end
-    \\  local c0 = #line
-    \\  line = line .. clean
-    \\  ctx.lines[row] = line
-    \\  if fill or bold then
-    \\    ctx.highlights[#ctx.highlights + 1] = {
-    \\      row = row - 1,
-    \\      col_start = c0,
-    \\      col_end = #line,
-    \\      fill = fill,
-    \\      bold = bold == true,
-    \\    }
-    \\  end
-    \\  return row
     \\end
 ;
 
