@@ -198,6 +198,7 @@ pub const NvimEmitter = struct {
     module_has_svg: bool = false,
     bundle_targets: ?*const std.StringHashMapUnmanaged([]const u8) = null,
     temp_counter: usize = 0,
+    line_starts: std.ArrayListUnmanaged(usize) = .empty,
 
     pub fn emitModule(alloc: std.mem.Allocator, writer: *std.Io.Writer, module: ir.Module) !void {
         const stmts = try buildModuleStmtsLeaky(alloc, module);
@@ -314,9 +315,30 @@ pub const NvimEmitter = struct {
         return full.items;
     }
 
+    fn markSource(self: *NvimEmitter, out: *std.ArrayListUnmanaged(ast.Stmt), offset: usize) std.mem.Allocator.Error!void {
+        if (self.line_starts.items.len == 0) return;
+        var lo: usize = 0;
+        var hi = self.line_starts.items.len;
+        while (lo + 1 < hi) {
+            const mid = lo + (hi - lo) / 2;
+            if (self.line_starts.items[mid] <= offset) lo = mid else hi = mid;
+        }
+        try out.append(self.alloc, .{ .raw_block = try self.fmtName("--@pact {d}:{d}", .{
+            lo + 1, offset - self.line_starts.items[lo] + 1,
+        }) });
+    }
+
     fn buildModuleBodyLeaky(self: *NvimEmitter, module: ir.Module) ![]const ast.Stmt {
         var body: std.ArrayListUnmanaged(ast.Stmt) = .empty;
 
+        if (module.source_text.len > 0) {
+            try self.line_starts.append(self.alloc, 0);
+            for (module.source_text, 0..) |byte, index| {
+                if (byte == '\n') try self.line_starts.append(self.alloc, index + 1);
+            }
+            const path = if (std.mem.indexOfAny(u8, module.source_path, "\r\n") == null) module.source_path else "<input>";
+            try body.append(self.alloc, .{ .raw_block = try self.fmtName("--@pact-file {s}", .{path}) });
+        }
         var emitted_import = false;
         for (module.imports, 0..) |imp, idx| {
             if (try self.buildImport(&body, imp, idx)) emitted_import = true;
@@ -327,6 +349,7 @@ pub const NvimEmitter = struct {
         try body.append(self.alloc, .blank_line);
 
         for (module.components) |comp| {
+            try self.markSource(&body, comp.span.start);
             try self.buildComponent(&body, comp);
             try body.append(self.alloc, .blank_line);
         }
@@ -401,6 +424,7 @@ pub const NvimEmitter = struct {
             .return_stmt = try self.b.dupeExprs(&.{try self.b.ident("exported")}),
         });
 
+        if (self.line_starts.items.len > 0) try body.append(self.alloc, .{ .raw_block = "--@pact-end" });
         return body.items;
     }
 
@@ -723,6 +747,7 @@ pub const NvimEmitter = struct {
         });
 
         try self.buildEmitFn(out, comp);
+        try self.markSource(out, comp.span.start);
         try self.buildProjectFn(out, comp);
         if (comp.is_view) {
             try self.buildMountFn(out, comp);
@@ -869,6 +894,7 @@ pub const NvimEmitter = struct {
                 .local_decl = .{ .name = "dv", .init = try self.b.table(&.{}) },
             });
             for (comp.derives) |dv| {
+                try self.markSource(&body, dv.value.span.start);
                 try body.append(self.alloc, .{
                     .assign = .{
                         .target = try self.b.field(try self.b.ident("dv"), dv.name),
@@ -2710,6 +2736,9 @@ pub const NvimEmitter = struct {
         inherited: InheritedStyle,
         local_defs: []const ir.DefEntry,
     ) std.mem.Allocator.Error!void {
+        try self.markSource(out, switch (node) {
+            inline else => |part| part.span.start,
+        });
         switch (node) {
             .element => |elem| try self.buildElement(out, elem, inherited, local_defs),
             .text_literal => |lit| {

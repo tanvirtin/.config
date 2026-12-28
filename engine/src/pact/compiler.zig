@@ -126,11 +126,13 @@ fn compileFileModuleLeaky(
     }
 
     var lowerer = lower_mod.Lowerer.init(alloc, diagnostics);
-    const lowered = lowerer.lowerModuleWithImportsLeaky(parsed, imported.items) catch |err| switch (err) {
+    var lowered = lowerer.lowerModuleWithImportsLeaky(parsed, imported.items) catch |err| switch (err) {
         error.SemanticError => return null,
         error.OutOfMemory => return error.OutOfMemory,
     };
 
+    lowered.source_path = file_path;
+    lowered.source_text = source;
     try cache.put(alloc, file_path, lowered);
     return lowered;
 }
@@ -214,10 +216,11 @@ pub fn compileSourceWithImports(
     };
 
     var lowerer = lower_mod.Lowerer.init(alloc, &result.diagnostics);
-    const lowered = lowerer.lowerModuleWithImportsLeaky(parsed, imported.items) catch |err| switch (err) {
+    var lowered = lowerer.lowerModuleWithImportsLeaky(parsed, imported.items) catch |err| switch (err) {
         error.SemanticError => return result,
         error.OutOfMemory => return error.OutOfMemory,
     };
+    lowered.source_text = source;
 
     result.ir_module = lowered;
     switch (target) {
@@ -327,7 +330,7 @@ fn compileBundleSourceLeaky(
     }
 
     var lowerer = lower_mod.Lowerer.init(alloc, diagnostics);
-    const lowered = lowerer.lowerModuleWithImportsLeaky(parsed, imported.items) catch |err| switch (err) {
+    var lowered = lowerer.lowerModuleWithImportsLeaky(parsed, imported.items) catch |err| switch (err) {
         error.SemanticError => {
             out_error_path.* = entry.path;
             out_error_source.* = entry.source;
@@ -336,6 +339,8 @@ fn compileBundleSourceLeaky(
         error.OutOfMemory => return error.OutOfMemory,
     };
 
+    lowered.source_path = entry.path;
+    lowered.source_text = entry.source;
     try cache.put(alloc, entry.name, lowered);
     return lowered;
 }
@@ -861,6 +866,27 @@ test "nvim backend attached buffer isolates marks per mount and supports virt_li
     try std.testing.expect(std.mem.indexOf(u8, lua, "nvim_buf_del_extmark") != null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "nvim_buf_clear_namespace") == null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "_render_virt_lines") != null);
+}
+
+test "generated source anchors identify bundled modules and embedded expressions" {
+    const source =
+        \\export view Example(label: Text) {
+        \\  <svg>
+        \\    <text>{label}</text>
+        \\  </svg>
+        \\}
+    ;
+    var result = try compileBundle(std.testing.allocator, &.{
+        .{ .name = "first", .path = "first.pact", .source = source },
+        .{ .name = "second", .path = "second.pact", .source = source },
+    });
+    defer result.deinit();
+    try std.testing.expect(result.isOk());
+    const lua = result.lua_source.?;
+    try std.testing.expectEqual(2, std.mem.count(u8, lua, "--@pact 3:11\n"));
+    try std.testing.expectEqual(2, std.mem.count(u8, lua, "--@pact-end\n"));
+    try std.testing.expect(std.mem.indexOf(u8, lua, "--@pact-file first.pact\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "--@pact-file second.pact\n") != null);
 }
 
 test "compileBundle emits one shared preamble and resolves intra-bundle imports without leaks" {

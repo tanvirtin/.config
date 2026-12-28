@@ -433,6 +433,8 @@ pub const Component = struct {
 };
 
 pub const Module = struct {
+    source_path: []const u8 = "<input>",
+    source_text: []const u8 = "",
     imports: []const ImportDecl,
     models: []const ModelDef,
     ports: []const PortDef,
