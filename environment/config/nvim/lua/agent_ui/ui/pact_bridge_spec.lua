@@ -38,8 +38,7 @@ describe('agent_ui.ui.pact_bridge:', function()
   end)
 
   it('streams live session updates through AgentSession into a compiled .pact view', function()
-    local root = vim.fn.fnamemodify(vim.fn.getcwd(), ':h:h:h')
-    local mod = compile_pact_file(root .. '/docs/pact/agent_feed.pact')
+    local mod = compile_pact_file(vim.fn.getcwd() .. '/pact/agent_feed.pact')
     local session = {
       key = 'live-1',
       history = {

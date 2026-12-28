@@ -114,7 +114,8 @@ function pact_bridge.open_session(session_or_key, opts)
   if not session then return nil, 'no active agent session found' end
 
   pact_bridge.register_services()
-  local pact_path = opts.path or fs.joinpath(fs.cwd(), 'docs', 'pact', 'agent_feed.pact')
+  local root = fs.dirname(fs.dirname(fs.dirname(fs.dirname(debug.getinfo(1, 'S').source:sub(2)))))
+  local pact_path = opts.path or fs.joinpath(root, 'pact', 'agent_feed.pact')
   return preview.open(pact_path, {
     session = session,
     strict_ports = true,

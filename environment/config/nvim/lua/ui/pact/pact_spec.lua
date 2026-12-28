@@ -11,6 +11,14 @@ local project = require('ui.pact.project')
 local scene = require('ui.pact.scene')
 local state = require('ui.pact.state')
 
+local function fixture_path(name)
+  return vim.fn.getcwd() .. '/lua/ui/pact/fixtures/' .. name
+end
+
+local function production_path(name)
+  return vim.fn.getcwd() .. '/pact/' .. name
+end
+
 local function compile_pact_file(pact_path)
   local mod, err = loader.compile_file(pact_path)
   assert.is_nil(err)
@@ -69,8 +77,7 @@ describe('ui.pact:', function()
 
   describe('end-to-end Zig compiler to Neovim Mount:', function()
     it('compiles svg_panel.pact, renders text fallback and SVG pixels, and toggles reactive state', function()
-      local root = vim.fn.fnamemodify(vim.fn.getcwd(), ':h:h:h')
-      local mod = compile_pact_file(root .. '/docs/pact/svg_panel.pact')
+      local mod = compile_pact_file(fixture_path('svg_panel.pact'))
       local thread = {
         id = 'sess-1',
         tools = {
@@ -159,8 +166,7 @@ describe('ui.pact:', function()
     end)
 
     it('projects pixel placeholders when pixels capability is enabled', function()
-      local root = vim.fn.fnamemodify(vim.fn.getcwd(), ':h:h:h')
-      local mod = compile_pact_file(root .. '/docs/pact/svg_panel.pact')
+      local mod = compile_pact_file(fixture_path('svg_panel.pact'))
       local instance = state.create_instance(mod.StatusBadge, { capability = { pixels = true } })
       local resolved, err = instance:render({ status = 'failed' })
       assert.is_nil(err)
@@ -174,8 +180,7 @@ describe('ui.pact:', function()
     end)
 
     it('auto-creates a validated streaming port, preserves local state across pushes, and emits intents', function()
-      local root = vim.fn.fnamemodify(vim.fn.getcwd(), ':h:h:h')
-      local mod = compile_pact_file(root .. '/docs/pact/agent_feed.pact')
+      local mod = compile_pact_file(production_path('agent_feed.pact'))
       local received_intents = {}
 
       local initial_thread = {
@@ -244,8 +249,7 @@ describe('ui.pact:', function()
     end)
 
     it('resolves host-registered service ports and rejects missing ports in strict mode', function()
-      local root = vim.fn.fnamemodify(vim.fn.getcwd(), ':h:h:h')
-      local mod = compile_pact_file(root .. '/docs/pact/agent_feed.pact')
+      local mod = compile_pact_file(production_path('agent_feed.pact'))
 
       assert.has_error(function()
         Mount(mod.LiveTranscript, { strict_ports = true })
@@ -276,16 +280,15 @@ describe('ui.pact:', function()
       assert.is_true(ok, err)
     end)
 
-    it('compiles all 16 docs/pact examples and rasterizes SVG path with clipPath', function()
-      local root = vim.fn.fnamemodify(vim.fn.getcwd(), ':h:h:h')
-      local files = fs.glob(root .. '/docs/pact/*.pact')
-      eq(16, #files)
+    it('compiles all production pact views and rasterizes SVG path with clipPath', function()
+      local files = fs.glob(vim.fn.getcwd() .. '/pact/*.pact')
+      assert.is_true(#files >= 7)
       for _, file in ipairs(files) do
         local mod = compile_pact_file(file)
         assert.is_table(mod.__manifest)
       end
 
-      local paint_mod = compile_pact_file(root .. '/docs/pact/paint.pact')
+      local paint_mod = compile_pact_file(fixture_path('paint.pact'))
       local mount = Mount(paint_mod.ActivityStrip, {
         props = {
           frame = {
@@ -306,8 +309,7 @@ describe('ui.pact:', function()
     end)
 
     it('binds buffer keymaps safely and unbinds them on unmount', function()
-      local root = vim.fn.fnamemodify(vim.fn.getcwd(), ':h:h:h')
-      local mod = compile_pact_file(root .. '/docs/pact/svg_panel.pact')
+      local mod = compile_pact_file(fixture_path('svg_panel.pact'))
       local mount = Mount(mod.ToolPanel, {
         props = {
           thread = {
@@ -332,8 +334,7 @@ describe('ui.pact:', function()
     end)
 
     it('keeps a scrolled-up reader anchored while a second split follows streaming updates', function()
-      local root = vim.fn.fnamemodify(vim.fn.getcwd(), ':h:h:h')
-      local mod = compile_pact_file(root .. '/docs/pact/agent_feed.pact')
+      local mod = compile_pact_file(production_path('agent_feed.pact'))
       local tools = {}
       for i = 1, 10 do
         tools[i] = { id = 't' .. i, title = 'Tool ' .. i, status = 'completed', diffs = {} }
@@ -413,8 +414,7 @@ describe('ui.pact:', function()
     end)
 
     it('sanitizes embedded newlines and keeps rounded borders unbroken across inner gaps', function()
-      local root = vim.fn.fnamemodify(vim.fn.getcwd(), ':h:h:h')
-      local mod = compile_pact_file(root .. '/docs/pact/surfaces.pact')
+      local mod = compile_pact_file(fixture_path('surfaces.pact'))
       local mount = Mount(mod.TestRun, {
         initial_ports = {
           feed = {
