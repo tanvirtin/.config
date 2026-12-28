@@ -1,15 +1,11 @@
 local eq = assert.are.same
 
 local Buffer = require('core.editor.Buffer')
-local Window = require('core.editor.Window')
 local fs = require('core.system.fs')
-local Mount = require('ui.pact.Mount')
+local pact = require('ui.pact')
 local loader = require('ui.pact.loader')
 local port = require('ui.pact.port')
 local preview = require('ui.pact.preview')
-local project = require('ui.pact.project')
-local scene = require('ui.pact.scene')
-local state = require('ui.pact.state')
 
 local function fixture_path(name)
   return vim.fn.getcwd() .. '/lua/ui/pact/fixtures/' .. name
@@ -20,63 +16,14 @@ local function production_path(name)
 end
 
 local function compile_pact_file(pact_path)
-  local mod, err = loader.compile_file(pact_path)
+  local mod, err = loader.compile_file(pact_path, { target = 'nvim' })
   assert.is_nil(err)
   return mod
 end
 
 describe('ui.pact:', function()
-  describe('scene SVG semantics:', function()
-    it('inherits presentation attributes down groups and applies <defs> styles', function()
-      local defs = {
-        card = scene.build_element('rect', {
-          attrs = { id = 'card', stroke = '#444444', fill = '#111111', rx = 4 },
-        }),
-      }
-      local parent = scene.resolve_style({ fill = '#7aa2f7', ['font-weight'] = 'bold' }, {}, defs)
-      local child = scene.resolve_style({ style = '#card', fill = '#9ece6a' }, parent.inherited, defs)
-
-      eq('#9ece6a', child.attrs.fill)
-      eq('#444444', child.attrs.stroke)
-      eq('bold', child.attrs['font-weight'])
-      eq(4, child.attrs.rx)
-    end)
-
-    it('expands <use href="#id"> with local attribute overrides', function()
-      local defs = {
-        dot = scene.build_element('circle', {
-          attrs = { id = 'dot', cx = 8, cy = 8, r = 5, fill = '#111111' },
-        }),
-      }
-      local use_node = scene.build_element('use_ref', {
-        attrs = { href = '#dot', fill = '#f7768e', opacity = 0.8 },
-      })
-
-      local expanded, err = scene.expand_use(use_node, defs)
-      assert.is_nil(err)
-      eq('circle', expanded.kind)
-      eq(8, expanded.attrs.cx)
-      eq('#f7768e', expanded.attrs.fill)
-      eq(0.8, expanded.attrs.opacity)
-      assert.is_nil(expanded.attrs.id)
-    end)
-
-    it('rejects duplicate and empty keys in repeat lists', function()
-      local dup = scene.build_repeat({ { id = 'a' }, { id = 'a' } }, function(item)
-        return scene.build_keyed(item.id, {})
-      end)
-      eq('error', dup.node_type)
-      assert.is_truthy(dup.message:find('duplicate key', 1, true))
-
-      local empty = scene.build_repeat({ { id = '' } }, function(item)
-        return scene.build_keyed(item.id, {})
-      end)
-      eq('error', empty.node_type)
-    end)
-  end)
-
-  describe('end-to-end Zig compiler to Neovim Mount:', function()
-    it('compiles svg_panel.pact, renders text fallback and SVG pixels, and toggles reactive state', function()
+  describe('direct Zig compiler to Neovim vim.api runtime:', function()
+    it('compiles svg_panel.pact, renders text fallback and SVG RGBA pixels, and toggles reactive state', function()
       local mod = compile_pact_file(fixture_path('svg_panel.pact'))
       local thread = {
         id = 'sess-1',
@@ -86,73 +33,52 @@ describe('ui.pact:', function()
         },
       }
 
-      local mount = Mount(mod.ToolPanel, {
+      local handle = mod.ToolPanel.mount({
         props = { thread = thread },
-        host = { capability = { pixels = false } },
+        pixels = false,
       })
 
-      local ok, err = mount:render()
-      assert.is_true(ok, err)
+      local text = table.concat(handle:get_lines(), '\n')
+      assert.is_truthy(text:find('* completed Edit a.lua', 1, true))
+      assert.is_truthy(text:find('x failed Bash', 1, true))
+      assert.is_nil(text:find('/a.lua', 1, true))
+      assert.is_true(#vim.api.nvim_buf_get_extmarks(handle.bufnr, handle.namespace, 0, -1, {}) > 0)
 
-      local lines = mount.buffer:get_lines(0, -1)
-      assert.is_truthy(table.concat(lines, '\n'):find('* completed Edit a.lua', 1, true))
-      assert.is_truthy(table.concat(lines, '\n'):find('x failed Bash', 1, true))
-      assert.is_nil(table.concat(lines, '\n'):find('/a.lua', 1, true))
-      assert.is_true(#mount.mark_ids > 0)
-      assert.is_true(#mount.bitmaps == 2)
-      assert.is_true(mount.bitmaps[1].bitmap:dirty())
+      assert.is_true(handle:dispatch('activate', 1))
+      assert.is_truthy(table.concat(handle:get_lines(), '\n'):find('/a.lua', 1, true))
 
-      local center = mount.bitmaps[1].bitmap:pixel(16, 16)
-      assert.is_true(center.alpha > 0)
+      assert.is_true(handle:dispatch('activate', 1))
+      assert.is_nil(table.concat(handle:get_lines(), '\n'):find('/a.lua', 1, true))
 
-      local toggled, toggle_err = mount:dispatch('activate', 1)
-      assert.is_true(toggled, toggle_err)
+      handle:unmount()
+      eq({}, vim.api.nvim_buf_get_extmarks(handle.bufnr, handle.namespace, 0, -1, {}))
 
-      local expanded_lines = mount.buffer:get_lines(0, -1)
-      assert.is_truthy(table.concat(expanded_lines, '\n'):find('/a.lua', 1, true))
-
-      local collapsed, collapse_err = mount:dispatch('activate', 1)
-      assert.is_true(collapsed, collapse_err)
-      assert.is_nil(table.concat(mount.buffer:get_lines(0, -1), '\n'):find('/a.lua', 1, true))
-
-      mount:unmount()
-      eq({}, mount.buffer:get_extmarks(mount.namespace, 0, -1, {}))
+      local px_handle = mod.ToolPanel.mount({
+        props = { thread = thread },
+        pixels = true,
+      })
+      eq(2, #px_handle.bitmaps)
+      assert.is_true(px_handle.bitmaps[1].bitmap:dirty())
+      assert.is_true(px_handle.bitmaps[1].bitmap:pixel(16, 16).alpha > 0)
+      px_handle:unmount()
     end)
 
     it('isolates extmarks between two mounts sharing one attached buffer', function()
+      local tmp = fs.tmpname() .. '.pact'
+      fs.write_file(tmp, {
+        'export view Overlay(color: Text) {',
+        '  <buffer mode="attached">',
+        '    <text fill={color}>local</text>',
+        '  </buffer>',
+        '}',
+      })
+
+      local mod = compile_pact_file(tmp)
       local buf = Buffer():create(false, true)
       buf:set_lines({ 'local x = 1', 'local y = 2' }, 0, -1)
 
-      local overlay = state.define({
-        name = 'Overlay',
-        is_view = true,
-        params = { 'color' },
-        init_state = function()
-          return {}
-        end,
-        compute_derives = function()
-          return {}
-        end,
-        collect_defs = function()
-          return {}
-        end,
-        render = function(props)
-          return scene.build_element('buffer', {
-            attrs = { mode = 'attached' },
-            children = {
-              scene.build_element('text', {
-                attrs = { fill = props.color },
-                children = { scene.build_text('local') },
-              }),
-            },
-          })
-        end,
-      })
-
-      local first = Mount(overlay, { buffer = buf, props = { color = '#7aa2f7' } })
-      local second = Mount(overlay, { buffer = buf, props = { color = '#9ece6a' } })
-      assert.is_true(first:render())
-      assert.is_true(second:render())
+      local first = mod.Overlay.mount({ bufnr = buf.bufnr, props = { color = '#7aa2f7' } })
+      local second = mod.Overlay.mount({ bufnr = buf.bufnr, props = { color = '#9ece6a' } })
 
       eq({ 'local x = 1', 'local y = 2' }, buf:get_lines(0, -1))
       eq(2, #buf:get_extmarks(first.namespace, 0, -1, {}))
@@ -163,15 +89,12 @@ describe('ui.pact:', function()
 
       second:unmount()
       eq(0, #buf:get_extmarks(second.namespace, 0, -1, {}))
+      fs.remove_file(tmp)
     end)
 
     it('projects pixel placeholders when pixels capability is enabled', function()
       local mod = compile_pact_file(fixture_path('svg_panel.pact'))
-      local instance = state.create_instance(mod.StatusBadge, { capability = { pixels = true } })
-      local resolved, err = instance:render({ status = 'failed' })
-      assert.is_nil(err)
-
-      local plan = project.build_plan(resolved, { pixels = true })
+      local plan = mod.StatusBadge.project({ status = 'failed' }, { pixels = true })
       eq(1, #plan.surfaces)
       eq(1, #plan.surfaces[1].commands)
       eq('circle', plan.surfaces[1].commands[1].shape)
@@ -190,20 +113,19 @@ describe('ui.pact:', function()
         },
       }
 
-      local mount = Mount(mod.LiveTranscript, {
+      local handle = mod.LiveTranscript.mount({
         initial_ports = { session = { thread = initial_thread } },
         on_intent = function(envelope)
           received_intents[#received_intents + 1] = envelope
         end,
       })
 
-      assert.is_true(mount:render())
-      assert.is_truthy(table.concat(mount.buffer:get_lines(0, -1), '\n'):find('* running Edit a.lua', 1, true))
+      assert.is_truthy(table.concat(handle:get_lines(), '\n'):find('* running Edit a.lua', 1, true))
 
-      assert.is_true(mount:dispatch('activate', 1))
-      assert.is_truthy(table.concat(mount.buffer:get_lines(0, -1), '\n'):find('/a.lua', 1, true))
+      assert.is_true(handle:dispatch('activate', 1))
+      assert.is_truthy(table.concat(handle:get_lines(), '\n'):find('/a.lua', 1, true))
 
-      local session_port = mount:get_port('session')
+      local session_port = handle.ports.session
       local pushed, push_err = session_port:push('thread', {
         id = 'sess-live',
         tools = {
@@ -213,7 +135,7 @@ describe('ui.pact:', function()
       }, 2)
       assert.is_true(pushed, push_err)
 
-      local streamed_text = table.concat(mount.buffer:get_lines(0, -1), '\n')
+      local streamed_text = table.concat(handle:get_lines(), '\n')
       assert.is_truthy(streamed_text:find('* completed Edit a.lua', 1, true))
       assert.is_truthy(streamed_text:find('/a.lua', 1, true))
       assert.is_truthy(streamed_text:find('x failed Run tests', 1, true))
@@ -230,11 +152,11 @@ describe('ui.pact:', function()
       assert.is_truthy(bad_err:find('expected one of', 1, true))
 
       local diff_row = nil
-      for idx, line in ipairs(mount.buffer:get_lines(0, -1)) do
+      for idx, line in ipairs(handle:get_lines()) do
         if line:find('/a.lua', 1, true) then diff_row = idx - 1 end
       end
       assert.is_not_nil(diff_row)
-      assert.is_true(mount:dispatch('inspect', diff_row))
+      assert.is_true(handle:dispatch('inspect', diff_row))
 
       eq(1, #received_intents)
       eq('AgentSession', received_intents[1].port)
@@ -242,17 +164,17 @@ describe('ui.pact:', function()
       eq({ 't1', '/a.lua' }, received_intents[1].args)
       eq('user', received_intents[1].origin)
 
-      local rev_before_unmount = mount.revision
-      mount:unmount()
+      local lines_before_unmount = handle:get_lines()
+      handle:unmount()
       assert.is_true(session_port:push('thread', initial_thread, 4))
-      eq(rev_before_unmount, mount.revision)
+      eq(lines_before_unmount, handle:get_lines())
     end)
 
     it('resolves host-registered service ports and rejects missing ports in strict mode', function()
       local mod = compile_pact_file(production_path('agent_feed.pact'))
 
       assert.has_error(function()
-        Mount(mod.LiveTranscript, { strict_ports = true })
+        mod.LiveTranscript.mount({ strict_ports = true })
       end, 'unregistered port AgentSession')
 
       local shared_channel = nil
@@ -270,47 +192,54 @@ describe('ui.pact:', function()
       end)
 
       local ok, err = pcall(function()
-        local mount = Mount(mod.LiveTranscript, { strict_ports = true })
-        assert.is_true(mount:render())
-        eq(shared_channel, mount:get_port('session'))
-        assert.is_truthy(table.concat(mount.buffer:get_lines(0, -1), '\n'):find('Hosted Tool', 1, true))
-        mount:unmount()
+        local handle = mod.LiveTranscript.mount({ strict_ports = true })
+        eq(shared_channel, handle.ports.session)
+        assert.is_truthy(table.concat(handle:get_lines(), '\n'):find('Hosted Tool', 1, true))
+        handle:unmount()
       end)
       port.unregister_service('AgentSession')
       assert.is_true(ok, err)
     end)
 
-    it('compiles all production pact views and rasterizes SVG path with clipPath', function()
-      local files = fs.glob(vim.fn.getcwd() .. '/pact/*.pact')
-      assert.is_true(#files >= 7)
-      for _, file in ipairs(files) do
-        local mod = compile_pact_file(file)
-        assert.is_table(mod.__manifest)
-      end
+    it(
+      'compiles all production pact views into one single-file bundle and rasterizes SVG path with clipPath',
+      function()
+        pact.clear_cache()
+        local bundle, bundle_err = pact.load_bundle()
+        assert.is_nil(bundle_err)
+        assert.is_true(bundle.__bundle)
 
-      local paint_mod = compile_pact_file(fixture_path('paint.pact'))
-      local mount = Mount(paint_mod.ActivityStrip, {
-        props = {
-          frame = {
-            label = 'ok',
-            path = 'M 0 8 L 32 8 Q 16 14 4 4',
-            points = { { id = 'p1', x = 16, y = 8, radius = 2 } },
+        local files = fs.glob(vim.fn.getcwd() .. '/pact/*.pact')
+        assert.is_true(#files >= 19)
+        for _, file in ipairs(files) do
+          local name = loader.normalize_name(fs.basename(file))
+          assert.is_table(bundle.modules[name], 'missing bundled module ' .. name)
+          assert.is_table(bundle.modules[name].__manifest)
+        end
+
+        local paint_mod = compile_pact_file(fixture_path('paint.pact'))
+        local handle = paint_mod.ActivityStrip.mount({
+          props = {
+            frame = {
+              label = 'ok',
+              path = 'M 0 8 L 32 8 Q 16 14 4 4',
+              points = { { id = 'p1', x = 16, y = 8, radius = 2 } },
+            },
           },
-        },
-        host = { capability = { pixels = false } },
-      })
+          pixels = true,
+        })
 
-      assert.is_true(mount:render())
-      eq(1, #mount.bitmaps)
-      local bmp = mount.bitmaps[1].bitmap
-      assert.is_true(bmp:dirty())
-      assert.is_true(bmp:pixel(32, 16).alpha > 0)
-      mount:unmount()
-    end)
+        eq(1, #handle.bitmaps)
+        local bmp = handle.bitmaps[1].bitmap
+        assert.is_true(bmp:dirty())
+        assert.is_true(bmp:pixel(32, 16).alpha > 0)
+        handle:unmount()
+      end
+    )
 
     it('binds buffer keymaps safely and unbinds them on unmount', function()
       local mod = compile_pact_file(fixture_path('svg_panel.pact'))
-      local mount = Mount(mod.ToolPanel, {
+      local handle = mod.ToolPanel.mount({
         props = {
           thread = {
             id = 'keys-1',
@@ -319,58 +248,15 @@ describe('ui.pact:', function()
             },
           },
         },
-        host = { capability = { pixels = false } },
+        keys = { ['<CR>'] = 'activate' },
       })
 
-      assert.is_true(mount:render())
-      mount:bind_keys({ ['<CR>'] = 'activate' })
-
-      local maps_before = vim.api.nvim_buf_get_keymap(mount.buffer.bufnr, 'n')
+      local maps_before = vim.api.nvim_buf_get_keymap(handle.bufnr, 'n')
       assert.are.same(1, #maps_before)
 
-      mount:unmount()
-      local maps_after = vim.api.nvim_buf_get_keymap(mount.buffer.bufnr, 'n')
+      handle:unmount()
+      local maps_after = vim.api.nvim_buf_get_keymap(handle.bufnr, 'n')
       assert.are.same(0, #maps_after)
-    end)
-
-    it('keeps a scrolled-up reader anchored while a second split follows streaming updates', function()
-      local mod = compile_pact_file(production_path('agent_feed.pact'))
-      local tools = {}
-      for i = 1, 10 do
-        tools[i] = { id = 't' .. i, title = 'Tool ' .. i, status = 'completed', diffs = {} }
-      end
-
-      vim.o.lines = 10
-      local reader = Window.get_current()
-      vim.cmd('vsplit')
-      local tail = Window.get_current()
-
-      local mount = Mount(mod.LiveTranscript, {
-        follow = true,
-        initial_ports = { session = { thread = { id = 'follow-1', tools = tools } } },
-        host = { capability = { pixels = false } },
-      })
-      vim.api.nvim_win_set_buf(reader.win_id, mount.buffer.bufnr)
-      vim.api.nvim_win_set_buf(tail.win_id, mount.buffer.bufnr)
-
-      assert.is_true(mount:render())
-      mount:land_windows({ reader, tail })
-
-      reader:set_cursor({ 2, 0 })
-      mount.follow:observe(reader)
-      assert.is_true(mount.follow:is_holding(reader))
-      local reader_before = reader:get_view()
-
-      tools[11] = { id = 't11', title = 'Tool 11', status = 'failed', diffs = {} }
-      assert.is_true(mount:get_port('session'):push('thread', { id = 'follow-1', tools = tools }, 2))
-
-      local reader_after = reader:get_view()
-      eq(reader_before.lnum, reader_after.lnum)
-      eq(reader_before.topline, reader_after.topline)
-      eq(#mount.buffer:get_lines(0, -1), tail:get_cursor()[1])
-
-      mount:unmount()
-      tail:close()
     end)
 
     it('opens a live preview, preserves the previous view on invalid reload, and cleans up on close', function()
@@ -383,7 +269,7 @@ describe('ui.pact:', function()
         '}',
       })
 
-      local handle, err = preview.open(tmp, { host = { capability = { pixels = false } } })
+      local handle, err = preview.open(tmp, { pixels = false })
       assert.is_nil(err)
       eq({ 'Hello Pact' }, handle.buffer:get_lines(0, -1))
 
@@ -415,7 +301,7 @@ describe('ui.pact:', function()
 
     it('sanitizes embedded newlines and keeps rounded borders unbroken across inner gaps', function()
       local mod = compile_pact_file(fixture_path('surfaces.pact'))
-      local mount = Mount(mod.TestRun, {
+      local handle = mod.TestRun.mount({
         initial_ports = {
           feed = {
             run = {
@@ -429,11 +315,9 @@ describe('ui.pact:', function()
             },
           },
         },
-        host = { capability = { pixels = false } },
       })
 
-      assert.is_true(mount:render())
-      local lines = mount.buffer:get_lines(0, -1)
+      local lines = handle:get_lines()
       assert.is_true(#lines >= 5)
       assert.is_true(vim.startswith(lines[1], '╭─') and vim.endswith(lines[1], '─╮'))
       assert.is_truthy(lines[2]:find('Line1 Line2', 1, true))
@@ -441,14 +325,12 @@ describe('ui.pact:', function()
         assert.is_true(vim.startswith(lines[i], '│') and vim.endswith(lines[i], '│'))
       end
       assert.is_true(vim.startswith(lines[#lines], '╰─') and vim.endswith(lines[#lines], '─╯'))
-      mount:unmount()
+      handle:unmount()
     end)
 
     it('projects zero-gap rows into virt_line chunks and dispatches AskCard intents', function()
-      local pact = require('ui.pact')
-      local ask_card = assert(pact.load('ask_card'))
       local received = {}
-      local mount = Mount(ask_card.AskCard, {
+      local handle, err = pact.mount('ask_card', 'AskCard', {
         initial_ports = {
           ask = {
             card = {
@@ -491,11 +373,10 @@ describe('ui.pact:', function()
         on_intent = function(envelope)
           received[#received + 1] = envelope
         end,
-        host = { capability = { pixels = false } },
       })
+      assert.is_nil(err)
 
-      assert.is_true(mount:render())
-      local chunks = project.build_chunks(mount.plan)
+      local chunks = pact.build_chunks(handle.plan)
       eq({
         { '? ', 'UiWarn' },
         { 'Allow ', 'UiWarn' },
@@ -506,11 +387,11 @@ describe('ui.pact:', function()
       eq({ { '   ' }, { '1', 'UiAccent' }, { ' Allow once' } }, chunks[2])
       eq({ { '   ' }, { '<C-c>', 'UiAccent' }, { ' interrupt', 'UiMuted' } }, chunks[3])
 
-      assert.is_true(mount:dispatch('activate', 1))
+      assert.is_true(handle:dispatch('activate', 1))
       eq(1, #received)
       eq('choose', received[1].intent)
       eq({ '1' }, received[1].args)
-      mount:unmount()
+      handle:unmount()
     end)
 
     it('highlights every production .pact file cleanly with Tree-sitter', function()
@@ -519,7 +400,7 @@ describe('ui.pact:', function()
       local hl = assert(vim.treesitter.query.get('pact', 'highlights'))
       local ind = assert(vim.treesitter.query.get('pact', 'indents'))
       local files = fs.glob(vim.fn.getcwd() .. '/pact/*.pact')
-      assert.is_true(#files >= 6)
+      assert.is_true(#files >= 19)
 
       for _, file in ipairs(files) do
         local src = table.concat(vim.fn.readfile(file), '\n')
@@ -535,14 +416,13 @@ describe('ui.pact:', function()
       end
     end)
 
-    it('caches compiled .pact views on disk and reloads seamlessly without gen/ files', function()
-      local pact = require('ui.pact')
-      pact.clear_cache('ask_card')
+    it('loads cached single-file bundle seamlessly without gen/ files', function()
+      pact.clear_cache()
       local first, err1 = pact.load('ask_card')
       assert.is_nil(err1)
       assert.is_table(first.AskCard)
 
-      pact.clear_cache('ask_card')
+      pact.clear_cache()
       local second, err2 = pact.load('ask_card')
       assert.is_nil(err2)
       assert.is_table(second.AskCard)

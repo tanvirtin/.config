@@ -4,6 +4,7 @@ local process = require('core.system.process')
 local loader = {}
 
 loader._loaded = {}
+loader._bundles = {}
 
 function loader.find_binary(opts)
   opts = opts or {}
@@ -68,8 +69,8 @@ end
 
 function loader.compile_source(path, opts)
   opts = opts or {}
-  if opts.target then return loader._run_compiler({ '--emit', opts.target, path }, opts) end
-  return loader._run_compiler({ path }, opts)
+  local target = opts.target or 'nvim'
+  return loader._run_compiler({ '--emit', target, path }, opts)
 end
 
 function loader._load_lua_chunk(lua_source, chunk_name)
@@ -111,6 +112,64 @@ function loader._is_cache_fresh(cache_path, source_path, pact_dir, opts)
   return true
 end
 
+function loader._is_bundle_fresh(cache_path, files, opts)
+  local cache_mtime = fs.get_mtime(cache_path)
+  if not cache_mtime then return false end
+
+  for _, file in ipairs(files) do
+    local mtime = fs.get_mtime(file)
+    if not mtime or mtime > cache_mtime then return false end
+  end
+
+  local bin = loader.find_binary(opts)
+  if bin then
+    local bin_mtime = fs.get_mtime(bin)
+    if bin_mtime and bin_mtime > cache_mtime then return false end
+  end
+
+  return true
+end
+
+function loader.load_bundle(opts)
+  opts = opts or {}
+  local pact_dir = opts.dir or loader.resolve_dir()
+  if not opts.reload and loader._bundles[pact_dir] then return loader._bundles[pact_dir] end
+
+  local files = fs.glob(fs.joinpath(pact_dir, '*.pact'))
+  if #files == 0 then return nil, 'no .pact files found in ' .. pact_dir end
+  table.sort(files)
+
+  local cache_path = fs.cache_path('pact', 'bundle:' .. pact_dir) .. '.lua'
+  if not opts.no_cache and loader._is_bundle_fresh(cache_path, files, opts) then
+    local chunk, load_err = loadfile(cache_path)
+    if chunk then
+      local ok, bundle = pcall(chunk)
+      if ok and type(bundle) == 'table' and bundle.__bundle and type(bundle.modules) == 'table' then
+        loader._bundles[pact_dir] = bundle
+        return bundle
+      end
+    elseif load_err then
+      fs.remove_file(cache_path)
+    end
+  end
+
+  local args = { '--bundle' }
+  for _, file in ipairs(files) do
+    args[#args + 1] = file
+  end
+
+  local lua_source, err = loader._run_compiler(args, opts)
+  if not lua_source then return nil, err end
+
+  if not opts.no_cache then fs.write_private(cache_path, lua_source) end
+
+  local bundle, mod_err = loader._load_lua_chunk(lua_source, cache_path)
+  if not bundle then return nil, mod_err end
+
+  loader._bundles[pact_dir] = bundle
+  return bundle
+end
+
 function loader.clear_cache(name)
   if name then
     local normalized = loader.normalize_name(name)
@@ -119,15 +178,24 @@ function loader.clear_cache(name)
   else
     loader._loaded = {}
   end
+  loader._bundles = {}
   return loader
 end
 
 function loader.load(raw_name, opts)
   opts = opts or {}
   local name = loader.normalize_name(raw_name)
-  local target = opts.target or 'lua'
+  local target = opts.target or 'nvim'
   local cache_key = target .. ':' .. name
   if not opts.reload and loader._loaded[cache_key] then return loader._loaded[cache_key] end
+
+  if target == 'nvim' and not opts.no_bundle then
+    local bundle = loader.load_bundle(opts)
+    if bundle and bundle.modules and bundle.modules[name] then
+      loader._loaded[cache_key] = bundle.modules[name]
+      return bundle.modules[name]
+    end
+  end
 
   local pact_dir = opts.dir or loader.resolve_dir()
   local source_path = fs.joinpath(pact_dir, name .. '.pact')

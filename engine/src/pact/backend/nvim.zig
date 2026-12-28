@@ -105,17 +105,36 @@ const builtin_defs = [_]BuiltinDef{
 const InheritedStyle = struct {
     fill: ?ir.AttrValue = null,
     stroke: ?ir.AttrValue = null,
+    stroke_width: ?ir.AttrValue = null,
+    opacity: ?ir.AttrValue = null,
     font_weight: ?ir.AttrValue = null,
 };
+
+pub const BundleEntry = struct {
+    name: []const u8,
+    path: []const u8,
+    module: ir.Module,
+};
+
+const max_use_depth: u8 = 8;
 
 pub const NvimEmitter = struct {
     alloc: std.mem.Allocator,
     b: ast.Builder,
     module_defs: []const ir.DefEntry = &.{},
+    imported_defs: []const ir.DefEntry = &.{},
+    module_has_svg: bool = false,
+    bundle_targets: ?*const std.StringHashMapUnmanaged([]const u8) = null,
     temp_counter: usize = 0,
 
     pub fn emitModule(alloc: std.mem.Allocator, writer: *std.Io.Writer, module: ir.Module) !void {
         const stmts = try buildModuleStmtsLeaky(alloc, module);
+        var printer = ast.Printer.init(writer);
+        try printer.printChunk(stmts);
+    }
+
+    pub fn emitBundle(alloc: std.mem.Allocator, writer: *std.Io.Writer, entries: []const BundleEntry) !void {
+        const stmts = try buildBundleStmtsLeaky(alloc, entries);
         var printer = ast.Printer.init(writer);
         try printer.printChunk(stmts);
     }
@@ -125,30 +144,127 @@ pub const NvimEmitter = struct {
             .alloc = alloc,
             .b = ast.Builder.init(alloc),
             .module_defs = module.defs,
+            .imported_defs = module.imported_defs,
+            .module_has_svg = module.hasSvg(),
         };
 
+        const body = try emitter.buildModuleBodyLeaky(module);
+
+        var usage = ast.UsageSet{};
+        try usage.collectStmts(alloc, body);
+
+        var full: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+        try emitter.buildPreamble(&full, &usage);
+        try full.appendSlice(alloc, body);
+        return full.items;
+    }
+
+    pub fn buildBundleStmtsLeaky(alloc: std.mem.Allocator, entries: []const BundleEntry) ![]const ast.Stmt {
+        var bundle_targets: std.StringHashMapUnmanaged([]const u8) = .empty;
+        for (entries) |entry| {
+            try bundle_targets.put(alloc, entry.name, entry.name);
+            try bundle_targets.put(alloc, normalizeModuleKey(entry.name), entry.name);
+            if (entry.path.len > 0) {
+                try bundle_targets.put(alloc, entry.path, entry.name);
+                try bundle_targets.put(alloc, normalizeModuleKey(entry.path), entry.name);
+                const base = basenameWithoutPact(entry.path);
+                if (!bundle_targets.contains(base)) {
+                    try bundle_targets.put(alloc, base, entry.name);
+                }
+            }
+        }
+
+        const shared_b = ast.Builder.init(alloc);
+        var bundle_body: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+        var used_fn_names: std.StringHashMapUnmanaged(void) = .empty;
+
+        for (entries, 0..) |entry, idx| {
+            var emitter = NvimEmitter{
+                .alloc = alloc,
+                .b = shared_b,
+                .module_defs = entry.module.defs,
+                .imported_defs = entry.module.imported_defs,
+                .module_has_svg = entry.module.hasSvg(),
+                .bundle_targets = &bundle_targets,
+            };
+
+            const mod_body = try emitter.buildModuleBodyLeaky(entry.module);
+            const fn_name = try makeModFnName(alloc, entry.name, idx, &used_fn_names);
+
+            try bundle_body.append(alloc, .{
+                .func_decl = .{
+                    .is_local = true,
+                    .target = fn_name,
+                    .params = &.{},
+                    .body = mod_body,
+                },
+            });
+            try bundle_body.append(alloc, .{
+                .assign = .{
+                    .target = try shared_b.index(try shared_b.ident("_BUNDLE_FACTORIES"), try shared_b.str(entry.name)),
+                    .value = try shared_b.ident(fn_name),
+                },
+            });
+            try bundle_body.append(alloc, .blank_line);
+        }
+
+        try bundle_body.append(alloc, .{
+            .local_decl = .{ .name = "_MODULES", .init = try shared_b.table(&.{}) },
+        });
+        for (entries) |entry| {
+            try bundle_body.append(alloc, .{
+                .assign = .{
+                    .target = try shared_b.index(try shared_b.ident("_MODULES"), try shared_b.str(entry.name)),
+                    .value = try shared_b.call(try shared_b.ident("_load_bundle"), &.{try shared_b.str(entry.name)}),
+                },
+            });
+        }
+        try bundle_body.append(alloc, .blank_line);
+        try bundle_body.append(alloc, .{
+            .return_stmt = try shared_b.dupeExprs(&.{try shared_b.table(&.{
+                .{ .key = .{ .ident = "__bundle" }, .value = try shared_b.boolLit(true) },
+                .{ .key = .{ .ident = "modules" }, .value = try shared_b.ident("_MODULES") },
+            })}),
+        });
+
+        var usage = ast.UsageSet{};
+        try usage.collectStmts(alloc, bundle_body.items);
+
+        var shared_emitter = NvimEmitter{
+            .alloc = alloc,
+            .b = shared_b,
+        };
+        var full: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+        try shared_emitter.buildPreamble(&full, &usage);
+        try full.append(alloc, .{ .raw_block = helper_bundle_runtime });
+        try full.append(alloc, .blank_line);
+        try full.appendSlice(alloc, bundle_body.items);
+        return full.items;
+    }
+
+    fn buildModuleBodyLeaky(self: *NvimEmitter, module: ir.Module) ![]const ast.Stmt {
         var body: std.ArrayListUnmanaged(ast.Stmt) = .empty;
 
         var emitted_import = false;
         for (module.imports, 0..) |imp, idx| {
-            if (try emitter.buildImport(&body, imp, idx)) emitted_import = true;
+            if (try self.buildImport(&body, imp, idx)) emitted_import = true;
         }
-        if (emitted_import) try body.append(alloc, .blank_line);
+        if (emitted_import) try body.append(self.alloc, .blank_line);
 
-        try emitter.buildManifest(&body, module);
-        try body.append(alloc, .blank_line);
+        try self.buildManifest(&body, module);
+        try body.append(self.alloc, .blank_line);
 
         for (module.components) |comp| {
-            try emitter.buildComponent(&body, comp);
-            try body.append(alloc, .blank_line);
+            try self.buildComponent(&body, comp);
+            try body.append(self.alloc, .blank_line);
         }
 
-        try body.append(alloc, .{
+        try body.append(self.alloc, .{
             .local_decl = .{
                 .name = "exported",
-                .init = try emitter.b.table(&.{
-                    .{ .key = .{ .ident = "__manifest" }, .value = try emitter.b.ident("MANIFEST") },
-                    .{ .key = .{ .ident = "__direct" }, .value = try emitter.b.boolLit(true) },
+                .init = try self.b.table(&.{
+                    .{ .key = .{ .ident = "__manifest" }, .value = try self.b.ident("MANIFEST") },
+                    .{ .key = .{ .ident = "__direct" }, .value = try self.b.boolLit(true) },
                 }),
             },
         });
@@ -159,25 +275,19 @@ pub const NvimEmitter = struct {
         }
         for (module.components) |comp| {
             if (!has_explicit_export or comp.exported or comp.is_view) {
-                try body.append(alloc, .{
+                try body.append(self.alloc, .{
                     .assign = .{
-                        .target = try emitter.b.field(try emitter.b.ident("exported"), comp.name),
-                        .value = try emitter.b.ident(comp.name),
+                        .target = try self.b.field(try self.b.ident("exported"), comp.name),
+                        .value = try self.b.ident(comp.name),
                     },
                 });
             }
         }
-        try body.append(alloc, .{
-            .return_stmt = try emitter.b.dupeExprs(&.{try emitter.b.ident("exported")}),
+        try body.append(self.alloc, .{
+            .return_stmt = try self.b.dupeExprs(&.{try self.b.ident("exported")}),
         });
 
-        var usage = ast.UsageSet{};
-        try usage.collectStmts(alloc, body.items);
-
-        var full: std.ArrayListUnmanaged(ast.Stmt) = .empty;
-        try emitter.buildPreamble(&full, &usage);
-        try full.appendSlice(alloc, body.items);
-        return full.items;
+        return body.items;
     }
 
     fn nextTemp(self: *NvimEmitter) usize {
@@ -210,14 +320,34 @@ pub const NvimEmitter = struct {
             try out.append(self.alloc, .{ .raw_block = helper_default_theme });
         }
 
-        if (usage.usesIdent("_ensure_hl")) {
+        const need_virt_lines = usage.usesIdent("_render_virt_lines");
+        if (usage.usesIdent("_ensure_hl") or need_virt_lines) {
             try out.append(self.alloc, .{ .raw_block = helper_ensure_hl });
         }
 
+        const need_svg_rect = usage.usesIdent("_svg_rect");
+        const need_svg_circle = usage.usesIdent("_svg_circle");
+        const need_svg_line = usage.usesIdent("_svg_line");
+        const need_svg_path = usage.usesIdent("_svg_path");
+        const need_svg_clip = usage.usesIdent("_svg_clip_start") or usage.usesIdent("_svg_clip_end");
+        const need_svg_core = usage.usesIdent("_svg_begin") or
+            usage.usesIdent("_svg_end") or
+            need_svg_rect or
+            need_svg_circle or
+            need_svg_line or
+            need_svg_path or
+            need_svg_clip;
+        const need_svg_raster = usage.usesIdent("_rasterize_svg") or usage.usesIdent("_release_svg_tiles");
+
+        const need_marks = usage.usesIdent("_clear_marks") or
+            usage.usesIdent("_set_mark") or
+            need_virt_lines or
+            need_svg_raster;
+
         const need_box = usage.usesIdent("_open_box") or usage.usesIdent("_close_box");
-        const need_append = usage.usesIdent("_append");
+        const need_append = usage.usesIdent("_append") or need_svg_core;
         const need_sanitize = need_append or usage.usesIdent("_sanitize");
-        const need_ensure_line = need_append or need_box or usage.usesIdent("_ensure_line");
+        const need_ensure_line = need_append or need_box or need_svg_core or usage.usesIdent("_ensure_line");
 
         if (need_sanitize) {
             try out.append(self.alloc, .{ .raw_block = helper_sanitize });
@@ -234,6 +364,33 @@ pub const NvimEmitter = struct {
         if (need_box) {
             try out.append(self.alloc, .{ .raw_block = helper_box });
         }
+        if (need_marks) {
+            try out.append(self.alloc, .{ .raw_block = helper_marks });
+        }
+        if (need_virt_lines) {
+            try out.append(self.alloc, .{ .raw_block = helper_virt_lines });
+        }
+        if (need_svg_core) {
+            try out.append(self.alloc, .{ .raw_block = helper_svg_core });
+        }
+        if (need_svg_rect) {
+            try out.append(self.alloc, .{ .raw_block = helper_svg_rect });
+        }
+        if (need_svg_circle) {
+            try out.append(self.alloc, .{ .raw_block = helper_svg_circle });
+        }
+        if (need_svg_line) {
+            try out.append(self.alloc, .{ .raw_block = helper_svg_line });
+        }
+        if (need_svg_path) {
+            try out.append(self.alloc, .{ .raw_block = helper_svg_path });
+        }
+        if (need_svg_clip) {
+            try out.append(self.alloc, .{ .raw_block = helper_svg_clip });
+        }
+        if (need_svg_raster) {
+            try out.append(self.alloc, .{ .raw_block = helper_svg_raster });
+        }
         if (usage.usesIdent("_build_chunks")) {
             try out.append(self.alloc, .{ .raw_block = helper_build_chunks });
         }
@@ -249,6 +406,15 @@ pub const NvimEmitter = struct {
         try out.append(self.alloc, .blank_line);
     }
 
+    fn resolveBundleTarget(self: *const NvimEmitter, raw_path: []const u8) ?[]const u8 {
+        const map = self.bundle_targets orelse return null;
+        if (map.get(raw_path)) |target| return target;
+        const normalized = normalizeModuleKey(raw_path);
+        if (map.get(normalized)) |target| return target;
+        const base = basenameWithoutPact(raw_path);
+        return map.get(base);
+    }
+
     fn buildImport(
         self: *NvimEmitter,
         out: *std.ArrayListUnmanaged(ast.Stmt),
@@ -257,13 +423,20 @@ pub const NvimEmitter = struct {
     ) !bool {
         if (imp.component_names.len == 0) return false;
         const mod_name = try self.fmtName("mod_{d}", .{index});
+        const loader_call = if (self.resolveBundleTarget(imp.path)) |bundle_name|
+            try self.b.call(
+                try self.b.ident("_load_bundle"),
+                &.{try self.b.str(bundle_name)},
+            )
+        else
+            try self.b.call(
+                try self.b.ident("_load_direct"),
+                &.{try self.b.str(imp.path)},
+            );
         try out.append(self.alloc, .{
             .local_decl = .{
                 .name = mod_name,
-                .init = try self.b.call(
-                    try self.b.ident("_load_direct"),
-                    &.{try self.b.str(imp.path)},
-                ),
+                .init = loader_call,
             },
         });
         for (imp.component_names) |name| {
@@ -518,14 +691,29 @@ pub const NvimEmitter = struct {
         try body.append(self.alloc, .{
             .local_decl = .{
                 .name = "host",
-                .init = try self.b.binary(
-                    .or_op,
-                    try self.b.field(try self.b.ident("opts"), "host"),
-                    try self.b.table(&.{
-                        .{ .key = .{ .ident = "theme" }, .value = try self.b.ident("_DEFAULT_THEME") },
-                        .{
-                            .key = .{ .ident = "capability" },
-                            .value = try self.b.table(&.{
+                .init = try self.b.table(&.{
+                    .{
+                        .key = .{ .ident = "theme" },
+                        .value = try self.b.binary(
+                            .or_op,
+                            try self.b.binary(
+                                .and_op,
+                                try self.b.field(try self.b.ident("opts"), "host"),
+                                try self.b.field(try self.b.field(try self.b.ident("opts"), "host"), "theme"),
+                            ),
+                            try self.b.ident("_DEFAULT_THEME"),
+                        ),
+                    },
+                    .{
+                        .key = .{ .ident = "capability" },
+                        .value = try self.b.binary(
+                            .or_op,
+                            try self.b.binary(
+                                .and_op,
+                                try self.b.field(try self.b.ident("opts"), "host"),
+                                try self.b.field(try self.b.field(try self.b.ident("opts"), "host"), "capability"),
+                            ),
+                            try self.b.table(&.{
                                 .{
                                     .key = .{ .ident = "pixels" },
                                     .value = try self.b.binary(
@@ -535,9 +723,17 @@ pub const NvimEmitter = struct {
                                     ),
                                 },
                             }),
-                        },
-                    }),
-                ),
+                        ),
+                    },
+                    .{
+                        .key = .{ .ident = "dispatch" },
+                        .value = try self.b.binary(
+                            .and_op,
+                            try self.b.field(try self.b.ident("opts"), "host"),
+                            try self.b.field(try self.b.field(try self.b.ident("opts"), "host"), "dispatch"),
+                        ),
+                    },
+                }),
             },
         });
 
@@ -564,7 +760,19 @@ pub const NvimEmitter = struct {
                     },
                     .{
                         .key = .{ .ident = "pixels" },
-                        .value = try self.b.binary(.eq, try self.b.field(try self.b.ident("opts"), "pixels"), try self.b.boolLit(true)),
+                        .value = try self.b.binary(
+                            .or_op,
+                            try self.b.binary(.eq, try self.b.field(try self.b.ident("opts"), "pixels"), try self.b.boolLit(true)),
+                            try self.b.binary(
+                                .and_op,
+                                try self.b.binary(.neq, try self.b.field(try self.b.ident("host"), "capability"), try self.b.nil()),
+                                try self.b.binary(
+                                    .eq,
+                                    try self.b.field(try self.b.field(try self.b.ident("host"), "capability"), "pixels"),
+                                    try self.b.boolLit(true),
+                                ),
+                            ),
+                        ),
                     },
                     .{ .key = .{ .ident = "host" }, .value = try self.b.ident("host") },
                     .{
@@ -831,19 +1039,29 @@ pub const NvimEmitter = struct {
                 ),
             },
         });
+        var handle_fields: std.ArrayListUnmanaged(ast.TableField) = .empty;
+        try handle_fields.appendSlice(self.alloc, &.{
+            .{ .key = .{ .ident = "bufnr" }, .value = try self.b.ident("buf") },
+            .{ .key = .{ .ident = "win" }, .value = try self.b.field(try self.b.ident("opts"), "win") },
+            .{ .key = .{ .ident = "namespace" }, .value = try self.b.ident("ns") },
+            .{ .key = .{ .ident = "overlay_namespace" }, .value = try self.b.ident("ov_ns") },
+            .{ .key = .{ .ident = "ports" }, .value = try self.b.ident("resolved_ports") },
+            .{ .key = .{ .ident = "unmounted" }, .value = try self.b.boolLit(false) },
+            .{ .key = .{ .ident = "plan" }, .value = try self.b.nil() },
+            .{ .key = .{ .ident = "keymaps" }, .value = try self.b.table(&.{}) },
+            .{ .key = .{ .ident = "mark_ids" }, .value = try self.b.table(&.{}) },
+            .{ .key = .{ .ident = "ov_mark_ids" }, .value = try self.b.table(&.{}) },
+        });
+        if (self.module_has_svg) {
+            try handle_fields.appendSlice(self.alloc, &.{
+                .{ .key = .{ .ident = "bitmaps" }, .value = try self.b.table(&.{}) },
+                .{ .key = .{ .ident = "tiles" }, .value = try self.b.table(&.{}) },
+            });
+        }
         try body.append(self.alloc, .{
             .local_decl = .{
                 .name = "handle",
-                .init = try self.b.table(&.{
-                    .{ .key = .{ .ident = "bufnr" }, .value = try self.b.ident("buf") },
-                    .{ .key = .{ .ident = "win" }, .value = try self.b.field(try self.b.ident("opts"), "win") },
-                    .{ .key = .{ .ident = "namespace" }, .value = try self.b.ident("ns") },
-                    .{ .key = .{ .ident = "overlay_namespace" }, .value = try self.b.ident("ov_ns") },
-                    .{ .key = .{ .ident = "ports" }, .value = try self.b.ident("resolved_ports") },
-                    .{ .key = .{ .ident = "unmounted" }, .value = try self.b.boolLit(false) },
-                    .{ .key = .{ .ident = "plan" }, .value = try self.b.nil() },
-                    .{ .key = .{ .ident = "keymaps" }, .value = try self.b.table(&.{}) },
-                }),
+                .init = try self.b.table(handle_fields.items),
             },
         });
 
@@ -907,11 +1125,24 @@ pub const NvimEmitter = struct {
         });
         try render_body.append(self.alloc, .{
             .expr_call = try self.b.call(
-                try self.b.field(vim_api, "nvim_buf_clear_namespace"),
-                &.{ try self.b.ident("buf"), try self.b.ident("ns"), try self.b.num("0"), try self.b.num("-1") },
+                try self.b.ident("_clear_marks"),
+                &.{
+                    try self.b.ident("buf"),
+                    try self.b.ident("ns"),
+                    try self.b.field(try self.b.ident("handle"), "mark_ids"),
+                },
             ),
         });
-        try render_body.append(self.alloc, .{
+        const use_virt_lines_cond = try self.b.binary(
+            .and_op,
+            try self.b.binary(.eq, try self.b.field(try self.b.ident("plan"), "buffer_mode"), try self.b.str("attached")),
+            try self.b.binary(
+                .or_op,
+                try self.b.field(try self.b.ident("opts"), "virt_lines"),
+                try self.b.binary(.neq, try self.b.field(try self.b.ident("opts"), "anchor_row"), try self.b.nil()),
+            ),
+        );
+        const hl_loop_stmt = ast.Stmt{
             .for_ipairs = .{
                 .index = "_",
                 .value = "h",
@@ -934,11 +1165,11 @@ pub const NvimEmitter = struct {
                             .cond = try self.b.ident("grp"),
                             .then_body = try self.b.dupeStmts(&.{.{
                                 .expr_call = try self.b.call(
-                                    try self.b.ident("pcall"),
+                                    try self.b.ident("_set_mark"),
                                     &.{
-                                        try self.b.field(vim_api, "nvim_buf_set_extmark"),
                                         try self.b.ident("buf"),
                                         try self.b.ident("ns"),
+                                        try self.b.field(try self.b.ident("handle"), "mark_ids"),
                                         try self.b.field(try self.b.ident("h"), "row"),
                                         try self.b.field(try self.b.ident("h"), "col_start"),
                                         try self.b.table(&.{
@@ -952,7 +1183,85 @@ pub const NvimEmitter = struct {
                     },
                 }),
             },
+        };
+        try render_body.append(self.alloc, .{
+            .if_stmt = .{
+                .cond = use_virt_lines_cond,
+                .then_body = try self.b.dupeStmts(&.{.{
+                    .expr_call = try self.b.call(
+                        try self.b.ident("_render_virt_lines"),
+                        &.{
+                            try self.b.ident("buf"),
+                            try self.b.ident("ns"),
+                            try self.b.field(try self.b.ident("handle"), "mark_ids"),
+                            try self.b.field(try self.b.ident("plan"), "chunks"),
+                            try self.b.binary(.or_op, try self.b.field(try self.b.ident("opts"), "anchor_row"), try self.b.num("0")),
+                            try self.b.binary(.eq, try self.b.field(try self.b.ident("opts"), "virt_lines_above"), try self.b.boolLit(true)),
+                        },
+                    ),
+                }}),
+                .else_body = try self.b.dupeStmts(&.{hl_loop_stmt}),
+            },
         });
+        if (self.module_has_svg) {
+            const pixels_on = try self.b.binary(
+                .or_op,
+                try self.b.binary(.eq, try self.b.field(try self.b.ident("opts"), "pixels"), try self.b.boolLit(true)),
+                try self.b.binary(
+                    .and_op,
+                    try self.b.field(try self.b.ident("opts"), "host"),
+                    try self.b.binary(
+                        .and_op,
+                        try self.b.field(try self.b.field(try self.b.ident("opts"), "host"), "capability"),
+                        try self.b.binary(
+                            .eq,
+                            try self.b.field(try self.b.field(try self.b.field(try self.b.ident("opts"), "host"), "capability"), "pixels"),
+                            try self.b.boolLit(true),
+                        ),
+                    ),
+                ),
+            );
+            try render_body.append(self.alloc, .{
+                .if_stmt = .{
+                    .cond = try self.b.binary(
+                        .and_op,
+                        try self.b.binary(.gt, try self.b.unary(.len, try self.b.field(try self.b.ident("plan"), "surfaces")), try self.b.num("0")),
+                        pixels_on,
+                    ),
+                    .then_body = try self.b.dupeStmts(&.{.{
+                        .expr_call = try self.b.call(
+                            try self.b.ident("_rasterize_svg"),
+                            &.{
+                                try self.b.ident("buf"),
+                                try self.b.ident("ov_ns"),
+                                try self.b.ident("handle"),
+                                try self.b.field(try self.b.ident("plan"), "surfaces"),
+                                try self.b.boolLit(true),
+                            },
+                        ),
+                    }}),
+                    .else_body = try self.b.dupeStmts(&.{.{
+                        .if_stmt = .{
+                            .cond = try self.b.binary(
+                                .or_op,
+                                try self.b.binary(.gt, try self.b.unary(.len, try self.b.field(try self.b.ident("handle"), "tiles")), try self.b.num("0")),
+                                try self.b.binary(.gt, try self.b.unary(.len, try self.b.field(try self.b.ident("handle"), "bitmaps")), try self.b.num("0")),
+                            ),
+                            .then_body = try self.b.dupeStmts(&.{.{
+                                .expr_call = try self.b.call(
+                                    try self.b.ident("_release_svg_tiles"),
+                                    &.{
+                                        try self.b.ident("buf"),
+                                        try self.b.ident("ov_ns"),
+                                        try self.b.ident("handle"),
+                                    },
+                                ),
+                            }}),
+                        },
+                    }}),
+                },
+            });
+        }
         try render_body.append(self.alloc, .{
             .if_stmt = .{
                 .cond = try self.b.binary(
@@ -1565,8 +1874,8 @@ pub const NvimEmitter = struct {
                     },
                     .{
                         .expr_call = try self.b.call(
-                            try self.b.field(vim_api, "nvim_buf_clear_namespace"),
-                            &.{ try self.b.ident("buf"), try self.b.ident("ov_ns"), try self.b.num("0"), try self.b.num("-1") },
+                            try self.b.ident("_clear_marks"),
+                            &.{ try self.b.ident("buf"), try self.b.ident("ov_ns"), try self.b.field(self_id, "ov_mark_ids") },
                         ),
                     },
                     .{
@@ -1574,11 +1883,11 @@ pub const NvimEmitter = struct {
                             .cond = try self.b.ident("texts"),
                             .then_body = try self.b.dupeStmts(&.{.{
                                 .expr_call = try self.b.call(
-                                    try self.b.ident("pcall"),
+                                    try self.b.ident("_set_mark"),
                                     &.{
-                                        try self.b.field(vim_api, "nvim_buf_set_extmark"),
                                         try self.b.ident("buf"),
                                         try self.b.ident("ov_ns"),
+                                        try self.b.field(self_id, "ov_mark_ids"),
                                         try self.b.ident("row"),
                                         try self.b.ident("col"),
                                         try self.b.table(&.{
@@ -1793,87 +2102,99 @@ pub const NvimEmitter = struct {
                 }),
             },
         });
+        var unmount_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+        try unmount_stmts.appendSlice(self.alloc, &.{
+            .{
+                .if_stmt = .{
+                    .cond = try self.b.field(self_id, "unmounted"),
+                    .then_body = try self.b.dupeStmts(&.{.{ .return_stmt = &.{} }}),
+                },
+            },
+            .{ .assign = .{ .target = try self.b.field(self_id, "unmounted"), .value = try self.b.boolLit(true) } },
+            .{
+                .for_ipairs = .{
+                    .index = "_",
+                    .value = "unsub",
+                    .iterable = try self.b.ident("unsubs"),
+                    .body = try self.b.dupeStmts(&.{.{ .expr_call = try self.b.call(try self.b.ident("unsub"), &.{}) }}),
+                },
+            },
+        });
+        if (self.module_has_svg) {
+            try unmount_stmts.append(self.alloc, .{
+                .expr_call = try self.b.call(
+                    try self.b.ident("_release_svg_tiles"),
+                    &.{ try self.b.ident("buf"), try self.b.ident("ov_ns"), self_id },
+                ),
+            });
+        }
+        try unmount_stmts.appendSlice(self.alloc, &.{
+            .{
+                .if_stmt = .{
+                    .cond = try self.b.call(try self.b.field(vim_api, "nvim_buf_is_valid"), &.{try self.b.ident("buf")}),
+                    .then_body = try self.b.dupeStmts(&.{
+                        .{
+                            .expr_call = try self.b.call(
+                                try self.b.ident("_clear_marks"),
+                                &.{ try self.b.ident("buf"), try self.b.ident("ns"), try self.b.field(self_id, "mark_ids") },
+                            ),
+                        },
+                        .{
+                            .expr_call = try self.b.call(
+                                try self.b.ident("_clear_marks"),
+                                &.{ try self.b.ident("buf"), try self.b.ident("ov_ns"), try self.b.field(self_id, "ov_mark_ids") },
+                            ),
+                        },
+                        .{
+                            .for_pairs = .{
+                                .key = "_",
+                                .value = "km",
+                                .iterable = try self.b.field(self_id, "keymaps"),
+                                .body = try self.b.dupeStmts(&.{.{
+                                    .expr_call = try self.b.call(
+                                        try self.b.ident("pcall"),
+                                        &.{
+                                            try self.b.field(vim_keymap, "del"),
+                                            try self.b.field(try self.b.ident("km"), "mode"),
+                                            try self.b.field(try self.b.ident("km"), "lhs"),
+                                            try self.b.table(&.{.{ .key = .{ .ident = "buffer" }, .value = try self.b.ident("buf") }}),
+                                        },
+                                    ),
+                                }}),
+                            },
+                        },
+                    }),
+                },
+            },
+            .{
+                .if_stmt = .{
+                    .cond = try self.b.binary(.and_op, try self.b.field(self_id, "_owns_win"), win_valid),
+                    .then_body = try self.b.dupeStmts(&.{.{
+                        .expr_call = try self.b.call(
+                            try self.b.ident("pcall"),
+                            &.{ try self.b.field(vim_api, "nvim_win_close"), self_win, try self.b.boolLit(true) },
+                        ),
+                    }}),
+                },
+            },
+            .{
+                .if_stmt = .{
+                    .cond = try self.b.binary(
+                        .eq,
+                        try self.b.call(try self.b.ident("type"), &.{try self.b.field(try self.b.ident("opts"), "on_close")}),
+                        try self.b.str("function"),
+                    ),
+                    .then_body = try self.b.dupeStmts(&.{.{
+                        .expr_call = try self.b.call(try self.b.field(try self.b.ident("opts"), "on_close"), &.{self_id}),
+                    }}),
+                },
+            },
+        });
         try body.append(self.alloc, .{
             .func_decl = .{
                 .target = "handle:unmount",
                 .params = &.{},
-                .body = try self.b.dupeStmts(&.{
-                    .{
-                        .if_stmt = .{
-                            .cond = try self.b.field(self_id, "unmounted"),
-                            .then_body = try self.b.dupeStmts(&.{.{ .return_stmt = &.{} }}),
-                        },
-                    },
-                    .{ .assign = .{ .target = try self.b.field(self_id, "unmounted"), .value = try self.b.boolLit(true) } },
-                    .{
-                        .for_ipairs = .{
-                            .index = "_",
-                            .value = "unsub",
-                            .iterable = try self.b.ident("unsubs"),
-                            .body = try self.b.dupeStmts(&.{.{ .expr_call = try self.b.call(try self.b.ident("unsub"), &.{}) }}),
-                        },
-                    },
-                    .{
-                        .if_stmt = .{
-                            .cond = try self.b.call(try self.b.field(vim_api, "nvim_buf_is_valid"), &.{try self.b.ident("buf")}),
-                            .then_body = try self.b.dupeStmts(&.{
-                                .{
-                                    .expr_call = try self.b.call(
-                                        try self.b.field(vim_api, "nvim_buf_clear_namespace"),
-                                        &.{ try self.b.ident("buf"), try self.b.ident("ns"), try self.b.num("0"), try self.b.num("-1") },
-                                    ),
-                                },
-                                .{
-                                    .expr_call = try self.b.call(
-                                        try self.b.field(vim_api, "nvim_buf_clear_namespace"),
-                                        &.{ try self.b.ident("buf"), try self.b.ident("ov_ns"), try self.b.num("0"), try self.b.num("-1") },
-                                    ),
-                                },
-                                .{
-                                    .for_pairs = .{
-                                        .key = "_",
-                                        .value = "km",
-                                        .iterable = try self.b.field(self_id, "keymaps"),
-                                        .body = try self.b.dupeStmts(&.{.{
-                                            .expr_call = try self.b.call(
-                                                try self.b.ident("pcall"),
-                                                &.{
-                                                    try self.b.field(vim_keymap, "del"),
-                                                    try self.b.field(try self.b.ident("km"), "mode"),
-                                                    try self.b.field(try self.b.ident("km"), "lhs"),
-                                                    try self.b.table(&.{.{ .key = .{ .ident = "buffer" }, .value = try self.b.ident("buf") }}),
-                                                },
-                                            ),
-                                        }}),
-                                    },
-                                },
-                            }),
-                        },
-                    },
-                    .{
-                        .if_stmt = .{
-                            .cond = try self.b.binary(.and_op, try self.b.field(self_id, "_owns_win"), win_valid),
-                            .then_body = try self.b.dupeStmts(&.{.{
-                                .expr_call = try self.b.call(
-                                    try self.b.ident("pcall"),
-                                    &.{ try self.b.field(vim_api, "nvim_win_close"), self_win, try self.b.boolLit(true) },
-                                ),
-                            }}),
-                        },
-                    },
-                    .{
-                        .if_stmt = .{
-                            .cond = try self.b.binary(
-                                .eq,
-                                try self.b.call(try self.b.ident("type"), &.{try self.b.field(try self.b.ident("opts"), "on_close")}),
-                                try self.b.str("function"),
-                            ),
-                            .then_body = try self.b.dupeStmts(&.{.{
-                                .expr_call = try self.b.call(try self.b.field(try self.b.ident("opts"), "on_close"), &.{self_id}),
-                            }}),
-                        },
-                    },
-                }),
+                .body = unmount_stmts.items,
             },
         });
         try body.append(self.alloc, .{
@@ -1892,6 +2213,9 @@ pub const NvimEmitter = struct {
             if (std.mem.eql(u8, def.id, id)) return def.element;
         }
         for (self.module_defs) |def| {
+            if (std.mem.eql(u8, def.id, id)) return def.element;
+        }
+        for (self.imported_defs) |def| {
             if (std.mem.eql(u8, def.id, id)) return def.element;
         }
         return null;
@@ -1930,8 +2254,73 @@ pub const NvimEmitter = struct {
         return .{
             .fill = self.resolveAttr(elem, "fill", local_defs) orelse inherited.fill,
             .stroke = self.resolveAttr(elem, "stroke", local_defs) orelse inherited.stroke,
+            .stroke_width = self.resolveAttr(elem, "stroke-width", local_defs) orelse inherited.stroke_width,
+            .opacity = self.resolveAttr(elem, "opacity", local_defs) orelse inherited.opacity,
             .font_weight = self.resolveAttr(elem, "font-weight", local_defs) orelse inherited.font_weight,
         };
+    }
+
+    fn expandUse(
+        self: *const NvimEmitter,
+        elem: ir.ElementNode,
+        local_defs: []const ir.DefEntry,
+    ) std.mem.Allocator.Error!?ir.ElementNode {
+        const href_val = findAttr(elem.attrs, "href") orelse return null;
+        if (href_val != .string or href_val.string.len <= 1 or href_val.string[0] != '#') return null;
+        const target = self.findDef(href_val.string[1..], local_defs) orelse return null;
+
+        var merged_attrs: std.ArrayListUnmanaged(ir.Attribute) = .empty;
+        for (target.attrs) |attr| {
+            if (std.mem.eql(u8, attr.name, "id")) continue;
+            if (findAttr(elem.attrs, attr.name) != null) continue;
+            try merged_attrs.append(self.alloc, attr);
+        }
+        for (elem.attrs) |attr| {
+            if (std.mem.eql(u8, attr.name, "href")) continue;
+            try merged_attrs.append(self.alloc, attr);
+        }
+
+        var merged_events: std.ArrayListUnmanaged(ir.EventHandler) = .empty;
+        for (target.events) |ev| {
+            var overridden = false;
+            for (elem.events) |override| {
+                if (std.mem.eql(u8, override.event, ev.event)) {
+                    overridden = true;
+                    break;
+                }
+            }
+            if (!overridden) try merged_events.append(self.alloc, ev);
+        }
+        for (elem.events) |ev| {
+            try merged_events.append(self.alloc, ev);
+        }
+
+        return .{
+            .kind = target.kind,
+            .tag = target.tag,
+            .attrs = try merged_attrs.toOwnedSlice(self.alloc),
+            .events = try merged_events.toOwnedSlice(self.alloc),
+            .children = target.children,
+            .span = elem.span,
+        };
+    }
+
+    fn resolveClipRect(
+        self: *const NvimEmitter,
+        elem: ir.ElementNode,
+        local_defs: []const ir.DefEntry,
+    ) ?ir.ElementNode {
+        const clip_val = self.resolveAttr(elem, "clip-path", local_defs) orelse return null;
+        if (clip_val != .string) return null;
+        const raw = clip_val.string;
+        if (!std.mem.startsWith(u8, raw, "url(#") or !std.mem.endsWith(u8, raw, ")") or raw.len <= 6) return null;
+        const ref_id = raw[5 .. raw.len - 1];
+        const clip_node = self.findDef(ref_id, local_defs) orelse return null;
+        if (clip_node.kind != .clip_path) return null;
+        for (clip_node.children) |child| {
+            if (child == .element and child.element.kind == .rect) return child.element;
+        }
+        return null;
     }
 
     fn buildNode(
@@ -2347,25 +2736,41 @@ pub const NvimEmitter = struct {
                 });
                 try target.append(self.alloc, .{ .do_block = block.items });
             },
+            .use_ref => {
+                if (try self.expandUse(elem, local_defs)) |expanded| {
+                    try self.buildElement(target, expanded, inherited, local_defs);
+                }
+            },
             .svg => {
-                const fb_expr = if (findAttr(elem.attrs, "fallback")) |fb| try self.buildAttrValue(fb) else try self.b.str("  ");
-                try target.append(self.alloc, .{
-                    .if_stmt = .{
-                        .cond = try self.b.field(try self.b.ident("ctx"), "pixels"),
-                        .then_body = try self.b.dupeStmts(&.{.{
-                            .expr_call = try self.b.call(
-                                try self.b.ident("_append"),
-                                &.{ try self.b.ident("ctx"), try self.b.str("  "), try self.b.nil(), try self.b.boolLit(false) },
-                            ),
-                        }}),
-                        .else_body = try self.b.dupeStmts(&.{.{
-                            .expr_call = try self.b.call(
-                                try self.b.ident("_append"),
-                                &.{ try self.b.ident("ctx"), fb_expr, try self.buildOptAttrValue(style.fill), try self.b.boolLit(false) },
-                            ),
-                        }}),
+                var block: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                const w_expr = try self.buildOptAttrValue(self.resolveAttr(elem, "width", local_defs));
+                const h_expr = try self.buildOptAttrValue(self.resolveAttr(elem, "height", local_defs));
+                const vb_expr = try self.buildOptAttrValue(self.resolveAttr(elem, "viewBox", local_defs));
+                const fb_expr = try self.buildOptAttrValue(self.resolveAttr(elem, "fallback", local_defs));
+                try block.append(self.alloc, .{
+                    .local_decl = .{
+                        .name = "_svg",
+                        .init = try self.b.call(
+                            try self.b.ident("_svg_begin"),
+                            &.{ try self.b.ident("ctx"), w_expr, h_expr, vb_expr, fb_expr },
+                        ),
                     },
                 });
+                for (elem.children) |child| {
+                    try self.buildSvgNode(&block, child, style, local_defs, 0);
+                }
+                try block.append(self.alloc, .{
+                    .expr_call = try self.b.call(
+                        try self.b.ident("_svg_end"),
+                        &.{
+                            try self.b.ident("ctx"),
+                            try self.b.ident("_svg"),
+                            try self.buildOptAttrValue(style.fill),
+                            try self.buildBoldCheck(style.font_weight),
+                        },
+                    ),
+                });
+                try target.append(self.alloc, .{ .do_block = block.items });
             },
             .group, .rect => {
                 const is_row = if (self.resolveAttr(elem, "direction", local_defs)) |d|
@@ -2601,6 +3006,212 @@ pub const NvimEmitter = struct {
                 },
             });
             try out.append(self.alloc, .{ .do_block = scoped.items });
+        }
+    }
+
+    fn buildSvgNode(
+        self: *NvimEmitter,
+        out: *std.ArrayListUnmanaged(ast.Stmt),
+        node: ir.Node,
+        inherited: InheritedStyle,
+        local_defs: []const ir.DefEntry,
+        use_depth: u8,
+    ) std.mem.Allocator.Error!void {
+        switch (node) {
+            .element => |elem| try self.buildSvgElement(out, elem, inherited, local_defs, use_depth),
+            .repeat => |rep| {
+                const loop_var = try self.fmtName("loop_{d}", .{rep.depth});
+                const key_var = try self.fmtName("key_{d}", .{rep.depth});
+                var block: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                try block.append(self.alloc, .{
+                    .local_decl = .{ .name = "_seen", .init = try self.b.table(&.{}) },
+                });
+
+                var loop_body: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                try loop_body.append(self.alloc, .{
+                    .local_decl = .{
+                        .name = key_var,
+                        .init = try self.b.call(
+                            try self.b.ident("tostring"),
+                            &.{try self.b.binary(.or_op, try self.buildExpr(rep.key), try self.b.str(""))},
+                        ),
+                    },
+                });
+                try loop_body.append(self.alloc, .{
+                    .if_stmt = .{
+                        .cond = try self.b.binary(
+                            .or_op,
+                            try self.b.binary(.eq, try self.b.ident(key_var), try self.b.str("")),
+                            try self.b.index(try self.b.ident("_seen"), try self.b.ident(key_var)),
+                        ),
+                        .then_body = try self.b.dupeStmts(&.{.{
+                            .expr_call = try self.b.call(
+                                try self.b.ident("error"),
+                                &.{
+                                    try self.b.binary(.concat, try self.b.str("invalid or duplicate key: "), try self.b.ident(key_var)),
+                                    try self.b.num("0"),
+                                },
+                            ),
+                        }}),
+                    },
+                });
+                try loop_body.append(self.alloc, .{
+                    .assign = .{
+                        .target = try self.b.index(try self.b.ident("_seen"), try self.b.ident(key_var)),
+                        .value = try self.b.boolLit(true),
+                    },
+                });
+                for (rep.body) |child| {
+                    try self.buildSvgNode(&loop_body, child, inherited, local_defs, use_depth);
+                }
+
+                try block.append(self.alloc, .{
+                    .for_ipairs = .{
+                        .index = "_",
+                        .value = loop_var,
+                        .iterable = try self.b.binary(.or_op, try self.buildExpr(rep.iterable), try self.b.table(&.{})),
+                        .body = loop_body.items,
+                    },
+                });
+                try out.append(self.alloc, .{ .do_block = block.items });
+            },
+            .conditional => |cond| {
+                var then_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                for (cond.then_body) |child| {
+                    try self.buildSvgNode(&then_stmts, child, inherited, local_defs, use_depth);
+                }
+                var else_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                for (cond.else_body) |child| {
+                    try self.buildSvgNode(&else_stmts, child, inherited, local_defs, use_depth);
+                }
+                try out.append(self.alloc, .{
+                    .if_stmt = .{
+                        .cond = try self.buildExpr(cond.condition),
+                        .then_body = then_stmts.items,
+                        .else_body = else_stmts.items,
+                    },
+                });
+            },
+            .text_literal, .text_expr => {},
+        }
+    }
+
+    fn buildSvgElement(
+        self: *NvimEmitter,
+        out: *std.ArrayListUnmanaged(ast.Stmt),
+        elem: ir.ElementNode,
+        inherited: InheritedStyle,
+        local_defs: []const ir.DefEntry,
+        use_depth: u8,
+    ) std.mem.Allocator.Error!void {
+        if (elem.kind == .defs or elem.kind == .clip_path) return;
+        if (elem.kind == .use_ref) {
+            if (use_depth >= max_use_depth) return;
+            if (try self.expandUse(elem, local_defs)) |expanded| {
+                try self.buildSvgElement(out, expanded, inherited, local_defs, use_depth + 1);
+            }
+            return;
+        }
+
+        const style = self.resolveStyle(elem, inherited, local_defs);
+        const clip_rect = self.resolveClipRect(elem, local_defs);
+        if (clip_rect) |clip| {
+            try out.append(self.alloc, .{
+                .expr_call = try self.b.call(
+                    try self.b.ident("_svg_clip_start"),
+                    &.{
+                        try self.b.ident("_svg"),
+                        try self.buildOptAttrValue(findAttr(clip.attrs, "x")),
+                        try self.buildOptAttrValue(findAttr(clip.attrs, "y")),
+                        try self.buildOptAttrValue(findAttr(clip.attrs, "width")),
+                        try self.buildOptAttrValue(findAttr(clip.attrs, "height")),
+                    },
+                ),
+            });
+        }
+
+        switch (elem.kind) {
+            .rect => {
+                try out.append(self.alloc, .{
+                    .expr_call = try self.b.call(
+                        try self.b.ident("_svg_rect"),
+                        &.{
+                            try self.b.ident("_svg"),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "x", local_defs)),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "y", local_defs)),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "width", local_defs)),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "height", local_defs)),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "rx", local_defs)),
+                            try self.buildOptAttrValue(style.fill),
+                            try self.buildOptAttrValue(style.stroke),
+                            try self.buildOptAttrValue(style.stroke_width),
+                            try self.buildOptAttrValue(style.opacity),
+                        },
+                    ),
+                });
+            },
+            .circle => {
+                try out.append(self.alloc, .{
+                    .expr_call = try self.b.call(
+                        try self.b.ident("_svg_circle"),
+                        &.{
+                            try self.b.ident("_svg"),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "cx", local_defs)),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "cy", local_defs)),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "r", local_defs)),
+                            try self.buildOptAttrValue(style.fill),
+                            try self.buildOptAttrValue(style.opacity),
+                        },
+                    ),
+                });
+            },
+            .line => {
+                try out.append(self.alloc, .{
+                    .expr_call = try self.b.call(
+                        try self.b.ident("_svg_line"),
+                        &.{
+                            try self.b.ident("_svg"),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "x1", local_defs)),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "y1", local_defs)),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "x2", local_defs)),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "y2", local_defs)),
+                            try self.buildOptAttrValue(style.stroke),
+                            try self.buildOptAttrValue(style.fill),
+                            try self.buildOptAttrValue(style.stroke_width),
+                            try self.buildOptAttrValue(style.opacity),
+                        },
+                    ),
+                });
+            },
+            .path => {
+                try out.append(self.alloc, .{
+                    .expr_call = try self.b.call(
+                        try self.b.ident("_svg_path"),
+                        &.{
+                            try self.b.ident("_svg"),
+                            try self.buildOptAttrValue(self.resolveAttr(elem, "d", local_defs)),
+                            try self.buildOptAttrValue(style.stroke),
+                            try self.buildOptAttrValue(style.fill),
+                            try self.buildOptAttrValue(style.stroke_width),
+                            try self.buildOptAttrValue(style.opacity),
+                        },
+                    ),
+                });
+            },
+            else => {},
+        }
+
+        for (elem.children) |child| {
+            try self.buildSvgNode(out, child, style, local_defs, use_depth);
+        }
+
+        if (clip_rect != null) {
+            try out.append(self.alloc, .{
+                .expr_call = try self.b.call(
+                    try self.b.ident("_svg_clip_end"),
+                    &.{try self.b.ident("_svg")},
+                ),
+            });
         }
     }
 
@@ -3066,3 +3677,421 @@ const helper_load_direct =
     \\  return mod
     \\end
 ;
+
+const helper_bundle_runtime =
+    \\local _BUNDLE_FACTORIES = {}
+    \\local _BUNDLE_CACHE = {}
+    \\local function _load_bundle(name)
+    \\  local cached = _BUNDLE_CACHE[name]
+    \\  if cached then return cached end
+    \\  local factory = _BUNDLE_FACTORIES[name]
+    \\  if not factory then error('pact bundle missing module: ' .. tostring(name), 0) end
+    \\  local mod = factory()
+    \\  _BUNDLE_CACHE[name] = mod
+    \\  return mod
+    \\end
+;
+
+const helper_marks =
+    \\local function _clear_marks(buf, ns, ids)
+    \\  if vim.api.nvim_buf_is_valid(buf) then
+    \\    for _, id in ipairs(ids) do
+    \\      pcall(vim.api.nvim_buf_del_extmark, buf, ns, id)
+    \\    end
+    \\  end
+    \\  for i = #ids, 1, -1 do ids[i] = nil end
+    \\end
+    \\
+    \\local function _set_mark(buf, ns, ids, row, col, spec)
+    \\  local ok, id = pcall(vim.api.nvim_buf_set_extmark, buf, ns, row, col, spec)
+    \\  if ok and id then ids[#ids + 1] = id end
+    \\end
+;
+
+const helper_virt_lines =
+    \\local function _render_virt_lines(buf, ns, ids, chunks, anchor_row, above)
+    \\  local vlines = {}
+    \\  for _, row_chunks in ipairs(chunks or {}) do
+    \\    local row_out = {}
+    \\    for _, chunk in ipairs(row_chunks) do
+    \\      local grp = _ensure_hl(chunk[2], false)
+    \\      if grp then
+    \\        row_out[#row_out + 1] = { chunk[1], grp }
+    \\      else
+    \\        row_out[#row_out + 1] = { chunk[1] }
+    \\      end
+    \\    end
+    \\    vlines[#vlines + 1] = row_out
+    \\  end
+    \\  _set_mark(buf, ns, ids, anchor_row, 0, {
+    \\    virt_lines = vlines,
+    \\    virt_lines_above = above == true,
+    \\  })
+    \\end
+;
+
+const helper_svg_core =
+    \\local function _svg_parse_color(value)
+    \\  if type(value) == 'table' and #value == 3 then return value end
+    \\  if type(value) == 'number' then
+    \\    return {
+    \\      math.floor(value / 65536) % 256,
+    \\      math.floor(value / 256) % 256,
+    \\      value % 256,
+    \\    }
+    \\  end
+    \\  if type(value) ~= 'string' then return nil end
+    \\  local r, g, b = value:match('^#(%x%x)(%x%x)(%x%x)$')
+    \\  if r then return { tonumber(r, 16), tonumber(g, 16), tonumber(b, 16) } end
+    \\  local sr, sg, sb = value:match('^#(%x)(%x)(%x)$')
+    \\  if sr then return { tonumber(sr .. sr, 16), tonumber(sg .. sg, 16), tonumber(sb .. sb, 16) } end
+    \\  return nil
+    \\end
+    \\
+    \\local function _svg_parse_view_box(raw, width_px, height_px)
+    \\  if type(raw) == 'string' then
+    \\    local x, y, w, h = raw:match('^%s*([%-%d%.]+)%s+([%-%d%.]+)%s+([%-%d%.]+)%s+([%-%d%.]+)%s*$')
+    \\    if x and y and w and h then
+    \\      local nw, nh = tonumber(w), tonumber(h)
+    \\      if nw and nh and nw > 0 and nh > 0 then return { x = tonumber(x), y = tonumber(y), w = nw, h = nh } end
+    \\    end
+    \\  end
+    \\  return { x = 0, y = 0, w = math.max(1, width_px), h = math.max(1, height_px) }
+    \\end
+    \\
+    \\local function _svg_begin(ctx, width, height, view_box, fallback)
+    \\  local width_cells = math.max(1, tonumber(width) or 2)
+    \\  local height_cells = math.max(1, tonumber(height) or 1)
+    \\  local width_px = width_cells * 16
+    \\  local height_px = height_cells * 32
+    \\  local vb = _svg_parse_view_box(view_box, width_px, height_px)
+    \\  local tr = { ox = vb.x, oy = vb.y, sx = width_px / vb.w, sy = height_px / vb.h }
+    \\  local row = ctx.inline_row or (#ctx.lines + 1)
+    \\  _ensure_line(ctx, row)
+    \\  local col = #(ctx.lines[row] or '')
+    \\  local fb = fallback ~= nil and tostring(fallback) or string.rep(' ', width_cells)
+    \\  local cmds = {}
+    \\  ctx.surfaces[#ctx.surfaces + 1] = {
+    \\    row = row - 1,
+    \\    col = col,
+    \\    width_cells = width_cells,
+    \\    height_cells = height_cells,
+    \\    width_px = width_px,
+    \\    height_px = height_px,
+    \\    view_box = vb,
+    \\    commands = cmds,
+    \\    fallback = fb,
+    \\  }
+    \\  return { cmds = cmds, tr = tr, row = row, width_cells = width_cells, fallback = fb }
+    \\end
+    \\
+    \\local function _svg_end(ctx, svg, fill, bold)
+    \\  local prev_inline = ctx.inline_row
+    \\  ctx.inline_row = svg.row
+    \\  if ctx.pixels then
+    \\    _append(ctx, string.rep(' ', svg.width_cells), nil, false)
+    \\  else
+    \\    _append(ctx, svg.fallback, fill, bold)
+    \\  end
+    \\  ctx.inline_row = prev_inline
+    \\end
+;
+
+const helper_svg_rect =
+    \\local function _svg_rect(svg, x, y, w, h, rx, fill, stroke, stroke_width, opacity)
+    \\  local fill_rgb = _svg_parse_color(fill)
+    \\  local stroke_rgb = _svg_parse_color(stroke)
+    \\  if not fill_rgb and not stroke_rgb then return end
+    \\  local tr = svg.tr
+    \\  local smin = math.min(tr.sx, tr.sy)
+    \\  local px = ((tonumber(x) or 0) - tr.ox) * tr.sx
+    \\  local py = ((tonumber(y) or 0) - tr.oy) * tr.sy
+    \\  local pw = (tonumber(w) or 0) * tr.sx
+    \\  local ph = (tonumber(h) or 0) * tr.sy
+    \\  local rad = (tonumber(rx) or 0) * smin
+    \\  local op = tonumber(opacity) or 1
+    \\  local cmds = svg.cmds
+    \\  if fill_rgb then
+    \\    cmds[#cmds + 1] = { kind = 'rectangle', x = px, y = py, w = pw, h = ph, color = fill_rgb, opacity = op, radius = rad }
+    \\  end
+    \\  if stroke_rgb then
+    \\    cmds[#cmds + 1] = {
+    \\      kind = 'border',
+    \\      x = px,
+    \\      y = py,
+    \\      w = pw,
+    \\      h = ph,
+    \\      width = math.max(1, (tonumber(stroke_width) or 1) * smin),
+    \\      color = stroke_rgb,
+    \\      opacity = op,
+    \\      radius = rad,
+    \\    }
+    \\  end
+    \\end
+;
+
+const helper_svg_circle =
+    \\local function _svg_circle(svg, cx, cy, r, fill, opacity)
+    \\  local fill_rgb = _svg_parse_color(fill)
+    \\  if not fill_rgb then return end
+    \\  local tr = svg.tr
+    \\  local smin = math.min(tr.sx, tr.sy)
+    \\  svg.cmds[#svg.cmds + 1] = {
+    \\    kind = 'custom',
+    \\    shape = 'circle',
+    \\    cx = ((tonumber(cx) or 0) - tr.ox) * tr.sx,
+    \\    cy = ((tonumber(cy) or 0) - tr.oy) * tr.sy,
+    \\    r = (tonumber(r) or 1) * smin,
+    \\    color = fill_rgb,
+    \\    opacity = tonumber(opacity) or 1,
+    \\    draw = function(bitmap, cmd) bitmap:disc(cmd.cx, cmd.cy, cmd.r, cmd.color, cmd.opacity) end,
+    \\  }
+    \\end
+;
+
+const helper_svg_line =
+    \\local function _svg_line(svg, x1, y1, x2, y2, stroke, fill, stroke_width, opacity)
+    \\  local color = _svg_parse_color(stroke) or _svg_parse_color(fill)
+    \\  if not color then return end
+    \\  local tr = svg.tr
+    \\  local smin = math.min(tr.sx, tr.sy)
+    \\  svg.cmds[#svg.cmds + 1] = {
+    \\    kind = 'custom',
+    \\    shape = 'line',
+    \\    x1 = ((tonumber(x1) or 0) - tr.ox) * tr.sx,
+    \\    y1 = ((tonumber(y1) or 0) - tr.oy) * tr.sy,
+    \\    x2 = ((tonumber(x2) or 0) - tr.ox) * tr.sx,
+    \\    y2 = ((tonumber(y2) or 0) - tr.oy) * tr.sy,
+    \\    width = math.max(1, (tonumber(stroke_width) or 1) * smin),
+    \\    color = color,
+    \\    opacity = tonumber(opacity) or 1,
+    \\    draw = function(bitmap, cmd) bitmap:line(cmd.x1, cmd.y1, cmd.x2, cmd.y2, cmd.width, cmd.color, cmd.opacity) end,
+    \\  }
+    \\end
+;
+
+const helper_svg_path =
+    \\local function _svg_parse_path(d, tr)
+    \\  local segments = {}
+    \\  if type(d) ~= 'string' or d == '' then return segments end
+    \\  local tokens = {}
+    \\  local pos = 1
+    \\  local total = #d
+    \\  while pos <= total do
+    \\    local _, ws_end = d:find('^[%s,]+', pos)
+    \\    if ws_end then
+    \\      pos = ws_end + 1
+    \\    else
+    \\      local s, e, cmd_tok = d:find('^([MmLlHhVvQqZz])', pos)
+    \\      if s then
+    \\        tokens[#tokens + 1] = cmd_tok
+    \\        pos = e + 1
+    \\      else
+    \\        local ns, ne, num_tok = d:find('^([%-+]?%d+%.?%d*)', pos)
+    \\        if ns then
+    \\          tokens[#tokens + 1] = num_tok
+    \\          pos = ne + 1
+    \\        else
+    \\          pos = pos + 1
+    \\        end
+    \\      end
+    \\    end
+    \\  end
+    \\  local sx, sy, ox, oy = tr.sx, tr.sy, tr.ox, tr.oy
+    \\  local cx, cy, start_x, start_y = 0, 0, 0, 0
+    \\  local cmd = nil
+    \\  local i = 1
+    \\  while i <= #tokens do
+    \\    local tok = tokens[i]
+    \\    if tok:match('^[A-Za-z]$') then
+    \\      cmd = tok
+    \\      i = i + 1
+    \\      if cmd == 'Z' or cmd == 'z' then
+    \\        segments[#segments + 1] = { x1 = (cx - ox) * sx, y1 = (cy - oy) * sy, x2 = (start_x - ox) * sx, y2 = (start_y - oy) * sy }
+    \\        cx, cy = start_x, start_y
+    \\      end
+    \\    elseif cmd == 'M' or cmd == 'm' then
+    \\      local nx, ny = tonumber(tokens[i]), tonumber(tokens[i + 1])
+    \\      if not nx or not ny then break end
+    \\      if cmd == 'm' then cx, cy = cx + nx, cy + ny else cx, cy = nx, ny end
+    \\      start_x, start_y = cx, cy
+    \\      cmd = cmd == 'm' and 'l' or 'L'
+    \\      i = i + 2
+    \\    elseif cmd == 'L' or cmd == 'l' then
+    \\      local nx, ny = tonumber(tokens[i]), tonumber(tokens[i + 1])
+    \\      if not nx or not ny then break end
+    \\      local tx = cmd == 'l' and (cx + nx) or nx
+    \\      local ty = cmd == 'l' and (cy + ny) or ny
+    \\      segments[#segments + 1] = { x1 = (cx - ox) * sx, y1 = (cy - oy) * sy, x2 = (tx - ox) * sx, y2 = (ty - oy) * sy }
+    \\      cx, cy = tx, ty
+    \\      i = i + 2
+    \\    elseif cmd == 'H' or cmd == 'h' then
+    \\      local nx = tonumber(tokens[i])
+    \\      if not nx then break end
+    \\      local tx = cmd == 'h' and (cx + nx) or nx
+    \\      segments[#segments + 1] = { x1 = (cx - ox) * sx, y1 = (cy - oy) * sy, x2 = (tx - ox) * sx, y2 = (cy - oy) * sy }
+    \\      cx = tx
+    \\      i = i + 1
+    \\    elseif cmd == 'V' or cmd == 'v' then
+    \\      local ny = tonumber(tokens[i])
+    \\      if not ny then break end
+    \\      local ty = cmd == 'v' and (cy + ny) or ny
+    \\      segments[#segments + 1] = { x1 = (cx - ox) * sx, y1 = (cy - oy) * sy, x2 = (cx - ox) * sx, y2 = (ty - oy) * sy }
+    \\      cy = ty
+    \\      i = i + 1
+    \\    elseif cmd == 'Q' or cmd == 'q' then
+    \\      local qx, qy = tonumber(tokens[i]), tonumber(tokens[i + 1])
+    \\      local ex, ey = tonumber(tokens[i + 2]), tonumber(tokens[i + 3])
+    \\      if not qx or not qy or not ex or not ey then break end
+    \\      if cmd == 'q' then qx, qy, ex, ey = cx + qx, cy + qy, cx + ex, cy + ey end
+    \\      local px, py = cx, cy
+    \\      for step = 1, 8 do
+    \\        local t = step / 8
+    \\        local mt = 1 - t
+    \\        local nx = mt * mt * cx + 2 * mt * t * qx + t * t * ex
+    \\        local ny = mt * mt * cy + 2 * mt * t * qy + t * t * ey
+    \\        segments[#segments + 1] = { x1 = (px - ox) * sx, y1 = (py - oy) * sy, x2 = (nx - ox) * sx, y2 = (ny - oy) * sy }
+    \\        px, py = nx, ny
+    \\      end
+    \\      cx, cy = ex, ey
+    \\      i = i + 4
+    \\    else
+    \\      i = i + 1
+    \\    end
+    \\  end
+    \\  return segments
+    \\end
+    \\
+    \\local function _svg_path(svg, d, stroke, fill, stroke_width, opacity)
+    \\  local color = _svg_parse_color(stroke) or _svg_parse_color(fill)
+    \\  if not color then return end
+    \\  local segments = _svg_parse_path(d, svg.tr)
+    \\  if #segments == 0 then return end
+    \\  local smin = math.min(svg.tr.sx, svg.tr.sy)
+    \\  svg.cmds[#svg.cmds + 1] = {
+    \\    kind = 'custom',
+    \\    shape = 'path',
+    \\    segments = segments,
+    \\    width = math.max(1, (tonumber(stroke_width) or 1) * smin),
+    \\    color = color,
+    \\    opacity = tonumber(opacity) or 1,
+    \\    draw = function(bitmap, cmd)
+    \\      for _, seg in ipairs(cmd.segments) do
+    \\        bitmap:line(seg.x1, seg.y1, seg.x2, seg.y2, cmd.width, cmd.color, cmd.opacity)
+    \\      end
+    \\    end,
+    \\  }
+    \\end
+;
+
+const helper_svg_clip =
+    \\local function _svg_clip_start(svg, x, y, w, h)
+    \\  local tr = svg.tr
+    \\  svg.cmds[#svg.cmds + 1] = {
+    \\    kind = 'scissor_start',
+    \\    x = ((tonumber(x) or 0) - tr.ox) * tr.sx,
+    \\    y = ((tonumber(y) or 0) - tr.oy) * tr.sy,
+    \\    w = (tonumber(w) or 0) * tr.sx,
+    \\    h = (tonumber(h) or 0) * tr.sy,
+    \\  }
+    \\end
+    \\
+    \\local function _svg_clip_end(svg)
+    \\  svg.cmds[#svg.cmds + 1] = { kind = 'scissor_end' }
+    \\end
+;
+
+const helper_svg_raster =
+    \\local function _release_svg_tiles(buf, ov_ns, handle)
+    \\  for _, entry in ipairs(handle.tiles or {}) do
+    \\    entry.tile:release()
+    \\  end
+    \\  handle.tiles = {}
+    \\  handle.bitmaps = {}
+    \\  if buf and ov_ns and handle.ov_mark_ids then
+    \\    _clear_marks(buf, ov_ns, handle.ov_mark_ids)
+    \\  end
+    \\end
+    \\
+    \\local function _rasterize_svg(buf, ov_ns, handle, surfaces, use_tiles)
+    \\  _release_svg_tiles(buf, ov_ns, handle)
+    \\  if not surfaces or #surfaces == 0 then return end
+    \\  local Bitmap = require('ui.pixel.Bitmap')
+    \\  local Tile = require('ui.pixel.Tile')
+    \\  local paint = require('ui.pixel.paint')
+    \\  local bitmaps = {}
+    \\  local tiles = {}
+    \\  local can_tile = use_tiles and Tile.available()
+    \\  for idx, surface in ipairs(surfaces) do
+    \\    if surface.commands and #surface.commands > 0 then
+    \\      if can_tile then
+    \\        local tile = Tile.acquire(surface.width_cells, surface.height_cells)
+    \\        local ok, err = pcall(function()
+    \\          tile:paint(function(bitmap) paint.run(bitmap, surface.commands, 0, 0) end)
+    \\        end)
+    \\        if not ok then
+    \\          tile:release()
+    \\          for _, entry in ipairs(tiles) do entry.tile:release() end
+    \\          error(tostring(err), 0)
+    \\        end
+    \\        tiles[#tiles + 1] = { surface = surface, tile = tile }
+    \\        bitmaps[idx] = { surface = surface, bitmap = tile.bitmap }
+    \\      else
+    \\        local bitmap = Bitmap.new(surface.width_px, surface.height_px)
+    \\        local ok, err = pcall(paint.run, bitmap, surface.commands, 0, 0)
+    \\        if not ok then error(tostring(err), 0) end
+    \\        bitmaps[idx] = { surface = surface, bitmap = bitmap }
+    \\      end
+    \\    end
+    \\  end
+    \\  if #tiles > 0 and vim.api.nvim_buf_is_valid(buf) then
+    \\    for _, entry in ipairs(tiles) do
+    \\      local s = entry.surface
+    \\      for row_offset = 1, s.height_cells do
+    \\        local target_row = s.row + row_offset - 1
+    \\        _set_mark(buf, ov_ns, handle.ov_mark_ids, target_row, s.col, {
+    \\          virt_text = entry.tile:chunks(row_offset, s.width_cells),
+    \\          virt_text_pos = 'overlay',
+    \\        })
+    \\      end
+    \\    end
+    \\  end
+    \\  handle.bitmaps = bitmaps
+    \\  handle.tiles = tiles
+    \\end
+;
+
+fn normalizeModuleKey(raw: []const u8) []const u8 {
+    var s = raw;
+    if (std.mem.startsWith(u8, s, "./")) s = s[2..];
+    if (std.mem.endsWith(u8, s, ".pact")) s = s[0 .. s.len - ".pact".len];
+    return s;
+}
+
+fn basenameWithoutPact(raw: []const u8) []const u8 {
+    var base = std.fs.path.basename(raw);
+    if (std.mem.endsWith(u8, base, ".pact")) base = base[0 .. base.len - ".pact".len];
+    return base;
+}
+
+fn makeModFnName(
+    alloc: std.mem.Allocator,
+    name: []const u8,
+    index: usize,
+    used: *std.StringHashMapUnmanaged(void),
+) ![]const u8 {
+    var buf = std.Io.Writer.Allocating.init(alloc);
+    try buf.writer.writeAll("_mod_");
+    for (name) |c| {
+        const ok = (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_';
+        try buf.writer.writeByte(if (ok) c else '_');
+    }
+    const base = buf.written();
+    if (!used.contains(base)) {
+        try used.put(alloc, base, {});
+        return base;
+    }
+    const dedup = try std.fmt.allocPrint(alloc, "{s}_{d}", .{ base, index });
+    try used.put(alloc, dedup, {});
+    return dedup;
+}

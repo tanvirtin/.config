@@ -1,11 +1,14 @@
 local port = require('ui.pact.port')
 local loader = require('ui.pact.loader')
-local render = require('ui.pact.render')
 
 local pact = {}
 
 function pact.load(name, opts)
   return loader.load(name, opts)
+end
+
+function pact.load_bundle(opts)
+  return loader.load_bundle(opts)
 end
 
 function pact.clear_cache(name)
@@ -67,26 +70,55 @@ function pact.mount(module_name, view_name, opts)
 end
 
 function pact.build_highlights(plan)
-  return render.build_highlights(plan)
+  local out = {}
+  for _, item in ipairs(plan and plan.highlights or {}) do
+    if item.fill then
+      out[#out + 1] = {
+        row = item.row,
+        from = item.col_start,
+        to = item.col_end,
+        hl = item.fill,
+      }
+    end
+  end
+  return out
 end
 
 function pact.build_extmarks(plan)
   if plan and plan.extmarks then return plan.extmarks end
-  return render.build_extmarks(plan)
+  local out = {}
+  for _, item in ipairs(plan and plan.highlights or {}) do
+    if item.fill then
+      out[#out + 1] = {
+        hl = item.fill,
+        row = item.row,
+        col_range = { from = item.col_start, to = item.col_end },
+      }
+    end
+  end
+  return out
 end
 
 function pact.build_chunks(plan)
-  if plan and plan.chunks then return plan.chunks end
-  return render.build_chunks(plan)
+  return plan and plan.chunks or {}
 end
 
 function pact.build_spans(chunks)
-  return render.build_spans(chunks)
+  local out = {}
+  for index, chunk in ipairs(chunks or {}) do
+    out[#out + 1] = {
+      id = tostring(index),
+      text = tostring(chunk[1] or ''),
+      has_hl = chunk[2] ~= nil,
+      hl = chunk[2] or '',
+    }
+  end
+  return out
 end
 
 function pact.dispatch_row(plan, row, event_name, payload)
   if plan and type(plan.dispatch) == 'function' then return plan.dispatch(event_name, row, payload) end
-  return render.dispatch_row(plan, row, event_name, payload)
+  return false
 end
 
 return pact

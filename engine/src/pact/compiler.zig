@@ -18,8 +18,15 @@ pub const Target = enum {
 pub const max_source_bytes: usize = 1024 * 1024;
 const max_import_depth: usize = 16;
 
+pub const BundleSource = struct {
+    name: []const u8,
+    path: []const u8,
+    source: []const u8,
+};
+
 pub const CompileResult = struct {
     arena: std.heap.ArenaAllocator,
+    error_path: ?[]const u8 = null,
     source_text: ?[]const u8 = null,
     ir_module: ?ir_mod.Module = null,
     lua_source: ?[]const u8 = null,
@@ -30,7 +37,7 @@ pub const CompileResult = struct {
     }
 
     pub fn isOk(self: *const CompileResult) bool {
-        return !self.diagnostics.hasErrors() and self.ir_module != null;
+        return !self.diagnostics.hasErrors() and (self.ir_module != null or self.lua_source != null);
     }
 
     pub fn formatDiagnostics(
@@ -227,6 +234,204 @@ pub fn compileSource(gpa: std.mem.Allocator, source: []const u8, target: Target)
 
 pub fn compileToLua(gpa: std.mem.Allocator, source: []const u8) !CompileResult {
     return compileSource(gpa, source, .lua);
+}
+
+fn moduleNameFromPath(path: []const u8) []const u8 {
+    var base = std.fs.path.basename(path);
+    if (std.mem.endsWith(u8, base, ".pact")) {
+        base = base[0 .. base.len - ".pact".len];
+    }
+    return base;
+}
+
+fn normalizeBundleKey(raw: []const u8) []const u8 {
+    var s = raw;
+    if (std.mem.startsWith(u8, s, "./")) s = s[2..];
+    if (std.mem.endsWith(u8, s, ".pact")) s = s[0 .. s.len - ".pact".len];
+    return s;
+}
+
+fn compileBundleSourceLeaky(
+    alloc: std.mem.Allocator,
+    entry: BundleSource,
+    lookup: *const std.StringHashMapUnmanaged(BundleSource),
+    diagnostics: *DiagnosticList,
+    cache: *FileCache,
+    active: *ActiveSet,
+    depth: usize,
+    out_error_path: *?[]const u8,
+    out_error_source: *?[]const u8,
+) !?ir_mod.Module {
+    if (cache.get(entry.name)) |cached| return cached;
+    if (depth > max_import_depth) {
+        out_error_path.* = entry.path;
+        out_error_source.* = entry.source;
+        try diagnostics.addErrorFmt(alloc, .{ .start = 0, .end = 0 }, "import depth exceeded for '{s}'", .{entry.path});
+        return null;
+    }
+    if (active.contains(entry.name)) {
+        out_error_path.* = entry.path;
+        out_error_source.* = entry.source;
+        try diagnostics.addErrorFmt(alloc, .{ .start = 0, .end = 0 }, "cyclic import involving '{s}'", .{entry.path});
+        return null;
+    }
+
+    try active.put(alloc, entry.name, {});
+    defer _ = active.remove(entry.name);
+
+    var parser = parser_mod.Parser.init(alloc, entry.source, diagnostics);
+    const parsed = parser.parseModuleLeaky() catch |err| switch (err) {
+        error.InvalidSyntax => {
+            out_error_path.* = entry.path;
+            out_error_source.* = entry.source;
+            return null;
+        },
+        error.OutOfMemory => return error.OutOfMemory,
+    };
+
+    var imported: std.ArrayListUnmanaged(lower_mod.ImportedModule) = .empty;
+    for (parsed.imports) |imp| {
+        const dep_src = lookup.get(imp.path) orelse
+            lookup.get(normalizeBundleKey(imp.path)) orelse
+            lookup.get(moduleNameFromPath(imp.path));
+        if (dep_src) |dep| {
+            const dep_mod = try compileBundleSourceLeaky(
+                alloc,
+                dep,
+                lookup,
+                diagnostics,
+                cache,
+                active,
+                depth + 1,
+                out_error_path,
+                out_error_source,
+            ) orelse return null;
+            try imported.append(alloc, .{
+                .path = imp.path,
+                .module = dep_mod,
+            });
+        }
+    }
+
+    var lowerer = lower_mod.Lowerer.init(alloc, diagnostics);
+    const lowered = lowerer.lowerModuleWithImportsLeaky(parsed, imported.items) catch |err| switch (err) {
+        error.SemanticError => {
+            out_error_path.* = entry.path;
+            out_error_source.* = entry.source;
+            return null;
+        },
+        error.OutOfMemory => return error.OutOfMemory,
+    };
+
+    try cache.put(alloc, entry.name, lowered);
+    return lowered;
+}
+
+pub fn compileBundle(gpa: std.mem.Allocator, sources: []const BundleSource) !CompileResult {
+    var result = CompileResult{
+        .arena = std.heap.ArenaAllocator.init(gpa),
+    };
+    errdefer result.deinit();
+
+    const alloc = result.arena.allocator();
+    if (sources.len == 0) {
+        try result.diagnostics.addError(alloc, .{ .start = 0, .end = 0 }, "bundle requires at least one source module");
+        return result;
+    }
+
+    var lookup: std.StringHashMapUnmanaged(BundleSource) = .empty;
+    for (sources) |src| {
+        try lookup.put(alloc, src.name, src);
+        try lookup.put(alloc, normalizeBundleKey(src.name), src);
+        if (src.path.len > 0) {
+            try lookup.put(alloc, src.path, src);
+            try lookup.put(alloc, normalizeBundleKey(src.path), src);
+            const base = moduleNameFromPath(src.path);
+            if (!lookup.contains(base)) {
+                try lookup.put(alloc, base, src);
+            }
+        }
+    }
+
+    var cache: FileCache = .empty;
+    var active: ActiveSet = .empty;
+    var entries: std.ArrayListUnmanaged(nvim_backend.BundleEntry) = .empty;
+
+    for (sources) |src| {
+        const mod = try compileBundleSourceLeaky(
+            alloc,
+            src,
+            &lookup,
+            &result.diagnostics,
+            &cache,
+            &active,
+            0,
+            &result.error_path,
+            &result.source_text,
+        ) orelse return result;
+        try entries.append(alloc, .{
+            .name = src.name,
+            .path = src.path,
+            .module = mod,
+        });
+    }
+
+    var lua_buf = std.Io.Writer.Allocating.init(alloc);
+    try nvim_backend.NvimEmitter.emitBundle(alloc, &lua_buf.writer, entries.items);
+    result.lua_source = lua_buf.written();
+    return result;
+}
+
+pub fn compileBundleFiles(gpa: std.mem.Allocator, io: std.Io, file_paths: []const []const u8) !CompileResult {
+    var result = CompileResult{
+        .arena = std.heap.ArenaAllocator.init(gpa),
+    };
+    errdefer result.deinit();
+
+    const alloc = result.arena.allocator();
+    if (file_paths.len == 0) {
+        try result.diagnostics.addError(alloc, .{ .start = 0, .end = 0 }, "bundle requires at least one input file");
+        return result;
+    }
+
+    var cache: FileCache = .empty;
+    var active: ActiveSet = .empty;
+    var entries: std.ArrayListUnmanaged(nvim_backend.BundleEntry) = .empty;
+    var seen_names: std.StringHashMapUnmanaged(void) = .empty;
+
+    for (file_paths) |file_path| {
+        const canonical = try std.fs.path.resolve(alloc, &.{file_path});
+        const name = moduleNameFromPath(file_path);
+        if (seen_names.contains(name)) continue;
+        try seen_names.put(alloc, name, {});
+
+        var file_source: ?[]const u8 = null;
+        const lowered = try compileFileModuleLeaky(
+            alloc,
+            io,
+            canonical,
+            &result.diagnostics,
+            &cache,
+            &active,
+            0,
+            &file_source,
+        ) orelse {
+            result.error_path = file_path;
+            result.source_text = file_source;
+            return result;
+        };
+
+        try entries.append(alloc, .{
+            .name = name,
+            .path = canonical,
+            .module = lowered,
+        });
+    }
+
+    var lua_buf = std.Io.Writer.Allocating.init(alloc);
+    try nvim_backend.NvimEmitter.emitBundle(alloc, &lua_buf.writer, entries.items);
+    result.lua_source = lua_buf.written();
+    return result;
 }
 
 comptime {
@@ -485,4 +690,148 @@ test "nvim backend compiles declarative window, buffer filetype, keymaps, and st
     try std.testing.expect(std.mem.indexOf(u8, lua, "truncate = function") != null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "upper = function") != null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "lower = function") == null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_svg_begin") == null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_rasterize_svg") == null);
+}
+
+test "nvim backend lowers SVG path, clipPath, use, and Kitty tile rasterization with tree-shaking" {
+    const svg_src =
+        \\<defs>
+        \\  <clipPath id="plot-clip">
+        \\    <rect x={2} y={2} width={28} height={12} />
+        \\  </clipPath>
+        \\  <circle id="dot" cx={8} cy={8} r={5} />
+        \\</defs>
+        \\
+        \\export component SparkBadge(path_d: Text, color: Text) {
+        \\  <g direction="row" gap={1}>
+        \\    <svg width={4} height={1} viewBox="0 0 32 16" fallback="*">
+        \\      <rect x={0} y={0} width={32} height={16} stroke="#3b4261" rx={3} />
+        \\      <g clip-path="url(#plot-clip)">
+        \\        <path d={path_d} stroke={color} stroke-width={1.5} opacity={0.95} />
+        \\        <use href="#dot" fill={color} opacity={0.9} />
+        \\      </g>
+        \\    </svg>
+        \\  </g>
+        \\}
+        \\
+        \\export view SparkView(path_d: Text) {
+        \\  <buffer mode="generated" key="spark">
+        \\    <SparkBadge path_d={path_d} color="#7aa2f7" />
+        \\  </buffer>
+        \\}
+    ;
+
+    var res = try compileSource(std.testing.allocator, svg_src, .nvim);
+    defer res.deinit();
+
+    try std.testing.expect(res.isOk());
+    const lua = res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _svg_begin(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _svg_rect(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _svg_circle(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _svg_path(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _svg_clip_start(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _rasterize_svg(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _release_svg_tiles(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "require('ui.pixel.Tile')") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "require('ui.pixel.Bitmap')") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "require('ui.pixel.paint')") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_svg_line(") == null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_svg_clip_start(_svg, 2, 2, 28, 12)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_svg_circle(_svg, 8, 8, 5, props.color, 0.9)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_svg_clip_end(_svg)") != null);
+
+    const circle_only_src =
+        \\export component Dot(color: Text) {
+        \\  <svg width={2} height={1} viewBox="0 0 16 16" fallback="*">
+        \\    <circle cx={8} cy={8} r={5} fill={color} />
+        \\  </svg>
+        \\}
+    ;
+    var circle_res = try compileSource(std.testing.allocator, circle_only_src, .nvim);
+    defer circle_res.deinit();
+    try std.testing.expect(circle_res.isOk());
+    const circle_lua = circle_res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, circle_lua, "local function _svg_circle(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, circle_lua, "_svg_parse_path") == null);
+    try std.testing.expect(std.mem.indexOf(u8, circle_lua, "_svg_clip_start") == null);
+    try std.testing.expect(std.mem.indexOf(u8, circle_lua, "_rasterize_svg") == null);
+}
+
+test "nvim backend attached buffer isolates marks per mount and supports virt_lines" {
+    const src =
+        \\export view Overlay(color: Text) {
+        \\  <buffer mode="attached">
+        \\    <text fill={color}>local</text>
+        \\  </buffer>
+        \\}
+    ;
+
+    var res = try compileSource(std.testing.allocator, src, .nvim);
+    defer res.deinit();
+    try std.testing.expect(res.isOk());
+    const lua = res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, lua, "mark_ids = {}") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "nvim_buf_del_extmark") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "nvim_buf_clear_namespace") == null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_render_virt_lines") != null);
+}
+
+test "compileBundle emits one shared preamble and resolves intra-bundle imports without leaks" {
+    const primitives_src =
+        \\<defs>
+        \\  <rect id="panel-box" stroke="UiBorder" rx={4} />
+        \\</defs>
+        \\
+        \\model SharedRow {
+        \\  id: Id
+        \\  label: Text
+        \\}
+        \\
+        \\export component KeyHint(shortcut: Text, label: Text) {
+        \\  <g direction="row" gap={0}>
+        \\    <text fill="UiAccent">{shortcut}</text>
+        \\    <text fill="UiMuted">{label}</text>
+        \\  </g>
+        \\}
+    ;
+
+    const panel_src =
+        \\use { KeyHint, SharedRow } from "./primitives.pact"
+        \\
+        \\port PanelPort {
+        \\  in row: SharedRow
+        \\}
+        \\
+        \\export view Panel(p: PanelPort) {
+        \\  <buffer mode="generated" key={p.row.id}>
+        \\    <rect style="#panel-box">
+        \\      <KeyHint shortcut="q" label={p.row.label} />
+        \\    </rect>
+        \\  </buffer>
+        \\}
+    ;
+
+    var res = try compileBundle(std.testing.allocator, &.{
+        .{ .name = "panel", .path = "./panel.pact", .source = panel_src },
+        .{ .name = "primitives", .path = "./primitives.pact", .source = primitives_src },
+    });
+    defer res.deinit();
+
+    try std.testing.expect(res.isOk());
+    const lua = res.lua_source.?;
+
+    const first_append = std.mem.indexOf(u8, lua, "local function _append(");
+    try std.testing.expect(first_append != null);
+    const second_append = std.mem.indexOfPos(u8, lua, first_append.? + 1, "local function _append(");
+    try std.testing.expect(second_append == null);
+
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _mod_panel()") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _mod_primitives()") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_load_bundle('primitives')") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_load_direct") == null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "return { __bundle = true, modules = _MODULES }") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_svg_begin") == null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_rasterize_svg") == null);
 }

@@ -1,12 +1,11 @@
 local eq = assert.are.same
 
-local Mount = require('ui.pact.Mount')
 local loader = require('ui.pact.loader')
 local client = require('agent_ui.client')
 local pact_bridge = require('agent_ui.ui.pact_bridge')
 
 local function compile_pact_file(pact_path)
-  local mod, err = loader.compile_file(pact_path)
+  local mod, err = loader.compile_file(pact_path, { target = 'nvim' })
   assert.is_nil(err)
   return mod
 end
@@ -58,13 +57,12 @@ describe('agent_ui.ui.pact_bridge:', function()
     pact_bridge.register_services()
 
     local ok, err = pcall(function()
-      local mount = Mount(mod.LiveTranscript, {
+      local handle = mod.LiveTranscript.mount({
         strict_ports = true,
         session = session,
         host = { capability = { pixels = false } },
       })
-      assert.is_true(mount:render())
-      assert.is_truthy(table.concat(mount.buffer:get_lines(0, -1), '\n'):find('* running Read file', 1, true))
+      assert.is_truthy(table.concat(handle:get_lines(), '\n'):find('* running Read file', 1, true))
 
       session.history[2] = {
         kind = 'tool_update',
@@ -76,8 +74,8 @@ describe('agent_ui.ui.pact_bridge:', function()
         cb(session)
       end
 
-      assert.is_truthy(table.concat(mount.buffer:get_lines(0, -1), '\n'):find('* completed Read file', 1, true))
-      mount:unmount()
+      assert.is_truthy(table.concat(handle:get_lines(), '\n'):find('* completed Read file', 1, true))
+      handle:unmount()
       eq({}, listeners)
     end)
 

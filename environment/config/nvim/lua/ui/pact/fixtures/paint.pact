@@ -18,7 +18,7 @@ model ActivityFrame {
   <circle id="node" cx={0} cy={0} r={2} />
 </defs>
 
-export component ActivityStrip(frame: ActivityFrame) {
+export view ActivityStrip(frame: ActivityFrame) {
   <g direction="row" gap={1}>
     <svg width={4} height={1} viewBox="0 0 32 16" fallback={frame.label}>
       <rect x={0} y={0} width={32} height={16} stroke={theme.border} rx={3} />

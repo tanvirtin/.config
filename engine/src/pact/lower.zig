@@ -88,16 +88,28 @@ pub const Lowerer = struct {
         var imports: std.ArrayListUnmanaged(ir.ImportDecl) = .empty;
         var lowered_models: std.ArrayListUnmanaged(ir.ModelDef) = .empty;
         var lowered_ports: std.ArrayListUnmanaged(ir.PortDef) = .empty;
+        var imported_defs: std.ArrayListUnmanaged(ir.DefEntry) = .empty;
 
         for (module.imports) |imp| {
             const resolved = findImportedModule(imported_modules, imp.path);
             var comp_names: std.ArrayListUnmanaged([]const u8) = .empty;
             var merges_defs = false;
+            var imp_has_svg = false;
 
             if (resolved) |dep| {
-                merges_defs = dep.defs.len > 0;
+                merges_defs = dep.defs.len > 0 or dep.imported_defs.len > 0;
+                imp_has_svg = dep.hasSvg();
+                for (dep.imported_defs) |def| {
+                    if (!self.module_defs.contains(def.id)) {
+                        try self.module_defs.put(self.allocator, def.id, {});
+                        try imported_defs.append(self.allocator, def);
+                    }
+                }
                 for (dep.defs) |def| {
-                    try self.module_defs.put(self.allocator, def.id, {});
+                    if (!self.module_defs.contains(def.id)) {
+                        try self.module_defs.put(self.allocator, def.id, {});
+                        try imported_defs.append(self.allocator, def);
+                    }
                 }
 
                 for (imp.names) |name| {
@@ -145,6 +157,7 @@ pub const Lowerer = struct {
                 .names = imp.names,
                 .component_names = try comp_names.toOwnedSlice(self.allocator),
                 .merges_defs = merges_defs,
+                .has_svg = imp_has_svg,
                 .path = imp.path,
                 .span = imp.span,
             });
@@ -211,6 +224,7 @@ pub const Lowerer = struct {
             .models = try lowered_models.toOwnedSlice(self.allocator),
             .ports = try lowered_ports.toOwnedSlice(self.allocator),
             .defs = try top_defs.toOwnedSlice(self.allocator),
+            .imported_defs = try imported_defs.toOwnedSlice(self.allocator),
             .components = try components.toOwnedSlice(self.allocator),
         };
     }

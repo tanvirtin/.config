@@ -344,6 +344,7 @@ pub const ImportDecl = struct {
     names: []const []const u8,
     component_names: []const []const u8 = &.{},
     merges_defs: bool = false,
+    has_svg: bool = false,
     path: []const u8,
     span: Span,
 };
@@ -396,7 +397,18 @@ pub const Module = struct {
     models: []const ModelDef,
     ports: []const PortDef,
     defs: []const DefEntry,
+    imported_defs: []const DefEntry = &.{},
     components: []const Component,
+
+    pub fn hasSvg(self: *const Module) bool {
+        for (self.imports) |imp| {
+            if (imp.has_svg) return true;
+        }
+        for (self.components) |comp| {
+            if (nodesHaveSvg(comp.body)) return true;
+        }
+        return false;
+    }
 
     pub fn dump(self: *const Module, writer: *std.Io.Writer) !void {
         for (self.imports) |imp| {
@@ -497,4 +509,23 @@ fn dumpNode(writer: *std.Io.Writer, node: Node, indent: usize) !void {
             }
         },
     }
+}
+
+fn nodesHaveSvg(nodes: []const Node) bool {
+    for (nodes) |node| {
+        switch (node) {
+            .element => |elem| {
+                if (elem.kind == .svg) return true;
+                if (nodesHaveSvg(elem.children)) return true;
+            },
+            .repeat => |rep| {
+                if (nodesHaveSvg(rep.body)) return true;
+            },
+            .conditional => |cond| {
+                if (nodesHaveSvg(cond.then_body) or nodesHaveSvg(cond.else_body)) return true;
+            },
+            .text_literal, .text_expr => {},
+        }
+    }
+    return false;
 }

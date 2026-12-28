@@ -1,10 +1,10 @@
 local event = require('core.event')
 local fs = require('core.system.fs')
+local object = require('core.utils.object')
 local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
 local panes = require('core.editor.panes')
 local notifier = require('ui.notifier')
-local Mount = require('ui.pact.Mount')
 local loader = require('ui.pact.loader')
 
 local preview = {}
@@ -23,7 +23,7 @@ function preview._find_entry_component(mod, preferred_name)
 
   local fallback = nil
   for name, value in pairs(mod) do
-    if name:sub(1, 2) ~= '__' and type(value) == 'table' and type(value.render) == 'function' then
+    if name:sub(1, 2) ~= '__' and type(value) == 'table' and type(value.mount) == 'function' then
       if value.is_view then return value end
       fallback = fallback or value
     end
@@ -47,34 +47,34 @@ end
 function preview.reload(handle, opts)
   if not handle or handle.closed then return false, 'preview is closed' end
 
-  local mod, err = loader.compile_file(handle.path, opts)
+  local compile_opts = object.extend(opts or {}, { target = 'nvim' })
+  local mod, err = loader.compile_file(handle.path, compile_opts)
   if not mod then return false, err end
 
   local component = preview._find_entry_component(mod, handle.component_name)
   if not component then return false, 'no exported view or component found in ' .. handle.path end
 
-  local next_mount = Mount(component, {
-    buffer = handle.buffer,
+  local ok, next_mount = pcall(component.mount, {
+    bufnr = handle.buffer.bufnr,
+    win = handle.window and handle.window:is_valid() and handle.window.win_id or nil,
     host = handle.opts.host,
+    pixels = handle.opts.pixels,
     props = handle.opts.props,
-    ports = handle.mount.ports,
+    ports = handle.mount and handle.mount.ports or nil,
     initial_ports = handle.opts.initial_ports,
     on_intent = handle.opts.on_intent,
-    follow = handle.opts.follow,
+    keys = {
+      ['<CR>'] = 'activate',
+      i = 'inspect',
+      q = function()
+        preview.close(handle)
+      end,
+    },
   })
-  local ok, render_err = next_mount:render()
-  if not ok then
-    next_mount:unmount()
-    return false, render_err
-  end
+  if not ok then return false, tostring(next_mount) end
 
-  handle.mount:unmount()
+  if handle.mount then handle.mount:unmount() end
   handle.mount = next_mount
-  handle.mount:bind_keys({
-    ['<CR>'] = 'activate',
-    ['i'] = 'inspect',
-    ['q'] = 'dismiss',
-  })
   return true
 end
 
@@ -98,7 +98,7 @@ end
 function preview.open(path, opts)
   opts = opts or {}
   local resolved = fs.full_path(path)
-  local mod, err = loader.compile_file(resolved, opts)
+  local mod, err = loader.compile_file(resolved, object.extend(opts, { target = 'nvim' }))
   if not mod then return nil, err end
 
   local component = preview._find_entry_component(mod, opts.component)
@@ -108,9 +108,21 @@ function preview.open(path, opts)
   local anchor = Window.get_current()
   local window = panes.show('pact', anchor, opts.pane_name or 'preview', buffer, { focus = opts.focus ~= false })
 
-  local mount = Mount(component, {
+  local handle = {
+    path = resolved,
+    component_name = component.name,
     buffer = buffer,
+    window = window,
+    mount = nil,
+    opts = opts,
+    closed = false,
+  }
+
+  local ok, mount = pcall(component.mount, {
+    bufnr = buffer.bufnr,
+    win = window.win_id,
     host = opts.host,
+    pixels = opts.pixels,
     props = opts.props,
     ports = opts.ports,
     initial_ports = opts.initial_ports,
@@ -118,32 +130,21 @@ function preview.open(path, opts)
     session = opts.session,
     session_key = opts.session_key,
     strict_ports = opts.strict_ports,
-    follow = opts.follow ~= false,
+    keys = {
+      ['<CR>'] = 'activate',
+      i = 'inspect',
+      q = function()
+        preview.close(handle)
+      end,
+    },
   })
-
-  local ok, render_err = mount:render()
   if not ok then
-    mount:unmount()
     if window and window:is_valid() then window:close() end
     if buffer:is_valid() then buffer:delete({ force = true }) end
-    return nil, render_err
+    return nil, tostring(mount)
   end
 
-  mount:bind_keys({
-    ['<CR>'] = 'activate',
-    ['i'] = 'inspect',
-    ['q'] = 'dismiss',
-  })
-
-  local handle = {
-    path = resolved,
-    component_name = component.name,
-    buffer = buffer,
-    window = window,
-    mount = mount,
-    opts = opts,
-    closed = false,
-  }
+  handle.mount = mount
   preview._active[buffer.bufnr] = handle
   preview._get_watch_group()
 
@@ -152,7 +153,7 @@ function preview.open(path, opts)
     if not handle.closed then
       handle.closed = true
       preview._active[buffer.bufnr] = nil
-      handle.mount:unmount()
+      if handle.mount then handle.mount:unmount() end
     end
   end, { buffer = buffer, once = true })
 
@@ -167,7 +168,7 @@ function preview.register_command()
       if current and current:match('%.pact$') then
         target = current
       else
-        target = fs.joinpath(fs.cwd(), 'docs', 'pact', 'svg_panel.pact')
+        target = fs.joinpath(loader.resolve_dir(), 'agent_feed.pact')
       end
     end
 

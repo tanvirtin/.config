@@ -10,14 +10,17 @@ pub fn main(init: std.process.Init) !void {
     _ = args.next();
 
     var mode: compiler.Target = .lua;
-    var path: ?[]const u8 = null;
+    var emit_explicit = false;
+    var bundle_mode = false;
+    var paths: std.ArrayListUnmanaged([]const u8) = .empty;
 
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--emit")) {
             const target = args.next() orelse {
-                output.err("missing argument after --emit (expected 'lua' or 'ir')", .{});
+                output.err("missing argument after --emit (expected 'lua', 'nvim', or 'ir')", .{});
                 std.process.exit(2);
             };
+            emit_explicit = true;
             if (std.mem.eql(u8, target, "lua")) {
                 mode = .lua;
             } else if (std.mem.eql(u8, target, "nvim")) {
@@ -28,18 +31,48 @@ pub fn main(init: std.process.Init) !void {
                 output.err("unknown emit target '{s}' (expected 'lua', 'nvim', or 'ir')", .{target});
                 std.process.exit(2);
             }
-        } else if (path == null) {
-            path = arg;
+        } else if (std.mem.eql(u8, arg, "--bundle")) {
+            bundle_mode = true;
         } else {
-            output.err("unexpected extra argument '{s}'", .{arg});
-            std.process.exit(2);
+            try paths.append(allocator, arg);
         }
     }
 
-    const source_path = path orelse {
-        output.err("usage: pact [--emit lua|ir] <file.pact>", .{});
+    if (bundle_mode) {
+        if (emit_explicit and mode != .nvim) {
+            output.err("--bundle only supports the 'nvim' emit target", .{});
+            std.process.exit(2);
+        }
+        if (paths.items.len == 0) {
+            output.err("usage: pact --bundle <file1.pact> [file2.pact ...]", .{});
+            std.process.exit(2);
+        }
+
+        var result = try compiler.compileBundleFiles(allocator, init.io, paths.items);
+        defer result.deinit();
+
+        if (!result.isOk()) {
+            var err_buf = std.Io.Writer.Allocating.init(allocator);
+            const diag_path = result.error_path orelse paths.items[0];
+            try result.formatDiagnostics(&err_buf.writer, diag_path, result.source_text orelse "");
+            output.err("{s}", .{std.mem.trimEnd(u8, err_buf.written(), "\n")});
+            std.process.exit(1);
+        }
+
+        output.plain("{s}", .{result.lua_source.?});
+        return;
+    }
+
+    if (paths.items.len == 0) {
+        output.err("usage: pact [--emit lua|nvim|ir] <file.pact> | pact --bundle <file1.pact> ...", .{});
         std.process.exit(2);
-    };
+    }
+    if (paths.items.len > 1) {
+        output.err("unexpected extra argument '{s}'", .{paths.items[1]});
+        std.process.exit(2);
+    }
+
+    const source_path = paths.items[0];
 
     var result = try compiler.compileFile(allocator, init.io, source_path, mode);
     defer result.deinit();
