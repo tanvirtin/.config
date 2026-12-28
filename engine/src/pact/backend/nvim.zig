@@ -5505,16 +5505,20 @@ const helper_statusline_host =
     \\
     \\local function _attach_statusline_host(comp, name, host_opts, events)
     \\  local augroup_name = 'PactStatusline_' .. name
+    \\  local owner_token = nil
     \\  function comp.render_statusline(opts)
     \\    local plan = comp.project({}, opts or {})
     \\    return _format_statusline_plan(plan)
     \\  end
     \\  function comp.activate(opts)
     \\    _G.__PACT_STATUSLINES = _G.__PACT_STATUSLINES or {}
+    \\    _G.__PACT_STATUSLINE_OWNERS = _G.__PACT_STATUSLINE_OWNERS or {}
+    \\    owner_token = {}
+    \\    _G.__PACT_STATUSLINE_OWNERS[name] = owner_token
     \\    _G.__PACT_STATUSLINES[name] = function()
     \\      return comp.render_statusline(opts)
     \\    end
-    \\    local expr = "%!v:lua.__PACT_STATUSLINES['" .. name .. "']()"
+    \\    local expr = '%!v:lua.__PACT_STATUSLINES.' .. name .. '()'
     \\    if _G.__PACT_STATUSLINE_PREV == nil and vim.o.statusline ~= expr then
     \\      _G.__PACT_STATUSLINE_PREV = vim.o.statusline
     \\    end
@@ -5532,9 +5536,14 @@ const helper_statusline_host =
     \\    return comp
     \\  end
     \\  function comp.deactivate()
+    \\    if not owner_token or not _G.__PACT_STATUSLINE_OWNERS or _G.__PACT_STATUSLINE_OWNERS[name] ~= owner_token then
+    \\      return comp
+    \\    end
+    \\    _G.__PACT_STATUSLINE_OWNERS[name] = nil
+    \\    owner_token = nil
     \\    pcall(vim.api.nvim_create_augroup, augroup_name, { clear = true })
     \\    if _G.__PACT_STATUSLINES then _G.__PACT_STATUSLINES[name] = nil end
-    \\    local expr = "%!v:lua.__PACT_STATUSLINES['" .. name .. "']()"
+    \\    local expr = '%!v:lua.__PACT_STATUSLINES.' .. name .. '()'
     \\    if vim.o.statusline == expr then
     \\      vim.o.statusline = _G.__PACT_STATUSLINE_PREV or ''
     \\      _G.__PACT_STATUSLINE_PREV = nil
@@ -5549,15 +5558,13 @@ const helper_statusline_host =
 
 const helper_popup_host =
     \\local function _attach_popup_host(comp, name, host_opts, events)
-    \\  _G.__PACT_POPUPS = _G.__PACT_POPUPS or {}
     \\  local live_augroup = 'PactPopupLive_' .. name
-    \\  local state = _G.__PACT_POPUPS[name]
-    \\  if state and type(state.deactivate) == 'function' then
-    \\    state.deactivate()
-    \\  end
     \\  local active_handle = nil
+    \\  local owner_token = nil
     \\  local function close_popup()
-    \\    pcall(vim.api.nvim_create_augroup, live_augroup, { clear = true })
+    \\    if owner_token and _G.__PACT_POPUP_OWNERS and _G.__PACT_POPUP_OWNERS[name] == owner_token then
+    \\      pcall(vim.api.nvim_create_augroup, live_augroup, { clear = true })
+    \\    end
     \\    local h = active_handle
     \\    active_handle = nil
     \\    if h and not h.unmounted then h:unmount() end
@@ -5616,7 +5623,9 @@ const helper_popup_host =
     \\        pattern = tostring(handle.win),
     \\        once = true,
     \\        callback = function()
-    \\          pcall(vim.api.nvim_create_augroup, live_augroup, { clear = true })
+    \\          if owner_token and _G.__PACT_POPUP_OWNERS and _G.__PACT_POPUP_OWNERS[name] == owner_token then
+    \\            pcall(vim.api.nvim_create_augroup, live_augroup, { clear = true })
+    \\          end
     \\          if active_handle == handle then active_handle = nil end
     \\        end,
     \\      })
@@ -5631,6 +5640,14 @@ const helper_popup_host =
     \\    return comp.open(opts)
     \\  end
     \\  function comp.activate()
+    \\    _G.__PACT_POPUPS = _G.__PACT_POPUPS or {}
+    \\    _G.__PACT_POPUP_OWNERS = _G.__PACT_POPUP_OWNERS or {}
+    \\    local prev = _G.__PACT_POPUPS[name]
+    \\    if prev and prev ~= comp and type(prev.deactivate) == 'function' then
+    \\      prev.deactivate()
+    \\    end
+    \\    owner_token = {}
+    \\    _G.__PACT_POPUP_OWNERS[name] = owner_token
     \\    if host_opts.key and host_opts.key ~= '' then
     \\      vim.keymap.set('n', host_opts.key, function()
     \\        comp.toggle()
@@ -5645,7 +5662,13 @@ const helper_popup_host =
     \\    return comp
     \\  end
     \\  function comp.deactivate()
+    \\    if not owner_token or not _G.__PACT_POPUP_OWNERS or _G.__PACT_POPUP_OWNERS[name] ~= owner_token then
+    \\      return comp
+    \\    end
+    \\    _G.__PACT_POPUP_OWNERS[name] = nil
+    \\    owner_token = nil
     \\    close_popup()
+    \\    pcall(vim.api.nvim_create_augroup, live_augroup, { clear = true })
     \\    if host_opts.key and host_opts.key ~= '' then
     \\      pcall(vim.keymap.del, 'n', host_opts.key)
     \\    end
