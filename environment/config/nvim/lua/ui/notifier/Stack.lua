@@ -1,3 +1,4 @@
+local pact = require('ui.pact')
 local text = require('core.text')
 local clock = require('ui.clock')
 local event = require('core.event')
@@ -108,7 +109,7 @@ function Stack:_find(id)
   end
 end
 
-function Stack:_lines(item)
+function Stack:_build_toast(item)
   local style = item:style()
   local icon = item.icon or style.icon or ''
   local width = self.config.width - 6
@@ -137,17 +138,37 @@ function Stack:_lines(item)
     end
   end
 
-  local first = ' ' .. icon .. '  ' .. head
+  local rows = {}
 
-  if (item.count or 0) > 1 then first = first .. '  ×' .. item.count end
-
-  local lines = { first }
-
-  for _, line in ipairs(rest) do
-    lines[#lines + 1] = string.rep(' ', Stack.INDENT) .. line
+  for index, line in ipairs(rest) do
+    rows[#rows + 1] = { id = tostring(index), line = line }
   end
 
-  return { lines = lines, style = style }
+  local count = item.count or 0
+  local projected, err = pact.render('notifier_toast', 'NotifierToast', {
+    initial_ports = {
+      toast = {
+        model = {
+          id = 'notifier-toast-' .. tostring(item.id or 'toast'),
+          icon = icon,
+          head = head,
+          has_count = count > 1,
+          count = count,
+          hl = style.hl,
+          indent = string.rep(' ', Stack.INDENT),
+          body = rows,
+        },
+      },
+    },
+  })
+
+  if err then error(err) end
+
+  return {
+    lines = projected.plan.lines,
+    extmarks = pact.build_extmarks(projected.plan),
+    style = style,
+  }
 end
 
 function Stack:_paint(entry)
@@ -161,7 +182,9 @@ function Stack:_paint(entry)
     buffer:place_extmark_text({ row = row, col = 0, text = Stack.RAIL, hl = style.hl })
   end
 
-  buffer:place_extmark_highlight({ row = 0, col_range = { from = 1, to = #entry.lines[1] }, hl = style.hl })
+  for _, mark in ipairs(entry.extmarks or {}) do
+    buffer:place_extmark_highlight(mark)
+  end
 end
 
 function Stack:_open(entry)
@@ -201,8 +224,8 @@ function Stack:_open(entry)
 end
 
 function Stack:_render(entry)
-  local rendered = self:_lines(entry.item)
-  entry.lines, entry.style = rendered.lines, rendered.style
+  local rendered = self:_build_toast(entry.item)
+  entry.lines, entry.extmarks, entry.style = rendered.lines, rendered.extmarks, rendered.style
   entry.height = #entry.lines
 
   if not entry.window or not entry.window:is_valid() then

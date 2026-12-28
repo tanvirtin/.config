@@ -110,6 +110,57 @@ const InheritedStyle = struct {
     font_weight: ?ir.AttrValue = null,
 };
 
+const pane_win_opt_attrs = std.StaticStringMap(void).initComptime(.{
+    .{ "wrap", {} },
+    .{ "cursorline", {} },
+    .{ "linebreak", {} },
+    .{ "breakindent", {} },
+    .{ "breakindentopt", {} },
+    .{ "list", {} },
+    .{ "conceallevel", {} },
+    .{ "concealcursor", {} },
+    .{ "fillchars", {} },
+    .{ "statuscolumn", {} },
+    .{ "number", {} },
+    .{ "relativenumber", {} },
+    .{ "signcolumn", {} },
+    .{ "winhl", {} },
+});
+
+const pane_direct_attrs = std.StaticStringMap(void).initComptime(.{
+    .{ "id", {} },
+    .{ "height", {} },
+    .{ "width", {} },
+    .{ "min_height", {} },
+    .{ "max_height", {} },
+    .{ "min_width", {} },
+    .{ "max_width", {} },
+    .{ "flex", {} },
+    .{ "anchor", {} },
+    .{ "offset", {} },
+    .{ "zindex", {} },
+    .{ "focus", {} },
+    .{ "border", {} },
+    .{ "focusable", {} },
+    .{ "editable", {} },
+    .{ "modifiable", {} },
+    .{ "filetype", {} },
+    .{ "surface", {} },
+});
+
+const pane_flex_attrs = std.StaticStringMap(void).initComptime(.{
+    .{ "flex", {} },
+    .{ "height", {} },
+    .{ "width", {} },
+    .{ "min_height", {} },
+    .{ "max_height", {} },
+    .{ "min_width", {} },
+    .{ "max_width", {} },
+    .{ "gap", {} },
+    .{ "anchor", {} },
+    .{ "offset", {} },
+});
+
 pub const BundleEntry = struct {
     name: []const u8,
     path: []const u8,
@@ -400,6 +451,9 @@ pub const NvimEmitter = struct {
         if (usage.usesIdent("_open_window") or usage.usesIdent("_build_win_cfg") or usage.usesIdent("_resolve_dim") or usage.usesIdent("_merge_win_spec")) {
             try out.append(self.alloc, .{ .raw_block = helper_window });
         }
+        if (usage.usesIdent("_mount_pane_group")) {
+            try out.append(self.alloc, .{ .raw_block = helper_pane_group });
+        }
         if (usage.usesIdent("_load_direct")) {
             try out.append(self.alloc, .{ .raw_block = helper_load_direct });
         }
@@ -612,6 +666,23 @@ pub const NvimEmitter = struct {
             },
         });
 
+        for (comp.params) |param| {
+            if (param.default) |def_expr| {
+                const prop_ref = try self.b.field(try self.b.ident("props"), param.name);
+                try body.append(self.alloc, .{
+                    .if_stmt = .{
+                        .cond = try self.b.binary(.eq, prop_ref, try self.b.nil()),
+                        .then_body = try self.b.dupeStmts(&.{.{
+                            .assign = .{
+                                .target = prop_ref,
+                                .value = try self.buildExpr(def_expr),
+                            },
+                        }}),
+                    },
+                });
+            }
+        }
+
         if (comp.states.len > 0) {
             try body.append(self.alloc, .{
                 .local_decl = .{
@@ -737,50 +808,60 @@ pub const NvimEmitter = struct {
             },
         });
 
+        const has_pane = ir.nodesHavePane(comp.body);
+        var ctx_fields: std.ArrayListUnmanaged(ast.TableField) = .empty;
+        try ctx_fields.appendSlice(self.alloc, &.{
+            .{ .key = .{ .ident = "lines" }, .value = try self.b.table(&.{}) },
+            .{ .key = .{ .ident = "highlights" }, .value = try self.b.table(&.{}) },
+            .{ .key = .{ .ident = "hits" }, .value = try self.b.table(&.{}) },
+            .{ .key = .{ .ident = "surfaces" }, .value = try self.b.table(&.{}) },
+            .{ .key = .{ .ident = "frames" }, .value = try self.b.table(&.{}) },
+            .{ .key = .{ .ident = "indent" }, .value = try self.b.num("0") },
+            .{ .key = .{ .ident = "inline_row" }, .value = try self.b.nil() },
+            .{ .key = .{ .ident = "current_key" }, .value = try self.b.nil() },
+            .{ .key = .{ .ident = "window" }, .value = try self.b.nil() },
+            .{ .key = .{ .ident = "keymaps" }, .value = try self.b.table(&.{}) },
+            .{ .key = .{ .ident = "buffer_mode" }, .value = try self.b.str("generated") },
+            .{ .key = .{ .ident = "buffer_key" }, .value = try self.b.str(comp.name) },
+            .{ .key = .{ .ident = "buffer_filetype" }, .value = try self.b.nil() },
+            .{
+                .key = .{ .ident = "width" },
+                .value = try self.b.binary(.or_op, try self.b.field(try self.b.ident("opts"), "width"), try self.b.num("80")),
+            },
+            .{
+                .key = .{ .ident = "pixels" },
+                .value = try self.b.binary(
+                    .or_op,
+                    try self.b.binary(.eq, try self.b.field(try self.b.ident("opts"), "pixels"), try self.b.boolLit(true)),
+                    try self.b.binary(
+                        .and_op,
+                        try self.b.binary(.neq, try self.b.field(try self.b.ident("host"), "capability"), try self.b.nil()),
+                        try self.b.binary(
+                            .eq,
+                            try self.b.field(try self.b.field(try self.b.ident("host"), "capability"), "pixels"),
+                            try self.b.boolLit(true),
+                        ),
+                    ),
+                ),
+            },
+            .{ .key = .{ .ident = "host" }, .value = try self.b.ident("host") },
+            .{
+                .key = .{ .ident = "states" },
+                .value = try self.b.binary(.or_op, try self.b.field(try self.b.ident("opts"), "states"), try self.b.table(&.{})),
+            },
+            .{ .key = .{ .ident = "on_change" }, .value = try self.b.field(try self.b.ident("opts"), "on_change") },
+        });
+        if (has_pane) {
+            try ctx_fields.append(self.alloc, .{
+                .key = .{ .ident = "pane_tree" },
+                .value = try self.b.nil(),
+            });
+        }
+
         try body.append(self.alloc, .{
             .local_decl = .{
                 .name = "ctx",
-                .init = try self.b.table(&.{
-                    .{ .key = .{ .ident = "lines" }, .value = try self.b.table(&.{}) },
-                    .{ .key = .{ .ident = "highlights" }, .value = try self.b.table(&.{}) },
-                    .{ .key = .{ .ident = "hits" }, .value = try self.b.table(&.{}) },
-                    .{ .key = .{ .ident = "surfaces" }, .value = try self.b.table(&.{}) },
-                    .{ .key = .{ .ident = "frames" }, .value = try self.b.table(&.{}) },
-                    .{ .key = .{ .ident = "indent" }, .value = try self.b.num("0") },
-                    .{ .key = .{ .ident = "inline_row" }, .value = try self.b.nil() },
-                    .{ .key = .{ .ident = "current_key" }, .value = try self.b.nil() },
-                    .{ .key = .{ .ident = "window" }, .value = try self.b.nil() },
-                    .{ .key = .{ .ident = "keymaps" }, .value = try self.b.table(&.{}) },
-                    .{ .key = .{ .ident = "buffer_mode" }, .value = try self.b.str("generated") },
-                    .{ .key = .{ .ident = "buffer_key" }, .value = try self.b.str(comp.name) },
-                    .{ .key = .{ .ident = "buffer_filetype" }, .value = try self.b.nil() },
-                    .{
-                        .key = .{ .ident = "width" },
-                        .value = try self.b.binary(.or_op, try self.b.field(try self.b.ident("opts"), "width"), try self.b.num("80")),
-                    },
-                    .{
-                        .key = .{ .ident = "pixels" },
-                        .value = try self.b.binary(
-                            .or_op,
-                            try self.b.binary(.eq, try self.b.field(try self.b.ident("opts"), "pixels"), try self.b.boolLit(true)),
-                            try self.b.binary(
-                                .and_op,
-                                try self.b.binary(.neq, try self.b.field(try self.b.ident("host"), "capability"), try self.b.nil()),
-                                try self.b.binary(
-                                    .eq,
-                                    try self.b.field(try self.b.field(try self.b.ident("host"), "capability"), "pixels"),
-                                    try self.b.boolLit(true),
-                                ),
-                            ),
-                        ),
-                    },
-                    .{ .key = .{ .ident = "host" }, .value = try self.b.ident("host") },
-                    .{
-                        .key = .{ .ident = "states" },
-                        .value = try self.b.binary(.or_op, try self.b.field(try self.b.ident("opts"), "states"), try self.b.table(&.{})),
-                    },
-                    .{ .key = .{ .ident = "on_change" }, .value = try self.b.field(try self.b.ident("opts"), "on_change") },
-                }),
+                .init = try self.b.table(ctx_fields.items),
             },
         });
 
@@ -875,30 +956,39 @@ pub const NvimEmitter = struct {
             }},
         );
 
+        var ret_fields: std.ArrayListUnmanaged(ast.TableField) = .empty;
+        try ret_fields.appendSlice(self.alloc, &.{
+            .{ .key = .{ .ident = "lines" }, .value = try self.b.field(try self.b.ident("ctx"), "lines") },
+            .{ .key = .{ .ident = "highlights" }, .value = try self.b.field(try self.b.ident("ctx"), "highlights") },
+            .{ .key = .{ .ident = "extmarks" }, .value = try self.b.ident("extmarks") },
+            .{
+                .key = .{ .ident = "chunks" },
+                .value = try self.b.call(
+                    try self.b.ident("_build_chunks"),
+                    &.{
+                        try self.b.field(try self.b.ident("ctx"), "lines"),
+                        try self.b.field(try self.b.ident("ctx"), "highlights"),
+                    },
+                ),
+            },
+            .{ .key = .{ .ident = "hits" }, .value = try self.b.field(try self.b.ident("ctx"), "hits") },
+            .{ .key = .{ .ident = "surfaces" }, .value = try self.b.field(try self.b.ident("ctx"), "surfaces") },
+            .{ .key = .{ .ident = "window" }, .value = try self.b.field(try self.b.ident("ctx"), "window") },
+            .{ .key = .{ .ident = "keymaps" }, .value = try self.b.field(try self.b.ident("ctx"), "keymaps") },
+            .{ .key = .{ .ident = "buffer_mode" }, .value = try self.b.field(try self.b.ident("ctx"), "buffer_mode") },
+            .{ .key = .{ .ident = "buffer_key" }, .value = try self.b.field(try self.b.ident("ctx"), "buffer_key") },
+            .{ .key = .{ .ident = "buffer_filetype" }, .value = try self.b.field(try self.b.ident("ctx"), "buffer_filetype") },
+            .{ .key = .{ .ident = "dispatch" }, .value = dispatch_fn },
+        });
+        if (has_pane) {
+            try ret_fields.append(self.alloc, .{
+                .key = .{ .ident = "pane_tree" },
+                .value = try self.b.field(try self.b.ident("ctx"), "pane_tree"),
+            });
+        }
+
         try body.append(self.alloc, .{
-            .return_stmt = try self.b.dupeExprs(&.{try self.b.table(&.{
-                .{ .key = .{ .ident = "lines" }, .value = try self.b.field(try self.b.ident("ctx"), "lines") },
-                .{ .key = .{ .ident = "highlights" }, .value = try self.b.field(try self.b.ident("ctx"), "highlights") },
-                .{ .key = .{ .ident = "extmarks" }, .value = try self.b.ident("extmarks") },
-                .{
-                    .key = .{ .ident = "chunks" },
-                    .value = try self.b.call(
-                        try self.b.ident("_build_chunks"),
-                        &.{
-                            try self.b.field(try self.b.ident("ctx"), "lines"),
-                            try self.b.field(try self.b.ident("ctx"), "highlights"),
-                        },
-                    ),
-                },
-                .{ .key = .{ .ident = "hits" }, .value = try self.b.field(try self.b.ident("ctx"), "hits") },
-                .{ .key = .{ .ident = "surfaces" }, .value = try self.b.field(try self.b.ident("ctx"), "surfaces") },
-                .{ .key = .{ .ident = "window" }, .value = try self.b.field(try self.b.ident("ctx"), "window") },
-                .{ .key = .{ .ident = "keymaps" }, .value = try self.b.field(try self.b.ident("ctx"), "keymaps") },
-                .{ .key = .{ .ident = "buffer_mode" }, .value = try self.b.field(try self.b.ident("ctx"), "buffer_mode") },
-                .{ .key = .{ .ident = "buffer_key" }, .value = try self.b.field(try self.b.ident("ctx"), "buffer_key") },
-                .{ .key = .{ .ident = "buffer_filetype" }, .value = try self.b.field(try self.b.ident("ctx"), "buffer_filetype") },
-                .{ .key = .{ .ident = "dispatch" }, .value = dispatch_fn },
-            })}),
+            .return_stmt = try self.b.dupeExprs(&.{try self.b.table(ret_fields.items)}),
         });
 
         try out.append(self.alloc, .{
@@ -910,7 +1000,136 @@ pub const NvimEmitter = struct {
         });
     }
 
+    fn buildPaneMountFn(self: *NvimEmitter, out: *std.ArrayListUnmanaged(ast.Stmt), comp: ir.Component) !void {
+        var has_ports = false;
+        for (comp.params) |param| {
+            if (param.is_port) has_ports = true;
+        }
+
+        var body: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+        try body.append(self.alloc, .{
+            .assign = .{
+                .target = try self.b.ident("opts"),
+                .value = try self.b.binary(.or_op, try self.b.ident("opts"), try self.b.table(&.{})),
+            },
+        });
+        try body.append(self.alloc, .{ .local_decl = .{ .name = "states", .init = try self.b.table(&.{}) } });
+        try body.append(self.alloc, .{ .local_decl = .{ .name = "props", .init = try self.b.table(&.{}) } });
+        try body.append(self.alloc, .{
+            .for_pairs = .{
+                .key = "k",
+                .value = "v",
+                .iterable = try self.b.binary(.or_op, try self.b.field(try self.b.ident("opts"), "props"), try self.b.table(&.{})),
+                .body = try self.b.dupeStmts(&.{.{
+                    .assign = .{
+                        .target = try self.b.index(try self.b.ident("props"), try self.b.ident("k")),
+                        .value = try self.b.ident("v"),
+                    },
+                }}),
+            },
+        });
+        try body.append(self.alloc, .{ .local_decl = .{ .name = "resolved_ports", .init = try self.b.table(&.{}) } });
+        try body.append(self.alloc, .{ .local_decl = .{ .name = "unsubs", .init = try self.b.table(&.{}) } });
+
+        if (has_ports) {
+            try body.append(self.alloc, .{
+                .local_decl = .{
+                    .name = "port_mod",
+                    .init = try self.b.call(try self.b.ident("require"), &.{try self.b.str("ui.pact.port")}),
+                },
+            });
+            try body.append(self.alloc, .{
+                .for_ipairs = .{
+                    .index = "_",
+                    .value = "binding",
+                    .iterable = try self.b.field(try self.b.ident(comp.name), "ports"),
+                    .body = try self.b.dupeStmts(&.{
+                        .{
+                            .raw_block = "      local ch, err = port_mod.resolve(binding, MANIFEST, opts)\n      if not ch then error(err or ('missing port ' .. binding.port), 0) end",
+                        },
+                        .{
+                            .assign = .{
+                                .target = try self.b.index(try self.b.ident("resolved_ports"), try self.b.field(try self.b.ident("binding"), "param")),
+                                .value = try self.b.ident("ch"),
+                            },
+                        },
+                        .{
+                            .assign = .{
+                                .target = try self.b.index(try self.b.ident("props"), try self.b.field(try self.b.ident("binding"), "param")),
+                                .value = try self.b.ident("ch"),
+                            },
+                        },
+                    }),
+                },
+            });
+        }
+
+        try body.append(self.alloc, .{
+            .local_decl = .{
+                .name = "plan",
+                .init = try self.b.call(
+                    try self.b.field(try self.b.ident(comp.name), "project"),
+                    &.{
+                        try self.b.ident("props"),
+                        try self.b.table(&.{
+                            .{ .key = .{ .ident = "width" }, .value = try self.b.field(try self.b.ident("opts"), "width") },
+                            .{ .key = .{ .ident = "pixels" }, .value = try self.b.field(try self.b.ident("opts"), "pixels") },
+                            .{ .key = .{ .ident = "host" }, .value = try self.b.field(try self.b.ident("opts"), "host") },
+                            .{ .key = .{ .ident = "states" }, .value = try self.b.ident("states") },
+                        }),
+                    },
+                ),
+            },
+        });
+        try body.append(self.alloc, .{
+            .local_decl = .{
+                .name = "handle",
+                .init = try self.b.call(
+                    try self.b.ident("_mount_pane_group"),
+                    &.{
+                        try self.b.field(try self.b.ident("plan"), "window"),
+                        try self.b.field(try self.b.ident("plan"), "pane_tree"),
+                        try self.b.ident("opts"),
+                    },
+                ),
+            },
+        });
+        try body.append(self.alloc, .{
+            .assign = .{
+                .target = try self.b.field(try self.b.ident("handle"), "plan"),
+                .value = try self.b.ident("plan"),
+            },
+        });
+        try body.append(self.alloc, .{
+            .assign = .{
+                .target = try self.b.field(try self.b.ident("handle"), "ports"),
+                .value = try self.b.ident("resolved_ports"),
+            },
+        });
+        try body.append(self.alloc, .{
+            .assign = .{
+                .target = try self.b.field(try self.b.ident("handle"), "_unsubs"),
+                .value = try self.b.ident("unsubs"),
+            },
+        });
+        try body.append(self.alloc, .{
+            .return_stmt = try self.b.dupeExprs(&.{try self.b.ident("handle")}),
+        });
+
+        try out.append(self.alloc, .{
+            .func_decl = .{
+                .target = try self.fmtName("{s}.mount", .{comp.name}),
+                .params = try self.b.dupeParams(&.{"opts"}),
+                .body = body.items,
+            },
+        });
+    }
+
     fn buildMountFn(self: *NvimEmitter, out: *std.ArrayListUnmanaged(ast.Stmt), comp: ir.Component) !void {
+        if (ir.nodesHavePane(comp.body)) {
+            return self.buildPaneMountFn(out, comp);
+        }
+
         var has_ports = false;
         for (comp.params) |param| {
             if (param.is_port) has_ports = true;
@@ -2509,9 +2728,21 @@ pub const NvimEmitter = struct {
                         .value = try self.b.table(fields.items),
                     },
                 });
-                for (elem.children) |child| {
-                    try self.buildNode(target, child, style, local_defs);
+                if (ir.nodesHavePane(elem.children)) {
+                    try self.buildPaneWindowBody(target, elem.children, style, local_defs);
+                } else {
+                    for (elem.children) |child| {
+                        try self.buildNode(target, child, style, local_defs);
+                    }
                 }
+            },
+            .pane => {
+                try target.append(self.alloc, .{
+                    .assign = .{
+                        .target = try self.b.field(try self.b.ident("ctx"), "pane_tree"),
+                        .value = try self.buildPaneLeafExpr(elem, local_defs),
+                    },
+                });
             },
             .buffer => {
                 if (findAttr(elem.attrs, "mode")) |m| {
@@ -3007,6 +3238,295 @@ pub const NvimEmitter = struct {
             });
             try out.append(self.alloc, .{ .do_block = scoped.items });
         }
+    }
+
+    fn hasDynamicPaneChildren(nodes: []const ir.Node) bool {
+        for (nodes) |node| {
+            switch (node) {
+                .conditional, .repeat => return true,
+                else => {},
+            }
+        }
+        return false;
+    }
+
+    fn buildPaneWindowBody(
+        self: *NvimEmitter,
+        out: *std.ArrayListUnmanaged(ast.Stmt),
+        children: []const ir.Node,
+        style: InheritedStyle,
+        local_defs: []const ir.DefEntry,
+    ) std.mem.Allocator.Error!void {
+        var layout_nodes: std.ArrayListUnmanaged(ir.Node) = .empty;
+        for (children) |child| {
+            if (child == .element) {
+                if (child.element.kind == .defs) continue;
+                if (child.element.kind == .key) {
+                    try self.buildElement(out, child.element, style, local_defs);
+                    continue;
+                }
+            }
+            if (child == .text_literal or child == .text_expr) continue;
+            try layout_nodes.append(self.alloc, child);
+        }
+
+        const tree_expr: *const ast.Expr = if (layout_nodes.items.len == 1 and layout_nodes.items[0] == .element)
+            try self.buildPaneElementExpr(layout_nodes.items[0].element, local_defs)
+        else
+            try self.b.table(&.{
+                .{ .key = .{ .ident = "kind" }, .value = try self.b.str("flex") },
+                .{ .key = .{ .ident = "direction" }, .value = try self.b.str("vertical") },
+                .{ .key = .{ .ident = "children" }, .value = try self.buildPaneChildrenExpr(layout_nodes.items, local_defs) },
+            });
+
+        try out.append(self.alloc, .{
+            .assign = .{
+                .target = try self.b.field(try self.b.ident("ctx"), "pane_tree"),
+                .value = tree_expr,
+            },
+        });
+    }
+
+    fn buildPaneChildrenExpr(
+        self: *NvimEmitter,
+        children: []const ir.Node,
+        local_defs: []const ir.DefEntry,
+    ) std.mem.Allocator.Error!*const ast.Expr {
+        if (!hasDynamicPaneChildren(children)) {
+            var items: std.ArrayListUnmanaged(ast.TableField) = .empty;
+            for (children) |child| {
+                if (child != .element) continue;
+                if (child.element.kind == .defs or child.element.kind == .key) continue;
+                try items.append(self.alloc, .{
+                    .value = try self.buildPaneElementExpr(child.element, local_defs),
+                });
+            }
+            return self.b.table(items.items);
+        }
+
+        var stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+        try stmts.append(self.alloc, .{
+            .local_decl = .{ .name = "_pc", .init = try self.b.table(&.{}) },
+        });
+        for (children) |child| {
+            try self.buildPaneChildAppendStmts(&stmts, child, local_defs);
+        }
+        try stmts.append(self.alloc, .{
+            .return_stmt = try self.b.dupeExprs(&.{try self.b.ident("_pc")}),
+        });
+        return self.b.call(try self.b.funcExpr(&.{}, stmts.items), &.{});
+    }
+
+    fn buildPaneChildAppendStmts(
+        self: *NvimEmitter,
+        out: *std.ArrayListUnmanaged(ast.Stmt),
+        node: ir.Node,
+        local_defs: []const ir.DefEntry,
+    ) std.mem.Allocator.Error!void {
+        switch (node) {
+            .element => |elem| {
+                if (elem.kind == .defs or elem.kind == .key) return;
+                const pc = try self.b.ident("_pc");
+                try out.append(self.alloc, .{
+                    .assign = .{
+                        .target = try self.b.index(pc, try self.b.binary(.add, try self.b.unary(.len, pc), try self.b.num("1"))),
+                        .value = try self.buildPaneElementExpr(elem, local_defs),
+                    },
+                });
+            },
+            .conditional => |cond| {
+                var then_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                for (cond.then_body) |c| {
+                    try self.buildPaneChildAppendStmts(&then_stmts, c, local_defs);
+                }
+                var else_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                for (cond.else_body) |c| {
+                    try self.buildPaneChildAppendStmts(&else_stmts, c, local_defs);
+                }
+                try out.append(self.alloc, .{
+                    .if_stmt = .{
+                        .cond = try self.buildExpr(cond.condition),
+                        .then_body = then_stmts.items,
+                        .else_body = else_stmts.items,
+                    },
+                });
+            },
+            .repeat => |rep| {
+                const loop_var = try self.fmtName("loop_{d}", .{rep.depth});
+                var loop_body: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                for (rep.body) |c| {
+                    try self.buildPaneChildAppendStmts(&loop_body, c, local_defs);
+                }
+                try out.append(self.alloc, .{
+                    .for_ipairs = .{
+                        .index = "_",
+                        .value = loop_var,
+                        .iterable = try self.b.binary(.or_op, try self.buildExpr(rep.iterable), try self.b.table(&.{})),
+                        .body = loop_body.items,
+                    },
+                });
+            },
+            .text_literal, .text_expr => {},
+        }
+    }
+
+    fn buildPaneElementExpr(
+        self: *NvimEmitter,
+        elem: ir.ElementNode,
+        local_defs: []const ir.DefEntry,
+    ) std.mem.Allocator.Error!*const ast.Expr {
+        if (elem.kind == .use_ref) {
+            if (try self.expandUse(elem, local_defs)) |expanded| {
+                return self.buildPaneElementExpr(expanded, local_defs);
+            }
+            return self.b.nil();
+        }
+        if (elem.kind == .pane) {
+            return self.buildPaneLeafExpr(elem, local_defs);
+        }
+        return self.buildPaneFlexExpr(elem, local_defs);
+    }
+
+    fn mapPaneDirection(self: *NvimEmitter, dir_opt: ?ir.AttrValue) std.mem.Allocator.Error!*const ast.Expr {
+        const val = dir_opt orelse return self.b.str("vertical");
+        if (val == .string) {
+            if (std.mem.eql(u8, val.string, "row") or std.mem.eql(u8, val.string, "horizontal")) {
+                return self.b.str("horizontal");
+            }
+            return self.b.str("vertical");
+        }
+        return self.buildAttrValue(val);
+    }
+
+    fn buildPaneFlexExpr(
+        self: *NvimEmitter,
+        elem: ir.ElementNode,
+        local_defs: []const ir.DefEntry,
+    ) std.mem.Allocator.Error!*const ast.Expr {
+        var fields: std.ArrayListUnmanaged(ast.TableField) = .empty;
+        try fields.append(self.alloc, .{ .key = .{ .ident = "kind" }, .value = try self.b.str("flex") });
+        try fields.append(self.alloc, .{
+            .key = .{ .ident = "direction" },
+            .value = try self.mapPaneDirection(self.resolveAttr(elem, "direction", local_defs)),
+        });
+        for (elem.attrs) |attr| {
+            if (pane_flex_attrs.has(attr.name)) {
+                try fields.append(self.alloc, .{
+                    .key = .{ .ident = attr.name },
+                    .value = try self.buildAttrValue(attr.value),
+                });
+            }
+        }
+        try fields.append(self.alloc, .{
+            .key = .{ .ident = "children" },
+            .value = try self.buildPaneChildrenExpr(elem.children, local_defs),
+        });
+        return self.b.table(fields.items);
+    }
+
+    fn buildPaneLeafExpr(
+        self: *NvimEmitter,
+        elem: ir.ElementNode,
+        local_defs: []const ir.DefEntry,
+    ) std.mem.Allocator.Error!*const ast.Expr {
+        var fields: std.ArrayListUnmanaged(ast.TableField) = .empty;
+        var flat_win_opts: std.ArrayListUnmanaged(ast.TableField) = .empty;
+        var flat_buf_opts: std.ArrayListUnmanaged(ast.TableField) = .empty;
+        var explicit_win_opts: ?ir.AttrValue = null;
+        var explicit_buf_opts: ?ir.AttrValue = null;
+        const has_modifiable = findAttr(elem.attrs, "modifiable") != null;
+
+        try fields.append(self.alloc, .{ .key = .{ .ident = "kind" }, .value = try self.b.str("pane") });
+
+        if (findAttr(elem.attrs, "style")) |style_val| {
+            if (style_val == .string and style_val.string.len > 1 and style_val.string[0] == '#') {
+                if (self.findDef(style_val.string[1..], local_defs)) |def_elem| {
+                    for (def_elem.attrs) |attr| {
+                        if (std.mem.eql(u8, attr.name, "id")) continue;
+                        if (findAttr(elem.attrs, attr.name) != null) continue;
+                        if (pane_direct_attrs.has(attr.name)) {
+                            try fields.append(self.alloc, .{
+                                .key = .{ .ident = attr.name },
+                                .value = try self.buildAttrValue(attr.value),
+                            });
+                        } else if (pane_win_opt_attrs.has(attr.name)) {
+                            try flat_win_opts.append(self.alloc, .{
+                                .key = .{ .ident = attr.name },
+                                .value = try self.buildAttrValue(attr.value),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        for (elem.attrs) |attr| {
+            if (std.mem.eql(u8, attr.name, "win_options")) {
+                explicit_win_opts = attr.value;
+            } else if (std.mem.eql(u8, attr.name, "buf_options")) {
+                explicit_buf_opts = attr.value;
+            } else if (pane_direct_attrs.has(attr.name)) {
+                try fields.append(self.alloc, .{
+                    .key = .{ .ident = attr.name },
+                    .value = try self.buildAttrValue(attr.value),
+                });
+                if (std.mem.eql(u8, attr.name, "modifiable")) {
+                    try flat_buf_opts.append(self.alloc, .{
+                        .key = .{ .ident = "modifiable" },
+                        .value = try self.buildAttrValue(attr.value),
+                    });
+                } else if (std.mem.eql(u8, attr.name, "editable") and !has_modifiable) {
+                    try flat_buf_opts.append(self.alloc, .{
+                        .key = .{ .ident = "modifiable" },
+                        .value = try self.buildAttrValue(attr.value),
+                    });
+                } else if (std.mem.eql(u8, attr.name, "filetype")) {
+                    try flat_buf_opts.append(self.alloc, .{
+                        .key = .{ .ident = "filetype" },
+                        .value = try self.buildAttrValue(attr.value),
+                    });
+                }
+            } else if (pane_win_opt_attrs.has(attr.name)) {
+                try flat_win_opts.append(self.alloc, .{
+                    .key = .{ .ident = attr.name },
+                    .value = try self.buildAttrValue(attr.value),
+                });
+            } else if (std.mem.eql(u8, attr.name, "buflisted") or std.mem.eql(u8, attr.name, "bufhidden")) {
+                try flat_buf_opts.append(self.alloc, .{
+                    .key = .{ .ident = attr.name },
+                    .value = try self.buildAttrValue(attr.value),
+                });
+            }
+        }
+
+        if (explicit_win_opts) |ew| {
+            try fields.append(self.alloc, .{
+                .key = .{ .ident = "win_options" },
+                .value = try self.buildAttrValue(ew),
+            });
+            for (flat_win_opts.items) |fw| {
+                try fields.append(self.alloc, fw);
+            }
+        } else if (flat_win_opts.items.len > 0) {
+            try fields.append(self.alloc, .{
+                .key = .{ .ident = "win_options" },
+                .value = try self.b.table(flat_win_opts.items),
+            });
+        }
+
+        if (explicit_buf_opts) |eb| {
+            try fields.append(self.alloc, .{
+                .key = .{ .ident = "buf_options" },
+                .value = try self.buildAttrValue(eb),
+            });
+        } else if (flat_buf_opts.items.len > 0) {
+            try fields.append(self.alloc, .{
+                .key = .{ .ident = "buf_options" },
+                .value = try self.b.table(flat_buf_opts.items),
+            });
+        }
+
+        return self.b.table(fields.items);
     }
 
     fn buildSvgNode(
@@ -3666,6 +4186,366 @@ const helper_window =
     \\  local win = vim.api.nvim_open_win(buf, enter, cfg)
     \\  _apply_win_opts(win, spec)
     \\  return win
+    \\end
+;
+
+const helper_pane_group =
+    \\local _PANE_GROUP_SEQ = 0
+    \\local _PANE_WIN_OPT_KEYS = {
+    \\  wrap = true,
+    \\  cursorline = true,
+    \\  linebreak = true,
+    \\  breakindent = true,
+    \\  breakindentopt = true,
+    \\  list = true,
+    \\  conceallevel = true,
+    \\  concealcursor = true,
+    \\  fillchars = true,
+    \\  statuscolumn = true,
+    \\  number = true,
+    \\  relativenumber = true,
+    \\  signcolumn = true,
+    \\  winhl = true,
+    \\}
+    \\
+    \\local function _pane_convert_dim(value, parent_dim)
+    \\  if value == nil then return nil end
+    \\  if type(value) == 'number' then return math.floor(value) end
+    \\  if type(value) == 'string' then
+    \\    local pct = value:match('^(.-)%%$')
+    \\    if pct then
+    \\      local n = tonumber(pct)
+    \\      if n and parent_dim then return math.floor((n / 100) * parent_dim) end
+    \\    end
+    \\    if value:sub(-2) == 'vh' then
+    \\      local n = tonumber(value:sub(1, -3))
+    \\      if n then return math.floor((n / 100) * vim.o.lines) end
+    \\    end
+    \\    if value:sub(-2) == 'vw' then
+    \\      local n = tonumber(value:sub(1, -3))
+    \\      if n then return math.floor((n / 100) * vim.o.columns) end
+    \\    end
+    \\    local n = tonumber(value)
+    \\    if n then return math.floor(n) end
+    \\  end
+    \\  return nil
+    \\end
+    \\
+    \\local function _pane_apply_constraints(value, min_val, max_val, parent_dim)
+    \\  if not value then return value end
+    \\  local res = value
+    \\  if min_val ~= nil then
+    \\    local mn = _pane_convert_dim(min_val, parent_dim)
+    \\    if mn and res < mn then res = mn end
+    \\  end
+    \\  if max_val ~= nil then
+    \\    local mx = _pane_convert_dim(max_val, parent_dim)
+    \\    if mx and res > mx then res = mx end
+    \\  end
+    \\  return res
+    \\end
+    \\
+    \\local function _pane_anchor_pos(parent, anchor, child_w, child_h, offset)
+    \\  local row_off = (type(offset) == 'table' and offset.row) or 0
+    \\  local col_off = (type(offset) == 'table' and offset.col) or 0
+    \\  local vertical = 'center'
+    \\  if anchor:find('top', 1, true) then
+    \\    vertical = 'top'
+    \\  elseif anchor:find('bottom', 1, true) then
+    \\    vertical = 'bottom'
+    \\  end
+    \\  local horizontal = 'center'
+    \\  if anchor:find('left', 1, true) then
+    \\    horizontal = 'left'
+    \\  elseif anchor:find('right', 1, true) then
+    \\    horizontal = 'right'
+    \\  end
+    \\  local row, col
+    \\  if vertical == 'top' then
+    \\    row = parent.row + row_off
+    \\  elseif vertical == 'bottom' then
+    \\    row = parent.row + parent.height - child_h - row_off
+    \\  else
+    \\    row = parent.row + math.floor((parent.height - child_h) / 2) + row_off
+    \\  end
+    \\  if horizontal == 'left' then
+    \\    col = parent.col + col_off
+    \\  elseif horizontal == 'right' then
+    \\    col = parent.col + parent.width - child_w - col_off
+    \\  else
+    \\    col = parent.col + math.floor((parent.width - child_w) / 2) + col_off
+    \\  end
+    \\  return row, col
+    \\end
+    \\
+    \\local function _pane_mount_node(Pane, node, bounds, mode, zindex, panes, pane_list, slotted)
+    \\  if not node then return end
+    \\  if node.kind == 'pane' then
+    \\    local buf_opts = {
+    \\      modifiable = false,
+    \\      buflisted = false,
+    \\      bufhidden = 'wipe',
+    \\    }
+    \\    if node.editable ~= nil then buf_opts.modifiable = node.editable == true end
+    \\    if node.modifiable ~= nil then buf_opts.modifiable = node.modifiable == true end
+    \\    if node.filetype ~= nil then buf_opts.filetype = node.filetype end
+    \\    if type(node.buf_options) == 'table' then
+    \\      for k, v in pairs(node.buf_options) do buf_opts[k] = v end
+    \\    end
+    \\    local win_opts = {
+    \\      winhl = 'Normal:UiNormal',
+    \\      wrap = false,
+    \\      number = false,
+    \\      relativenumber = false,
+    \\      cursorline = false,
+    \\    }
+    \\    if type(node.win_options) == 'table' then
+    \\      for k, v in pairs(node.win_options) do win_opts[k] = v end
+    \\    end
+    \\    for k in pairs(_PANE_WIN_OPT_KEYS) do
+    \\      if node[k] ~= nil then win_opts[k] = node[k] end
+    \\    end
+    \\    local init_plot = {}
+    \\    if node.focusable ~= nil then init_plot.focusable = node.focusable end
+    \\    if node.border ~= nil then init_plot.border = node.border end
+    \\    local pane = Pane({
+    \\      buf_options = buf_opts,
+    \\      win_options = win_opts,
+    \\      win_plot = init_plot,
+    \\      surface = node.surface,
+    \\    })
+    \\    pane:set_window_mode(mode)
+    \\    pane:apply_layout({
+    \\      relative = 'editor',
+    \\      row = bounds.row,
+    \\      col = bounds.col,
+    \\      width = math.max(1, bounds.width),
+    \\      height = math.max(1, bounds.height),
+    \\      style = 'minimal',
+    \\      zindex = node.zindex or zindex,
+    \\      focusable = node.focusable ~= false,
+    \\      slot = slotted or nil,
+    \\    })
+    \\    pane:mount()
+    \\    if node.id ~= nil then panes[node.id] = pane end
+    \\    pane_list[#pane_list + 1] = pane
+    \\    if node.focus then pane:focus() end
+    \\    return
+    \\  end
+    \\  local children = node.children or {}
+    \\  if #children == 0 then return end
+    \\  local dir = node.direction or 'vertical'
+    \\  local is_horiz = dir == 'horizontal' or dir == 'row'
+    \\  local gap = tonumber(node.gap) or 0
+    \\  local main_size = is_horiz and bounds.width or bounds.height
+    \\  local cross_size = is_horiz and bounds.height or bounds.width
+    \\  local available = main_size - gap * (#children - 1)
+    \\  local fixed = {}
+    \\  local flexes = {}
+    \\  local total_fixed = 0
+    \\  local total_flex = 0
+    \\  for i, child in ipairs(children) do
+    \\    local dim_val = is_horiz and child.width or child.height
+    \\    local parsed = dim_val ~= nil and _pane_convert_dim(dim_val, main_size) or nil
+    \\    if parsed then
+    \\      fixed[i] = parsed
+    \\      total_fixed = total_fixed + parsed
+    \\    else
+    \\      local f = tonumber(child.flex) or 1
+    \\      flexes[i] = f
+    \\      total_flex = total_flex + f
+    \\    end
+    \\  end
+    \\  local flex_space = math.max(0, available - total_fixed)
+    \\  local sizes = {}
+    \\  local total_alloc = 0
+    \\  for i = 1, #children do
+    \\    if fixed[i] then
+    \\      sizes[i] = fixed[i]
+    \\    else
+    \\      sizes[i] = total_flex > 0 and math.floor((flexes[i] / total_flex) * flex_space) or 0
+    \\    end
+    \\    total_alloc = total_alloc + sizes[i]
+    \\  end
+    \\  local remainder = available - total_alloc
+    \\  if remainder > 0 then
+    \\    local flex_count = 0
+    \\    for i = 1, #children do
+    \\      if flexes[i] then flex_count = flex_count + 1 end
+    \\    end
+    \\    if flex_count > 0 then
+    \\      local per = math.floor(remainder / flex_count)
+    \\      local extra = remainder % flex_count
+    \\      for i = 1, #children do
+    \\        if flexes[i] then
+    \\          sizes[i] = sizes[i] + per
+    \\          if extra > 0 then
+    \\            sizes[i] = sizes[i] + 1
+    \\            extra = extra - 1
+    \\          end
+    \\        end
+    \\      end
+    \\    end
+    \\  end
+    \\  local pos = 0
+    \\  for i, child in ipairs(children) do
+    \\    local sz = sizes[i]
+    \\    local alloc
+    \\    if is_horiz then
+    \\      alloc = { row = bounds.row, col = bounds.col + pos, width = sz, height = cross_size }
+    \\    else
+    \\      alloc = { row = bounds.row + pos, col = bounds.col, width = cross_size, height = sz }
+    \\    end
+    \\    local cw = child.width ~= nil and _pane_convert_dim(child.width, bounds.width) or alloc.width
+    \\    local ch = child.height ~= nil and _pane_convert_dim(child.height, bounds.height) or alloc.height
+    \\    cw = _pane_apply_constraints(cw, child.min_width, child.max_width, bounds.width)
+    \\    ch = _pane_apply_constraints(ch, child.min_height, child.max_height, bounds.height)
+    \\    local cr, cc = alloc.row, alloc.col
+    \\    if child.anchor then
+    \\      cr, cc = _pane_anchor_pos(bounds, child.anchor, cw, ch, child.offset)
+    \\    end
+    \\    _pane_mount_node(Pane, child, { row = cr, col = cc, width = cw, height = ch }, mode, zindex, panes, pane_list, true)
+    \\    pos = pos + sz + gap
+    \\  end
+    \\end
+    \\
+    \\local function _mount_pane_group(win_spec, tree, opts)
+    \\  opts = opts or {}
+    \\  local spec = {}
+    \\  if type(win_spec) == 'table' then
+    \\    for k, v in pairs(win_spec) do spec[k] = v end
+    \\  end
+    \\  if type(opts.window) == 'table' then
+    \\    for k, v in pairs(opts.window) do spec[k] = v end
+    \\  end
+    \\  if opts.mode ~= nil then spec.mode = opts.mode end
+    \\  if opts.width ~= nil then spec.width = opts.width end
+    \\  if opts.height ~= nil then spec.height = opts.height end
+    \\  if opts.anchor ~= nil then spec.anchor = opts.anchor end
+    \\  if opts.zindex ~= nil then spec.zindex = opts.zindex end
+    \\  local mode = spec.mode or 'popup'
+    \\  local zindex = spec.zindex or 2
+    \\  local vp = { row = 0, col = 0, width = vim.o.columns, height = vim.o.lines }
+    \\  local width = _pane_convert_dim(spec.width ~= nil and spec.width or '80vw', vp.width) or vp.width
+    \\  local height = _pane_convert_dim(spec.height ~= nil and spec.height or '60vh', vp.height) or vp.height
+    \\  width = _pane_apply_constraints(width, spec.min_width, spec.max_width, vp.width)
+    \\  height = _pane_apply_constraints(height, spec.min_height, spec.max_height, vp.height)
+    \\  local anchor = spec.anchor
+    \\  if anchor == nil and spec.row == nil and spec.col == nil then anchor = 'center' end
+    \\  local row, col
+    \\  if anchor then
+    \\    local ref = vp
+    \\    if spec.row ~= nil or spec.col ~= nil then
+    \\      ref = {
+    \\        row = _pane_convert_dim(spec.row, vp.height) or 0,
+    \\        col = _pane_convert_dim(spec.col, vp.width) or 0,
+    \\        width = 1,
+    \\        height = 1,
+    \\      }
+    \\    end
+    \\    row, col = _pane_anchor_pos(ref, anchor, width, height, spec.offset)
+    \\  else
+    \\    row = _pane_convert_dim(spec.row, vp.height) or 0
+    \\    col = _pane_convert_dim(spec.col, vp.width) or 0
+    \\  end
+    \\  local Pane = require('ui.pact.Pane')
+    \\  local panes = {}
+    \\  local pane_list = {}
+    \\  local root_bounds = { row = row, col = col, width = width, height = height }
+    \\  _pane_mount_node(Pane, tree, root_bounds, mode, zindex, panes, pane_list, false)
+    \\  local augroup = nil
+    \\  local dismiss_timer = nil
+    \\  local function cleanup_listener()
+    \\    if dismiss_timer then
+    \\      if not dismiss_timer:is_closing() then
+    \\        dismiss_timer:stop()
+    \\        dismiss_timer:close()
+    \\      end
+    \\      dismiss_timer = nil
+    \\    end
+    \\    if augroup then
+    \\      pcall(vim.api.nvim_del_augroup_by_id, augroup)
+    \\      augroup = nil
+    \\    end
+    \\  end
+    \\  local handle = {
+    \\    panes = panes,
+    \\    elements = panes,
+    \\    unmounted = false,
+    \\    _unsubs = {},
+    \\  }
+    \\  function handle:is_valid()
+    \\    if self.unmounted then return false end
+    \\    for _, pane in ipairs(pane_list) do
+    \\      if not pane:is_valid() then return false end
+    \\    end
+    \\    return true
+    \\  end
+    \\  function handle:is_destroyed()
+    \\    return self.unmounted or not self:is_valid()
+    \\  end
+    \\  function handle:get_pane(id)
+    \\    return self.panes[id]
+    \\  end
+    \\  function handle:focus(id)
+    \\    local target = id and self.panes[id] or pane_list[1]
+    \\    if target and target:is_valid() then target:focus() end
+    \\  end
+    \\  function handle:render()
+    \\    return not self.unmounted
+    \\  end
+    \\  function handle:unmount()
+    \\    if self.unmounted then return end
+    \\    self.unmounted = true
+    \\    cleanup_listener()
+    \\    for _, unsub in ipairs(self._unsubs or {}) do
+    \\      unsub()
+    \\    end
+    \\    if type(opts.before_destroy) == 'function' then opts.before_destroy(self) end
+    \\    for _, pane in ipairs(pane_list) do
+    \\      if pane:is_mounted() then pane:unmount() end
+    \\    end
+    \\    if type(opts.on_close) == 'function' then opts.on_close(self) end
+    \\    if type(opts.on_destroy) == 'function' then opts.on_destroy(self) end
+    \\  end
+    \\  function handle:destroy()
+    \\    self:unmount()
+    \\  end
+    \\  if opts.auto_dismiss ~= false then
+    \\    _PANE_GROUP_SEQ = _PANE_GROUP_SEQ + 1
+    \\    augroup = vim.api.nvim_create_augroup('PactPaneGroup_' .. tostring(_PANE_GROUP_SEQ), { clear = true })
+    \\    vim.api.nvim_create_autocmd('WinLeave', {
+    \\      group = augroup,
+    \\      callback = function()
+    \\        if handle.unmounted then return end
+    \\        if dismiss_timer then
+    \\          if not dismiss_timer:is_closing() then
+    \\            dismiss_timer:stop()
+    \\            dismiss_timer:close()
+    \\          end
+    \\          dismiss_timer = nil
+    \\        end
+    \\        local timer = vim.uv.new_timer()
+    \\        dismiss_timer = timer
+    \\        timer:start(50, 0, function()
+    \\          if not timer:is_closing() then timer:close() end
+    \\          if dismiss_timer == timer then dismiss_timer = nil end
+    \\          vim.schedule(function()
+    \\            if handle.unmounted then return end
+    \\            local cur_win = vim.api.nvim_get_current_win()
+    \\            for _, pane in ipairs(pane_list) do
+    \\              if pane:is_valid() then
+    \\                local win = pane:get_window()
+    \\                if win and win.win_id == cur_win then return end
+    \\              end
+    \\            end
+    \\            handle:unmount()
+    \\          end)
+    \\        end)
+    \\      end,
+    \\    })
+    \\  end
+    \\  return handle
     \\end
 ;
 

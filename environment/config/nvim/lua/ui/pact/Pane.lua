@@ -11,12 +11,18 @@ local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
 local surface = lazy('ui.pixel.surface')
 local Backdrop = lazy('ui.pixel.Backdrop')
-local LayoutSpec = lazy('ui.layout.LayoutSpec')
-local LayoutBounds = lazy('ui.layout.LayoutBounds')
-local LayoutContext = lazy('ui.layout.LayoutContext')
-local LayoutCalculator = lazy('ui.layout.LayoutCalculator')
 
 local Pane = Object:extend()
+
+function Pane._resolve_dimension(value, total)
+  if type(value) == 'number' then return value end
+  if type(value) ~= 'string' then return nil end
+
+  local pct = value:match('^(%d+)vw$') or value:match('^(%d+)vh$') or value:match('^(%d+)%%$')
+  if pct then return math.floor(total * tonumber(pct) / 100) end
+
+  return tonumber(value)
+end
 
 function Pane:constructor(props)
   props = props or {}
@@ -171,8 +177,8 @@ function Pane:mount()
   local win_plot = object.assign({}, self._win_plot or {})
   local window_mode = self._config.window_mode or 'popup'
 
-  if win_plot.width then win_plot.width = LayoutBounds.convert_dimension(win_plot.width) end
-  if win_plot.height then win_plot.height = LayoutBounds.convert_dimension(win_plot.height) end
+  if win_plot.width then win_plot.width = Pane._resolve_dimension(win_plot.width, Window.screen_width()) end
+  if win_plot.height then win_plot.height = Pane._resolve_dimension(win_plot.height, Window.screen_height()) end
 
   if window_mode == 'screen' or window_mode == 'split' then
     win_plot = object.extend(win_plot, { win_options = self._config.win_options })
@@ -494,97 +500,6 @@ function Pane:attach_to_changes(opts)
   self._buffer:attach_to_changes(opts)
 
   return self
-end
-
-function Pane._mount_node(node, mode, zindex, panes, slotted)
-  local spec = node.spec
-
-  if spec.type == LayoutSpec.Type.VIEW then
-    local pane = spec.view
-    if not pane then return end
-
-    pane:set_window_mode(mode)
-    pane:apply_layout(object.extend(
-      node.bounds:to_win_plot({
-        relative = 'editor',
-        zindex = spec.zindex or zindex,
-      }),
-      { slot = slotted or nil }
-    ))
-    pane:mount()
-    panes[#panes + 1] = pane
-    if spec.focus then pane:focus() end
-
-    return
-  end
-
-  local flex = spec.type == LayoutSpec.Type.FLEX
-
-  for _, child in ipairs(node.children or {}) do
-    Pane._mount_node(child, mode, zindex, panes, flex or slotted)
-  end
-end
-
-function Pane.open_group(layout_spec, opts)
-  opts = opts or {}
-
-  local mode = opts.mode or 'popup'
-  local context = LayoutContext({
-    zindex = opts.zindex or 2,
-    mode = mode,
-    width = opts.width or '80vw',
-    height = opts.height or '60vh',
-  })
-  local layout = LayoutCalculator.calculate(layout_spec, context:create_parent_bounds(), context)
-  local panes = {}
-
-  Pane._mount_node(layout, mode, opts.zindex or 2, panes, false)
-
-  local destroyed = false
-  local cleanup
-  local handle = {
-    is_destroyed = function()
-      return destroyed
-    end,
-    destroy = function()
-      if destroyed then return end
-      destroyed = true
-
-      if cleanup then
-        cleanup()
-        cleanup = nil
-      end
-
-      if opts.before_destroy then opts.before_destroy() end
-
-      for _, pane in ipairs(panes) do
-        if pane:is_mounted() then pane:unmount() end
-      end
-
-      context:restore_window_options()
-
-      if opts.on_destroy then opts.on_destroy() end
-    end,
-  }
-
-  cleanup = event.disposable_on('WinLeave', function()
-    event.defer(function()
-      if destroyed then return end
-
-      local current = Window.get_current()
-
-      for _, pane in ipairs(panes) do
-        if pane:is_valid() then
-          local win = pane:get_window()
-          if win and current:is_same(win) then return end
-        end
-      end
-
-      handle:destroy()
-    end, 50)
-  end)
-
-  return handle
 end
 
 return Pane

@@ -11,10 +11,6 @@ local SearchFilter = require('core.SearchFilter')
 local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local list = require('core.utils.list')
-local glyph = require('ui.design.glyph')
-local LayoutSpec = require('ui.layout.LayoutSpec')
-local LayoutBounds = require('ui.layout.LayoutBounds')
-local Pane = require('ui.pact.Pane')
 local pact = require('ui.pact')
 local compact = require('compact')
 local sources = require('sources')
@@ -573,60 +569,25 @@ function Picker:open()
   self._items = self._opts.items or {}
   self._entries = object.map(Picker._format_entry, self._items)
 
-  local winhl = 'Normal:UiNormal,FloatBorder:UiBorder'
-  local list_winhl = winhl .. ',CursorLine:UiSelected'
-  local input_pane = Pane({
-    buf_options = { modifiable = true, buflisted = false, bufhidden = 'wipe' },
-    win_options = { cursorline = false, number = false, relativenumber = false, wrap = false, winhl = winhl },
-    win_plot = {
-      focusable = true,
-      border = { '', '', '', glyph.BOX.vertical, '', '', '', glyph.BOX.vertical },
-    },
-  })
-  local list_pane = Pane({
-    buf_options = { modifiable = false, buflisted = false, bufhidden = 'wipe' },
-    win_options = { cursorline = true, number = false, relativenumber = false, wrap = false, winhl = list_winhl },
-    win_plot = {
-      focusable = false,
-      border = {
-        glyph.GRID.middle[1],
-        glyph.BOX.horizontal,
-        glyph.GRID.middle[3],
-        glyph.BOX.vertical,
-        glyph.BOX.bottom_right,
-        glyph.BOX.horizontal,
-        glyph.BOX.bottom_left,
-        glyph.BOX.vertical,
-      },
-    },
-  })
-
-  self._search.elements = { input = input_pane, list = list_pane }
-
-  local width = self._opts.width or '60vw'
-  width = LayoutBounds.convert_dimension(width) or width
-
-  local layout = LayoutSpec.absolute(
-    LayoutSpec.vertical({
-      LayoutSpec.view(input_pane, { height = 1, zindex = 51 }),
-      LayoutSpec.view(list_pane, { flex = 1, zindex = 50 }),
-    }),
-    {
-      anchor = LayoutSpec.Anchor.TOP_CENTER,
-      width = width,
+  local handle, err = pact.mount('search_picker_layout', 'SearchPickerLayout', {
+    props = {
+      width = self._opts.width or '60vw',
       height = 1 + (self._opts.max_height or 20),
-    }
-  )
-
-  self._view = Pane.open_group(layout, {
-    mode = 'popup',
+    },
     before_destroy = function()
       self:_unmount_search()
     end,
-    on_destroy = function()
+    on_close = function()
       self:close()
     end,
   })
+  if err then error(err) end
+
+  local input_pane = handle.panes.input
+  local list_pane = handle.panes.list
+
+  self._view = handle
+  self._search.elements = handle.panes
   self._mounted = true
 
   input_pane:set_buf_var('completion', false)

@@ -95,6 +95,7 @@ pub const ElementKind = enum {
     clip_path,
     foreign_object,
     window,
+    pane,
     buffer,
     input,
     key,
@@ -117,6 +118,7 @@ pub const ElementKind = enum {
             .{ "clipPath", .clip_path },
             .{ "foreignObject", .foreign_object },
             .{ "window", .window },
+            .{ "pane", .pane },
             .{ "buffer", .buffer },
             .{ "input", .input },
             .{ "key", .key },
@@ -410,6 +412,13 @@ pub const Module = struct {
         return false;
     }
 
+    pub fn hasPane(self: *const Module) bool {
+        for (self.components) |comp| {
+            if (nodesHavePane(comp.body)) return true;
+        }
+        return false;
+    }
+
     pub fn dump(self: *const Module, writer: *std.Io.Writer) !void {
         for (self.imports) |imp| {
             try writer.print("import ", .{});
@@ -523,6 +532,25 @@ fn nodesHaveSvg(nodes: []const Node) bool {
             },
             .conditional => |cond| {
                 if (nodesHaveSvg(cond.then_body) or nodesHaveSvg(cond.else_body)) return true;
+            },
+            .text_literal, .text_expr => {},
+        }
+    }
+    return false;
+}
+
+pub fn nodesHavePane(nodes: []const Node) bool {
+    for (nodes) |node| {
+        switch (node) {
+            .element => |elem| {
+                if (elem.kind == .pane) return true;
+                if (nodesHavePane(elem.children)) return true;
+            },
+            .repeat => |rep| {
+                if (nodesHavePane(rep.body)) return true;
+            },
+            .conditional => |cond| {
+                if (nodesHavePane(cond.then_body) or nodesHavePane(cond.else_body)) return true;
             },
             .text_literal, .text_expr => {},
         }

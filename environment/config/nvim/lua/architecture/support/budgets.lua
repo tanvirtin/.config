@@ -11,7 +11,7 @@ return {
     ['lua/plugins'] = 1,
     ['lua/sources'] = 2,
     ['lua/surfaces'] = 23,
-    ['lua/ui'] = 264,
+    ['lua/ui'] = 253,
   },
   MODULE_HELPERS = {
     ['lua/agent_ui'] = 223,

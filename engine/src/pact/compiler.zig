@@ -834,4 +834,160 @@ test "compileBundle emits one shared preamble and resolves intra-bundle imports 
     try std.testing.expect(std.mem.indexOf(u8, lua, "return { __bundle = true, modules = _MODULES }") != null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "_svg_begin") == null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "_rasterize_svg") == null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_mount_pane_group") == null);
+}
+
+test "nvim backend compiles multi-pane flex window layouts in emit and bundle with tree-shaking" {
+    const picker_src =
+        \\export view SessionPicker(width: Text = "80vw", height: Text = "60vh") {
+        \\  <window mode="popup" anchor="center" width={width} height={height} zindex={50}>
+        \\    <g direction="column">
+        \\      <pane
+        \\        id="title"
+        \\        height={1}
+        \\        focusable={false}
+        \\        editable={false}
+        \\        cursorline={false}
+        \\        number={false}
+        \\        relativenumber={false}
+        \\        signcolumn="no"
+        \\        wrap={false}
+        \\        winhl="Normal:UiNormal"
+        \\      />
+        \\      <pane
+        \\        id="input"
+        \\        height={2}
+        \\        zindex={51}
+        \\        focus={true}
+        \\        focusable={true}
+        \\        editable={true}
+        \\        cursorline={false}
+        \\        number={false}
+        \\        relativenumber={false}
+        \\        wrap={false}
+        \\        statuscolumn=" "
+        \\        winhl="Normal:UiNormal,LineNr:UiNormal,FloatBorder:UiArtifactBorder"
+        \\        border={["", "", "", "", "", "─", "", ""]}
+        \\      />
+        \\      <g direction="row" flex={1}>
+        \\        <pane
+        \\          id="list"
+        \\          flex={3}
+        \\          focusable={true}
+        \\          modifiable={false}
+        \\          cursorline={true}
+        \\          number={false}
+        \\          relativenumber={false}
+        \\          wrap={false}
+        \\          winhl="Normal:UiNormal,CursorLine:UiSelected"
+        \\        />
+        \\        <pane
+        \\          id="preview"
+        \\          flex={2}
+        \\          focusable={false}
+        \\          editable={false}
+        \\          filetype="agent_ui"
+        \\          cursorline={false}
+        \\          number={false}
+        \\          relativenumber={false}
+        \\          wrap={true}
+        \\          linebreak={true}
+        \\          breakindent={true}
+        \\          breakindentopt="list:-1"
+        \\          list={false}
+        \\          conceallevel={2}
+        \\          concealcursor="nvic"
+        \\          fillchars="fold: ,eob: "
+        \\          statuscolumn=" "
+        \\          winhl="Normal:UiNormal,LineNr:UiNormal,EndOfBuffer:UiNormal,FloatBorder:UiArtifactBorder"
+        \\          border={["", "", "", "", "", "", "", "│"]}
+        \\        />
+        \\      </g>
+        \\      <pane
+        \\        id="footer"
+        \\        height={2}
+        \\        focusable={false}
+        \\        editable={false}
+        \\        cursorline={false}
+        \\        number={false}
+        \\        relativenumber={false}
+        \\        wrap={false}
+        \\        winhl="Normal:UiNormal,FloatBorder:UiArtifactBorder"
+        \\        border={["", "─", "", "", "", "", "", ""]}
+        \\      />
+        \\    </g>
+        \\  </window>
+        \\}
+    ;
+
+    var res = try compileSource(std.testing.allocator, picker_src, .nvim);
+    defer res.deinit();
+
+    try std.testing.expect(res.isOk());
+    const lua = res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local function _mount_pane_group(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "ctx.pane_tree =") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "kind = 'flex'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "direction = 'vertical'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "direction = 'horizontal'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "id = 'title'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "id = 'input'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "id = 'list'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "id = 'preview'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "id = 'footer'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "filetype = 'agent_ui'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "breakindentopt = 'list:-1'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "conceallevel = 2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "require('ui.pact.Pane')") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "elements = panes") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "WinLeave") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "nvim_create_buf") == null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "_open_window") == null);
+
+    const search_src =
+        \\export view SearchPicker(show_preview: Bool = false) {
+        \\  <window mode="popup" anchor="top_center" width="60vw" height={21}>
+        \\    <g direction="column">
+        \\      <pane id="input" height={1} zindex={51} focusable={true} editable={true} />
+        \\      <g direction="row" flex={1}>
+        \\        <pane id="list" flex={1} zindex={50} focusable={false} cursorline={true} />
+        \\        when show_preview {
+        \\          <pane id="preview" flex={1} zindex={50} focusable={false} wrap={true} />
+        \\        }
+        \\      </g>
+        \\    </g>
+        \\  </window>
+        \\}
+    ;
+
+    var bundle_res = try compileBundle(std.testing.allocator, &.{
+        .{ .name = "session_picker", .path = "./session_picker.pact", .source = picker_src },
+        .{ .name = "search_picker", .path = "./search_picker.pact", .source = search_src },
+    });
+    defer bundle_res.deinit();
+
+    try std.testing.expect(bundle_res.isOk());
+    const bundle_lua = bundle_res.lua_source.?;
+    const first_solver = std.mem.indexOf(u8, bundle_lua, "local function _mount_pane_group(");
+    try std.testing.expect(first_solver != null);
+    const second_solver = std.mem.indexOfPos(u8, bundle_lua, first_solver.? + 1, "local function _mount_pane_group(");
+    try std.testing.expect(second_solver == null);
+    try std.testing.expect(std.mem.indexOf(u8, bundle_lua, "['anchor'] = 'top_center'") != null);
+
+    const single_buf_src =
+        \\export view SimpleView() {
+        \\  <window mode="popup" border="rounded">
+        \\    <buffer mode="generated" key="simple">
+        \\      <text>hello</text>
+        \\    </buffer>
+        \\  </window>
+        \\}
+    ;
+    var single_res = try compileSource(std.testing.allocator, single_buf_src, .nvim);
+    defer single_res.deinit();
+    try std.testing.expect(single_res.isOk());
+    const single_lua = single_res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, single_lua, "_mount_pane_group") == null);
+    try std.testing.expect(std.mem.indexOf(u8, single_lua, "_pane_mount_node") == null);
+    try std.testing.expect(std.mem.indexOf(u8, single_lua, "pane_tree") == null);
 }
