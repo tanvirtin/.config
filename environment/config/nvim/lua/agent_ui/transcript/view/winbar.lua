@@ -35,6 +35,13 @@ function winbar._render_chunks(chunks)
   return table.concat(out)
 end
 
+function winbar._render_view(view_name, props)
+  local projected, err = pact.render('transcript_winbar', view_name, { props = props })
+  if err then error(err) end
+
+  return winbar._render_chunks(pact.build_chunks(projected.plan)[1])
+end
+
 function winbar._get_prompts(session)
   if session.log then return session.log:get_prompts() end
 
@@ -48,24 +55,29 @@ function winbar._get_usage(session)
   return client.turns(session.history or {}).usage
 end
 
+function winbar._build_context_data(usage)
+  local share = usage.used / usage.size
+  local percent = math.floor(share * 100 + 0.5)
+  local full, warn = percent >= winbar.CONTEXT_FULL, percent >= winbar.CONTEXT_WARN
+  local group = full and 'UiError' or warn and 'UiWarn' or 'UiMuted'
+  local ring = theme.context_ring(share, full and 'UiError' or warn and 'UiWarn' or 'UiAccent')
+
+  return {
+    percent = percent,
+    group = group,
+    ring = ring and { glyph = ring[1], hl = ring[2] } or nil,
+  }
+end
+
 function winbar.hints()
   local write = keymaps:get('transcript').write
   local help = keymaps:get('transcript').help
-  local projected, err = pact.render('transcript_winbar', 'WinbarHints', {
-    initial_ports = {
-      bar = {
-        model = {
-          id = 'winbar-hints',
-          write_key = ' ' .. (type(write) == 'table' and write[1] or write) .. ' ',
-          sessions_key = global_keys.sessions() .. ' ',
-          help_key = help .. ' ',
-        },
-      },
-    },
-  })
-  if err then error(err) end
 
-  return winbar._render_chunks(pact.build_chunks(projected.plan)[1])
+  return winbar._render_view('WinbarHints', {
+    write_key = ' ' .. (type(write) == 'table' and write[1] or write) .. ' ',
+    sessions_key = global_keys.sessions() .. ' ',
+    help_key = help .. ' ',
+  })
 end
 
 function winbar.visible_width(text)
@@ -76,20 +88,11 @@ function winbar.sticky(prompt, width)
   local first = (prompt.lines[1] or ''):gsub('^> ?', '')
   local head_text = ' ' .. theme.PROMPT_ICON .. ' '
   local room = math.max(math.min(width or winbar.STICKY_WIDTH, winbar.STICKY_WIDTH) - core_text.width(head_text), 8)
-  local projected, err = pact.render('transcript_winbar', 'WinbarSticky', {
-    initial_ports = {
-      bar = {
-        model = {
-          id = 'winbar-sticky',
-          head = head_text,
-          body = compact.line(first, room),
-        },
-      },
-    },
-  })
-  if err then error(err) end
 
-  return winbar._render_chunks(pact.build_chunks(projected.plan)[1])
+  return winbar._render_view('WinbarSticky', {
+    head = head_text,
+    body = compact.line(first, room),
+  })
 end
 
 function winbar.turns(session, prompt)
@@ -120,110 +123,52 @@ function winbar.turns(session, prompt)
     or string.format('%d turn%s', total, total == 1 and '' or 's')
 end
 
-function winbar._build_context_chunks(usage)
-  local share = usage.used / usage.size
-  local percent = math.floor(share * 100 + 0.5)
-  local full, warn = percent >= winbar.CONTEXT_FULL, percent >= winbar.CONTEXT_WARN
-  local group = full and 'UiError' or warn and 'UiWarn' or 'UiMuted'
-  local ring = theme.context_ring(share, full and 'UiError' or warn and 'UiWarn' or 'UiAccent')
-
-  if ring then return {
-    { '  ', group },
-    { ring[1], ring[2] },
-    { ' ' .. percent .. '%', group },
-  } end
-
-  return { { '  ctx ' .. percent .. '%', group } }
-end
-
 function winbar.context(usage)
-  local projected, err = pact.render('transcript_winbar', 'WinbarStatus', {
-    initial_ports = {
-      bar = {
-        model = {
-          id = 'winbar-context',
-          spans = pact.build_spans(winbar._build_context_chunks(usage)),
-        },
-      },
-    },
+  return winbar._render_view('WinbarContext', {
+    context = winbar._build_context_data(usage),
   })
-  if err then error(err) end
-
-  return winbar._render_chunks(pact.build_chunks(projected.plan)[1])
 end
 
 function winbar._format_status(session, prompt, target)
-  local chunks = {}
-
-  if target then chunks[#chunks + 1] = { glyph.STATUS.current .. ' selections go here  ', 'UiAccent' } end
-
-  if session.external and client.following(session) then chunks[#chunks + 1] = { '⇄ external  ', 'UiWarn' } end
-
-  if session:running() then
-    local now = Timer.now()
-
-    chunks[#chunks + 1] = { theme.working_text() .. ' ', theme.working_group(now) }
-    chunks[#chunks + 1] = { 'running', 'UiAccent' }
-  elseif session.state == 'closed' then
-    chunks[#chunks + 1] = { theme.IDLE_ICON[1] .. 'closed', theme.IDLE_ICON[2] }
-  else
-    chunks[#chunks + 1] = { theme.IDLE_ICON[1] .. 'idle', theme.IDLE_ICON[2] }
-  end
+  local running = session:running()
+  local state_kind = running and 'running' or (session.state == 'closed' and 'closed' or 'idle')
+  local state_icon = running and (theme.working_text() .. ' ') or theme.IDLE_ICON[1]
+  local state_icon_hl = running and theme.working_group(Timer.now()) or theme.IDLE_ICON[2]
 
   local agents = session.subagents and session.subagents:summary() or { active = 0 }
-
+  local agents_text = nil
   if agents.active > 0 then
     local quiet = agents.quiet >= winbar.QUIET_MS and theme.duration(agents.quiet)
-
-    chunks[#chunks + 1] = {
-      string.format(
-        '  %d agent%s%s',
-        agents.active,
-        agents.active == 1 and '' or 's',
-        quiet and (glyph.SEPARATOR .. 'quiet ' .. quiet) or ''
-      ),
-      'UiAccent',
-    }
+    agents_text = string.format(
+      '  %d agent%s%s',
+      agents.active,
+      agents.active == 1 and '' or 's',
+      quiet and (glyph.SEPARATOR .. 'quiet ' .. quiet) or ''
+    )
   end
-
-  if #session:waiting() > 0 then chunks[#chunks + 1] = { '  waiting for you', 'UiWarn' } end
-
-  local turns = winbar.turns(session, prompt)
-
-  if turns then chunks[#chunks + 1] = { '  ' .. turns, 'UiMuted' } end
 
   local mode = session:mode()
   local model = session:choice('model')
-
-  if session.auto_edits then chunks[#chunks + 1] = { '  edits unasked', 'UiMuted' } end
-  if mode then chunks[#chunks + 1] = { '  ' .. theme.MODE_FORMAT:format(mode.name or mode.id), 'UiAccent' } end
-  if model then chunks[#chunks + 1] = { '  ' .. (model.name or model.value), 'UiMuted' } end
-
   local usage = winbar._get_usage(session)
+  local has_ctx = usage and usage.used and usage.size and usage.size > 0
 
-  if usage and usage.used and usage.size and usage.size > 0 then
-    for _, chunk in ipairs(winbar._build_context_chunks(usage)) do
-      chunks[#chunks + 1] = chunk
-    end
-  end
-
-  if usage and usage.cost then chunks[#chunks + 1] = { string.format('  $%.2f', usage.cost), 'UiMuted' } end
-
-  chunks[#chunks + 1] = { ' ' }
-
-  local projected, err = pact.render('transcript_winbar', 'WinbarStatus', {
-    initial_ports = {
-      bar = {
-        model = {
-          id = 'winbar-status',
-          spans = pact.build_spans(chunks),
-        },
-      },
+  return winbar._render_view('WinbarStatus', {
+    status = {
+      target_prefix = target and (glyph.STATUS.current .. ' selections go here  ') or nil,
+      external = session.external == true and client.following(session) == true,
+      state_kind = state_kind,
+      state_icon = state_icon,
+      state_icon_hl = state_icon_hl,
+      agents_text = agents_text,
+      waiting = #session:waiting() > 0,
+      turns_text = winbar.turns(session, prompt),
+      auto_edits = session.auto_edits == true,
+      mode_text = mode and theme.MODE_FORMAT:format(mode.name or mode.id) or nil,
+      model_text = model and (model.name or model.value) or nil,
+      context = has_ctx and winbar._build_context_data(usage) or nil,
+      cost_text = usage and usage.cost and string.format('  $%.2f', usage.cost) or nil,
     },
   })
-  if err then error(err) end
-
-  return winbar._render_chunks(pact.build_chunks(projected.plan)[1])
 end
 
 function winbar.transcript(session, prompt, width, target)

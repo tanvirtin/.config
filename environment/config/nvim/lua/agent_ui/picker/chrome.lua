@@ -72,6 +72,21 @@ function chrome:_swarm_parts()
   return parts
 end
 
+function chrome._render_into(element, module_name, view_name, opts, clear_texts)
+  local projected, err = pact.render(module_name, view_name, opts)
+  if err then error(err) end
+
+  element:set_lines(projected.plan.lines)
+  element:clear_extmark_highlights()
+  if clear_texts then element:clear_extmark_texts() end
+
+  for _, mark in ipairs(pact.build_extmarks(projected.plan)) do
+    element:place_extmark_highlight(mark)
+  end
+
+  return projected.plan
+end
+
 function chrome:_draw_tabs()
   local body = self._body
 
@@ -81,29 +96,15 @@ function chrome:_draw_tabs()
 
   if not title:is_valid() then return end
 
-  local projected, err = pact.render('picker_tabs', 'PickerTabs', {
-    initial_ports = {
-      tabs = {
-        model = {
-          id = 'picker-tabs',
-          sessions_label = 'Sessions ' .. #self._live,
-          sessions_hl = self._mode == 'sessions' and 'UiAccent' or 'UiMuted',
-          agents_label = 'New session ' .. #client.agents(),
-          agents_hl = self._mode == 'agents' and 'UiAccent' or 'UiMuted',
-        },
-      },
+  local plan = chrome._render_into(title, 'picker_tabs', 'PickerTabs', {
+    props = {
+      sessions_label = 'Sessions ' .. #self._live,
+      sessions_hl = self._mode == 'sessions' and 'UiAccent' or 'UiMuted',
+      agents_label = 'New session ' .. #client.agents(),
+      agents_hl = self._mode == 'agents' and 'UiAccent' or 'UiMuted',
     },
-  })
-  if err then error(err) end
-
-  local line = projected.plan.lines[1]
-
-  title:set_lines({ line })
-  title:clear_extmark_highlights()
-  title:clear_extmark_texts()
-  for _, mark in ipairs(pact.build_extmarks(projected.plan)) do
-    title:place_extmark_highlight(mark)
-  end
+  }, true)
+  local line = plan.lines[1]
 
   local right
 
@@ -227,7 +228,7 @@ function chrome:_draw_footer()
     }
   end
 
-  local projected, err = pact.render('hint_bar', 'HintBar', {
+  chrome._render_into(footer, 'hint_bar', 'HintBar', {
     initial_ports = {
       bar = {
         model = {
@@ -239,14 +240,6 @@ function chrome:_draw_footer()
       },
     },
   })
-  if err then error(err) end
-
-  footer:set_lines(projected.plan.lines)
-  footer:clear_extmark_highlights()
-
-  for _, mark in ipairs(pact.build_extmarks(projected.plan)) do
-    footer:place_extmark_highlight(mark)
-  end
 end
 
 return chrome

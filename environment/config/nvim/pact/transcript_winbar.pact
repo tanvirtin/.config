@@ -1,64 +1,113 @@
-use { KeyHint, StyledSpan } from "./primitives.pact"
+use { KeyHint } from "./primitives.pact"
 
-model WinbarHintsModel {
-  id: Id
-  write_key: Text
-  sessions_key: Text
-  help_key: Text
+model ContextRing {
+  glyph: Text
+  hl: Text
 }
 
-model WinbarStickyModel {
-  id: Id
-  head: Text
-  body: Text
+model WinbarContextData {
+  percent: Number
+  group: Text
+  ring: ContextRing?
 }
 
-model WinbarStatusModel {
-  id: Id
-  spans: List<StyledSpan>
+model WinbarStatusData {
+  target_prefix: Text?
+  external: Bool
+  state_kind: "running" | "closed" | "idle"
+  state_icon: Text
+  state_icon_hl: Text
+  agents_text: Text?
+  waiting: Bool
+  turns_text: Text?
+  auto_edits: Bool
+  mode_text: Text?
+  model_text: Text?
+  context: WinbarContextData?
+  cost_text: Text?
 }
 
-port WinbarHintsPort {
-  in model: WinbarHintsModel
+export component ContextReadout(context: WinbarContextData) {
+  when let ring = context.ring {
+    <tspan fill={context.group}>{"  "}</tspan>
+    <tspan fill={ring.hl}>{ring.glyph}</tspan>
+    <tspan fill={context.group}>{format(" %d%%", context.percent)}</tspan>
+  } else {
+    <tspan fill={context.group}>{format("  ctx %d%%", context.percent)}</tspan>
+  }
 }
 
-port WinbarStickyPort {
-  in model: WinbarStickyModel
+export view WinbarHints(write_key: Text, sessions_key: Text, help_key: Text) {
+  <svg>
+    <text>
+      <KeyHint shortcut={write_key} label="write to this session   " />
+      <KeyHint shortcut={sessions_key} label="sessions   " />
+      <KeyHint shortcut={help_key} label="keys" />
+    </text>
+  </svg>
 }
 
-port WinbarStatusPort {
-  in model: WinbarStatusModel
+export view WinbarSticky(head: Text, body: Text) {
+  <svg>
+    <text>
+      <tspan fill="UiPromptBar">{head}</tspan>
+      <tspan fill="UiMuted">{body}</tspan>
+    </text>
+  </svg>
 }
 
-export view WinbarHints(bar: WinbarHintsPort) {
-  <buffer mode="generated" key={bar.model.id}>
-    <g direction="row" gap={0}>
-      <KeyHint shortcut={bar.model.write_key} label="write to this session   " />
-      <KeyHint shortcut={bar.model.sessions_key} label="sessions   " />
-      <KeyHint shortcut={bar.model.help_key} label="keys" />
-    </g>
-  </buffer>
+export view WinbarContext(context: WinbarContextData) {
+  <svg>
+    <text>
+      <ContextReadout context={context} />
+    </text>
+  </svg>
 }
 
-export view WinbarSticky(bar: WinbarStickyPort) {
-  <buffer mode="generated" key={bar.model.id}>
-    <g direction="row" gap={0}>
-      <text fill="UiPromptBar">{bar.model.head}</text>
-      <text fill="UiMuted">{bar.model.body}</text>
-    </g>
-  </buffer>
-}
-
-export view WinbarStatus(bar: WinbarStatusPort) {
-  <buffer mode="generated" key={bar.model.id}>
-    <g direction="row" gap={0}>
-      for span in bar.model.spans key span.id {
-        when span.has_hl {
-          <text fill={span.hl}>{span.text}</text>
+export view WinbarStatus(status: WinbarStatusData) {
+  <svg>
+    <text>
+      when let prefix = status.target_prefix {
+        <tspan fill="UiAccent">{prefix}</tspan>
+      }
+      when status.external {
+        <tspan fill="UiWarn">{"⇄ external  "}</tspan>
+      }
+      when status.state_kind == "running" {
+        <tspan fill={status.state_icon_hl}>{status.state_icon}</tspan>
+        <tspan fill="UiAccent">{"running"}</tspan>
+      } else {
+        when status.state_kind == "closed" {
+          <tspan fill={status.state_icon_hl}>{format("%sclosed", status.state_icon)}</tspan>
         } else {
-          <text>{span.text}</text>
+          <tspan fill={status.state_icon_hl}>{format("%sidle", status.state_icon)}</tspan>
         }
       }
-    </g>
-  </buffer>
+      when let agents = status.agents_text {
+        <tspan fill="UiAccent">{agents}</tspan>
+      }
+      when status.waiting {
+        <tspan fill="UiWarn">{"  waiting for you"}</tspan>
+      }
+      when let turns = status.turns_text {
+        <tspan fill="UiMuted">{format("  %s", turns)}</tspan>
+      }
+      when status.auto_edits {
+        <tspan fill="UiMuted">{"  edits unasked"}</tspan>
+      }
+      when let mode = status.mode_text {
+        <tspan fill="UiAccent">{format("  %s", mode)}</tspan>
+      }
+      when let model_name = status.model_text {
+        <tspan fill="UiMuted">{format("  %s", model_name)}</tspan>
+      }
+      when let ctx = status.context {
+        <ContextReadout context={ctx} />
+      }
+      when let cost = status.cost_text {
+        <tspan fill="UiMuted">{cost}</tspan>
+      }
+      <tspan>{" "}</tspan>
+    </text>
+  </svg>
 }
