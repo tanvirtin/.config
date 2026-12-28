@@ -5,7 +5,6 @@ local Lens = require('ui.Lens')
 local Timer = require('core.Timer')
 local lsp = require('core.editor.lsp')
 local Window = require('core.editor.Window')
-local object = require('core.utils.object')
 local console = require('core.console')
 local compact = require('compact')
 local Surface = require('surfaces.Surface')
@@ -176,41 +175,14 @@ function InfoLens:open()
 
   local handle, err = pact.mount('info_lens', 'InfoLens', {
     initial_ports = { info = { model = self._model } },
-    window = object.extend(lens:plot(height), {
-      mode = 'popup',
-      win_options = {
-        wrap = true,
-        linebreak = true,
-        conceallevel = 2,
-        concealcursor = 'nc',
-        number = false,
-        relativenumber = false,
-        signcolumn = 'no',
-        cursorline = false,
-        winhl = 'Normal:UiComposer,EndOfBuffer:UiComposer',
-      },
-    }),
+    window = lens:plot(height),
     on_intent = function(envelope)
-      if envelope.intent == 'open_ref' then self:_open_ref(envelope.args[1]) end
+      if envelope.intent == 'open_ref' then
+        self:_open_ref(envelope.args[1])
+      elseif envelope.intent == 'close' then
+        self:close()
+      end
     end,
-    keys = {
-      q = {
-        function()
-          self:close()
-        end,
-        desc = 'Close',
-      },
-      ['<Esc>'] = {
-        function()
-          self:close()
-        end,
-        desc = 'Close',
-      },
-      ['<CR>'] = {
-        'open',
-        desc = 'Open the reference under the cursor',
-      },
-    },
     on_close = function()
       self:close()
     end,

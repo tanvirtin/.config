@@ -122,7 +122,6 @@ function Canvas:constructor(opts)
   instance._width = opts.width
   instance._height = opts.height
   instance._timer = Timer()
-  instance._ttl = Timer()
   instance._tick = 0
   instance._lines = {}
   instance._handle = nil
@@ -240,6 +239,7 @@ function Canvas:_build_model(lines, tick)
   return {
     id = tostring(self.id or 'canvas'),
     rows = Canvas._build_rows(rendered.lines, rendered.highlights),
+    ttl_ms = self._ttl_ms or 0,
   }
 end
 
@@ -257,7 +257,6 @@ end
 
 function Canvas:close()
   self._timer:close()
-  self._ttl:close()
   self:_release_all()
 
   if self.state ~= 'closed' then Surface.close(self) end
@@ -333,10 +332,6 @@ function Canvas:_show()
 
   self:set_state('ready')
   self:_play()
-
-  if self._ttl_ms then self._ttl:after(self._ttl_ms, function()
-    self:close()
-  end) end
 end
 
 function Canvas:open()

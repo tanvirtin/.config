@@ -8,6 +8,7 @@ model CanvasLine {
 model CanvasModel {
   id: Id
   rows: List<CanvasLine>
+  ttl_ms: Number
 }
 
 port CanvasPort {
@@ -16,6 +17,8 @@ port CanvasPort {
 }
 
 export view CanvasView(canvas: CanvasPort) {
+  timer ttl after canvas.model.ttl_ms when canvas.model.ttl_ms > 0 { canvas.close() }
+
   <window mode="popup" border="rounded" focus={false} cursorline={false}>
     <buffer mode="generated" key={canvas.model.id}>
       <key lhs="q" desc="Close" on:press={canvas.close()} />

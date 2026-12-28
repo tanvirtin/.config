@@ -139,10 +139,13 @@ function Picker:_build_results_model()
   end
 
   local has_more = visible_count < #items
+  local source = self._opts.source and sources.get(self._opts.source)
+  local empty_text = #items == 0 and ((source and source.live) and 'Type to search…' or 'No matches') or nil
 
   return {
     id = tostring(self.id or 'picker-results'),
     rows = rows,
+    empty_text = empty_text,
     more_text = has_more and string.format('... %d more', #items - visible_count) or nil,
   }
 end
@@ -162,32 +165,23 @@ function Picker:_render_results()
   list_pane:clear_extmark_highlights()
   list_pane:clear_extmark_texts()
 
-  if #items == 0 then
-    local source = self._opts.source and sources.get(self._opts.source)
-    local placeholder = (source and source.live) and 'Type to search…' or 'No matches'
+  local projected, err = pact.render('search_results', 'SearchResults', {
+    initial_ports = { results = { model = self:_build_results_model() } },
+  })
+  if err then error(err) end
 
-    list_pane:set_lines({ '' })
-    list_pane:set_height(1)
-    list_pane:place_extmark_text({ text = ' ' .. placeholder, hl = 'UiMuted', row = 0, col = 0 })
-  else
-    local projected, err = pact.render('search_results', 'SearchResults', {
-      initial_ports = { results = { model = self:_build_results_model() } },
-    })
-    if err then error(err) end
+  local lines = projected.plan.lines
 
-    local lines = projected.plan.lines
+  list_pane:set_lines(lines)
 
-    list_pane:set_lines(lines)
-
-    for _, mark in ipairs(pact.build_extmarks(projected.plan)) do
-      list_pane:place_extmark_highlight(mark)
-    end
-
-    list_pane:set_height(math.min(max_height, math.max(1, #lines)))
-
-    local selected = state.selected_index
-    if selected >= 1 and selected <= visible_count then list_pane:set_cursor({ selected, 0 }) end
+  for _, mark in ipairs(pact.build_extmarks(projected.plan)) do
+    list_pane:place_extmark_highlight(mark)
   end
+
+  list_pane:set_height(#items == 0 and 1 or math.min(max_height, math.max(1, #lines)))
+
+  local selected = state.selected_index
+  if #items > 0 and selected >= 1 and selected <= visible_count then list_pane:set_cursor({ selected, 0 }) end
 
   if input_pane and input_pane:is_valid() then
     input_pane:clear_extmark_texts()

@@ -1,5 +1,6 @@
 local lazy = require('core.lazy')
 
+local pact = require('ui.pact')
 local compact = require('compact')
 local console = lazy('core.console')
 local client = lazy('agent_ui.client')
@@ -29,15 +30,6 @@ function status.waiting(list)
   return waiting
 end
 
-local function active(session)
-  if session:running() then return true end
-  if #session:waiting() > 0 then return true end
-
-  local agents = session.subagents and session.subagents:summary().active or 0
-
-  return agents > 0
-end
-
 function status.summary(list)
   local running, agents, waiting = 0, 0, 0
 
@@ -56,24 +48,29 @@ end
 function status.text(list)
   local sessions = list or status.list()
   local counts = status.summary(sessions)
-  local parts = {}
-
-  if counts.running > 0 then parts[#parts + 1] = theme.working_text() .. ' ' .. counts.running .. ' running' end
-  if counts.agents > 0 then parts[#parts + 1] = theme.plural(counts.agents, 'agent') end
-
   local waiting = status.waiting(sessions)
+  local waiting_text = nil
 
   if #waiting > 0 then
     local icon = theme.WAITING_ICON[1]
-
-    if #waiting == 1 then
-      parts[#parts + 1] = icon .. 'waiting in ' .. compact.line(waiting[1].title or waiting[1].key or 'a session', 32)
-    else
-      parts[#parts + 1] = icon .. counts.waiting .. ' waiting'
-    end
+    waiting_text = #waiting == 1
+        and (icon .. 'waiting in ' .. compact.line(waiting[1].title or waiting[1].key or 'a session', 32))
+      or (icon .. counts.waiting .. ' waiting')
   end
 
-  return glyph.join(parts)
+  local projected, err = pact.render('agent_status', 'AgentStatusSummary', {
+    props = {
+      data = {
+        running_text = counts.running > 0 and (theme.working_text() .. ' ' .. counts.running .. ' running') or nil,
+        agents_text = counts.agents > 0 and theme.plural(counts.agents, 'agent') or nil,
+        waiting_text = waiting_text,
+        separator = glyph.SEPARATOR,
+      },
+    },
+  })
+  if err then error(err) end
+
+  return projected.plan.lines[1] or ''
 end
 
 function status.current()
@@ -90,10 +87,20 @@ function status.current_text()
 
   if not session then return '' end
 
-  local state = #(session:waiting() or {}) > 0 and 'waiting' or session:running() and 'running' or 'idle'
-  local title = compact.line(session_types.label(session), 32)
+  local projected, err = pact.render('agent_status', 'CurrentSessionBadge', {
+    props = {
+      data = {
+        icon = glyph.STATUS.current,
+        key = session.key,
+        title = compact.line(session_types.label(session), 32),
+        separator = glyph.SEPARATOR,
+        state = #(session:waiting() or {}) > 0 and 'waiting' or session:running() and 'running' or 'idle',
+      },
+    },
+  })
+  if err then error(err) end
 
-  return glyph.STATUS.current .. ' ' .. session.key .. ' ' .. title .. glyph.SEPARATOR .. state
+  return projected.plan.lines[1] or ''
 end
 
 function status.visible(list)
@@ -106,7 +113,10 @@ function status.jump()
   local active_sessions = {}
 
   for _, session in ipairs(status.list()) do
-    if active(session) then active_sessions[#active_sessions + 1] = session end
+    local agents = session.subagents and session.subagents:summary().active or 0
+    if session:running() or #session:waiting() > 0 or agents > 0 then
+      active_sessions[#active_sessions + 1] = session
+    end
   end
 
   if #active_sessions == 1 then return display.open(active_sessions[1]) end
