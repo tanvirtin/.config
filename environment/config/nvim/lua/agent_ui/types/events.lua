@@ -1,3 +1,4 @@
+local json = require('core.utils.json')
 local list = require('core.utils.list')
 local object = require('core.utils.object')
 local dataclass = require('core.dataclass')
@@ -45,6 +46,17 @@ events.NOTICE = dataclass.enum({
 events.ASK = dataclass.enum({ 'permission', 'elicitation' })
 
 events.STOP_REASON = dataclass.enum({ 'end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled' })
+
+function events.build_choice_id(choice, step)
+  if choice.kind then return json.encode({ choice.kind, choice.option or json.null }) end
+  if choice.action then
+    local value = choice.value
+    if value == nil then value = json.null end
+    return json.encode({ step or 1, choice.action, choice.target or json.null, value })
+  end
+
+  return tostring(choice.id or choice.label or choice.key)
+end
 
 local K = events.KIND
 

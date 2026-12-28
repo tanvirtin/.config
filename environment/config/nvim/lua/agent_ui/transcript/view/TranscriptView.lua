@@ -836,8 +836,9 @@ function TranscriptView:bind(actions)
       if not choice or not choice.choice then return key end
 
       Timer.schedule(function()
-        if asks.first(session) ~= choice.pending then return end
-        local answer = asks.answer(session, key)
+        local resolved = asks.resolve_choice_key(session, choice)
+        if not resolved then return end
+        local answer = asks.answer(session, resolved)
         local prompt = answer and answer.pending
         if prompt and prompt.follow then prompt:follow(self, answer.answer) end
       end)

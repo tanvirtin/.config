@@ -3,7 +3,7 @@ local lazy = require('core.lazy')
 local Timer = lazy('core.Timer')
 local client = lazy('agent_ui.client')
 local object = lazy('core.utils.object')
-local NOTICE = require('agent_ui.types.events').NOTICE
+local events = require('agent_ui.types.events')
 
 local asks = {}
 
@@ -66,8 +66,33 @@ end
 
 function asks.choice(session, key)
   local pending = asks.first(session)
+  local choice = pending and pending:choice(key)
 
-  return { choice = pending and pending:choice(key), pending = pending }
+  return {
+    choice = choice,
+    pending = pending,
+    key = key,
+    id = choice and events.build_choice_id(choice, pending.step),
+  }
+end
+
+function asks.resolve_choice_key(session, selection)
+  local pending = asks.first(session)
+  if not pending or pending ~= selection.pending or not selection.id then return end
+
+  local choices = pending.choices
+  if type(choices) == 'function' then choices = pending:choices() end
+  local key
+  for _, candidate in ipairs(choices or {}) do
+    if events.build_choice_id(candidate, pending.step) == selection.id then
+      if key then return end
+      key = candidate.key
+    end
+  end
+  if key then return key end
+
+  local current = pending:choice(selection.key)
+  if current and events.build_choice_id(current, pending.step) == selection.id then return selection.key end
 end
 
 function asks.answer(session, key)
@@ -80,7 +105,7 @@ end
 
 function asks.changed(session)
   Timer.schedule(function()
-    client.notify(session, { kind = NOTICE.waiting })
+    client.notify(session, { kind = events.NOTICE.waiting })
   end)
 end
 

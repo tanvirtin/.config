@@ -69,6 +69,76 @@ describe('agent_ui.transcript.status_line:', function()
     eq(2, #lines)
   end)
 
+  describe('scheduled choice activation', function()
+    local asks = require('agent_ui.asks')
+    local Permission = require('agent_ui.asks.Permission')
+    local ask = require('agent_ui.transcript.status_line.ask')
+    local TranscriptView = require('agent_ui.transcript.view.TranscriptView')
+
+    local function build_choices(options)
+      local choices = {}
+      for i, option in ipairs(options) do
+        choices[i] = { key = tostring(i), kind = 'allow_once', option = option, label = 'Allow' }
+      end
+      return choices
+    end
+
+    local function run_selection(options)
+      local session, calls, bindings = {}, {}, {}
+      local prompt = {
+        choices = build_choices({ 'first', 'target', 'last' }),
+        choice = Permission.choice,
+        is_open = function()
+          return true
+        end,
+        answer = function(self, key)
+          calls[#calls + 1] = self:choice(key).option
+          return true
+        end,
+      }
+      asks.add(session, prompt)
+      TranscriptView.bind({
+        session = session,
+        map = function(_, key, callback)
+          bindings[key] = callback
+        end,
+      }, {})
+      local before = ask._build_permission_model({}, prompt)
+      eq('', bindings['2']())
+      prompt.choices = build_choices(options)
+      local after = ask._build_permission_model({}, prompt)
+      local drained = false
+      vim.schedule(function()
+        drained = true
+      end)
+      assert.is_true(vim.wait(1000, function()
+        return drained
+      end))
+      asks.forget(session, prompt)
+      return { calls = calls, selected = before.choices[2].id, choices = after.choices }
+    end
+
+    it('keeps the same option and dispatches once after inserting a preceding choice', function()
+      local result = run_selection({ 'new', 'first', 'target', 'last' })
+      eq(result.selected, result.choices[3].id)
+      eq({ 'target' }, result.calls)
+    end)
+
+    it('keeps the same option and dispatches once after removing a preceding choice', function()
+      local result = run_selection({ 'target', 'last' })
+      eq(result.selected, result.choices[1].id)
+      eq({ 'target' }, result.calls)
+    end)
+
+    it('ignores the replacement at the same shortcut when the selected option disappears', function()
+      eq({}, run_selection({ 'first', 'last' }).calls)
+    end)
+
+    it('does not dispatch an ambiguous option', function()
+      eq({}, run_selection({ 'target', 'target' }).calls)
+    end)
+  end)
+
   it('asks about the first permission with its choices, counting the rest', function()
     local lines = status_line.lines({
       running = true,
@@ -317,6 +387,16 @@ describe('agent_ui.transcript.status_line:', function()
     local function texts(lines)
       return vim.tbl_map(text, lines)
     end
+
+    it('retains the elicitation value identity when shortcuts move', function()
+      local ask = require('agent_ui.transcript.status_line.ask')
+      local prompt = prompt_for(fake_agent.QUESTION)
+      local before = ask._build_elicitation_model({}, prompt)
+      table.remove(prompt:current().options, 1)
+      local after = ask._build_elicitation_model({}, prompt)
+      eq(before.choices[2].id, after.choices[1].id)
+      assert.are_not.equal(before.choices[1].id, after.choices[1].id)
+    end)
 
     it('lists its choices one per line with their notes, then how to decline', function()
       local lines = status_line.lines({ running = true, asks = { prompt_for(fake_agent.QUESTION), {} } })

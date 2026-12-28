@@ -1,7 +1,7 @@
 local pact = require('ui.pact')
 local compact = require('compact')
 local glyph = require('ui.design.glyph')
-local ASK = require('agent_ui.types.events').ASK
+local events = require('agent_ui.types.events')
 local theme = require('agent_ui.transcript.theme')
 local keymaps = require('agent_ui.settings.keymaps')
 local settings = require('agent_ui.settings.transcript')
@@ -41,11 +41,11 @@ function ask._build_permission_model(state, request)
   local model = ask._build_base(state, request, 'permission')
 
   model.prompt_text = ask._format_text(state, request.text, 12)
-  for index, choice in ipairs(request.choices or state.choices or {}) do
+  for _, choice in ipairs(request.choices or state.choices or {}) do
     local key_label = tostring(choice.key or '')
 
     model.choices[#model.choices + 1] = {
-      id = tostring(index) .. ':' .. key_label,
+      id = events.build_choice_id(choice, request.step),
       key_label = key_label,
       label_text = ' ' .. ask._format_text(state, choice.label, 6),
     }
@@ -74,11 +74,11 @@ function ask._build_elicitation_model(state, request)
 
   if view.writing then model.writing_text = ask._format_text(state, view.writing, 46) end
 
-  for index, choice in ipairs(view.choices) do
+  for _, choice in ipairs(view.choices) do
     local key_label = tostring(choice.key or '')
 
     model.choices[#model.choices + 1] = {
-      id = tostring(index) .. ':' .. key_label,
+      id = events.build_choice_id(choice, request.step),
       key_label = key_label,
       check_text = choice.checked ~= nil
           and ((choice.checked and glyph.STATUS.selected or glyph.STATUS.pending) .. ' ')
@@ -110,7 +110,7 @@ end
 
 function ask.lines(state, now)
   local request = state.asks[1]
-  local model = request.kind == ASK.elicitation and ask._build_elicitation_model(state, request)
+  local model = request.kind == events.ASK.elicitation and ask._build_elicitation_model(state, request)
     or ask._build_permission_model(state, request)
 
   return card.build(ask._render_card(model), now, state.card_pulse)
