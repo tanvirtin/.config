@@ -3,17 +3,13 @@ use { StyledSpan } from "./primitives.pact"
 model PickerListItem {
   id: Id
   row_index: Number
-  show_section: Bool
-  section_heading: Text
-  show_columns: Bool
-  column_heading: Text
-  has_tree: Bool
-  tree: Text
+  section_heading: Text?
+  column_heading: Text?
+  tree: Text?
   icon: Text
   icon_hl: Text
   label_segments: List<StyledSpan>
-  has_gap: Bool
-  gap: Text
+  gap: Text?
   tail_segments: List<StyledSpan>
 }
 
@@ -38,22 +34,22 @@ export view PickerList(list_port: PickerListPort) {
         </g>
       } else {
         for item in list_port.model.items key item.id {
-          when item.show_section {
+          when let heading = item.section_heading {
             <g direction="row" gap={0}>
               <text>{" "}</text>
-              <text fill="UiMuted">{item.section_heading}</text>
+              <text fill="UiMuted">{heading}</text>
             </g>
           }
-          when item.show_columns {
+          when let columns = item.column_heading {
             <g direction="row" gap={0}>
               <text>{" "}</text>
-              <text fill="UiMuted">{item.column_heading}</text>
+              <text fill="UiMuted">{columns}</text>
             </g>
           }
           <g direction="row" gap={0} on:select={list_port.select(item.row_index)}>
             <text>{" "}</text>
-            when item.has_tree {
-              <text fill="UiMuted">{item.tree}</text>
+            when let tree = item.tree {
+              <text fill="UiMuted">{tree}</text>
             }
             <text fill={item.icon_hl}>{item.icon}</text>
             <text>{" "}</text>
@@ -64,8 +60,8 @@ export view PickerList(list_port: PickerListPort) {
                 <text>{seg.text}</text>
               }
             }
-            when item.has_gap {
-              <text>{item.gap}</text>
+            when let gap = item.gap {
+              <text>{gap}</text>
             }
             for cell in item.tail_segments key cell.id {
               when cell.has_hl {

@@ -133,11 +133,7 @@ end
 
 function BlockBuilder._render_block(view_name, model)
   local projected, err = pact.render('transcript_blocks', view_name, {
-    initial_ports = {
-      block = {
-        model = model,
-      },
-    },
+    props = model,
   })
   if err then error(err) end
 

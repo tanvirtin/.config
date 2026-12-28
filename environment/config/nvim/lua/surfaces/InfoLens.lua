@@ -63,8 +63,7 @@ function InfoLens.build_model(hover, refs)
     has_refs = #refs > 0,
     refs_heading = string.format('**Used in %d place%s**', #refs, #refs == 1 and '' or 's'),
     refs = ref_rows,
-    has_more_refs = #refs > InfoLens.MAX_REFS,
-    more_refs_text = #refs > InfoLens.MAX_REFS and string.format('… %d more', #refs - InfoLens.MAX_REFS) or '',
+    more_refs_text = #refs > InfoLens.MAX_REFS and string.format('… %d more', #refs - InfoLens.MAX_REFS) or nil,
   }
 end
 

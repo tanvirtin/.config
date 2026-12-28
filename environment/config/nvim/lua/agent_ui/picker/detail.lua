@@ -36,8 +36,7 @@ function detail._append_field(fields, label, value, tone)
     id = tostring(#fields + 1) .. ':' .. label,
     label = label,
     value = tostring(value),
-    has_tone = tone ~= nil,
-    tone = tone or '',
+    tone = tone,
   }
 end
 
@@ -52,21 +51,14 @@ end
 function detail:_build_detail_model(row)
   local model = {
     id = 'picker-detail',
-    has_title = false,
-    title = '',
     paragraphs = {},
     fields = {},
-    has_warning = false,
-    warning = '',
-    has_empty = false,
-    empty_text = '',
   }
 
   if row and row.stored then
     local entry = row.stored
     local spec = client.agent(entry.agent)
 
-    model.has_title = true
     model.title = ' ' .. (entry.title or 'untitled')
     detail._append_field(model.fields, 'agent', entry.agent)
     detail._append_field(model.fields, 'used', row.age, 'UiMuted')
@@ -79,11 +71,9 @@ function detail:_build_detail_model(row)
     )
 
     if self._pending_delete and self._pending_delete.entry == entry then
-      model.has_warning = true
       model.warning = ' press ' .. keymaps:get('sessions').delete .. ' again to delete, <Esc> to cancel'
     end
   elseif row and row.action == 'agent' then
-    model.has_title = true
     model.title = ' ' .. row.agent
 
     for index, line in ipairs(detail._wrap_text(row.spec.description or '', math.max(20, self:_preview_columns() - 2))) do
@@ -100,21 +90,18 @@ function detail:_build_detail_model(row)
       'UiMuted'
     )
   elseif row and row.action == 'new' then
-    model.has_title = true
     model.title = ' New session'
     model.paragraphs = {
       { id = '1', line = ' Start a conversation on any of the agents you have.' },
       { id = '2', line = ' Press <CR> to see them, then <CR> again to start.' },
     }
   elseif row and row.action == 'back' then
-    model.has_title = true
     model.title = ' Sessions'
     model.paragraphs = {
       { id = '1', line = ' Switch between the sessions you have open.' },
       { id = '2', line = ' Each one is a transcript buffer; pick it to switch to it.' },
     }
   else
-    model.has_empty = true
     model.empty_text = ' Nothing selected'
   end
 

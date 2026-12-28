@@ -212,9 +212,8 @@ function list:_build_list_model(width)
 
   for i, row in ipairs(rows) do
     local show_section = sectioned and row.section ~= nil and row.section ~= section
-    local section_heading = ''
-    local show_columns = false
-    local column_heading = ''
+    local section_heading = nil
+    local column_heading = nil
 
     if show_section then
       local count = 0
@@ -234,7 +233,6 @@ function list:_build_list_model(width)
         local header_text = list._build_column_header()
         local lead = ' SESSION'
         local gap = string.rep(' ', math.max(1, width - text.width(lead) - text.width(header_text) - 2))
-        show_columns = true
         column_heading = 'SESSION' .. gap .. ' ' .. header_text .. ' '
       end
     end
@@ -274,17 +272,13 @@ function list:_build_list_model(width)
     items[#items + 1] = {
       id = tostring(i),
       row_index = i,
-      show_section = show_section,
       section_heading = section_heading,
-      show_columns = show_columns,
       column_heading = column_heading,
-      has_tree = tree ~= '',
-      tree = tree,
+      tree = tree ~= '' and tree or nil,
       icon = icon,
       icon_hl = row.icon_hl or 'UiMuted',
       label_segments = list._build_label_segments(label, row.label_hl, row.match),
-      has_gap = gap ~= '',
-      gap = gap,
+      gap = gap ~= '' and gap or nil,
       tail_segments = tail_segments,
     }
   end

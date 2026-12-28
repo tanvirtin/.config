@@ -14,8 +14,7 @@ model InfoLensModel {
   has_refs: Bool
   refs_heading: Text
   refs: List<ReferenceRow>
-  has_more_refs: Bool
-  more_refs_text: Text
+  more_refs_text: Text?
 }
 
 port InfoLensPort {
@@ -44,8 +43,8 @@ export view InfoLens(info: InfoLensPort) {
         for ref in info.model.refs key ref.id {
           <text on:open={info.open_ref(ref.ref_index)}>{ref.line}</text>
         }
-        when info.model.has_more_refs {
-          <text>{info.model.more_refs_text}</text>
+        when let more_refs = info.model.more_refs_text {
+          <text>{more_refs}</text>
         }
       } else {
         <text>{"*Not used anywhere else*"}</text>

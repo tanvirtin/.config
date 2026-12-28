@@ -26,24 +26,19 @@ function header.build(session, chips, answering, anchored)
   end
 
   local queued = #(session.queue or {})
-  local has_waiting = not answering and #asks.asks_of(session) > 0
+  local show_waiting = not answering and #asks.asks_of(session) > 0
   local projected, err = pact.render('composer_bar', 'ComposerBar', {
     initial_ports = {
       bar = {
         model = {
           id = tostring(session.key or 'composer'),
-          has_session = not anchored,
-          session_label = not anchored and (' ' .. session.key .. ' ' .. session_types.label(session) .. ' ') or '',
-          has_mode = mode ~= nil,
-          mode_label = mode and (theme.MODE_FORMAT:format(mode.name or mode.id) .. ' ') or '',
+          session_label = not anchored and (' ' .. session.key .. ' ' .. session_types.label(session) .. ' ') or nil,
+          mode_label = mode and (theme.MODE_FORMAT:format(mode.name or mode.id) .. ' ') or nil,
           chips = chip_items,
-          has_queue = queued > 0,
-          queue_label = queued > 0 and string.format('%s%d queued ', theme.QUEUE_ICON[1], queued) or '',
+          queue_label = queued > 0 and string.format('%s%d queued ', theme.QUEUE_ICON[1], queued) or nil,
           has_external = session.external == true,
-          has_answering = answering ~= nil,
-          answering_label = answering and (theme.WAITING_ICON[1] .. 'answering: ' .. answering .. ' ') or '',
-          has_waiting = has_waiting,
-          waiting_label = has_waiting and (theme.WAITING_ICON[1] .. 'answer in the transcript ') or '',
+          answering_label = answering and (theme.WAITING_ICON[1] .. 'answering: ' .. answering .. ' ') or nil,
+          waiting_label = show_waiting and (theme.WAITING_ICON[1] .. 'answer in the transcript ') or nil,
           has_spacer = false,
           hints = {},
         },

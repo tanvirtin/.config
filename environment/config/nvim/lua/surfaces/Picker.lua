@@ -133,14 +133,12 @@ function Picker:_build_results_model()
   for i = 1, visible_count do
     local item = items[i]
     local label = item.label or ''
+    local has_icon = item.icon ~= nil and item.icon ~= ''
     rows[i] = {
       id = tostring(i),
-      has_icon = item.icon ~= nil and item.icon ~= '',
-      icon = item.icon or '',
-      icon_hl = item.icon_hl or 'UiAccent',
+      icon = has_icon and { glyph = item.icon, hl = item.icon_hl or 'UiAccent' } or nil,
       label_segments = Picker._build_label_segments(label, positions[i]),
-      has_description = item.description ~= nil and item.description ~= '',
-      description = item.description or '',
+      description = (item.description ~= nil and item.description ~= '') and item.description or nil,
     }
   end
 
@@ -149,8 +147,7 @@ function Picker:_build_results_model()
   return {
     id = tostring(self.id or 'picker-results'),
     rows = rows,
-    has_more = has_more,
-    more_text = has_more and string.format('... %d more', #items - visible_count) or '',
+    more_text = has_more and string.format('... %d more', #items - visible_count) or nil,
   }
 end
 

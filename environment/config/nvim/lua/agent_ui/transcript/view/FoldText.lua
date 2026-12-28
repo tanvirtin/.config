@@ -115,11 +115,7 @@ end
 
 function FoldText._render_line(model)
   local projected, err = pact.render('transcript_blocks', 'FoldLine', {
-    initial_ports = {
-      fold = {
-        model = model,
-      },
-    },
+    props = model,
   })
   if err then error(err) end
 

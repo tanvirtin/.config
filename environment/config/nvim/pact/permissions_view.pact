@@ -9,8 +9,7 @@ model GrantRow {
 model PermissionsProjection {
   id: Id
   mode_line: Text
-  has_policy: Bool
-  policy_line: Text
+  policy_line: Text?
   waiting_heading: Text
   waiting: List<TonedRow>
   grants_heading: Text
@@ -48,8 +47,8 @@ export view PermissionsView(perms: PermissionsPort) {
       <key lhs="<Esc>" desc="Close" on:press={perms.close()} />
       <g direction="column" gap={0}>
         <text fill="UiAccent">{perms.model.mode_line}</text>
-        when perms.model.has_policy {
-          <text fill="UiMuted">{perms.model.policy_line}</text>
+        when let policy_line = perms.model.policy_line {
+          <text fill="UiMuted">{policy_line}</text>
         }
 
         <text />

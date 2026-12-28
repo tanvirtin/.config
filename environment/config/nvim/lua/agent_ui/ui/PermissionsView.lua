@@ -162,8 +162,7 @@ function PermissionsView._project_model(model)
     projection = {
       id = 'permissions',
       mode_line = 'Mode: ' .. (model.mode or 'the agent has none'),
-      has_policy = model.policy ~= nil,
-      policy_line = model.policy and ('Policy: ' .. model.policy) or '',
+      policy_line = model.policy and ('Policy: ' .. model.policy) or nil,
       waiting_heading = string.format('Waiting for you (%d)', #model.waiting),
       waiting = waiting,
       grants_heading = string.format('Allowed for this session (%d)', #model.grants),

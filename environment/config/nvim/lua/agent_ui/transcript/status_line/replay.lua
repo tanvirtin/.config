@@ -26,8 +26,6 @@ function loading.lines(_, now)
           has_mid_space = false,
           mid_spans = {},
           prompt_text = '',
-          has_elapsed = false,
-          elapsed_text = '',
           separator = '',
           interrupt_key = '',
           tail_text = glyph.SEPARATOR .. 'the agent is replaying this session',

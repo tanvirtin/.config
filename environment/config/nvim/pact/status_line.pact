@@ -9,8 +9,7 @@ model StatusLineModel {
   has_mid_space: Bool
   mid_spans: List<StyledSpan>
   prompt_text: Text
-  has_elapsed: Bool
-  elapsed_text: Text
+  elapsed_text: Text?
   separator: Text
   interrupt_key: Text
   tail_text: Text
@@ -87,8 +86,8 @@ export view StatusLine(status: StatusLinePort) {
                   <text>{span.text}</text>
                 }
               }
-              when status.model.has_elapsed {
-                <text fill="UiMuted">{status.model.elapsed_text}</text>
+              when let elapsed = status.model.elapsed_text {
+                <text fill="UiMuted">{elapsed}</text>
               }
               <text fill="UiMuted">{status.model.separator}</text>
               <KeyHint shortcut={status.model.interrupt_key} label=" interrupt" />
