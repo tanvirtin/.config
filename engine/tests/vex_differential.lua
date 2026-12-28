@@ -769,18 +769,20 @@ export popup DiagBoard(key: "<leader>vx", command: "VexDiagBoard", width: 64, he
     -- Verify timer stopped cleanly when `when ticks < 2` became false
     assert(h.timers.pulse == nil, label .. ' timer did not stop when guard turned false')
 
-    -- Activate filtered row -> closes/jumps cursor to line 4 col 1 in src_buf!
+    -- Closing main popup window directly (like `:q` / `<C-w>c`) must auto-run handle.close()!
     local pop_win = h.win
     local inp_win = h.input_win
     local pop_buf = h.buf
     local inp_buf = h.input_buf
-    h.close()
+    vim.api.nvim_win_close(pop_win, true)
+    assert(not h.mounted, label .. ' WinClosed did not trigger handle.close()')
     assert(not vim.api.nvim_win_is_valid(pop_win), label .. ' leaked popup win')
     assert(not vim.api.nvim_win_is_valid(inp_win), label .. ' leaked input win')
     assert(not vim.api.nvim_buf_is_valid(pop_buf), label .. ' leaked popup buf')
     assert(not vim.api.nvim_buf_is_valid(inp_buf), label .. ' leaked input buf')
     assert(h.debounce_timer == nil, label .. ' leaked debounce timer')
-    assert(mod.NoteStore._mounted == false, label .. ' store remained mounted after popup close')
+    assert(next(h.timers) == nil, label .. ' leaked timers after WinClosed')
+    assert(mod.NoteStore._mounted == false, label .. ' store remained mounted after WinClosed')
     mod.NoteStore.bump('v1')
   end
 

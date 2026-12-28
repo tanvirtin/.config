@@ -1062,7 +1062,11 @@ pub fn buildRuntimeLua(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u
             \\      end
             \\
             \\      rerender = function()
-            \\        if not handle.mounted or not vim.api.nvim_buf_is_valid(buf) then return end
+            \\        if not handle.mounted then return end
+            \\        if not vim.api.nvim_buf_is_valid(buf) or not vim.api.nvim_win_is_valid(win) then
+            \\          handle.close()
+            \\          return
+            \\        end
             \\        local tree = spec.render(st, props or {})
             \\        local plan = _RT.project_svg(tree)
             \\        handle.plan = plan
@@ -1112,9 +1116,21 @@ pub fn buildRuntimeLua(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u
             \\          end)
             \\        end
             \\      end
+            \\      local gid = vim.api.nvim_create_augroup("VexView_" .. spec.name .. "_" .. buf, { clear = true })
+            \\      handle.augroup = gid
+            \\      vim.api.nvim_create_autocmd("WinClosed", {
+            \\        group = gid,
+            \\        pattern = tostring(win),
+            \\        once = true,
+            \\        callback = function() handle.close() end,
+            \\      })
+            \\      vim.api.nvim_create_autocmd("BufWipeout", {
+            \\        group = gid,
+            \\        buffer = buf,
+            \\        once = true,
+            \\        callback = function() handle.close() end,
+            \\      })
             \\      if spec.editor_deps.buffer or spec.editor_deps.diagnostics or spec.editor_deps.cursor or spec.editor_deps.mode then
-            \\        local gid = vim.api.nvim_create_augroup("VexView_" .. spec.name .. "_" .. buf, { clear = true })
-            \\        handle.augroup = gid
             \\        local on_ed = function() if handle.mounted then rerender() end end
             \\        if spec.editor_deps.diagnostics then
             \\          vim.api.nvim_create_autocmd("DiagnosticChanged", { group = gid, callback = on_ed })
