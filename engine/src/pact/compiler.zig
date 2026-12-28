@@ -457,6 +457,50 @@ comptime {
     _ = @import("backend/lua_ast.zig");
 }
 
+test "compileSource tracks typed parameters across state, ordered derives and nested loops" {
+    const source =
+        \\model Row {
+        \\  label: Text
+        \\  kind: "file" | "folder"
+        \\}
+        \\port Picker {
+        \\  out choose(label: Text)
+        \\}
+        \\export view Rows(p: Picker, groups: List<List<Row>>) {
+        \\  state current = groups
+        \\  derive shown = slice(all, 1)
+        \\  derive all = current
+        \\  <svg>
+        \\    for group in shown key len(group) {
+        \\      for row in group key row.label {
+        \\        <text on:activate={p.choose(row.label)}>{row.kind == "file" ? row.label : "/"}</text>
+        \\      }
+        \\    }
+        \\  </svg>
+        \\}
+    ;
+    var valid = try compileSource(std.testing.allocator, source, .nvim);
+    defer valid.deinit();
+    try std.testing.expect(valid.isOk());
+    const cases = [_]struct { from: []const u8, to: []const u8, message: []const u8 }{
+        .{ .from = "List<Row>", .to = "List<Rwo>", .message = "unknown type 'Rwo'" },
+        .{ .from = "current = groups", .to = "current: Text = groups", .message = "expects Text, got List<List<Row>>" },
+        .{ .from = "p.choose(row.label)", .to = "p.choose(false)", .message = "expects Text, got Bool" },
+        .{ .from = "key row.label", .to = "key row.label.typo", .message = "cannot read field 'typo' on Text" },
+        .{ .from = "\"file\" ?", .to = "\"fiel\" ?", .message = "unknown variant 'fiel'" },
+    };
+    for (cases) |case| {
+        const invalid = try std.mem.replaceOwned(u8, std.testing.allocator, source, case.from, case.to);
+        defer std.testing.allocator.free(invalid);
+        var result = try compileSource(std.testing.allocator, invalid, .nvim);
+        defer result.deinit();
+        try std.testing.expect(!result.isOk());
+        const first = result.diagnostics.items.items[0];
+        try std.testing.expect(std.mem.indexOf(u8, first.message, case.message) != null);
+        try std.testing.expect(first.span.end > first.span.start and first.span.end <= invalid.len);
+    }
+}
+
 test "compileToLua compiles SVG-templated reactive component end to end" {
     const src =
         \\<defs>
@@ -470,6 +514,11 @@ test "compileToLua compiles SVG-templated reactive component end to end" {
         \\  </svg>
         \\}
         \\
+        \\model Item {
+        \\  id: Id
+        \\  ok: Bool
+        \\  title: Text
+        \\}
         \\export view Panel(items: List<Item>) {
         \\  state selected: Id? = none
         \\  <buffer mode="generated" key="panel">

@@ -3,6 +3,7 @@ const span_mod = @import("span.zig");
 const diagnostic_mod = @import("diagnostic.zig");
 const ast = @import("ast.zig");
 const ir = @import("ir.zig");
+const Lexer = @import("lexer.zig").Lexer;
 
 pub const Span = span_mod.Span;
 pub const DiagnosticList = diagnostic_mod.DiagnosticList;
@@ -12,7 +13,7 @@ pub const LowerError = error{
     SemanticError,
 };
 
-const ParamInfo = struct {
+const BindingInfo = struct {
     index: u32,
     type_ref: ir.TypeRef,
 };
@@ -24,9 +25,9 @@ const LoopBinding = struct {
 };
 
 const Scope = struct {
-    params: std.StringHashMapUnmanaged(ParamInfo) = .empty,
-    states: std.StringHashMapUnmanaged(u32) = .empty,
-    derives: std.StringHashMapUnmanaged(u32) = .empty,
+    params: std.StringHashMapUnmanaged(BindingInfo) = .empty,
+    states: std.StringHashMapUnmanaged(BindingInfo) = .empty,
+    derives: std.StringHashMapUnmanaged(BindingInfo) = .empty,
     loops: std.ArrayListUnmanaged(LoopBinding) = .empty,
     defs: std.StringHashMapUnmanaged(void) = .empty,
     editor_deps: ir.EditorDeps = .{},
@@ -330,17 +331,23 @@ pub const Lowerer = struct {
         }
     }
 
-    fn lowerTypeExpr(self: *Lowerer, expr: ast.TypeExpr) LowerError!ir.TypeRef {
+    fn lowerTypeExpr(self: *Lowerer, expr: ast.TypeExpr, span: Span) LowerError!ir.TypeRef {
         switch (expr) {
-            .named => |name| return self.resolveTypeName(name),
+            .named => |name| {
+                const resolved = self.resolveTypeName(name);
+                if (resolved == .any and !std.mem.eql(u8, name, "Any")) {
+                    try self.diagnostics.addErrorFmt(self.allocator, span, "unknown type '{s}'", .{name});
+                }
+                return resolved;
+            },
             .list => |inner| {
                 const ptr = try self.allocator.create(ir.TypeRef);
-                ptr.* = try self.lowerTypeExpr(inner.*);
+                ptr.* = try self.lowerTypeExpr(inner.*, span);
                 return .{ .list = ptr };
             },
             .optional => |inner| {
                 const ptr = try self.allocator.create(ir.TypeRef);
-                ptr.* = try self.lowerTypeExpr(inner.*);
+                ptr.* = try self.lowerTypeExpr(inner.*, span);
                 return .{ .optional = ptr };
             },
             .string_union => |values| return .{ .string_union = values },
@@ -373,7 +380,7 @@ pub const Lowerer = struct {
             }
             try fields.append(self.allocator, .{
                 .name = field.name,
-                .type_ref = try self.lowerTypeExpr(field.type_expr),
+                .type_ref = try self.lowerTypeExpr(field.type_expr, field.span),
                 .span = field.span,
             });
         }
@@ -401,7 +408,7 @@ pub const Lowerer = struct {
             }
             try sources.append(self.allocator, .{
                 .name = src.name,
-                .type_ref = try self.lowerTypeExpr(src.type_expr),
+                .type_ref = try self.lowerTypeExpr(src.type_expr, src.span),
                 .span = src.span,
             });
         }
@@ -420,7 +427,7 @@ pub const Lowerer = struct {
             for (intent.params) |param| {
                 try params.append(self.allocator, .{
                     .name = param.name,
-                    .type_ref = try self.lowerTypeExpr(param.type_expr),
+                    .type_ref = try self.lowerTypeExpr(param.type_expr, param.span),
                     .span = param.span,
                 });
             }
@@ -486,7 +493,7 @@ pub const Lowerer = struct {
 
         var params: std.ArrayListUnmanaged(ir.Param) = .empty;
         for (comp.params, 0..) |param, idx| {
-            const param_type = self.resolveParamType(param.type_name);
+            const param_type = try self.resolveBindingType(param.type_name, param.span);
             const gop = try scope.params.getOrPut(self.allocator, param.name);
             if (gop.found_existing) {
                 try self.diagnostics.addErrorFmt(
@@ -501,6 +508,7 @@ pub const Lowerer = struct {
                 try self.lowerExpr(&scope, def_expr)
             else
                 null;
+            if (default_ir) |value| try self.validateValue(param.name, null, param_type, value);
             try params.append(self.allocator, .{
                 .index = @intCast(idx),
                 .name = param.name,
@@ -523,7 +531,9 @@ pub const Lowerer = struct {
                 );
             }
             const init_ir = try self.lowerExpr(&scope, st.init);
-            try scope.states.put(self.allocator, st.name, @intCast(idx));
+            const state_type = if (st.type_name) |name| try self.resolveBindingType(name, st.span) else init_ir.type_ref;
+            if (st.type_name != null) try self.validateValue(st.name, null, state_type, init_ir);
+            try scope.states.put(self.allocator, st.name, .{ .index = @intCast(idx), .type_ref = state_type });
             try states.append(self.allocator, .{
                 .index = @intCast(idx),
                 .name = st.name,
@@ -538,7 +548,7 @@ pub const Lowerer = struct {
         for (derive_order, 0..) |orig_idx, slot_idx| {
             const dv = comp.derives[orig_idx];
             const val_ir = try self.lowerExpr(&scope, dv.value);
-            try scope.derives.put(self.allocator, dv.name, @intCast(slot_idx));
+            try scope.derives.put(self.allocator, dv.name, .{ .index = @intCast(slot_idx), .type_ref = val_ir.type_ref });
             try derives.append(self.allocator, .{
                 .index = @intCast(slot_idx),
                 .name = dv.name,
@@ -610,12 +620,33 @@ pub const Lowerer = struct {
         };
     }
 
-    fn resolveParamType(self: *const Lowerer, raw: []const u8) ir.TypeRef {
-        var trimmed = raw;
-        if (std.mem.endsWith(u8, trimmed, "?")) {
-            trimmed = trimmed[0 .. trimmed.len - 1];
+    fn resolveBindingType(self: *Lowerer, raw: []const u8, span: Span) LowerError!ir.TypeRef {
+        var lexer = Lexer.init(raw);
+        return self.readBindingType(&lexer, span);
+    }
+
+    fn readBindingType(self: *Lowerer, lexer: *Lexer, span: Span) LowerError!ir.TypeRef {
+        const name = lexer.nextCode().lexeme;
+        lexer.skipWhitespaceAndComments();
+        var result: ir.TypeRef = undefined;
+        if (lexer.peekChar() == '<') {
+            _ = lexer.nextCode();
+            const inner = try self.allocator.create(ir.TypeRef);
+            inner.* = try self.readBindingType(lexer, span);
+            _ = lexer.nextCode();
+            if (!std.mem.eql(u8, name, "List")) {
+                try self.diagnostics.addErrorFmt(self.allocator, span, "unknown generic type '{s}'", .{name});
+            }
+            result = .{ .list = inner };
+        } else {
+            result = try self.lowerTypeExpr(.{ .named = name }, span);
         }
-        return self.resolveTypeName(trimmed);
+        lexer.skipWhitespaceAndComments();
+        if (lexer.peekChar() != '?') return result;
+        _ = lexer.nextCode();
+        const inner = try self.allocator.create(ir.TypeRef);
+        inner.* = result;
+        return .{ .optional = inner };
     }
 
     fn orderDerives(
@@ -733,7 +764,11 @@ pub const Lowerer = struct {
                 const iterable = try self.lowerExpr(scope, loop.iterable);
                 const item_type: ir.TypeRef = switch (iterable.type_ref) {
                     .list => |inner| inner.*,
-                    else => .any,
+                    .any => .any,
+                    else => blk: {
+                        try self.diagnostics.addErrorFmt(self.allocator, iterable.span, "expected List in for loop, got {s}", .{try self.describeType(iterable.type_ref)});
+                        break :blk .any;
+                    },
                 };
                 const depth: u32 = @intCast(scope.loops.items.len);
                 try scope.loops.append(self.allocator, .{
@@ -893,6 +928,85 @@ pub const Lowerer = struct {
         }
     }
 
+    fn describeType(self: *Lowerer, t: ir.TypeRef) LowerError![]const u8 {
+        var text = std.Io.Writer.Allocating.init(self.allocator);
+        t.formatType(&text.writer) catch return error.OutOfMemory;
+        return text.written();
+    }
+
+    fn acceptsType(expected: ir.TypeRef, actual: ir.TypeRef) bool {
+        if (actual == .any or expected == .any) return true;
+        if (expected == .optional) return acceptsType(expected.optional.*, if (actual == .optional) actual.optional.* else actual);
+        if (expected == .text and (actual == .string_union or actual == .id)) return true;
+        if (expected == .id and actual == .text) return true;
+        if (std.meta.activeTag(expected) != std.meta.activeTag(actual)) return false;
+        return switch (expected) {
+            .list => |item| acceptsType(item.*, actual.list.*),
+            .model => |name| std.mem.eql(u8, name, actual.model),
+            .port => |name| std.mem.eql(u8, name, actual.port),
+            .string_union => |variants| blk: {
+                for (actual.string_union) |value| {
+                    for (variants) |variant| {
+                        if (std.mem.eql(u8, value, variant)) break;
+                    } else break :blk false;
+                }
+                break :blk true;
+            },
+            else => true,
+        };
+    }
+
+    fn inferCallType(callee: *const ir.Expr, args: []const *const ir.Expr) ir.TypeRef {
+        if (callee.kind != .host_ref) return .any;
+        const name = callee.kind.host_ref;
+        if (std.mem.eql(u8, name, "contains")) return .bool;
+        if (std.mem.eql(u8, name, "filter") or std.mem.eql(u8, name, "slice"))
+            return if (args.len > 0 and args[0].type_ref == .list) args[0].type_ref else .any;
+        for ([_][]const u8{ "len", "min", "max", "floor", "ceil", "sqrt" }) |builtin| {
+            if (std.mem.eql(u8, name, builtin)) return .number;
+        }
+        for ([_][]const u8{ "str", "format", "join", "truncate", "repeat", "upper", "lower" }) |builtin| {
+            if (std.mem.eql(u8, name, builtin)) return .text;
+        }
+        return .any;
+    }
+
+    fn validateVariant(self: *Lowerer, t: ir.TypeRef, value: *const ir.Expr) LowerError!void {
+        if (t != .string_union or value.kind != .string) return;
+        for (t.string_union) |variant| {
+            if (std.mem.eql(u8, variant, value.kind.string)) return;
+        }
+        try self.diagnostics.addErrorFmt(self.allocator, value.span, "unknown variant '{s}', expected one of {s}", .{
+            value.kind.string, try std.mem.join(self.allocator, ", ", t.string_union),
+        });
+    }
+
+    fn validateValue(self: *Lowerer, action: []const u8, index: ?usize, expected: ir.TypeRef, arg: *const ir.Expr) LowerError!void {
+        const actual = arg.type_ref;
+        if (expected == .any) return;
+        if (arg.kind == .none) {
+            if (expected != .optional) try self.diagnostics.addErrorFmt(self.allocator, arg.span, "'{s}' expects {s}, got none", .{ action, try self.describeType(expected) });
+            return;
+        }
+        if (expected == .list and arg.kind == .array) {
+            for (arg.kind.array) |item| try self.validateValue(action, index, expected.list.*, item);
+            return;
+        }
+        if (actual == .any) return;
+        if (expected == .optional and actual != .optional) return self.validateValue(action, index, expected.optional.*, arg);
+        if (expected == .string_union and arg.kind == .string) return self.validateVariant(expected, arg);
+        if (acceptsType(expected, actual)) return;
+        if (index) |position| {
+            try self.diagnostics.addErrorFmt(self.allocator, arg.span, "'{s}' argument {d} expects {s}, got {s}", .{
+                action, position + 1, try self.describeType(expected), try self.describeType(actual),
+            });
+        } else {
+            try self.diagnostics.addErrorFmt(self.allocator, arg.span, "'{s}' expects {s}, got {s}", .{
+                action, try self.describeType(expected), try self.describeType(actual),
+            });
+        }
+    }
+
     fn lowerExpr(self: *Lowerer, scope: *Scope, expr: *const ast.Expr) LowerError!*const ir.Expr {
         const node = try self.allocator.create(ir.Expr);
         node.span = expr.span;
@@ -963,6 +1077,14 @@ pub const Lowerer = struct {
                             .{ mem.field, model_name },
                         );
                     }
+                } else switch (obj.type_ref) {
+                    .text, .bool, .number, .id, .string_union => try self.diagnostics.addErrorFmt(
+                        self.allocator,
+                        expr.span,
+                        "cannot read field '{s}' on {s}",
+                        .{ mem.field, try self.describeType(obj.type_ref) },
+                    ),
+                    else => {},
                 }
                 node.kind = .{ .member = .{
                     .object = obj,
@@ -998,11 +1120,33 @@ pub const Lowerer = struct {
                     .left = try self.lowerExpr(scope, bin.left),
                     .right = try self.lowerExpr(scope, bin.right),
                 } };
+                if (op == .eq or op == .neq) {
+                    const pair = node.kind.binary;
+                    try self.validateVariant(pair.left.type_ref, pair.right);
+                    try self.validateVariant(pair.right.type_ref, pair.left);
+                }
             },
             .conditional => |cond| {
                 const then_ir = try self.lowerExpr(scope, cond.then_expr);
                 const else_ir = try self.lowerExpr(scope, cond.else_expr);
-                node.type_ref = then_ir.type_ref;
+                if (then_ir.kind == .none or else_ir.kind == .none) {
+                    const present = if (then_ir.kind == .none) else_ir else then_ir;
+                    if (present.type_ref == .optional or present.type_ref == .any) {
+                        node.type_ref = present.type_ref;
+                    } else {
+                        const inner = try self.allocator.create(ir.TypeRef);
+                        inner.* = present.type_ref;
+                        node.type_ref = .{ .optional = inner };
+                    }
+                } else if (then_ir.type_ref != .any and else_ir.type_ref != .any) {
+                    if (acceptsType(then_ir.type_ref, else_ir.type_ref)) {
+                        node.type_ref = then_ir.type_ref;
+                    } else if (acceptsType(else_ir.type_ref, then_ir.type_ref)) {
+                        node.type_ref = else_ir.type_ref;
+                    } else {
+                        try self.validateValue("conditional branch", null, then_ir.type_ref, else_ir);
+                    }
+                }
                 node.kind = .{ .conditional = .{
                     .condition = try self.lowerExpr(scope, cond.condition),
                     .then_expr = then_ir,
@@ -1022,15 +1166,16 @@ pub const Lowerer = struct {
                                 .{mem.field},
                             );
                         }
-                        const expected_args: ?usize = if (std.mem.eql(u8, mem.field, "jump"))
-                            3
+                        const expected_args: ?[]const ir.TypeRef = if (std.mem.eql(u8, mem.field, "jump"))
+                            &.{ .number, .number, .number }
                         else if (std.mem.eql(u8, mem.field, "close"))
-                            0
+                            &.{}
                         else if (std.mem.eql(u8, mem.field, "open"))
-                            1
+                            &.{.text}
                         else
                             null;
-                        if (expected_args) |want| {
+                        if (expected_args) |types| {
+                            const want = types.len;
                             if (call.args.len != want) {
                                 try self.diagnostics.addErrorFmt(
                                     self.allocator,
@@ -1048,8 +1193,12 @@ pub const Lowerer = struct {
                             );
                         }
                         var args: std.ArrayListUnmanaged(*const ir.Expr) = .empty;
-                        for (call.args) |arg| {
-                            try args.append(self.allocator, try self.lowerExpr(scope, arg));
+                        for (call.args, 0..) |arg, index| {
+                            const value = try self.lowerExpr(scope, arg);
+                            if (expected_args) |types| {
+                                if (index < types.len) try self.validateValue(mem.field, index, types[index], value);
+                            }
+                            try args.append(self.allocator, value);
                         }
                         node.kind = .{ .editor_action = .{
                             .action = mem.field,
@@ -1093,8 +1242,12 @@ pub const Lowerer = struct {
                             );
                         }
                         var args: std.ArrayListUnmanaged(*const ir.Expr) = .empty;
-                        for (call.args) |arg| {
-                            try args.append(self.allocator, try self.lowerExpr(scope, arg));
+                        for (call.args, 0..) |arg, index| {
+                            const value = try self.lowerExpr(scope, arg);
+                            if (found_intent) |intent| {
+                                if (index < intent.params.len) try self.validateValue(mem.field, index, intent.params[index].type_ref, value);
+                            }
+                            try args.append(self.allocator, value);
                         }
                         node.kind = .{ .port_intent_call = .{
                             .param = obj.kind.param_ref.name,
@@ -1110,8 +1263,10 @@ pub const Lowerer = struct {
                 for (call.args) |arg| {
                     try args.append(self.allocator, try self.lowerExpr(scope, arg));
                 }
+                const callee = try self.lowerExpr(scope, call.callee);
+                node.type_ref = inferCallType(callee, args.items);
                 node.kind = .{ .call = .{
-                    .callee = try self.lowerExpr(scope, call.callee),
+                    .callee = callee,
                     .args = try args.toOwnedSlice(self.allocator),
                 } };
             },
@@ -1124,19 +1279,21 @@ pub const Lowerer = struct {
                         .{assign.target},
                     );
                 }
-                const state_idx = scope.states.get(assign.target) orelse blk: {
+                const value = try self.lowerExpr(scope, assign.value);
+                const binding = scope.states.get(assign.target) orelse blk: {
                     try self.diagnostics.addErrorFmt(
                         self.allocator,
                         expr.span,
                         "assignment target '{s}' is not a local state variable",
                         .{assign.target},
                     );
-                    break :blk 0;
+                    break :blk BindingInfo{ .index = 0, .type_ref = .any };
                 };
+                try self.validateValue(assign.target, null, binding.type_ref, value);
                 node.kind = .{ .assign_state = .{
-                    .index = state_idx,
+                    .index = binding.index,
                     .name = assign.target,
-                    .value = try self.lowerExpr(scope, assign.value),
+                    .value = value,
                 } };
             },
             .array => |items| {
@@ -1144,6 +1301,12 @@ pub const Lowerer = struct {
                 for (items) |item| {
                     try out.append(self.allocator, try self.lowerExpr(scope, item));
                 }
+                const item_type = try self.allocator.create(ir.TypeRef);
+                item_type.* = if (out.items.len == 0) .any else out.items[0].type_ref;
+                for (out.items) |item| {
+                    if (item.type_ref == .any or !acceptsType(item_type.*, item.type_ref)) item_type.* = .any;
+                }
+                node.type_ref = .{ .list = item_type };
                 node.kind = .{ .array = try out.toOwnedSlice(self.allocator) };
             },
             .record => |fields| {
@@ -1178,11 +1341,11 @@ pub const Lowerer = struct {
                 };
             }
         }
-        if (scope.derives.get(name)) |idx| {
-            return .{ .kind = .{ .derive_ref = .{ .index = idx, .name = name } }, .type_ref = .any };
+        if (scope.derives.get(name)) |info| {
+            return .{ .kind = .{ .derive_ref = .{ .index = info.index, .name = name } }, .type_ref = info.type_ref };
         }
-        if (scope.states.get(name)) |idx| {
-            return .{ .kind = .{ .state_ref = .{ .index = idx, .name = name } }, .type_ref = .any };
+        if (scope.states.get(name)) |info| {
+            return .{ .kind = .{ .state_ref = .{ .index = info.index, .name = name } }, .type_ref = info.type_ref };
         }
         if (scope.params.get(name)) |info| {
             return .{
@@ -1270,6 +1433,47 @@ test "Lowerer rejects cyclic derives and unknown defs references" {
     var lowerer = Lowerer.init(arena.allocator(), &diags);
     try std.testing.expectError(error.SemanticError, lowerer.lowerModuleLeaky(parsed));
     try std.testing.expect(diags.items.items.len >= 2);
+}
+
+test "Lowerer diagnoses invalid field types, scalar members, arguments and closed variants" {
+    const parser_mod = @import("parser.zig");
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diags: DiagnosticList = .{};
+    const src =
+        \\model Card {
+        \\  labels: List<Txet>
+        \\  title: Text
+        \\  kind: "permission" | "elicitation"
+        \\}
+        \\port Ask {
+        \\  in card: Card
+        \\  out choose(label: Text)
+        \\}
+        \\view Probe(ask: Ask) {
+        \\  <svg>
+        \\    <text on:activate={ask.choose(false)}>{ask.card.title.typo}</text>
+        \\    <text on:activate={editor.open(42)}>{ask.card.kind == "permisson" ? "yes" : "no"}</text>
+        \\  </svg>
+        \\}
+    ;
+    var parser = parser_mod.Parser.init(arena.allocator(), src, &diags);
+    const parsed = try parser.parseModuleLeaky();
+    var lowerer = Lowerer.init(arena.allocator(), &diags);
+    try std.testing.expectError(error.SemanticError, lowerer.lowerModuleLeaky(parsed));
+    const expected = [_][]const u8{
+        "unknown type 'Txet'",
+        "'choose' argument 1 expects Text, got Bool",
+        "cannot read field 'typo' on Text",
+        "'open' argument 1 expects Text, got Number",
+        "unknown variant 'permisson'",
+    };
+    try std.testing.expectEqual(expected.len, diags.items.items.len);
+    for (expected) |message| {
+        for (diags.items.items) |diag| {
+            if (std.mem.startsWith(u8, diag.message, message)) break;
+        } else return error.TestUnexpectedResult;
+    }
 }
 
 test "Lowerer catches unknown model fields and bad port intents at compile time" {
