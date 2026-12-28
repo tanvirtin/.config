@@ -3,6 +3,20 @@ const output = @import("lib/output.zig");
 const runtime = @import("lib/runtime.zig");
 const compiler = @import("pact/compiler.zig");
 
+fn writeResult(io: std.Io, out_path: ?[]const u8, content: []const u8) !void {
+    if (out_path) |path| {
+        if (std.fs.path.dirname(path)) |dir| {
+            try std.Io.Dir.cwd().createDirPath(io, dir);
+        }
+        try std.Io.Dir.cwd().writeFile(io, .{
+            .sub_path = path,
+            .data = content,
+        });
+        return;
+    }
+    output.plain("{s}", .{content});
+}
+
 pub fn main(init: std.process.Init) !void {
     runtime.init(init);
     const allocator = init.arena.allocator();
@@ -12,12 +26,13 @@ pub fn main(init: std.process.Init) !void {
     var mode: compiler.Target = .lua;
     var emit_explicit = false;
     var bundle_mode = false;
+    var out_path: ?[]const u8 = null;
     var paths: std.ArrayListUnmanaged([]const u8) = .empty;
 
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--emit")) {
             const target = args.next() orelse {
-                output.err("missing argument after --emit (expected 'lua', 'nvim', or 'ir')", .{});
+                output.err("missing argument after --emit (expected 'lua', 'nvim', 'zig', or 'ir')", .{});
                 std.process.exit(2);
             };
             emit_explicit = true;
@@ -25,12 +40,19 @@ pub fn main(init: std.process.Init) !void {
                 mode = .lua;
             } else if (std.mem.eql(u8, target, "nvim")) {
                 mode = .nvim;
+            } else if (std.mem.eql(u8, target, "zig")) {
+                mode = .zig;
             } else if (std.mem.eql(u8, target, "ir")) {
                 mode = .ir;
             } else {
-                output.err("unknown emit target '{s}' (expected 'lua', 'nvim', or 'ir')", .{target});
+                output.err("unknown emit target '{s}' (expected 'lua', 'nvim', 'zig', or 'ir')", .{target});
                 std.process.exit(2);
             }
+        } else if (std.mem.eql(u8, arg, "-o") or std.mem.eql(u8, arg, "--out")) {
+            out_path = args.next() orelse {
+                output.err("missing output path after {s}", .{arg});
+                std.process.exit(2);
+            };
         } else if (std.mem.eql(u8, arg, "--bundle")) {
             bundle_mode = true;
         } else {
@@ -59,12 +81,12 @@ pub fn main(init: std.process.Init) !void {
             std.process.exit(1);
         }
 
-        output.plain("{s}", .{result.lua_source.?});
+        try writeResult(init.io, out_path, result.lua_source.?);
         return;
     }
 
     if (paths.items.len == 0) {
-        output.err("usage: pact [--emit lua|nvim|ir] <file.pact> | pact --bundle <file1.pact> ...", .{});
+        output.err("usage: pact [--emit lua|nvim|zig|ir] [-o <out>] <file.pact> | pact --bundle <file1.pact> ...", .{});
         std.process.exit(2);
     }
     if (paths.items.len > 1) {
@@ -85,11 +107,12 @@ pub fn main(init: std.process.Init) !void {
     }
 
     switch (mode) {
-        .lua, .nvim => output.plain("{s}", .{result.lua_source.?}),
+        .lua, .nvim => try writeResult(init.io, out_path, result.lua_source.?),
+        .zig => try writeResult(init.io, out_path, result.zig_source.?),
         .ir => {
             var ir_buf = std.Io.Writer.Allocating.init(allocator);
             try result.formatIr(&ir_buf.writer);
-            output.plain("{s}", .{ir_buf.written()});
+            try writeResult(init.io, out_path, ir_buf.written());
         },
     }
 }

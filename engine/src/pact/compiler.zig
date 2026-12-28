@@ -5,6 +5,7 @@ const ir_mod = @import("ir.zig");
 const lower_mod = @import("lower.zig");
 const lua_backend = @import("backend/lua.zig");
 const nvim_backend = @import("backend/nvim.zig");
+const zig_backend = @import("backend/zig.zig");
 
 pub const DiagnosticList = diagnostic_mod.DiagnosticList;
 pub const Module = ir_mod.Module;
@@ -12,6 +13,7 @@ pub const Module = ir_mod.Module;
 pub const Target = enum {
     lua,
     nvim,
+    zig,
     ir,
 };
 
@@ -30,6 +32,7 @@ pub const CompileResult = struct {
     source_text: ?[]const u8 = null,
     ir_module: ?ir_mod.Module = null,
     lua_source: ?[]const u8 = null,
+    zig_source: ?[]const u8 = null,
     diagnostics: DiagnosticList = .{},
 
     pub fn deinit(self: *CompileResult) void {
@@ -37,7 +40,7 @@ pub const CompileResult = struct {
     }
 
     pub fn isOk(self: *const CompileResult) bool {
-        return !self.diagnostics.hasErrors() and (self.ir_module != null or self.lua_source != null);
+        return !self.diagnostics.hasErrors() and (self.ir_module != null or self.lua_source != null or self.zig_source != null);
     }
 
     pub fn formatDiagnostics(
@@ -166,6 +169,11 @@ pub fn compileFile(gpa: std.mem.Allocator, io: std.Io, file_path: []const u8, ta
             try nvim_backend.NvimEmitter.emitModule(alloc, &lua_buf.writer, lowered);
             result.lua_source = lua_buf.written();
         },
+        .zig => {
+            var zig_buf = std.Io.Writer.Allocating.init(alloc);
+            try zig_backend.ZigEmitter.emitModule(alloc, &zig_buf.writer, lowered);
+            result.zig_source = zig_buf.written();
+        },
         .ir => {},
     }
     return result;
@@ -222,6 +230,11 @@ pub fn compileSourceWithImports(
             var lua_buf = std.Io.Writer.Allocating.init(alloc);
             try nvim_backend.NvimEmitter.emitModule(alloc, &lua_buf.writer, lowered);
             result.lua_source = lua_buf.written();
+        },
+        .zig => {
+            var zig_buf = std.Io.Writer.Allocating.init(alloc);
+            try zig_backend.ZigEmitter.emitModule(alloc, &zig_buf.writer, lowered);
+            result.zig_source = zig_buf.written();
         },
         .ir => {},
     }
@@ -1153,4 +1166,72 @@ test "pact embeds _PORT and self-contained bundle runtime without requiring ui.p
     try std.testing.expect(std.mem.indexOf(u8, bundle_lua, "function bundle.render(") != null);
     try std.testing.expect(std.mem.indexOf(u8, bundle_lua, "function bundle.mount(") != null);
     try std.testing.expect(std.mem.indexOf(u8, bundle_lua, "function bundle.build_chunks(") != null);
+}
+
+test "pact compiles real typed models, ports, SVG defs, and views to standalone 0-Lua Zig (--emit zig)" {
+    const src =
+        \\model Diff {
+        \\  path: Text
+        \\}
+        \\model ToolCall {
+        \\  id: Id
+        \\  title: Text
+        \\  status: "pending" | "running" | "completed" | "failed"
+        \\  diffs: List<Diff>
+        \\}
+        \\model Thread {
+        \\  id: Id
+        \\  tools: List<ToolCall>
+        \\}
+        \\port AgentSession {
+        \\  in thread: Thread
+        \\  out inspect_diff(call_id: Id, path: Text)
+        \\}
+        \\<defs>
+        \\  <rect id="card" stroke="#3b4261" rx={4} padding={1} />
+        \\  <circle id="dot" cx={8} cy={8} r={5} />
+        \\</defs>
+        \\export component StatusBadge(status: Text) {
+        \\  derive color = if status == "failed" then theme.error else theme.success
+        \\  derive glyph = if status == "failed" then "x" else "*"
+        \\  <g direction="row" gap={1}>
+        \\    <svg width={2} height={1} viewBox="0 0 16 16" fallback={glyph}>
+        \\      <use href="#dot" fill={color} opacity={0.9} />
+        \\    </svg>
+        \\    <text fill={color} font-weight="bold">{status}</text>
+        \\  </g>
+        \\}
+        \\export view LiveTranscript(session: AgentSession) {
+        \\  state expanded: Id? = none
+        \\  <buffer mode="generated" key={session.thread.id}>
+        \\    <g direction="column" gap={0} fill={theme.normal}>
+        \\      for call in session.thread.tools key call.id {
+        \\        <rect style="#card" on:activate={expanded = if expanded == call.id then none else call.id}>
+        \\          <g direction="row" gap={1}>
+        \\            <StatusBadge status={call.status} />
+        \\            <text font-weight="bold">{call.title}</text>
+        \\          </g>
+        \\          when expanded == call.id {
+        \\            for diff in call.diffs key diff.path {
+        \\              <text fill={theme.added} on:inspect={session.inspect_diff(call.id, diff.path)}>{diff.path}</text>
+        \\            }
+        \\          }
+        \\        </rect>
+        \\      }
+        \\    </g>
+        \\  </buffer>
+        \\}
+    ;
+
+    var res = try compileSource(std.testing.allocator, src, .zig);
+    defer res.deinit();
+    try std.testing.expect(res.isOk());
+    const zig_src = res.zig_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, zig_src, "pub const Diff = struct") != null);
+    try std.testing.expect(std.mem.indexOf(u8, zig_src, "pub const AgentSession = struct") != null);
+    try std.testing.expect(std.mem.indexOf(u8, zig_src, "pub fn emit_inspect_diff(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, zig_src, "pub const LiveTranscript = struct") != null);
+    try std.testing.expect(std.mem.indexOf(u8, zig_src, "try frame.svgCircle(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, zig_src, "vim.api") == null);
+    try std.testing.expect(std.mem.indexOf(u8, zig_src, "lua") == null);
 }

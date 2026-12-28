@@ -119,6 +119,56 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(pact_exe);
 
+    const tui_mod = b.createModule(.{
+        .root_source_file = b.path("src/lib/tui.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    const gen_agent_feed = b.addRunArtifact(pact_exe);
+    gen_agent_feed.addArgs(&.{ "--emit", "zig", "-o" });
+    const agent_feed_zig = gen_agent_feed.addOutputFileArg("agent_feed_gen.zig");
+    gen_agent_feed.addFileArg(b.path("../environment/config/nvim/pact/agent_feed.pact"));
+
+    const agent_feed_mod = b.createModule(.{
+        .root_source_file = agent_feed_zig,
+        .target = target,
+        .optimize = optimize,
+    });
+    agent_feed_mod.addImport("pact_tui", tui_mod);
+
+    const pact_tui_exe = b.addExecutable(.{
+        .name = "pact-tui",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/pact_tui_main.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    pact_tui_exe.root_module.addImport("pact_tui", tui_mod);
+    pact_tui_exe.root_module.addImport("agent_feed", agent_feed_mod);
+    b.installArtifact(pact_tui_exe);
+
+    const pact_tui_test = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/pact_tui_main.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    pact_tui_test.root_module.addImport("pact_tui", tui_mod);
+    pact_tui_test.root_module.addImport("agent_feed", agent_feed_mod);
+    const pact_tui_test_run = b.addRunArtifact(pact_tui_test);
+
+    const tui_frame_test = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/lib/tui.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const tui_frame_run = b.addRunArtifact(tui_frame_test);
+
     const raster_lib = b.addLibrary(.{
         .linkage = .dynamic,
         .name = "tin_raster",
@@ -173,6 +223,8 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(yaml_suite_regression).step);
     test_step.dependOn(&architecture_run.step);
     test_step.dependOn(&pact_unit_run.step);
+    test_step.dependOn(&pact_tui_test_run.step);
+    test_step.dependOn(&tui_frame_run.step);
     test_step.dependOn(&raster_bitmap_run.step);
     test_step.dependOn(&raster_paint_run.step);
     test_step.dependOn(&yaml_unit_run.step);
@@ -180,6 +232,8 @@ pub fn build(b: *std.Build) void {
     const unit_step = b.step("test-unit", "Run unit tests only");
     unit_step.dependOn(&unit_run.step);
     unit_step.dependOn(&pact_unit_run.step);
+    unit_step.dependOn(&pact_tui_test_run.step);
+    unit_step.dependOn(&tui_frame_run.step);
     unit_step.dependOn(&raster_bitmap_run.step);
     unit_step.dependOn(&raster_paint_run.step);
     unit_step.dependOn(&yaml_unit_run.step);
