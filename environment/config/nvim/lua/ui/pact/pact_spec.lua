@@ -443,5 +443,73 @@ describe('ui.pact:', function()
       assert.is_true(vim.startswith(lines[#lines], '╰─') and vim.endswith(lines[#lines], '─╯'))
       mount:unmount()
     end)
+
+    it('projects zero-gap rows into virt_line chunks and dispatches AskCard intents', function()
+      local ask_card = require('ui.pact.gen.ask_card')
+      local received = {}
+      local mount = Mount(ask_card.AskCard, {
+        initial_ports = {
+          ask = {
+            card = {
+              id = 'ask-1',
+              kind = 'permission',
+              icon = '? ',
+              icon_hl = 'UiWarn',
+              has_asker = false,
+              asker = '',
+              prompt_text = 'Bash ls',
+              has_step = false,
+              step_text = '',
+              step_bar = '',
+              has_more = true,
+              more_text = '  (+1 more)',
+              has_label = false,
+              label_text = '',
+              has_url = false,
+              url_text = '',
+              has_writing = false,
+              writing_text = '',
+              has_error = false,
+              error_text = '',
+              decline_key = '0',
+              interrupt_key = '<C-c>',
+              choices = {
+                {
+                  id = '1:1',
+                  key_label = '1',
+                  has_check = false,
+                  check_text = '',
+                  label_text = ' Allow once',
+                  has_description = false,
+                  description_text = '',
+                },
+              },
+            },
+          },
+        },
+        on_intent = function(envelope)
+          received[#received + 1] = envelope
+        end,
+        host = { capability = { pixels = false } },
+      })
+
+      assert.is_true(mount:render())
+      local chunks = project.build_chunks(mount.plan)
+      eq({
+        { '? ', 'UiWarn' },
+        { 'Allow ', 'UiWarn' },
+        { 'Bash ls', 'UiPromptBar' },
+        { '?', 'UiWarn' },
+        { '  (+1 more)', 'UiMuted' },
+      }, chunks[1])
+      eq({ { '   ' }, { '1', 'UiAccent' }, { ' Allow once' } }, chunks[2])
+      eq({ { '   ' }, { '<C-c>', 'UiAccent' }, { ' interrupt', 'UiMuted' } }, chunks[3])
+
+      assert.is_true(mount:dispatch('activate', 1))
+      eq(1, #received)
+      eq('choose', received[1].intent)
+      eq({ '1' }, received[1].args)
+      mount:unmount()
+    end)
   end)
 end)

@@ -597,10 +597,10 @@ function project._walk(node, inherited, defs, state_ctx)
       local row_index = state_ctx.inline_row or (#state_ctx.plan.lines + 1)
       local prev_inline = state_ctx.inline_row
       state_ctx.inline_row = row_index
-      local sep = string.rep(' ', math.max(1, gap))
+      local sep = gap > 0 and string.rep(' ', gap) or ''
 
       for index, child in ipairs(node.children or {}) do
-        if index > 1 and state_ctx.plan.lines[row_index] and #state_ctx.plan.lines[row_index] > 0 then
+        if sep ~= '' and index > 1 and state_ctx.plan.lines[row_index] and #state_ctx.plan.lines[row_index] > 0 then
           state_ctx.plan.lines[row_index] = state_ctx.plan.lines[row_index] .. sep
         end
         project._walk(child, style.inherited, local_defs, state_ctx)
@@ -735,6 +735,39 @@ function project.build_plan(resolved_root, opts)
   if #plan.lines == 0 then plan.lines[1] = '' end
 
   return plan
+end
+
+function project.build_chunks(plan)
+  local by_row = {}
+  for _, hl in ipairs(plan.highlights or {}) do
+    local key = hl.row + 1
+    by_row[key] = by_row[key] or {}
+    by_row[key][#by_row[key] + 1] = hl
+  end
+
+  local rows = {}
+  for row_index, line in ipairs(plan.lines or {}) do
+    local spans = by_row[row_index] or {}
+    table.sort(spans, function(a, b)
+      if a.col_start ~= b.col_start then return a.col_start < b.col_start end
+      return a.col_end < b.col_end
+    end)
+
+    local chunks = {}
+    local cursor = 0
+    for _, span in ipairs(spans) do
+      if span.col_start > cursor then chunks[#chunks + 1] = { line:sub(cursor + 1, span.col_start) } end
+      if span.col_end > span.col_start and span.col_start >= cursor then
+        chunks[#chunks + 1] = { line:sub(span.col_start + 1, span.col_end), span.fill }
+        cursor = span.col_end
+      end
+    end
+    if cursor < #line then chunks[#chunks + 1] = { line:sub(cursor + 1) } end
+    if #chunks == 0 then chunks[1] = { '' } end
+    rows[row_index] = chunks
+  end
+
+  return rows
 end
 
 return project
