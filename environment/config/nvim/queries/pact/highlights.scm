@@ -11,6 +11,8 @@
   "export"
   "component"
   "view"
+  "statusline"
+  "popup"
   "model"
   "port"
   "state"
@@ -46,6 +48,12 @@
 
 (component_declaration
   name: (type_identifier) @function)
+
+(host_declaration
+  name: (type_identifier) @function)
+
+(host_option
+  name: (field_name) @property)
 
 (type_identifier) @type
 (generic_type

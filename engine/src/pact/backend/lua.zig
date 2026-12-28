@@ -557,6 +557,14 @@ pub const LuaEmitter = struct {
                 }
                 try self.writer.writeAll(" })");
             },
+            .editor_action => |ea| {
+                try self.writer.print("editor.{s}(", .{ea.action});
+                for (ea.args, 0..) |arg, idx| {
+                    if (idx > 0) try self.writer.writeAll(", ");
+                    try self.emitExpr(arg);
+                }
+                try self.writer.writeByte(')');
+            },
             .member => |m| {
                 try self.emitExpr(m.object);
                 try self.writer.print(".{s}", .{m.field});

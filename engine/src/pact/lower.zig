@@ -29,6 +29,7 @@ const Scope = struct {
     derives: std.StringHashMapUnmanaged(u32) = .empty,
     loops: std.ArrayListUnmanaged(LoopBinding) = .empty,
     defs: std.StringHashMapUnmanaged(void) = .empty,
+    editor_deps: ir.EditorDeps = .{},
     allow_state_mutation: bool = false,
     allow_host_actions: bool = false,
 };
@@ -89,6 +90,8 @@ pub const Lowerer = struct {
         var lowered_models: std.ArrayListUnmanaged(ir.ModelDef) = .empty;
         var lowered_ports: std.ArrayListUnmanaged(ir.PortDef) = .empty;
         var imported_defs: std.ArrayListUnmanaged(ir.DefEntry) = .empty;
+
+        try self.registerBuiltinEditorTypes();
 
         for (module.imports) |imp| {
             const resolved = findImportedModule(imported_modules, imp.path);
@@ -436,6 +439,44 @@ pub const Lowerer = struct {
         };
     }
 
+    fn registerBuiltinEditorTypes(self: *Lowerer) LowerError!void {
+        const empty_span: Span = .{ .start = 0, .end = 0 };
+        const diag_type = try self.allocator.create(ir.TypeRef);
+        diag_type.* = .{ .model = "EditorDiagnostic" };
+
+        const severity_values = try self.allocator.dupe([]const u8, &.{ "error", "warn", "info", "hint" });
+
+        const buffer_fields = try self.allocator.dupe(ir.ModelField, &.{
+            .{ .name = "bufnr", .type_ref = .number, .span = empty_span },
+            .{ .name = "name", .type_ref = .text, .span = empty_span },
+            .{ .name = "path", .type_ref = .text, .span = empty_span },
+            .{ .name = "modified", .type_ref = .bool, .span = empty_span },
+            .{ .name = "filetype", .type_ref = .text, .span = empty_span },
+        });
+        const cursor_fields = try self.allocator.dupe(ir.ModelField, &.{
+            .{ .name = "line", .type_ref = .number, .span = empty_span },
+            .{ .name = "col", .type_ref = .number, .span = empty_span },
+        });
+        const diag_fields = try self.allocator.dupe(ir.ModelField, &.{
+            .{ .name = "id", .type_ref = .id, .span = empty_span },
+            .{ .name = "bufnr", .type_ref = .number, .span = empty_span },
+            .{ .name = "line", .type_ref = .number, .span = empty_span },
+            .{ .name = "col", .type_ref = .number, .span = empty_span },
+            .{ .name = "severity", .type_ref = .{ .string_union = severity_values }, .span = empty_span },
+            .{ .name = "message", .type_ref = .text, .span = empty_span },
+        });
+        const editor_fields = try self.allocator.dupe(ir.ModelField, &.{
+            .{ .name = "buffer", .type_ref = .{ .model = "EditorBuffer" }, .span = empty_span },
+            .{ .name = "cursor", .type_ref = .{ .model = "EditorCursor" }, .span = empty_span },
+            .{ .name = "diagnostics", .type_ref = .{ .list = diag_type }, .span = empty_span },
+        });
+
+        try self.models.put(self.allocator, "EditorBuffer", .{ .name = "EditorBuffer", .fields = buffer_fields, .span = empty_span });
+        try self.models.put(self.allocator, "EditorCursor", .{ .name = "EditorCursor", .fields = cursor_fields, .span = empty_span });
+        try self.models.put(self.allocator, "EditorDiagnostic", .{ .name = "EditorDiagnostic", .fields = diag_fields, .span = empty_span });
+        try self.models.put(self.allocator, "Editor", .{ .name = "Editor", .fields = editor_fields, .span = empty_span });
+    }
+
     fn lowerComponent(self: *Lowerer, comp: ast.ComponentDecl) LowerError!ir.Component {
         var scope: Scope = .{};
         var mod_it = self.module_defs.keyIterator();
@@ -519,9 +560,46 @@ pub const Lowerer = struct {
             try body.append(self.allocator, try self.lowerTemplateNode(&scope, node));
         }
 
+        var host_options: std.ArrayListUnmanaged(ir.HostOption) = .empty;
+        for (comp.host_options) |opt| {
+            const valid_opt = switch (comp.host_kind) {
+                .statusline => std.mem.eql(u8, opt.name, "global"),
+                .popup => std.mem.eql(u8, opt.name, "title") or
+                    std.mem.eql(u8, opt.name, "border") or
+                    std.mem.eql(u8, opt.name, "width") or
+                    std.mem.eql(u8, opt.name, "max_height") or
+                    std.mem.eql(u8, opt.name, "key") or
+                    std.mem.eql(u8, opt.name, "command") or
+                    std.mem.eql(u8, opt.name, "cursorline") or
+                    std.mem.eql(u8, opt.name, "wrap"),
+                else => false,
+            };
+            if (!valid_opt) {
+                try self.diagnostics.addErrorFmt(
+                    self.allocator,
+                    opt.span,
+                    "unknown {s} host option '{s}'",
+                    .{ @tagName(comp.host_kind), opt.name },
+                );
+            }
+            try host_options.append(self.allocator, .{
+                .name = opt.name,
+                .value = try self.lowerExpr(&scope, opt.value),
+                .span = opt.span,
+            });
+        }
+
         return .{
             .exported = comp.exported,
             .is_view = comp.is_view,
+            .host_kind = switch (comp.host_kind) {
+                .component => .component,
+                .view => .view,
+                .statusline => .statusline,
+                .popup => .popup,
+            },
+            .host_options = try host_options.toOwnedSlice(self.allocator),
+            .editor_deps = scope.editor_deps,
             .name = comp.name,
             .params = try params.toOwnedSlice(self.allocator),
             .states = try states.toOwnedSlice(self.allocator),
@@ -815,7 +893,7 @@ pub const Lowerer = struct {
         }
     }
 
-    fn lowerExpr(self: *Lowerer, scope: *const Scope, expr: *const ast.Expr) LowerError!*const ir.Expr {
+    fn lowerExpr(self: *Lowerer, scope: *Scope, expr: *const ast.Expr) LowerError!*const ir.Expr {
         const node = try self.allocator.create(ir.Expr);
         node.span = expr.span;
         node.type_ref = .any;
@@ -862,6 +940,11 @@ pub const Lowerer = struct {
                     );
                 } else if (obj.type_ref == .model) {
                     const model_name = obj.type_ref.model;
+                    if (obj.kind == .host_ref and std.mem.eql(u8, obj.kind.host_ref, "editor")) {
+                        if (std.mem.eql(u8, mem.field, "buffer")) scope.editor_deps.buffer = true;
+                        if (std.mem.eql(u8, mem.field, "cursor")) scope.editor_deps.cursor = true;
+                        if (std.mem.eql(u8, mem.field, "diagnostics")) scope.editor_deps.diagnostics = true;
+                    }
                     const model_def = self.models.get(model_name).?;
                     var found_type: ?ir.TypeRef = null;
                     for (model_def.fields) |field| {
@@ -930,6 +1013,50 @@ pub const Lowerer = struct {
                 if (call.callee.kind == .member) {
                     const mem = call.callee.kind.member;
                     const obj = try self.lowerExpr(scope, mem.object);
+                    if (obj.kind == .host_ref and std.mem.eql(u8, obj.kind.host_ref, "editor")) {
+                        if (!scope.allow_host_actions) {
+                            try self.diagnostics.addErrorFmt(
+                                self.allocator,
+                                expr.span,
+                                "cannot invoke editor action 'editor.{s}' outside an event handler",
+                                .{mem.field},
+                            );
+                        }
+                        const expected_args: ?usize = if (std.mem.eql(u8, mem.field, "jump"))
+                            3
+                        else if (std.mem.eql(u8, mem.field, "close"))
+                            0
+                        else if (std.mem.eql(u8, mem.field, "open"))
+                            1
+                        else
+                            null;
+                        if (expected_args) |want| {
+                            if (call.args.len != want) {
+                                try self.diagnostics.addErrorFmt(
+                                    self.allocator,
+                                    expr.span,
+                                    "editor action 'editor.{s}' expects {d} argument(s), found {d}",
+                                    .{ mem.field, want, call.args.len },
+                                );
+                            }
+                        } else {
+                            try self.diagnostics.addErrorFmt(
+                                self.allocator,
+                                expr.span,
+                                "unknown editor action 'editor.{s}'",
+                                .{mem.field},
+                            );
+                        }
+                        var args: std.ArrayListUnmanaged(*const ir.Expr) = .empty;
+                        for (call.args) |arg| {
+                            try args.append(self.allocator, try self.lowerExpr(scope, arg));
+                        }
+                        node.kind = .{ .editor_action = .{
+                            .action = mem.field,
+                            .args = try args.toOwnedSlice(self.allocator),
+                        } };
+                        return node;
+                    }
                     if (obj.type_ref == .port and obj.kind == .param_ref) {
                         const port_name = obj.type_ref.port;
                         const port_def = self.ports.get(port_name).?;
@@ -1062,6 +1189,9 @@ pub const Lowerer = struct {
                 .kind = .{ .param_ref = .{ .index = info.index, .name = name } },
                 .type_ref = info.type_ref,
             };
+        }
+        if (std.mem.eql(u8, name, "editor")) {
+            return .{ .kind = .{ .host_ref = "editor" }, .type_ref = .{ .model = "Editor" } };
         }
         if (builtins.has(name) or scope.allow_host_actions) {
             return .{ .kind = .{ .host_ref = name }, .type_ref = .any };

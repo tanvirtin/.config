@@ -341,8 +341,10 @@ pub const NvimEmitter = struct {
         });
 
         var has_explicit_export = false;
+        var has_host_plugins = false;
         for (module.components) |comp| {
             if (comp.exported or comp.is_view) has_explicit_export = true;
+            if (comp.host_kind == .statusline or comp.host_kind == .popup) has_host_plugins = true;
         }
         for (module.components) |comp| {
             if (!has_explicit_export or comp.exported or comp.is_view) {
@@ -353,6 +355,46 @@ pub const NvimEmitter = struct {
                     },
                 });
             }
+        }
+        if (has_host_plugins) {
+            var act_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+            var deact_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+            for (module.components) |comp| {
+                if (comp.host_kind == .statusline or comp.host_kind == .popup) {
+                    try act_stmts.append(self.alloc, .{
+                        .expr_call = try self.b.call(
+                            try self.b.field(try self.b.ident(comp.name), "activate"),
+                            &.{try self.b.ident("opts")},
+                        ),
+                    });
+                    try deact_stmts.append(self.alloc, .{
+                        .expr_call = try self.b.call(
+                            try self.b.field(try self.b.ident(comp.name), "deactivate"),
+                            &.{},
+                        ),
+                    });
+                }
+            }
+            try act_stmts.append(self.alloc, .{
+                .return_stmt = try self.b.dupeExprs(&.{try self.b.ident("exported")}),
+            });
+            try deact_stmts.append(self.alloc, .{
+                .return_stmt = try self.b.dupeExprs(&.{try self.b.ident("exported")}),
+            });
+            try body.append(self.alloc, .{
+                .func_decl = .{
+                    .target = "exported.activate",
+                    .params = try self.b.dupeParams(&.{"opts"}),
+                    .body = act_stmts.items,
+                },
+            });
+            try body.append(self.alloc, .{
+                .func_decl = .{
+                    .target = "exported.deactivate",
+                    .params = &.{},
+                    .body = deact_stmts.items,
+                },
+            });
         }
         try body.append(self.alloc, .{
             .return_stmt = try self.b.dupeExprs(&.{try self.b.ident("exported")}),
@@ -391,8 +433,12 @@ pub const NvimEmitter = struct {
             try out.append(self.alloc, .{ .raw_block = helper_default_theme });
         }
 
+        const need_statusline = usage.usesIdent("_attach_statusline_host");
+        const need_popup_host = usage.usesIdent("_attach_popup_host");
+        const need_editor_rt = usage.usesIdent("_read_editor") or usage.usesIdent("_editor_action");
+
         const need_virt_lines = usage.usesIdent("_render_virt_lines");
-        if (usage.usesIdent("_ensure_hl") or need_virt_lines) {
+        if (usage.usesIdent("_ensure_hl") or need_virt_lines or need_statusline) {
             try out.append(self.alloc, .{ .raw_block = helper_ensure_hl });
         }
 
@@ -471,8 +517,17 @@ pub const NvimEmitter = struct {
         if (usage.usesIdent("_PORT")) {
             try out.append(self.alloc, .{ .raw_block = helper_port });
         }
-        if (usage.usesIdent("_open_window") or usage.usesIdent("_build_win_cfg") or usage.usesIdent("_resolve_dim") or usage.usesIdent("_merge_win_spec")) {
+        if (usage.usesIdent("_open_window") or usage.usesIdent("_build_win_cfg") or usage.usesIdent("_resolve_dim") or usage.usesIdent("_merge_win_spec") or need_popup_host) {
             try out.append(self.alloc, .{ .raw_block = helper_window });
+        }
+        if (need_editor_rt) {
+            try out.append(self.alloc, .{ .raw_block = helper_editor_runtime });
+        }
+        if (need_statusline) {
+            try out.append(self.alloc, .{ .raw_block = helper_statusline_host });
+        }
+        if (need_popup_host) {
+            try out.append(self.alloc, .{ .raw_block = helper_popup_host });
         }
         if (usage.usesIdent("_mount_pane_group")) {
             try out.append(self.alloc, .{ .raw_block = helper_pane_group });
@@ -677,6 +732,53 @@ pub const NvimEmitter = struct {
         if (comp.is_view) {
             try self.buildMountFn(out, comp);
         }
+        if (comp.host_kind == .statusline or comp.host_kind == .popup) {
+            try self.buildHostPluginFns(out, comp);
+        }
+    }
+
+    fn buildInferredEventsTable(self: *NvimEmitter, deps: ir.EditorDeps) !*const ast.Expr {
+        var events: std.ArrayListUnmanaged(ast.TableField) = .empty;
+        if (deps.buffer) {
+            for ([_][]const u8{ "BufEnter", "WinEnter", "BufFilePost", "OptionSet", "BufWritePost", "TextChanged", "TextChangedI" }) |ev| {
+                try events.append(self.alloc, .{ .value = try self.b.str(ev) });
+            }
+        }
+        if (deps.cursor) {
+            for ([_][]const u8{ "CursorMoved", "CursorMovedI" }) |ev| {
+                try events.append(self.alloc, .{ .value = try self.b.str(ev) });
+            }
+        }
+        if (deps.diagnostics) {
+            try events.append(self.alloc, .{ .value = try self.b.str("DiagnosticChanged") });
+            if (!deps.buffer) {
+                try events.append(self.alloc, .{ .value = try self.b.str("BufEnter") });
+            }
+        }
+        return self.b.table(events.items);
+    }
+
+    fn buildHostPluginFns(self: *NvimEmitter, out: *std.ArrayListUnmanaged(ast.Stmt), comp: ir.Component) !void {
+        var opt_fields: std.ArrayListUnmanaged(ast.TableField) = .empty;
+        for (comp.host_options) |opt| {
+            try opt_fields.append(self.alloc, .{
+                .key = .{ .ident = opt.name },
+                .value = try self.buildExpr(opt.value),
+            });
+        }
+        const events_tbl = try self.buildInferredEventsTable(comp.editor_deps);
+        const host_fn = if (comp.host_kind == .statusline) "_attach_statusline_host" else "_attach_popup_host";
+        try out.append(self.alloc, .{
+            .expr_call = try self.b.call(
+                try self.b.ident(host_fn),
+                &.{
+                    try self.b.ident(comp.name),
+                    try self.b.str(comp.name),
+                    try self.b.table(opt_fields.items),
+                    events_tbl,
+                },
+            ),
+        });
     }
 
     fn buildEmitFn(self: *NvimEmitter, out: *std.ArrayListUnmanaged(ast.Stmt), comp: ir.Component) !void {
@@ -782,52 +884,68 @@ pub const NvimEmitter = struct {
             },
         });
 
+        var host_fields: std.ArrayListUnmanaged(ast.TableField) = .empty;
+        try host_fields.appendSlice(self.alloc, &.{
+            .{
+                .key = .{ .ident = "theme" },
+                .value = try self.b.binary(
+                    .or_op,
+                    try self.b.binary(
+                        .and_op,
+                        try self.b.field(try self.b.ident("opts"), "host"),
+                        try self.b.field(try self.b.field(try self.b.ident("opts"), "host"), "theme"),
+                    ),
+                    try self.b.ident("_DEFAULT_THEME"),
+                ),
+            },
+            .{
+                .key = .{ .ident = "capability" },
+                .value = try self.b.binary(
+                    .or_op,
+                    try self.b.binary(
+                        .and_op,
+                        try self.b.field(try self.b.ident("opts"), "host"),
+                        try self.b.field(try self.b.field(try self.b.ident("opts"), "host"), "capability"),
+                    ),
+                    try self.b.table(&.{
+                        .{
+                            .key = .{ .ident = "pixels" },
+                            .value = try self.b.binary(
+                                .eq,
+                                try self.b.field(try self.b.ident("opts"), "pixels"),
+                                try self.b.boolLit(true),
+                            ),
+                        },
+                    }),
+                ),
+            },
+            .{
+                .key = .{ .ident = "dispatch" },
+                .value = try self.b.binary(
+                    .and_op,
+                    try self.b.field(try self.b.ident("opts"), "host"),
+                    try self.b.field(try self.b.field(try self.b.ident("opts"), "host"), "dispatch"),
+                ),
+            },
+        });
+        if (comp.editor_deps.any()) {
+            try host_fields.append(self.alloc, .{
+                .key = .{ .ident = "editor" },
+                .value = try self.b.call(
+                    try self.b.ident("_read_editor"),
+                    &.{
+                        try self.b.field(try self.b.ident("opts"), "editor_target"),
+                        try self.b.boolLit(comp.editor_deps.buffer),
+                        try self.b.boolLit(comp.editor_deps.cursor),
+                        try self.b.boolLit(comp.editor_deps.diagnostics),
+                    },
+                ),
+            });
+        }
         try body.append(self.alloc, .{
             .local_decl = .{
                 .name = "host",
-                .init = try self.b.table(&.{
-                    .{
-                        .key = .{ .ident = "theme" },
-                        .value = try self.b.binary(
-                            .or_op,
-                            try self.b.binary(
-                                .and_op,
-                                try self.b.field(try self.b.ident("opts"), "host"),
-                                try self.b.field(try self.b.field(try self.b.ident("opts"), "host"), "theme"),
-                            ),
-                            try self.b.ident("_DEFAULT_THEME"),
-                        ),
-                    },
-                    .{
-                        .key = .{ .ident = "capability" },
-                        .value = try self.b.binary(
-                            .or_op,
-                            try self.b.binary(
-                                .and_op,
-                                try self.b.field(try self.b.ident("opts"), "host"),
-                                try self.b.field(try self.b.field(try self.b.ident("opts"), "host"), "capability"),
-                            ),
-                            try self.b.table(&.{
-                                .{
-                                    .key = .{ .ident = "pixels" },
-                                    .value = try self.b.binary(
-                                        .eq,
-                                        try self.b.field(try self.b.ident("opts"), "pixels"),
-                                        try self.b.boolLit(true),
-                                    ),
-                                },
-                            }),
-                        ),
-                    },
-                    .{
-                        .key = .{ .ident = "dispatch" },
-                        .value = try self.b.binary(
-                            .and_op,
-                            try self.b.field(try self.b.ident("opts"), "host"),
-                            try self.b.field(try self.b.field(try self.b.ident("opts"), "host"), "dispatch"),
-                        ),
-                    },
-                }),
+                .init = try self.b.table(host_fields.items),
             },
         });
 
@@ -847,6 +965,7 @@ pub const NvimEmitter = struct {
             .{ .key = .{ .ident = "buffer_mode" }, .value = try self.b.str("generated") },
             .{ .key = .{ .ident = "buffer_key" }, .value = try self.b.str(comp.name) },
             .{ .key = .{ .ident = "buffer_filetype" }, .value = try self.b.nil() },
+            .{ .key = .{ .ident = "host_ctl" }, .value = try self.b.field(try self.b.ident("opts"), "host_ctl") },
             .{
                 .key = .{ .ident = "width" },
                 .value = try self.b.binary(.or_op, try self.b.field(try self.b.ident("opts"), "width"), try self.b.num("80")),
@@ -1333,6 +1452,8 @@ pub const NvimEmitter = struct {
                             .{ .key = .{ .ident = "host" }, .value = try self.b.field(try self.b.ident("opts"), "host") },
                             .{ .key = .{ .ident = "states" }, .value = try self.b.ident("states") },
                             .{ .key = .{ .ident = "on_change" }, .value = try self.b.ident("render") },
+                            .{ .key = .{ .ident = "editor_target" }, .value = try self.b.field(try self.b.ident("opts"), "editor_target") },
+                            .{ .key = .{ .ident = "host_ctl" }, .value = try self.b.field(try self.b.ident("opts"), "host_ctl") },
                         }),
                     },
                 ),
@@ -2996,6 +3117,15 @@ pub const NvimEmitter = struct {
                 }
             },
             .svg => {
+                const is_vector_svg = self.resolveAttr(elem, "viewBox", local_defs) != null or
+                    self.resolveAttr(elem, "width", local_defs) != null or
+                    self.resolveAttr(elem, "height", local_defs) != null;
+                if (!is_vector_svg) {
+                    for (elem.children) |child| {
+                        try self.buildNode(target, child, style, local_defs);
+                    }
+                    return;
+                }
                 var block: std.ArrayListUnmanaged(ast.Stmt) = .empty;
                 const w_expr = try self.buildOptAttrValue(self.resolveAttr(elem, "width", local_defs));
                 const h_expr = try self.buildOptAttrValue(self.resolveAttr(elem, "height", local_defs));
@@ -3849,7 +3979,7 @@ pub const NvimEmitter = struct {
                 if (std.mem.eql(u8, name, "value") or std.mem.eql(u8, name, "event")) {
                     return self.b.ident(name);
                 }
-                if (std.mem.eql(u8, name, "theme") or std.mem.eql(u8, name, "capability")) {
+                if (std.mem.eql(u8, name, "theme") or std.mem.eql(u8, name, "capability") or std.mem.eql(u8, name, "editor")) {
                     return self.b.field(try self.b.ident("host"), name);
                 }
                 if (pure_builtins.has(name)) {
@@ -3874,6 +4004,20 @@ pub const NvimEmitter = struct {
                     try self.b.field(try self.b.ident("props"), pi.param),
                     "emit",
                     &.{ try self.b.str(pi.intent), try self.b.table(arg_fields.items) },
+                );
+            },
+            .editor_action => |ea| blk: {
+                var arg_fields: std.ArrayListUnmanaged(ast.TableField) = .empty;
+                for (ea.args) |arg| {
+                    try arg_fields.append(self.alloc, .{ .value = try self.buildExpr(arg) });
+                }
+                break :blk self.b.call(
+                    try self.b.ident("_editor_action"),
+                    &.{
+                        try self.b.str(ea.action),
+                        try self.b.table(arg_fields.items),
+                        try self.b.field(try self.b.ident("ctx"), "host_ctl"),
+                    },
                 );
             },
             .member => |m| self.b.field(try self.buildExpr(m.object), m.field),
@@ -5220,6 +5364,301 @@ const helper_pane_group =
     \\    })
     \\  end
     \\  return handle
+    \\end
+;
+
+const helper_editor_runtime =
+    \\local _DIAG_SEV = { 'error', 'warn', 'info', 'hint' }
+    \\
+    \\local function _read_editor(target, want_buf, want_cur, want_diag)
+    \\  local win = target and target.win or nil
+    \\  if not win or not vim.api.nvim_win_is_valid(win) then
+    \\    local sl_win = vim.g.statusline_winid
+    \\    if sl_win and sl_win ~= 0 and vim.api.nvim_win_is_valid(sl_win) then
+    \\      win = sl_win
+    \\    else
+    \\      win = vim.api.nvim_get_current_win()
+    \\    end
+    \\  end
+    \\  local buf = target and target.buf or nil
+    \\  if not buf or not vim.api.nvim_buf_is_valid(buf) then
+    \\    buf = vim.api.nvim_win_get_buf(win)
+    \\  end
+    \\  local out = {}
+    \\  if want_buf then
+    \\    local path = vim.api.nvim_buf_get_name(buf)
+    \\    local name = path ~= '' and vim.fn.fnamemodify(path, ':t') or '[No Name]'
+    \\    out.buffer = {
+    \\      bufnr = buf,
+    \\      name = name,
+    \\      path = path,
+    \\      modified = vim.bo[buf].modified == true,
+    \\      filetype = vim.bo[buf].filetype or '',
+    \\    }
+    \\  end
+    \\  if want_cur then
+    \\    local ok, pos = pcall(vim.api.nvim_win_get_cursor, win)
+    \\    out.cursor = {
+    \\      line = ok and pos[1] or 1,
+    \\      col = ok and (pos[2] + 1) or 1,
+    \\    }
+    \\  end
+    \\  if want_diag then
+    \\    local raw = vim.diagnostic.get(buf) or {}
+    \\    local items = {}
+    \\    for idx, d in ipairs(raw) do
+    \\      local lnum = (d.lnum or 0) + 1
+    \\      local col = (d.col or 0) + 1
+    \\      items[#items + 1] = {
+    \\        id = tostring(idx) .. ':' .. tostring(lnum) .. ':' .. tostring(col),
+    \\        bufnr = d.bufnr or buf,
+    \\        line = lnum,
+    \\        col = col,
+    \\        severity = _DIAG_SEV[d.severity] or 'info',
+    \\        message = tostring(d.message or ''):gsub('[\r\n]+', ' '),
+    \\      }
+    \\    end
+    \\    out.diagnostics = items
+    \\  end
+    \\  return out
+    \\end
+    \\
+    \\local function _editor_action(action, args, host_ctl)
+    \\  if action == 'close' then
+    \\    if host_ctl and type(host_ctl.close) == 'function' then host_ctl.close() end
+    \\    return true
+    \\  end
+    \\  if action == 'jump' then
+    \\    local bufnr = tonumber(args[1])
+    \\    local line = tonumber(args[2]) or 1
+    \\    local col = tonumber(args[3]) or 1
+    \\    local src_win = host_ctl and host_ctl.source_win or nil
+    \\    if host_ctl and type(host_ctl.close) == 'function' then host_ctl.close() end
+    \\    if src_win and vim.api.nvim_win_is_valid(src_win) then
+    \\      vim.api.nvim_set_current_win(src_win)
+    \\    end
+    \\    if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
+    \\      if vim.api.nvim_get_current_buf() ~= bufnr then
+    \\        vim.api.nvim_win_set_buf(0, bufnr)
+    \\      end
+    \\    end
+    \\    local total = math.max(1, vim.api.nvim_buf_line_count(0))
+    \\    vim.api.nvim_win_set_cursor(0, { math.max(1, math.min(line, total)), math.max(0, col - 1) })
+    \\    return true
+    \\  end
+    \\  if action == 'open' then
+    \\    local path = tostring(args[1] or '')
+    \\    if host_ctl and type(host_ctl.close) == 'function' then host_ctl.close() end
+    \\    if path ~= '' then vim.cmd('edit ' .. vim.fn.fnameescape(path)) end
+    \\    return true
+    \\  end
+    \\  return false
+    \\end
+;
+
+const helper_statusline_host =
+    \\local function _escape_stl(text)
+    \\  return (tostring(text or ''):gsub('%%', '%%%%'))
+    \\end
+    \\
+    \\local function _format_statusline_plan(plan)
+    \\  local line = plan and plan.lines and plan.lines[1] or ''
+    \\  if line == '' then return '' end
+    \\  local spans = {}
+    \\  for _, h in ipairs(plan.highlights or {}) do
+    \\    if h.row == 0 and h.col_end > h.col_start then
+    \\      spans[#spans + 1] = h
+    \\    end
+    \\  end
+    \\  table.sort(spans, function(a, b)
+    \\    if a.col_start ~= b.col_start then return a.col_start < b.col_start end
+    \\    return a.col_end < b.col_end
+    \\  end)
+    \\  local out = {}
+    \\  local pos = 0
+    \\  local cur_grp = nil
+    \\  local function emit_seg(text, grp)
+    \\    if text == '' then return end
+    \\    local esc = _escape_stl(text)
+    \\    if grp == cur_grp then
+    \\      out[#out + 1] = esc
+    \\    else
+    \\      if cur_grp then out[#out + 1] = '%*' end
+    \\      if grp then out[#out + 1] = '%#' .. grp .. '#' end
+    \\      out[#out + 1] = esc
+    \\      cur_grp = grp
+    \\    end
+    \\  end
+    \\  for _, h in ipairs(spans) do
+    \\    local s = math.max(pos, h.col_start)
+    \\    local e = math.min(#line, h.col_end)
+    \\    if s > pos then emit_seg(line:sub(pos + 1, s), nil) end
+    \\    if e > s then
+    \\      emit_seg(line:sub(s + 1, e), _ensure_hl(h.fill, h.bold))
+    \\      pos = e
+    \\    end
+    \\  end
+    \\  if pos < #line then emit_seg(line:sub(pos + 1), nil) end
+    \\  if cur_grp then out[#out + 1] = '%*' end
+    \\  return table.concat(out)
+    \\end
+    \\
+    \\local function _attach_statusline_host(comp, name, host_opts, events)
+    \\  local augroup_name = 'PactStatusline_' .. name
+    \\  function comp.render_statusline(opts)
+    \\    local plan = comp.project({}, opts or {})
+    \\    return _format_statusline_plan(plan)
+    \\  end
+    \\  function comp.activate(opts)
+    \\    _G.__PACT_STATUSLINES = _G.__PACT_STATUSLINES or {}
+    \\    _G.__PACT_STATUSLINES[name] = function()
+    \\      return comp.render_statusline(opts)
+    \\    end
+    \\    local expr = "%!v:lua.__PACT_STATUSLINES['" .. name .. "']()"
+    \\    if _G.__PACT_STATUSLINE_PREV == nil and vim.o.statusline ~= expr then
+    \\      _G.__PACT_STATUSLINE_PREV = vim.o.statusline
+    \\    end
+    \\    local grp = vim.api.nvim_create_augroup(augroup_name, { clear = true })
+    \\    if #events > 0 then
+    \\      vim.api.nvim_create_autocmd(events, {
+    \\        group = grp,
+    \\        callback = function()
+    \\          pcall(vim.cmd, 'redrawstatus')
+    \\        end,
+    \\      })
+    \\    end
+    \\    vim.o.statusline = expr
+    \\    pcall(vim.cmd, 'redrawstatus')
+    \\    return comp
+    \\  end
+    \\  function comp.deactivate()
+    \\    pcall(vim.api.nvim_create_augroup, augroup_name, { clear = true })
+    \\    if _G.__PACT_STATUSLINES then _G.__PACT_STATUSLINES[name] = nil end
+    \\    local expr = "%!v:lua.__PACT_STATUSLINES['" .. name .. "']()"
+    \\    if vim.o.statusline == expr then
+    \\      vim.o.statusline = _G.__PACT_STATUSLINE_PREV or ''
+    \\      _G.__PACT_STATUSLINE_PREV = nil
+    \\    end
+    \\    pcall(vim.cmd, 'redrawstatus')
+    \\    return comp
+    \\  end
+    \\  comp.host_options = host_opts
+    \\  comp.inferred_events = events
+    \\end
+;
+
+const helper_popup_host =
+    \\local function _attach_popup_host(comp, name, host_opts, events)
+    \\  _G.__PACT_POPUPS = _G.__PACT_POPUPS or {}
+    \\  local live_augroup = 'PactPopupLive_' .. name
+    \\  local state = _G.__PACT_POPUPS[name]
+    \\  if state and type(state.deactivate) == 'function' then
+    \\    state.deactivate()
+    \\  end
+    \\  local active_handle = nil
+    \\  local function close_popup()
+    \\    pcall(vim.api.nvim_create_augroup, live_augroup, { clear = true })
+    \\    local h = active_handle
+    \\    active_handle = nil
+    \\    if h and not h.unmounted then h:unmount() end
+    \\    return true
+    \\  end
+    \\  function comp.close()
+    \\    return close_popup()
+    \\  end
+    \\  function comp.open(opts)
+    \\    opts = opts or {}
+    \\    close_popup()
+    \\    local source_win = opts.source_win or vim.api.nvim_get_current_win()
+    \\    local source_buf = opts.source_buf or vim.api.nvim_win_get_buf(source_win)
+    \\    local win_spec = {
+    \\      mode = 'popup',
+    \\      title = host_opts.title or name,
+    \\      border = host_opts.border or 'rounded',
+    \\      width = host_opts.width or 64,
+    \\      max_height = host_opts.max_height or 20,
+    \\      cursorline = host_opts.cursorline ~= false,
+    \\      wrap = host_opts.wrap == true,
+    \\      focus = true,
+    \\      enter = true,
+    \\    }
+    \\    local host_ctl = {
+    \\      source_win = source_win,
+    \\      source_buf = source_buf,
+    \\      close = close_popup,
+    \\    }
+    \\    local handle = comp.mount({
+    \\      window = win_spec,
+    \\      keys = { ['<CR>'] = 'activate' },
+    \\      editor_target = { win = source_win, buf = source_buf },
+    \\      host_ctl = host_ctl,
+    \\      pixels = opts.pixels == true,
+    \\    })
+    \\    active_handle = handle
+    \\    if vim.api.nvim_buf_is_valid(handle.bufnr) then
+    \\      vim.keymap.set('n', 'q', close_popup, { buffer = handle.bufnr, silent = true, nowait = true })
+    \\      vim.keymap.set('n', '<Esc>', close_popup, { buffer = handle.bufnr, silent = true, nowait = true })
+    \\    end
+    \\    local grp = vim.api.nvim_create_augroup(live_augroup, { clear = true })
+    \\    if #events > 0 then
+    \\      vim.api.nvim_create_autocmd(events, {
+    \\        group = grp,
+    \\        callback = function()
+    \\          if active_handle and not active_handle.unmounted then
+    \\            active_handle:render()
+    \\          end
+    \\        end,
+    \\      })
+    \\    end
+    \\    if handle.win and vim.api.nvim_win_is_valid(handle.win) then
+    \\      vim.api.nvim_create_autocmd('WinClosed', {
+    \\        group = grp,
+    \\        pattern = tostring(handle.win),
+    \\        once = true,
+    \\        callback = function()
+    \\          pcall(vim.api.nvim_create_augroup, live_augroup, { clear = true })
+    \\          if active_handle == handle then active_handle = nil end
+    \\        end,
+    \\      })
+    \\    end
+    \\    return handle
+    \\  end
+    \\  function comp.toggle(opts)
+    \\    if active_handle and not active_handle.unmounted and active_handle.win and vim.api.nvim_win_is_valid(active_handle.win) then
+    \\      close_popup()
+    \\      return nil
+    \\    end
+    \\    return comp.open(opts)
+    \\  end
+    \\  function comp.activate()
+    \\    if host_opts.key and host_opts.key ~= '' then
+    \\      vim.keymap.set('n', host_opts.key, function()
+    \\        comp.toggle()
+    \\      end, { silent = true, desc = host_opts.title or name })
+    \\    end
+    \\    if host_opts.command and host_opts.command ~= '' then
+    \\      vim.api.nvim_create_user_command(host_opts.command, function()
+    \\        comp.toggle()
+    \\      end, { force = true, desc = host_opts.title or name })
+    \\    end
+    \\    _G.__PACT_POPUPS[name] = comp
+    \\    return comp
+    \\  end
+    \\  function comp.deactivate()
+    \\    close_popup()
+    \\    if host_opts.key and host_opts.key ~= '' then
+    \\      pcall(vim.keymap.del, 'n', host_opts.key)
+    \\    end
+    \\    if host_opts.command and host_opts.command ~= '' then
+    \\      pcall(vim.api.nvim_del_user_command, host_opts.command)
+    \\    end
+    \\    if _G.__PACT_POPUPS and _G.__PACT_POPUPS[name] == comp then
+    \\      _G.__PACT_POPUPS[name] = nil
+    \\    end
+    \\    return comp
+    \\  end
+    \\  comp.host_options = host_opts
+    \\  comp.inferred_events = events
     \\end
 ;
 

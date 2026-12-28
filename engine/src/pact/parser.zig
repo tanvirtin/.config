@@ -53,7 +53,7 @@ pub const Parser = struct {
                     }
                     try defs.append(self.allocator, elem);
                 },
-                .kw_export, .kw_component, .kw_view => {
+                .kw_export, .kw_component, .kw_view, .kw_statusline, .kw_popup => {
                     try components.append(self.allocator, try self.parseComponent());
                 },
                 else => return self.failFmt(tok.span, "unexpected token '{s}' at top level", .{tok.lexeme}),
@@ -254,49 +254,80 @@ pub const Parser = struct {
         }
 
         const kind_tok = self.nextCode();
-        const is_view = switch (kind_tok.tag) {
-            .kw_component => false,
-            .kw_view => true,
-            else => return self.fail(kind_tok.span, "expected 'component' or 'view'"),
+        const host_kind: ast.HostKind = switch (kind_tok.tag) {
+            .kw_component => .component,
+            .kw_view => .view,
+            .kw_statusline => .statusline,
+            .kw_popup => .popup,
+            else => return self.fail(kind_tok.span, "expected 'component', 'view', 'statusline', or 'popup'"),
         };
+        const is_view = host_kind != .component;
+        if (host_kind == .statusline or host_kind == .popup) exported = true;
         const first_span = start_span orelse kind_tok.span;
 
         const name_tok = try self.expectCode(.identifier, "component name");
-        _ = try self.expectCode(.lparen, "'('");
 
         var params: std.ArrayListUnmanaged(ast.Param) = .empty;
-        if (self.peekCode().tag != .rparen) {
-            while (true) {
-                const p_name = try self.expectCode(.identifier, "parameter name");
-                var p_type: []const u8 = "Any";
-                var p_end = p_name.span;
-                if (self.peekCode().tag == .colon) {
-                    _ = self.nextCode();
-                    const type_tok = try self.parseTypeName();
-                    p_type = type_tok.name;
-                    p_end = type_tok.span;
+        var host_options: std.ArrayListUnmanaged(ast.HostOption) = .empty;
+
+        if (host_kind == .statusline or host_kind == .popup) {
+            if (self.peekCode().tag == .lparen) {
+                _ = self.nextCode();
+                if (self.peekCode().tag != .rparen) {
+                    while (true) {
+                        const opt_name = try self.expectFieldName("host option name");
+                        _ = try self.expectCode(.equal, "'='");
+                        const opt_val = try self.parseExpr();
+                        try host_options.append(self.allocator, .{
+                            .name = opt_name.lexeme,
+                            .value = opt_val,
+                            .span = Span.join(opt_name.span, opt_val.span),
+                        });
+                        if (self.peekCode().tag == .comma) {
+                            _ = self.nextCode();
+                            if (self.peekCode().tag == .rparen) break;
+                            continue;
+                        }
+                        break;
+                    }
                 }
-                var default_expr: ?*const ast.Expr = null;
-                if (self.peekCode().tag == .equal) {
-                    _ = self.nextCode();
-                    default_expr = try self.parseExpr();
-                    p_end = default_expr.?.span;
-                }
-                try params.append(self.allocator, .{
-                    .name = p_name.lexeme,
-                    .type_name = p_type,
-                    .default = default_expr,
-                    .span = Span.join(p_name.span, p_end),
-                });
-                if (self.peekCode().tag == .comma) {
-                    _ = self.nextCode();
-                    if (self.peekCode().tag == .rparen) break;
-                    continue;
-                }
-                break;
+                _ = try self.expectCode(.rparen, "')'");
             }
+        } else {
+            _ = try self.expectCode(.lparen, "'('");
+            if (self.peekCode().tag != .rparen) {
+                while (true) {
+                    const p_name = try self.expectCode(.identifier, "parameter name");
+                    var p_type: []const u8 = "Any";
+                    var p_end = p_name.span;
+                    if (self.peekCode().tag == .colon) {
+                        _ = self.nextCode();
+                        const type_tok = try self.parseTypeName();
+                        p_type = type_tok.name;
+                        p_end = type_tok.span;
+                    }
+                    var default_expr: ?*const ast.Expr = null;
+                    if (self.peekCode().tag == .equal) {
+                        _ = self.nextCode();
+                        default_expr = try self.parseExpr();
+                        p_end = default_expr.?.span;
+                    }
+                    try params.append(self.allocator, .{
+                        .name = p_name.lexeme,
+                        .type_name = p_type,
+                        .default = default_expr,
+                        .span = Span.join(p_name.span, p_end),
+                    });
+                    if (self.peekCode().tag == .comma) {
+                        _ = self.nextCode();
+                        if (self.peekCode().tag == .rparen) break;
+                        continue;
+                    }
+                    break;
+                }
+            }
+            _ = try self.expectCode(.rparen, "')'");
         }
-        _ = try self.expectCode(.rparen, "')'");
         _ = try self.expectCode(.lbrace, "'{'");
 
         var states: std.ArrayListUnmanaged(ast.StateDecl) = .empty;
@@ -311,6 +342,8 @@ pub const Parser = struct {
                     return .{
                         .exported = exported,
                         .is_view = is_view,
+                        .host_kind = host_kind,
+                        .host_options = try host_options.toOwnedSlice(self.allocator),
                         .name = name_tok.lexeme,
                         .params = try params.toOwnedSlice(self.allocator),
                         .states = try states.toOwnedSlice(self.allocator),
@@ -497,6 +530,22 @@ pub const Parser = struct {
         var children: std.ArrayListUnmanaged(ast.TemplateNode) = .empty;
 
         while (true) {
+            if (allow_raw_text) {
+                if (self.peekIndentedControlFlow()) |kw_pos| {
+                    self.lexer.pos = kw_pos;
+                    if (self.lexer.peekKeywordInChildren()) |kw| {
+                        if (kw == .kw_for) {
+                            try children.append(self.allocator, try self.parseForLoop());
+                            continue;
+                        }
+                        if (kw == .kw_when) {
+                            try children.append(self.allocator, try self.parseWhenBranch());
+                            continue;
+                        }
+                    }
+                }
+            }
+
             if (!allow_raw_text) {
                 self.lexer.skipWhitespaceAndComments();
             }
@@ -523,6 +572,22 @@ pub const Parser = struct {
                 continue;
             }
 
+            if (allow_raw_text) {
+                if (self.peekIndentedControlFlow()) |kw_pos| {
+                    self.lexer.pos = kw_pos;
+                    if (self.lexer.peekKeywordInChildren()) |kw| {
+                        if (kw == .kw_for) {
+                            try children.append(self.allocator, try self.parseForLoop());
+                            continue;
+                        }
+                        if (kw == .kw_when) {
+                            try children.append(self.allocator, try self.parseWhenBranch());
+                            continue;
+                        }
+                    }
+                }
+            }
+
             if (!allow_raw_text) {
                 if (self.lexer.peekKeywordInChildren()) |kw| {
                     if (kw == .kw_for) {
@@ -539,8 +604,9 @@ pub const Parser = struct {
             }
 
             if (self.lexer.scanTemplateText()) |chunk| {
-                const trimmed = std.mem.trim(u8, chunk.lexeme, "\r\n");
-                if (trimmed.len > 0) {
+                const has_newline = std.mem.indexOfAny(u8, chunk.lexeme, "\r\n") != null;
+                const trimmed = std.mem.trim(u8, chunk.lexeme, " \t\r\n");
+                if (!has_newline or trimmed.len > 0) {
                     const normalized = try self.normalizeTextChunk(chunk.lexeme);
                     if (normalized.len > 0) {
                         try children.append(self.allocator, .{ .text = .{
@@ -555,6 +621,27 @@ pub const Parser = struct {
         }
 
         return children.toOwnedSlice(self.allocator);
+    }
+
+    fn peekIndentedControlFlow(self: *const Parser) ?usize {
+        var idx = self.lexer.pos;
+        var saw_newline = false;
+        while (idx < self.lexer.source.len) : (idx += 1) {
+            const ch = self.lexer.source[idx];
+            if (ch == '\n') {
+                saw_newline = true;
+            } else if (ch == ' ' or ch == '\t' or ch == '\r') {
+                continue;
+            } else {
+                break;
+            }
+        }
+        if (!saw_newline) return null;
+        const rest = self.lexer.source[idx..];
+        if (std.mem.startsWith(u8, rest, "when ") or std.mem.startsWith(u8, rest, "for ")) {
+            return idx;
+        }
+        return null;
     }
 
     fn parseForLoop(self: *Parser) ParseError!ast.TemplateNode {
@@ -976,6 +1063,8 @@ pub const Parser = struct {
             .kw_out,
             .kw_component,
             .kw_view,
+            .kw_statusline,
+            .kw_popup,
             .kw_state,
             .kw_derive,
             .kw_in,

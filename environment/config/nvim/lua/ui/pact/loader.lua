@@ -227,4 +227,20 @@ function loader.load(raw_name, opts)
   return mod
 end
 
+function loader.load_plugin(name_or_path, opts)
+  opts = opts or {}
+  local mod, err
+  if fs.exists(name_or_path) then
+    mod, err = loader.compile_file(name_or_path, { target = 'nvim', bin = opts.bin })
+  else
+    mod, err = loader.load(name_or_path, opts)
+  end
+  if not mod then return nil, err end
+  if type(mod.activate) ~= 'function' then
+    return nil, 'pact module ' .. tostring(name_or_path) .. ' does not declare a statusline or popup plugin'
+  end
+  mod.activate(opts)
+  return mod
+end
+
 return loader

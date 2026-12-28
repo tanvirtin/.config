@@ -6,6 +6,10 @@ function pact.load(name, opts)
   return loader.load(name, opts)
 end
 
+function pact.load_plugin(name_or_path, opts)
+  return loader.load_plugin(name_or_path, opts)
+end
+
 function pact.load_bundle(opts)
   return loader.load_bundle(opts)
 end

@@ -246,6 +246,10 @@ pub const Expr = struct {
             intent: []const u8,
             args: []const *const Expr,
         },
+        editor_action: struct {
+            action: []const u8,
+            args: []const *const Expr,
+        },
         member: struct {
             object: *const Expr,
             field: []const u8,
@@ -382,9 +386,35 @@ pub const DefEntry = struct {
     span: Span,
 };
 
+pub const HostKind = enum {
+    component,
+    view,
+    statusline,
+    popup,
+};
+
+pub const HostOption = struct {
+    name: []const u8,
+    value: *const Expr,
+    span: Span,
+};
+
+pub const EditorDeps = struct {
+    buffer: bool = false,
+    cursor: bool = false,
+    diagnostics: bool = false,
+
+    pub fn any(self: EditorDeps) bool {
+        return self.buffer or self.cursor or self.diagnostics;
+    }
+};
+
 pub const Component = struct {
     exported: bool,
     is_view: bool,
+    host_kind: HostKind = .component,
+    host_options: []const HostOption = &.{},
+    editor_deps: EditorDeps = .{},
     name: []const u8,
     params: []const Param,
     states: []const StateSlot,
@@ -460,8 +490,8 @@ pub const Module = struct {
         }
         for (self.components) |comp| {
             try writer.print("{s}{s} {s}(", .{
-                if (comp.exported) "export " else "",
-                if (comp.is_view) "view" else "component",
+                if (comp.exported and comp.host_kind != .statusline and comp.host_kind != .popup) "export " else "",
+                @tagName(comp.host_kind),
                 comp.name,
             });
             for (comp.params, 0..) |param, idx| {
@@ -520,11 +550,24 @@ fn dumpNode(writer: *std.Io.Writer, node: Node, indent: usize) !void {
     }
 }
 
+fn isVectorSvgElement(elem: ElementNode) bool {
+    if (elem.kind != .svg) return false;
+    for (elem.attrs) |attr| {
+        if (std.mem.eql(u8, attr.name, "viewBox") or
+            std.mem.eql(u8, attr.name, "width") or
+            std.mem.eql(u8, attr.name, "height"))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 fn nodesHaveSvg(nodes: []const Node) bool {
     for (nodes) |node| {
         switch (node) {
             .element => |elem| {
-                if (elem.kind == .svg) return true;
+                if (isVectorSvgElement(elem)) return true;
                 if (nodesHaveSvg(elem.children)) return true;
             },
             .repeat => |rep| {

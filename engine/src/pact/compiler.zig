@@ -1235,3 +1235,89 @@ test "pact compiles real typed models, ports, SVG defs, and views to standalone 
     try std.testing.expect(std.mem.indexOf(u8, zig_src, "vim.api") == null);
     try std.testing.expect(std.mem.indexOf(u8, zig_src, "lua") == null);
 }
+
+test "pact compiles standalone statusline and popup plugins with typed editor capabilities and inferred subscriptions" {
+    const stl_src =
+        \\statusline Statusline {
+        \\  <svg>
+        \\    <text>
+        \\      <tspan fill="UiTitle" font-weight="bold">{editor.buffer.name}</tspan>
+        \\      when editor.buffer.modified {
+        \\        <tspan fill="UiWarn"> [+]</tspan>
+        \\      }
+        \\      <tspan fill="UiMuted"> {editor.cursor.line}:{editor.cursor.col}</tspan>
+        \\    </text>
+        \\  </svg>
+        \\}
+    ;
+
+    var stl = try compileSource(std.testing.allocator, stl_src, .nvim);
+    defer stl.deinit();
+    try std.testing.expect(stl.isOk());
+    const stl_lua = stl.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "_attach_statusline_host") != null);
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "_read_editor") != null);
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "'OptionSet'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "'CursorMoved'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "DiagnosticChanged") == null);
+    try std.testing.expect(std.mem.indexOf(u8, stl_lua, "function exported.activate(") != null);
+
+    const bad_stl_src =
+        \\statusline Broken {
+        \\  <svg>
+        \\    <text>{editor.buffer.modifed}</text>
+        \\  </svg>
+        \\}
+    ;
+    var bad_stl = try compileSource(std.testing.allocator, bad_stl_src, .nvim);
+    defer bad_stl.deinit();
+    try std.testing.expect(!bad_stl.isOk());
+    var diag_buf = std.Io.Writer.Allocating.init(std.testing.allocator);
+    defer diag_buf.deinit();
+    try bad_stl.formatDiagnostics(&diag_buf.writer, "statusline.pact", bad_stl_src);
+    try std.testing.expect(std.mem.indexOf(u8, diag_buf.written(), "unknown field 'modifed' on model 'EditorBuffer'") != null);
+
+    const popup_src =
+        \\popup DiagnosticsPopup(
+        \\  title = "Diagnostics",
+        \\  border = "rounded",
+        \\  width = 64,
+        \\  key = "<leader>xd",
+        \\  command = "PactDiagnostics"
+        \\) {
+        \\  <svg>
+        \\    when len(editor.diagnostics) == 0 {
+        \\      <text fill="UiMuted">No diagnostics</text>
+        \\    } else {
+        \\      for diag in editor.diagnostics key diag.id {
+        \\        <text on:activate={editor.jump(diag.bufnr, diag.line, diag.col)}>
+        \\          <tspan fill="UiMuted">{diag.line}:{diag.col} </tspan>
+        \\          <tspan fill="UiNormal">{diag.message}</tspan>
+        \\        </text>
+        \\      }
+        \\    }
+        \\  </svg>
+        \\}
+    ;
+
+    var pop = try compileSource(std.testing.allocator, popup_src, .nvim);
+    defer pop.deinit();
+    try std.testing.expect(pop.isOk());
+    const pop_lua = pop.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, pop_lua, "_attach_popup_host") != null);
+    try std.testing.expect(std.mem.indexOf(u8, pop_lua, "_editor_action('jump'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, pop_lua, "'DiagnosticChanged'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, pop_lua, "'<leader>xd'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, pop_lua, "'PactDiagnostics'") != null);
+
+    const bad_action_src =
+        \\popup BadJump {
+        \\  <svg>
+        \\    <text>{editor.jump(1, 1, 1)}</text>
+        \\  </svg>
+        \\}
+    ;
+    var bad_act = try compileSource(std.testing.allocator, bad_action_src, .nvim);
+    defer bad_act.deinit();
+    try std.testing.expect(!bad_act.isOk());
+}

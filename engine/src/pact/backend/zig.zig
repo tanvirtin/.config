@@ -918,6 +918,7 @@ pub const ZigEmitter = struct {
                 }
                 try self.writer.writeByte(')');
             },
+            .editor_action => try self.writer.writeAll("{}"),
             .array => try self.writer.writeAll("&.{}"),
             .record => try self.writer.writeAll(".{}"),
         }

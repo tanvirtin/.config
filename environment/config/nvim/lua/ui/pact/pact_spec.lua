@@ -589,5 +589,122 @@ describe('ui.pact:', function()
       handle:unmount()
       fs.remove_file(tmp)
     end)
+
+    it('runs Benchmark 1 statusline plugin with zero handwritten Lua, live updates, and reload safety', function()
+      local prev_stl = vim.o.statusline
+      local plugin, err = pact.load_plugin(production_path('statusline_plugin.pact'))
+      assert.is_nil(err)
+      assert.is_table(plugin.Statusline)
+
+      local ok, test_err = pcall(function()
+        local first_buf = vim.api.nvim_create_buf(true, false)
+        vim.api.nvim_buf_set_name(first_buf, '/tmp/pact_stl_alpha.lua')
+        vim.api.nvim_buf_set_lines(first_buf, 0, -1, false, { 'local a = 1', 'local b = 2', 'local c = 3' })
+        vim.bo[first_buf].modified = false
+        vim.api.nvim_set_current_buf(first_buf)
+        vim.api.nvim_win_set_cursor(0, { 2, 4 })
+
+        local clean_out = plugin.Statusline.render_statusline()
+        assert.is_truthy(clean_out:find('pact_stl_alpha.lua', 1, true))
+        assert.is_nil(clean_out:find('[+]', 1, true))
+        assert.is_truthy(clean_out:find('2:5', 1, true))
+
+        vim.bo[first_buf].modified = true
+        vim.api.nvim_win_set_cursor(0, { 3, 6 })
+        local dirty_out = plugin.Statusline.render_statusline()
+        assert.is_truthy(dirty_out:find('[+]', 1, true))
+        assert.is_truthy(dirty_out:find('3:7', 1, true))
+
+        local second_buf = vim.api.nvim_create_buf(true, false)
+        vim.api.nvim_buf_set_name(second_buf, '/tmp/pact_stl_beta.zig')
+        vim.api.nvim_buf_set_lines(second_buf, 0, -1, false, { 'pub fn main() void {}' })
+        vim.bo[second_buf].modified = false
+        vim.api.nvim_set_current_buf(second_buf)
+        vim.api.nvim_win_set_cursor(0, { 1, 0 })
+
+        local switched_out = plugin.Statusline.render_statusline()
+        assert.is_truthy(switched_out:find('pact_stl_beta.zig', 1, true))
+        assert.is_nil(switched_out:find('[+]', 1, true))
+        assert.is_truthy(switched_out:find('1:1', 1, true))
+
+        local initial_autocmds = #vim.api.nvim_get_autocmds({ group = 'PactStatusline_Statusline' })
+        assert.is_true(initial_autocmds > 0)
+
+        local reloaded1, err1 = pact.load_plugin(production_path('statusline_plugin.pact'))
+        assert.is_nil(err1)
+        local reloaded2, err2 = pact.load_plugin(production_path('statusline_plugin.pact'))
+        assert.is_nil(err2)
+        eq(initial_autocmds, #vim.api.nvim_get_autocmds({ group = 'PactStatusline_Statusline' }))
+        assert.is_truthy(reloaded2.Statusline.render_statusline():find('pact_stl_beta.zig', 1, true))
+        assert.is_table(reloaded1)
+
+        vim.api.nvim_buf_delete(first_buf, { force = true })
+        vim.api.nvim_buf_delete(second_buf, { force = true })
+      end)
+
+      plugin.deactivate()
+      eq(prev_stl, vim.o.statusline)
+      eq(0, #vim.api.nvim_get_autocmds({ group = 'PactStatusline_Statusline' }))
+      assert.is_true(ok, test_err)
+    end)
+
+    it(
+      'runs Benchmark 2 diagnostics popup plugin with zero handwritten Lua, live refresh, and jump-to-location',
+      function()
+        local plugin, err = pact.load_plugin(production_path('diagnostics_popup.pact'))
+        assert.is_nil(err)
+        assert.is_table(plugin.DiagnosticsPopup)
+
+        local ns = vim.api.nvim_create_namespace('pact_bench2_test')
+        local src_buf = vim.api.nvim_create_buf(true, false)
+        local src_win = vim.api.nvim_get_current_win()
+
+        local ok, test_err = pcall(function()
+          vim.api.nvim_buf_set_lines(src_buf, 0, -1, false, {
+            'local one = 1',
+            'local two = 2',
+            'local three = 3',
+            'local four = 4',
+          })
+          vim.api.nvim_win_set_buf(src_win, src_buf)
+          vim.api.nvim_win_set_cursor(src_win, { 1, 0 })
+
+          vim.diagnostic.set(ns, src_buf, {
+            { lnum = 1, col = 6, severity = vim.diagnostic.severity.WARN, message = 'unused variable two' },
+            { lnum = 3, col = 6, severity = vim.diagnostic.severity.ERROR, message = 'undefined symbol four' },
+          })
+
+          assert.is_not_nil(vim.api.nvim_get_commands({})['PactDiagnostics'])
+
+          local handle = plugin.DiagnosticsPopup.open()
+          assert.is_true(vim.api.nvim_win_is_valid(handle.win))
+          eq({
+            '2:7 warn unused variable two',
+            '4:7 error undefined symbol four',
+          }, handle:get_lines())
+
+          vim.diagnostic.set(ns, src_buf, {
+            { lnum = 2, col = 6, severity = vim.diagnostic.severity.ERROR, message = 'updated diagnostic' },
+          })
+          vim.api.nvim_exec_autocmds('DiagnosticChanged', { buffer = src_buf })
+          eq({ '3:7 error updated diagnostic' }, handle:get_lines())
+
+          assert.is_true(handle:dispatch('activate', 0))
+          assert.is_false(vim.api.nvim_win_is_valid(handle.win))
+          eq(src_win, vim.api.nvim_get_current_win())
+          eq({ 3, 6 }, vim.api.nvim_win_get_cursor(src_win))
+
+          local reloaded, reload_err = pact.load_plugin(production_path('diagnostics_popup.pact'))
+          assert.is_nil(reload_err)
+          assert.is_table(reloaded.DiagnosticsPopup)
+        end)
+
+        plugin.deactivate()
+        vim.diagnostic.reset(ns, src_buf)
+        if vim.api.nvim_buf_is_valid(src_buf) then vim.api.nvim_buf_delete(src_buf, { force = true }) end
+        assert.is_nil(vim.api.nvim_get_commands({})['PactDiagnostics'])
+        assert.is_true(ok, test_err)
+      end
+    )
   end)
 end)

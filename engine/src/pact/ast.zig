@@ -80,9 +80,24 @@ pub const DeriveDecl = struct {
     span: Span,
 };
 
+pub const HostKind = enum {
+    component,
+    view,
+    statusline,
+    popup,
+};
+
+pub const HostOption = struct {
+    name: []const u8,
+    value: *const Expr,
+    span: Span,
+};
+
 pub const ComponentDecl = struct {
     exported: bool,
     is_view: bool,
+    host_kind: HostKind = .component,
+    host_options: []const HostOption = &.{},
     name: []const u8,
     params: []const Param,
     states: []const StateDecl,
