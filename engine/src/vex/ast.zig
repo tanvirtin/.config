@@ -26,7 +26,83 @@ pub const Decl = struct {
         struct_decl: StructDecl,
         enum_decl: EnumDecl,
         fn_decl: FnDecl,
+        extern_decl: ExternDecl,
+        store_decl: StoreDecl,
     };
+};
+
+pub const ExternKind = enum {
+    lua,
+    c_ffi,
+};
+
+pub const ExternSubscribe = struct {
+    func_name: []const u8,
+    args: []const *Expr,
+};
+
+pub const ExternMember = struct {
+    span: Span,
+    kind: Kind,
+
+    pub const Kind = union(enum) {
+        opaque_type: []const u8,
+        fn_decl: struct {
+            name: []const u8,
+            symbol: ?[]const u8,
+            params: []const Param,
+            ret: ReturnSig,
+        },
+        event_decl: struct {
+            name: []const u8,
+            params: []const Param,
+            subscribe: ExternSubscribe,
+        },
+    };
+};
+
+pub const ExternDecl = struct {
+    checked: bool,
+    kind: ExternKind,
+    target: []const u8,
+    members: []const ExternMember,
+};
+
+pub const OnTrigger = union(enum) {
+    mount,
+    unmount,
+    event_path: struct {
+        qualifier: ?[]const u8,
+        name: []const u8,
+    },
+};
+
+pub const StoreMember = struct {
+    span: Span,
+    kind: Kind,
+
+    pub const Kind = union(enum) {
+        state_decl: struct {
+            name: []const u8,
+            type_expr: TypeExpr,
+            init: *Expr,
+        },
+        derive_decl: struct {
+            name: []const u8,
+            type_ann: ?TypeExpr,
+            value: *Expr,
+        },
+        on_decl: struct {
+            triggers: []const OnTrigger,
+            body: Block,
+        },
+        fn_decl: FnDecl,
+    };
+};
+
+pub const StoreDecl = struct {
+    name: []const u8,
+    members: []const StoreMember,
 };
 
 pub const ConstDecl = struct {

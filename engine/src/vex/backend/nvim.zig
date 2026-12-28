@@ -1,11 +1,13 @@
 const std = @import("std");
 const ir = @import("../ir.zig");
+const rt_mod = @import("runtime.zig");
 
 pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
 
     var em = LuaEmitter{
+        .allocator = allocator,
         .w = &out.writer,
         .mod = mod,
     };
@@ -14,6 +16,7 @@ pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u8 {
 }
 
 const LuaEmitter = struct {
+    allocator: std.mem.Allocator,
     w: *std.Io.Writer,
     mod: *const ir.Module,
     indent: usize = 0,
@@ -66,6 +69,14 @@ const LuaEmitter = struct {
             \\
         );
 
+        if (rt_mod.needsRuntime(self.mod)) {
+            const rt_src = try rt_mod.buildRuntimeLua(self.allocator, self.mod);
+            defer self.allocator.free(rt_src);
+            try self.w.writeAll("_M.__rt = (function()\n");
+            try self.w.writeAll(rt_src);
+            try self.w.writeAll("end)()\n");
+        }
+
         for (self.mod.consts) |c| {
             const r = try self.emitExpr(c.value);
             try self.w.writeAll("_M[");
@@ -73,13 +84,92 @@ const LuaEmitter = struct {
             try self.w.print("] = _t{d}\n", .{r});
         }
 
+        const is_store_fn = try self.allocator.alloc(bool, self.mod.functions.len);
+        defer self.allocator.free(is_store_fn);
+        @memset(is_store_fn, false);
+        for (self.mod.stores) |st| {
+            for (st.derives) |d| is_store_fn[d.func_id] = true;
+            for (st.handlers) |h| is_store_fn[h.func_id] = true;
+            for (st.actions) |ac| is_store_fn[ac.func_id] = true;
+        }
+
         for (self.mod.functions) |*f| {
-            if (!f.is_top_level) continue;
+            if (!f.is_top_level or is_store_fn[f.id]) continue;
             try self.w.writeAll("_M[");
             try writeLuaString(self.w, f.name);
             try self.w.writeAll("] = ");
             try self.emitFunctionExpr(f);
             try self.w.writeAll("\n");
+        }
+
+        for (self.mod.stores) |st| {
+            const init_r = self.freshTmp();
+            try self.w.print("local _t{d} = {{}}\n", .{init_r});
+            for (st.states) |sf| {
+                const vr = try self.emitExpr(sf.init);
+                try self.w.print("_t{d}[", .{init_r});
+                try writeLuaString(self.w, sf.name);
+                try self.w.print("] = _t{d}\n", .{vr});
+            }
+            const der_r = self.freshTmp();
+            try self.w.print("local _t{d} = {{\n", .{der_r});
+            for (st.derives) |dv| {
+                try self.w.writeAll("  { name = ");
+                try writeLuaString(self.w, dv.name);
+                try self.w.writeAll(", fn = ");
+                try self.emitFunctionExpr(&self.mod.functions[dv.func_id]);
+                try self.w.writeAll(" },\n");
+            }
+            try self.w.writeAll("}\n");
+
+            const hdl_r = self.freshTmp();
+            try self.w.print("local _t{d} = {{\n", .{hdl_r});
+            for (st.handlers) |hd| {
+                try self.w.writeAll("  { fn = ");
+                try self.emitFunctionExpr(&self.mod.functions[hd.func_id]);
+                try self.w.writeAll(", triggers = { ");
+                for (hd.triggers, 0..) |tr, ti| {
+                    if (ti > 0) try self.w.writeAll(", ");
+                    switch (tr) {
+                        .mount => try self.w.writeAll("{ kind = \"mount\" }"),
+                        .unmount => try self.w.writeAll("{ kind = \"unmount\" }"),
+                        .editor_event => |ek| try self.w.print("{{ kind = \"editor\", event = \"{s}\" }}", .{@tagName(ek)}),
+                        .extern_event => |ee| {
+                            const ev = self.mod.externs[ee.extern_id].events[ee.event_idx];
+                            try self.w.print("{{ kind = \"extern\", extern_id = {d}, sub_fn = ", .{ee.extern_id});
+                            try writeLuaString(self.w, ev.subscribe_fn);
+                            try self.w.writeAll(", sub_args = { ");
+                            for (ev.subscribe_args, 0..) |sa, sai| {
+                                if (sai > 0) try self.w.writeAll(", ");
+                                switch (sa.kind) {
+                                    .string => |s| try writeLuaString(self.w, s),
+                                    .number => |n| try self.w.print("{d}", .{n}),
+                                    .bool_lit => |b| try self.w.writeAll(if (b) "true" else "false"),
+                                    else => try self.w.writeAll("nil"),
+                                }
+                            }
+                            try self.w.writeAll(" } }");
+                        },
+                    }
+                }
+                try self.w.writeAll(" } },\n");
+            }
+            try self.w.writeAll("}\n");
+
+            const act_r = self.freshTmp();
+            try self.w.print("local _t{d} = {{\n", .{act_r});
+            for (st.actions) |ac| {
+                try self.w.writeAll("  [");
+                try writeLuaString(self.w, ac.name);
+                try self.w.writeAll("] = ");
+                try self.emitFunctionExpr(&self.mod.functions[ac.func_id]);
+                try self.w.writeAll(",\n");
+            }
+            try self.w.writeAll("}\n");
+
+            try self.w.writeAll("_M.__rt.create_store(_M, ");
+            try writeLuaString(self.w, st.name);
+            try self.w.print(", _t{d}, _t{d}, _t{d}, _t{d})\n", .{ init_r, der_r, hdl_r, act_r });
         }
 
         try self.w.writeAll("local _E = {}\n");
@@ -160,19 +250,9 @@ const LuaEmitter = struct {
                 try self.w.print(" = _t{d}\n", .{r});
             },
             .let_pair => |lp| {
-                const call = lp.call.kind.call;
-                const callee_r = try self.emitExpr(call.callee);
-                var arg_regs: [32]u32 = undefined;
-                for (call.args, 0..) |a, i| arg_regs[i] = try self.emitExpr(a);
                 const tv = self.freshTmp();
                 const te = self.freshTmp();
-                try self.writeIndent();
-                try self.w.print("local _t{d}, _t{d} = _t{d}(", .{ tv, te, callee_r });
-                for (0..call.args.len) |i| {
-                    if (i > 0) try self.w.writeAll(", ");
-                    try self.w.print("_t{d}", .{arg_regs[i]});
-                }
-                try self.w.writeAll(")\n");
+                try self.emitCallAssign(lp.call, tv, te, s.line);
                 if (lp.val_local) |vl| {
                     try self.writeIndent();
                     if (f.locals[vl].is_captured) try self.w.writeAll("local ");
@@ -234,6 +314,15 @@ const LuaEmitter = struct {
                 const val = try self.emitExpr(lp.value);
                 try self.writeIndent();
                 try self.w.print("_t{d}[#_t{d} + 1] = _t{d}\n", .{ lst, lst, val });
+            },
+            .store_set => |ss| {
+                const val = try self.emitExpr(ss.value);
+                try self.writeIndent();
+                try self.w.writeAll("_M[");
+                try writeLuaString(self.w, ss.store_name);
+                try self.w.writeAll("]._set(");
+                try writeLuaString(self.w, ss.field);
+                try self.w.print(", _t{d})\n", .{val});
             },
             .expr_stmt => |e| {
                 _ = try self.emitExpr(e);
@@ -552,22 +641,20 @@ const LuaEmitter = struct {
                 try self.w.writeAll("end\n");
             },
             .try_expr => |te| {
-                const call = te.call.kind.call;
-                const callee_r = try self.emitExpr(call.callee);
-                var arg_regs: [32]u32 = undefined;
-                for (call.args, 0..) |a, i| arg_regs[i] = try self.emitExpr(a);
+                const ret_c: u8 = switch (te.call.kind) {
+                    .call => |c| c.ret_count,
+                    .extern_call => |ec| ec.ret_count,
+                    .store_action_call => |sc| sc.ret_count,
+                    else => 2,
+                };
                 const err_r = self.freshTmp();
-                try self.writeIndent();
-                if (call.ret_count == 2) {
-                    try self.w.print("local _t{d}, _t{d} = _t{d}(", .{ dst, err_r, callee_r });
+                if (ret_c == 2) {
+                    try self.emitCallAssign(te.call, dst, err_r, e.line);
                 } else {
-                    try self.w.print("local _t{d} = nil; local _t{d} = _t{d}(", .{ dst, err_r, callee_r });
+                    try self.writeIndent();
+                    try self.w.print("local _t{d} = nil\n", .{dst});
+                    try self.emitCallAssign(te.call, err_r, null, e.line);
                 }
-                for (0..call.args.len) |i| {
-                    if (i > 0) try self.w.writeAll(", ");
-                    try self.w.print("_t{d}", .{arg_regs[i]});
-                }
-                try self.w.writeAll(")\n");
                 try self.writeIndent();
                 try self.w.print("if _t{d} ~= nil then\n", .{err_r});
                 self.indent += 1;
@@ -582,16 +669,27 @@ const LuaEmitter = struct {
                 try self.writeIndent();
                 try self.w.writeAll("end\n");
             },
-            .call => |c| {
-                const callee_r = try self.emitExpr(c.callee);
-                var arg_regs: [32]u32 = undefined;
-                for (c.args, 0..) |a, i| arg_regs[i] = try self.emitExpr(a);
+            .call, .extern_call, .store_action_call => {
+                try self.emitCallAssign(e, dst, null, e.line);
+            },
+            .store_get => |sg| {
                 try self.writeIndent();
-                try self.w.print("local _t{d} = _t{d}(", .{ dst, callee_r });
-                for (0..c.args.len) |i| {
-                    if (i > 0) try self.w.writeAll(", ");
-                    try self.w.print("_t{d}", .{arg_regs[i]});
-                }
+                try self.w.print("local _t{d} = _M[", .{dst});
+                try writeLuaString(self.w, sg.store_name);
+                try self.w.writeAll("][");
+                try writeLuaString(self.w, sg.field);
+                try self.w.writeAll("]\n");
+            },
+            .editor_read => |ek| {
+                try self.writeIndent();
+                try self.w.print("local _t{d} = _M.__rt.editor_read(\"{s}\")\n", .{ dst, @tagName(ek) });
+            },
+            .editor_action => |ea| {
+                var arg_regs: [8]u32 = undefined;
+                for (ea.args, 0..) |a, i| arg_regs[i] = try self.emitExpr(a);
+                try self.writeIndent();
+                try self.w.print("local _t{d} = _M.__rt.editor_action(\"{s}\"", .{ dst, @tagName(ea.kind) });
+                for (0..ea.args.len) |i| try self.w.print(", _t{d}", .{arg_regs[i]});
                 try self.w.writeAll(")\n");
             },
             .builtin_call => |bc| {
@@ -792,6 +890,71 @@ const LuaEmitter = struct {
         return dst;
     }
 
+    fn emitCallAssign(self: *LuaEmitter, e: *const ir.Expr, r1: u32, r2: ?u32, line: u32) anyerror!void {
+        switch (e.kind) {
+            .call => |c| {
+                const callee_r = try self.emitExpr(c.callee);
+                var arg_regs: [32]u32 = undefined;
+                for (c.args, 0..) |a, i| arg_regs[i] = try self.emitExpr(a);
+                try self.writeIndent();
+                if (r2) |b| {
+                    try self.w.print("local _t{d}, _t{d} = _t{d}(", .{ r1, b, callee_r });
+                } else {
+                    try self.w.print("local _t{d} = _t{d}(", .{ r1, callee_r });
+                }
+                for (0..c.args.len) |i| {
+                    if (i > 0) try self.w.writeAll(", ");
+                    try self.w.print("_t{d}", .{arg_regs[i]});
+                }
+                try self.w.writeAll(")\n");
+            },
+            .store_action_call => |sc| {
+                var arg_regs: [32]u32 = undefined;
+                for (sc.args, 0..) |a, i| arg_regs[i] = try self.emitExpr(a);
+                try self.writeIndent();
+                if (r2) |b| {
+                    try self.w.print("local _t{d}, _t{d} = _M[", .{ r1, b });
+                } else {
+                    try self.w.print("local _t{d} = _M[", .{r1});
+                }
+                try writeLuaString(self.w, sc.store_name);
+                try self.w.writeAll("][");
+                try writeLuaString(self.w, sc.action);
+                try self.w.writeAll("](");
+                for (0..sc.args.len) |i| {
+                    if (i > 0) try self.w.writeAll(", ");
+                    try self.w.print("_t{d}", .{arg_regs[i]});
+                }
+                try self.w.writeAll(")\n");
+            },
+            .extern_call => |ec| {
+                var arg_regs: [32]u32 = undefined;
+                for (ec.args, 0..) |a, i| arg_regs[i] = try self.emitExpr(a);
+                try self.writeIndent();
+                if (r2) |b| {
+                    try self.w.print("local _t{d}, _t{d} = _M.__rt.extern_call({d}, {d}, {s}, ", .{
+                        r1,
+                        b,
+                        ec.extern_id,
+                        ec.fn_idx,
+                        if (ec.check_boundary) "true" else "false",
+                    });
+                } else {
+                    try self.w.print("local _t{d} = _M.__rt.extern_call({d}, {d}, {s}, ", .{
+                        r1,
+                        ec.extern_id,
+                        ec.fn_idx,
+                        if (ec.check_boundary) "true" else "false",
+                    });
+                }
+                try self.writeLocString(line);
+                for (0..ec.args.len) |i| try self.w.print(", _t{d}", .{arg_regs[i]});
+                try self.w.writeAll(")\n");
+            },
+            else => unreachable,
+        }
+    }
+
     fn writeLocString(self: *LuaEmitter, line: u32) !void {
         try self.w.writeByte('"');
         for (self.mod.filename) |ch| {
@@ -813,6 +976,7 @@ fn fnContainsClosure(stmts: []const ir.Stmt, target_id: u32) bool {
             .set_list_idx => |sli| if (exprContainsClosure(sli.list, target_id) or exprContainsClosure(sli.index, target_id) or exprContainsClosure(sli.value, target_id)) return true,
             .set_map_idx => |smi| if (exprContainsClosure(smi.map, target_id) or exprContainsClosure(smi.key, target_id) or exprContainsClosure(smi.value, target_id)) return true,
             .list_push => |lp| if (exprContainsClosure(lp.list, target_id) or exprContainsClosure(lp.value, target_id)) return true,
+            .store_set => |ss| if (exprContainsClosure(ss.value, target_id)) return true,
             .expr_stmt => |e| if (exprContainsClosure(e, target_id)) return true,
             .return_one => |e| if (exprContainsClosure(e, target_id)) return true,
             .return_pair => |rp| if (exprContainsClosure(rp.first, target_id) or exprContainsClosure(rp.second, target_id)) return true,
@@ -840,6 +1004,18 @@ fn exprContainsClosure(e: *const ir.Expr, target_id: u32) bool {
         .call => |c| blk: {
             if (exprContainsClosure(c.callee, target_id)) break :blk true;
             for (c.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
+            break :blk false;
+        },
+        .extern_call => |ec| blk: {
+            for (ec.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
+            break :blk false;
+        },
+        .store_action_call => |sc| blk: {
+            for (sc.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
+            break :blk false;
+        },
+        .editor_action => |ea| blk: {
+            for (ea.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
             break :blk false;
         },
         .builtin_call => |bc| blk: {
@@ -880,7 +1056,7 @@ fn exprContainsClosure(e: *const ir.Expr, target_id: u32) bool {
             }
             break :blk false;
         },
-        .number, .string, .bool_lit, .none_lit, .local, .upval, .module_get => false,
+        .number, .string, .bool_lit, .none_lit, .local, .upval, .module_get, .store_get, .editor_read => false,
     };
 }
 

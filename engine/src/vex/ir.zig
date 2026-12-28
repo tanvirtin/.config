@@ -14,11 +14,104 @@ pub const CompiledIr = struct {
 
 pub const Module = struct {
     filename: []const u8,
+    types: []const types_mod.Type,
     structs: []const types_mod.StructDef,
     enums: []const types_mod.EnumDef,
+    opaques: []const types_mod.OpaqueDef,
+    externs: []const ExternModule,
+    stores: []const StoreInfo,
     consts: []const ConstInit,
     functions: []const Function,
     exports: []const ExportEntry,
+};
+
+pub const ExternKind = enum {
+    lua,
+    c_ffi,
+};
+
+pub const ExternFn = struct {
+    name: []const u8,
+    symbol: []const u8,
+    param_types: []const TypeId,
+    ret_kind: enum { void_ret, single, fallible_val, fallible_err_only },
+    ret_val_ty: ?TypeId,
+};
+
+pub const ExternEvent = struct {
+    name: []const u8,
+    subscribe_fn: []const u8,
+    subscribe_args: []const *const Expr,
+};
+
+pub const ExternModule = struct {
+    id: u32,
+    checked: bool,
+    kind: ExternKind,
+    target: []const u8,
+    functions: []const ExternFn,
+    events: []const ExternEvent,
+};
+
+pub const EditorEventKind = enum {
+    buffer_changed,
+    cursor_moved,
+    diagnostics_changed,
+};
+
+pub const StoreTrigger = union(enum) {
+    mount,
+    unmount,
+    extern_event: struct {
+        extern_id: u32,
+        event_idx: u32,
+    },
+    editor_event: EditorEventKind,
+};
+
+pub const StoreState = struct {
+    name: []const u8,
+    line: u32,
+    init: *const Expr,
+};
+
+pub const StoreDerive = struct {
+    name: []const u8,
+    line: u32,
+    func_id: u32,
+};
+
+pub const StoreHandler = struct {
+    func_id: u32,
+    triggers: []const StoreTrigger,
+};
+
+pub const StoreAction = struct {
+    name: []const u8,
+    func_id: u32,
+};
+
+pub const StoreInfo = struct {
+    id: u32,
+    name: []const u8,
+    is_exported: bool,
+    states: []const StoreState,
+    derives: []const StoreDerive, // topologically sorted
+    handlers: []const StoreHandler,
+    actions: []const StoreAction,
+};
+
+pub const EditorReadKind = enum {
+    buffer,
+    cursor,
+    diagnostics,
+    mode,
+};
+
+pub const EditorActionKind = enum {
+    jump,
+    open,
+    close,
 };
 
 pub const ConstInit = struct {
@@ -29,7 +122,7 @@ pub const ConstInit = struct {
 
 pub const ExportEntry = struct {
     name: []const u8,
-    kind: enum { func, constant },
+    kind: enum { func, constant, store },
     func_id: u32,
 };
 
@@ -150,6 +243,11 @@ pub const Stmt = struct {
             list: *const Expr,
             value: *const Expr,
         },
+        store_set: struct {
+            store_name: []const u8,
+            field: []const u8,
+            value: *const Expr,
+        },
         expr_stmt: *const Expr,
         return_void,
         return_one: *const Expr,
@@ -248,6 +346,28 @@ pub const Expr = struct {
             callee: *const Expr,
             args: []const *const Expr,
             ret_count: u8,
+        },
+        extern_call: struct {
+            extern_id: u32,
+            fn_idx: u32,
+            args: []const *const Expr,
+            ret_count: u8,
+            check_boundary: bool,
+        },
+        store_get: struct {
+            store_name: []const u8,
+            field: []const u8,
+        },
+        store_action_call: struct {
+            store_name: []const u8,
+            action: []const u8,
+            args: []const *const Expr,
+            ret_count: u8,
+        },
+        editor_read: EditorReadKind,
+        editor_action: struct {
+            kind: EditorActionKind,
+            args: []const *const Expr,
         },
         builtin_call: struct {
             builtin: BuiltinKind,

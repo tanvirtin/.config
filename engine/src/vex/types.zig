@@ -32,10 +32,15 @@ pub const Type = union(enum) {
     },
     struct_ty: u32,
     enum_ty: u32,
+    opaque_ty: u32,
     fn_ty: struct {
         params: []const TypeId,
         ret: ReturnKind,
     },
+};
+
+pub const OpaqueDef = struct {
+    name: []const u8,
 };
 
 pub const StructFieldDef = struct {
@@ -93,6 +98,7 @@ pub const TypeTable = struct {
     types: std.ArrayListUnmanaged(Type) = .empty,
     structs: std.ArrayListUnmanaged(StructDef) = .empty,
     enums: std.ArrayListUnmanaged(EnumDef) = .empty,
+    opaques: std.ArrayListUnmanaged(OpaqueDef) = .empty,
 
     pub fn init(allocator: std.mem.Allocator) !TypeTable {
         var self = TypeTable{};
@@ -168,7 +174,7 @@ pub const TypeTable = struct {
         if (a == ty_never or b == ty_never) return true;
         if (a == b) {
             return switch (self.get(a)) {
-                .fn_ty, .list, .map, .void_ty => false,
+                .fn_ty, .list, .map, .void_ty, .opaque_ty => false,
                 else => true,
             };
         }
@@ -190,6 +196,7 @@ fn typesEql(a: Type, b: Type) bool {
         .map => |m| m.key == b.map.key and m.val == b.map.val,
         .struct_ty => |s| s == b.struct_ty,
         .enum_ty => |e| e == b.enum_ty,
+        .opaque_ty => |o| o == b.opaque_ty,
         .fn_ty => |fa| blk: {
             const fb = b.fn_ty;
             if (fa.params.len != fb.params.len) break :blk false;

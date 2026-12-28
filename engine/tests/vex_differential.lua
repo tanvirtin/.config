@@ -361,6 +361,251 @@ export fn hot_sum(n: Number) -> Number {
   io.stdout:write(string.format('    (JIT verified: %d trace(s) compiled, 0 aborts, jutil=%s)\n', traces, tostring(jutil ~= nil)))
 end)
 
+-- 7. Milestone 2: Reactive store, topological derives, atomic batching, extern events & zero-leak unmount
+run_case('store_reactive_atomic_batch', [[
+extern "vex_test_bus" {
+  fn get_count() -> Number
+  event bumped() = subscribe("bump")
+}
+
+export store CounterStore {
+  state a: Number = 1
+  state b: Number = 2
+  state mounted_hits: Number = 0
+  state unmounted_hits: Number = 0
+
+  derive doubled: Number = total * 2
+  derive total: Number = a + b
+
+  on mount {
+    mounted_hits += 1
+  }
+
+  on bumped {
+    a = get_count()
+  }
+
+  on unmount {
+    unmounted_hits += 1
+  }
+
+  fn set_both(na: Number, nb: Number) {
+    a = na
+    b = nb
+  }
+}
+
+export fn read_summary() -> List<Number> {
+  return [CounterStore.a, CounterStore.b, CounterStore.total, CounterStore.doubled, CounterStore.mounted_hits, CounterStore.unmounted_hits]
+}
+]], function(bc, lua)
+  local function exercise(mod, label)
+    local listeners = {}
+    local active_subs = 0
+    local bus_val = 40
+    package.loaded['vex_test_bus'] = {
+      get_count = function()
+        return bus_val
+      end,
+      subscribe = function(ev, cb)
+        assert(ev == 'bump')
+        active_subs = active_subs + 1
+        listeners[cb] = true
+        return function()
+          if listeners[cb] then
+            listeners[cb] = nil
+            active_subs = active_subs - 1
+          end
+        end
+      end,
+    }
+
+    -- Initial topological derives computed before mount: a=1, b=2, total=3, doubled=6
+    assert(deep_eq(mod.read_summary(), { 1, 2, 3, 6, 0, 0 }), label .. ' init failed')
+
+    local notify_count = 0
+    local unsub = mod.CounterStore.subscribe(function()
+      notify_count = notify_count + 1
+    end)
+    assert(active_subs == 1, label .. ' expected 1 active bus sub on mount')
+    assert(mod.CounterStore.mounted_hits == 1, label .. ' expected on mount')
+
+    -- Atomic batch: updating BOTH a and b in one action notifies subscribers ONCE (no glitch!)
+    notify_count = 0
+    mod.CounterStore.set_both(10, 5)
+    assert(notify_count == 1, label .. ' expected exactly 1 batched notification, got ' .. notify_count)
+    assert(deep_eq(mod.read_summary(), { 10, 5, 15, 30, 1, 0 }), label .. ' post-set_both mismatch')
+
+    -- Trigger extern event
+    for cb in pairs(listeners) do
+      cb()
+    end
+    assert(mod.CounterStore.a == 40 and mod.CounterStore.total == 45 and mod.CounterStore.doubled == 90, label .. ' event failed')
+
+    -- Unsubscribe last subscriber -> unmount tears down extern sub cleanly
+    unsub()
+    assert(active_subs == 0, label .. ' leaked extern subscription after unmount')
+    assert(mod.CounterStore.unmounted_hits == 1, label .. ' expected on unmount')
+    package.loaded['vex_test_bus'] = nil
+  end
+  exercise(bc, 'ljbc')
+  exercise(lua, 'nvim')
+end)
+
+-- 8. Milestone 2: Extern Lua (value, err) + dev boundary guard catches lying Lua at .vex:line
+run_case('extern_lua_and_boundary_guards', [[
+enum Decision: Text { allow, ask, deny }
+
+struct Rule {
+  id: Text
+  pattern: Text
+  decision: Decision
+}
+
+extern checked "vex_test_perm" {
+  fn load_rules() -> List<Rule>, Error?
+}
+
+export fn first_pattern() -> Text, Error? {
+  const rules = try load_rules()
+  return rules[0].pattern, none
+}
+]], function(bc, lua, src_path)
+  -- Happy path
+  package.loaded['vex_test_perm'] = {
+    load_rules = function()
+      return { { id = 'r1', pattern = 'git *', decision = 'allow' } }, nil
+    end,
+  }
+  local v1, e1 = bc.first_pattern()
+  local v2, e2 = lua.first_pattern()
+  assert_same('happy pattern', v1, v2, 'git *')
+  assert_same('happy err', e1, e2)
+
+  -- Error path (string error auto-normalized to Error)
+  package.loaded['vex_test_perm'] = {
+    load_rules = function()
+      return nil, 'permission denied'
+    end,
+  }
+  -- Reload fresh modules so lazy cache picks up new mock
+  local bc2, lua2 = compile_both('extern_err_case', [[
+enum Decision: Text { allow, ask, deny }
+struct Rule { id: Text, pattern: Text, decision: Decision }
+extern checked "vex_test_perm" { fn load_rules() -> List<Rule>, Error? }
+export fn first_pattern() -> Text, Error? {
+  const rules = try load_rules()
+  return rules[0].pattern, none
+}
+]])
+  local ev1, ee1 = bc2.first_pattern()
+  local ev2, ee2 = lua2.first_pattern()
+  assert_same('err val', ev1, ev2)
+  assert_same('err msg', ee1, ee2, { message = 'permission denied' })
+
+  -- Lying Lua module: missing Rule.pattern (nil!) must be caught at boundary with .vex:line!
+  package.loaded['vex_test_perm'] = {
+    load_rules = function()
+      return { { id = 'r1', decision = 'allow' } }, nil
+    end,
+  }
+  local bc3, lua3, p3 = compile_both('extern_lie_case', [[
+enum Decision: Text { allow, ask, deny }
+struct Rule { id: Text, pattern: Text, decision: Decision }
+extern checked "vex_test_perm" { fn load_rules() -> List<Rule>, Error? }
+export fn first_pattern() -> Text, Error? {
+  const rules = try load_rules()
+  return rules[0].pattern, none
+}
+]])
+  local ok_b, err_b = pcall(bc3.first_pattern)
+  local ok_l, err_l = pcall(lua3.first_pattern)
+  assert(not ok_b and not ok_l, 'expected boundary guard error on lying Lua module')
+  assert(tostring(err_b):find('expected Text for Rule.pattern, got nil', 1, true), 'bad ljbc guard err: ' .. tostring(err_b))
+  assert(tostring(err_b):find(p3 .. ':', 1, true), 'missing .vex:line in guard err: ' .. tostring(err_b))
+  assert(tostring(err_l):find('expected Text for Rule.pattern, got nil', 1, true), 'bad nvim guard err: ' .. tostring(err_l))
+  package.loaded['vex_test_perm'] = nil
+  assert(src_path ~= nil)
+end)
+
+-- 9. Milestone 2: extern "c" LuaJIT FFI (zero Lua glue!)
+run_case('extern_c_ffi', [[
+extern "c" "" {
+  fn fabs(x: Number) -> Number
+}
+
+export fn abs_sum(a: Number, b: Number) -> Number {
+  return fabs(a) + fabs(b)
+}
+]], function(bc, lua)
+  assert_same('fabs(-3.5) + fabs(-1.5)', bc.abs_sum(-3.5, -1.5), lua.abs_sum(-3.5, -1.5), 5)
+end)
+
+-- 10. Milestone 2: Built-in editor-agnostic `editor` store (`opaque BufferId`, diagnostics, jump, autocmd teardown)
+run_case('builtin_editor_store', [[
+export store DiagStore {
+  state count: Number = 0
+  state first_msg: Text = ""
+
+  on mount, editor.diagnostics_changed {
+    const ds = editor.diagnostics
+    count = ds.len
+    if ds.len > 0 {
+      first_msg = ds[0].message
+    } else {
+      first_msg = ""
+    }
+  }
+
+  fn jump_first() {
+    const ds = editor.diagnostics
+    if ds.len > 0 {
+      const d = ds[0]
+      editor.jump(d.buffer, d.line, d.col)
+    }
+  }
+}
+
+export fn read_buf_info() -> Text {
+  const b = editor.buffer
+  const c = editor.cursor
+  return format("%s:%d:%d", b.filetype, c.line, c.col)
+}
+]], function(bc, lua)
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'line one', 'line two', 'line three' })
+  vim.bo[buf].filetype = 'vex'
+  vim.api.nvim_win_set_buf(0, buf)
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+
+  local ns = vim.api.nvim_create_namespace('vex_test_diag')
+  vim.diagnostic.set(ns, buf, {
+    { lnum = 2, col = 4, severity = vim.diagnostic.severity.ERROR, message = 'type mismatch' },
+  })
+
+  assert_same('read_buf_info', bc.read_buf_info(), lua.read_buf_info(), 'vex:1:0')
+
+  for _, pair in ipairs({ { 'ljbc', bc }, { 'nvim', lua } }) do
+    local label, mod = pair[1], pair[2]
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    local unsub = mod.DiagStore.subscribe(function() end)
+    assert(mod.DiagStore.count == 1 and mod.DiagStore.first_msg == 'type mismatch', label .. ' diag mount failed')
+    local aus = vim.api.nvim_get_autocmds({ group = 'VexStore_DiagStore' })
+    assert(#aus == 1, label .. ' expected 1 DiagnosticChanged autocmd')
+
+    mod.DiagStore.jump_first()
+    local pos = vim.api.nvim_win_get_cursor(0)
+    assert(pos[1] == 3 and pos[2] == 4, label .. ' jump_first cursor mismatch: ' .. vim.inspect(pos))
+
+    unsub()
+    local ok_g = pcall(vim.api.nvim_get_autocmds, { group = 'VexStore_DiagStore' })
+    assert(not ok_g, label .. ' leaked VexStore_DiagStore augroup after unmount')
+  end
+
+  vim.diagnostic.reset(ns, buf)
+  vim.api.nvim_buf_delete(buf, { force = true })
+end)
+
 vim.fn.delete(tmp_dir, 'rf')
 io.stdout:write(string.format('Vex differential suite: %d passed, %d failed\n', passed, failed))
 if failed > 0 then

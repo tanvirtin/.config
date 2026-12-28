@@ -137,6 +137,47 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
             ,
             .needle = "indexing Text",
         },
+        .{
+            .src =
+            \\store Cycle {
+            \\  state x: Number = 1
+            \\  derive a: Number = b + 1
+            \\  derive b: Number = a + 1
+            \\}
+            ,
+            .needle = "cyclic derive",
+        },
+        .{
+            .src =
+            \\store MutInDerive {
+            \\  state x: Number = 1
+            \\  derive bad: Number = {
+            \\    x = 2
+            \\    x
+            \\  }
+            \\}
+            ,
+            .needle = "cannot mutate",
+        },
+        .{
+            .src =
+            \\store S {
+            \\  state items: List<Number> = [1, 2]
+            \\}
+            \\fn hacker() {
+            \\  S.items.push(3)
+            \\}
+            ,
+            .needle = "const",
+        },
+        .{
+            .src =
+            \\fn bad_jump() {
+            \\  editor.jump(1, 1, 0)
+            \\}
+            ,
+            .needle = "BufferId",
+        },
     };
 
     for (bad_cases) |tc| {

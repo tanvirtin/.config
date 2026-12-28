@@ -75,6 +75,80 @@ const ConstMeta = struct {
     span: Span,
 };
 
+const ExternFnMeta = struct {
+    extern_id: u32,
+    fn_idx: u32,
+    checked: bool,
+    params: []const TypeId,
+    ret: types_mod.ReturnKind,
+};
+
+const ExternEventMeta = struct {
+    extern_id: u32,
+    event_idx: u32,
+};
+
+const StoreStateMeta = struct {
+    name: []const u8,
+    ty: TypeId,
+    span: Span,
+    init: *ast.Expr,
+};
+
+const StoreDeriveMeta = struct {
+    name: []const u8,
+    ty: TypeId,
+    has_ann: bool,
+    span: Span,
+    value: *ast.Expr,
+    func_id: u32,
+};
+
+const StoreActionMeta = struct {
+    name: []const u8,
+    func_id: u32,
+    params: []const TypeId,
+    ret: types_mod.ReturnKind,
+    decl: ast.FnDecl,
+};
+
+const StoreHandlerMeta = struct {
+    func_id: u32,
+    triggers: []const ast.OnTrigger,
+    body: ast.Block,
+    span: Span,
+};
+
+const StoreMeta = struct {
+    id: u32,
+    name: []const u8,
+    is_exported: bool,
+    states: std.ArrayListUnmanaged(StoreStateMeta) = .empty,
+    derives: std.ArrayListUnmanaged(StoreDeriveMeta) = .empty,
+    actions: std.ArrayListUnmanaged(StoreActionMeta) = .empty,
+    handlers: std.ArrayListUnmanaged(StoreHandlerMeta) = .empty,
+
+    fn findState(self: *const StoreMeta, name: []const u8) ?*const StoreStateMeta {
+        for (self.states.items) |*s| if (std.mem.eql(u8, s.name, name)) return s;
+        return null;
+    }
+
+    fn findDerive(self: *const StoreMeta, name: []const u8) ?*const StoreDeriveMeta {
+        for (self.derives.items) |*d| if (std.mem.eql(u8, d.name, name)) return d;
+        return null;
+    }
+
+    fn findDeriveIdx(self: *const StoreMeta, name: []const u8) ?usize {
+        for (self.derives.items, 0..) |d, i| if (std.mem.eql(u8, d.name, name)) return i;
+        return null;
+    }
+
+    fn findAction(self: *const StoreMeta, name: []const u8) ?*const StoreActionMeta {
+        for (self.actions.items) |*a| if (std.mem.eql(u8, a.name, name)) return a;
+        return null;
+    }
+};
+
 const ErrPair = struct {
     val_local: u32,
     err_local: u32,
@@ -203,6 +277,8 @@ const FnBuild = struct {
 const ResolvedIdent = union(enum) {
     local: struct { id: u32, ty: TypeId, is_const: bool },
     upval: struct { idx: u32, ty: TypeId, is_const: bool },
+    store_state: struct { store_name: []const u8, field: []const u8, ty: TypeId },
+    store_derive: struct { store_name: []const u8, field: []const u8, ty: TypeId },
     module_const: struct { name: []const u8, ty: TypeId },
     module_fn: struct { name: []const u8, meta: *const FnMeta },
 };
@@ -213,17 +289,34 @@ const LowerCtx = struct {
     source: []const u8,
     diags: *diag_mod.Bag,
     types: *types_mod.TypeTable,
+    dev_checks: bool = true,
 
     struct_map: std.StringHashMapUnmanaged(StructMeta) = .empty,
     enum_map: std.StringHashMapUnmanaged(EnumMeta) = .empty,
+    opaque_map: std.StringHashMapUnmanaged(TypeId) = .empty,
     fn_map: std.StringHashMapUnmanaged(FnMeta) = .empty,
+    extern_fn_map: std.StringHashMapUnmanaged(ExternFnMeta) = .empty,
+    extern_event_map: std.StringHashMapUnmanaged(ExternEventMeta) = .empty,
+    store_map: std.StringHashMapUnmanaged(StoreMeta) = .empty,
     const_map: std.StringHashMapUnmanaged(ConstMeta) = .empty,
     fn_order: std.ArrayListUnmanaged([]const u8) = .empty,
     const_order: std.ArrayListUnmanaged([]const u8) = .empty,
+    store_order: std.ArrayListUnmanaged([]const u8) = .empty,
 
+    // Built-in editor types
+    ty_buffer_id: TypeId = 0,
+    ty_editor_buffer: TypeId = 0,
+    ty_editor_cursor: TypeId = 0,
+    ty_editor_diag_list: TypeId = 0,
+
+    externs: std.ArrayListUnmanaged(ir.ExternModule) = .empty,
+    stores_ir: std.ArrayListUnmanaged(ir.StoreInfo) = .empty,
     functions: std.ArrayListUnmanaged(ir.Function) = .empty,
     next_func_id: u32 = 0,
     cur_fn: ?*FnBuild = null,
+    cur_store: ?*const StoreMeta = null,
+    in_derive: bool = false,
+    cur_derive_deps: ?*std.ArrayListUnmanaged(usize) = null,
 
     fn lineOf(self: *const LowerCtx, sp: Span) u32 {
         return span_mod.locate(self.source, sp.start).line;
@@ -243,12 +336,62 @@ const LowerCtx = struct {
         return error.TypeError;
     }
 
+    fn registerBuiltinEditorTypes(self: *LowerCtx) LowerError!void {
+        // opaque BufferId
+        const bidx: u32 = @intCast(self.types.opaques.items.len);
+        try self.types.opaques.append(self.arena, .{ .name = "BufferId" });
+        self.ty_buffer_id = try self.types.intern(self.arena, .{ .opaque_ty = bidx });
+        try self.opaque_map.put(self.arena, "BufferId", self.ty_buffer_id);
+
+        // EditorBuffer
+        const eb_idx: u32 = @intCast(self.types.structs.items.len);
+        try self.types.structs.append(self.arena, .{
+            .name = "EditorBuffer",
+            .fields = try self.arena.dupe(types_mod.StructFieldDef, &.{
+                .{ .name = "id", .ty = self.ty_buffer_id, .has_default = false },
+                .{ .name = "name", .ty = types_mod.ty_text, .has_default = false },
+                .{ .name = "path", .ty = types_mod.ty_text, .has_default = false },
+                .{ .name = "modified", .ty = types_mod.ty_bool, .has_default = false },
+                .{ .name = "filetype", .ty = types_mod.ty_text, .has_default = false },
+            }),
+        });
+        self.ty_editor_buffer = try self.types.intern(self.arena, .{ .struct_ty = eb_idx });
+
+        // EditorCursor
+        const ec_idx: u32 = @intCast(self.types.structs.items.len);
+        try self.types.structs.append(self.arena, .{
+            .name = "EditorCursor",
+            .fields = try self.arena.dupe(types_mod.StructFieldDef, &.{
+                .{ .name = "line", .ty = types_mod.ty_number, .has_default = false },
+                .{ .name = "col", .ty = types_mod.ty_number, .has_default = false },
+            }),
+        });
+        self.ty_editor_cursor = try self.types.intern(self.arena, .{ .struct_ty = ec_idx });
+
+        // EditorDiagnostic
+        const ed_idx: u32 = @intCast(self.types.structs.items.len);
+        try self.types.structs.append(self.arena, .{
+            .name = "EditorDiagnostic",
+            .fields = try self.arena.dupe(types_mod.StructFieldDef, &.{
+                .{ .name = "buffer", .ty = self.ty_buffer_id, .has_default = false },
+                .{ .name = "line", .ty = types_mod.ty_number, .has_default = false },
+                .{ .name = "col", .ty = types_mod.ty_number, .has_default = false },
+                .{ .name = "severity", .ty = types_mod.ty_number, .has_default = false },
+                .{ .name = "message", .ty = types_mod.ty_text, .has_default = false },
+            }),
+        });
+        const ty_ed = try self.types.intern(self.arena, .{ .struct_ty = ed_idx });
+        self.ty_editor_diag_list = try self.types.makeList(self.arena, ty_ed);
+    }
+
     fn lowerProgram(self: *LowerCtx, filename: []const u8, program: ast.Program) LowerError!ir.Module {
-        // Pass 1: register nominal type names (structs and enums)
+        try self.registerBuiltinEditorTypes();
+
+        // Pass 1: register nominal type names (structs, enums, extern opaques)
         for (program.decls) |d| {
             switch (d.kind) {
                 .struct_decl => |sd| {
-                    if (self.struct_map.contains(sd.name) or self.enum_map.contains(sd.name)) {
+                    if (self.struct_map.contains(sd.name) or self.enum_map.contains(sd.name) or self.opaque_map.contains(sd.name)) {
                         return self.failFmt(d.span, "duplicate type '{s}'", .{sd.name});
                     }
                     const idx: u32 = @intCast(self.types.structs.items.len);
@@ -257,7 +400,7 @@ const LowerCtx = struct {
                     try self.struct_map.put(self.arena, sd.name, .{ .idx = idx, .type_id = tid, .decl = sd });
                 },
                 .enum_decl => |ed| {
-                    if (self.struct_map.contains(ed.name) or self.enum_map.contains(ed.name)) {
+                    if (self.struct_map.contains(ed.name) or self.enum_map.contains(ed.name) or self.opaque_map.contains(ed.name)) {
                         return self.failFmt(d.span, "duplicate type '{s}'", .{ed.name});
                     }
                     const idx: u32 = @intCast(self.types.enums.items.len);
@@ -269,6 +412,22 @@ const LowerCtx = struct {
                     });
                     const tid = try self.types.intern(self.arena, .{ .enum_ty = idx });
                     try self.enum_map.put(self.arena, ed.name, .{ .idx = idx, .type_id = tid, .decl = ed });
+                },
+                .extern_decl => |ex| {
+                    for (ex.members) |m| {
+                        switch (m.kind) {
+                            .opaque_type => |oname| {
+                                if (self.struct_map.contains(oname) or self.enum_map.contains(oname) or self.opaque_map.contains(oname)) {
+                                    return self.failFmt(m.span, "duplicate type '{s}'", .{oname});
+                                }
+                                const oidx: u32 = @intCast(self.types.opaques.items.len);
+                                try self.types.opaques.append(self.arena, .{ .name = oname });
+                                const tid = try self.types.intern(self.arena, .{ .opaque_ty = oidx });
+                                try self.opaque_map.put(self.arena, oname, tid);
+                            },
+                            else => {},
+                        }
+                    }
                 },
                 else => {},
             }
@@ -395,11 +554,148 @@ const LowerCtx = struct {
                     });
                     try self.const_order.append(self.arena, cd.name);
                 },
+                .extern_decl => |ex| {
+                    const ext_id: u32 = @intCast(self.externs.items.len);
+                    var efns: std.ArrayListUnmanaged(ir.ExternFn) = .empty;
+                    var eevs: std.ArrayListUnmanaged(ir.ExternEvent) = .empty;
+                    for (ex.members) |m| {
+                        switch (m.kind) {
+                            .opaque_type => {},
+                            .fn_decl => |fd| {
+                                if (self.fn_map.contains(fd.name) or self.extern_fn_map.contains(fd.name)) {
+                                    return self.failFmt(m.span, "duplicate function '{s}'", .{fd.name});
+                                }
+                                var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
+                                for (fd.params) |p| {
+                                    try ptypes.append(self.arena, try self.resolveType(p.type_expr));
+                                }
+                                const pslice = try ptypes.toOwnedSlice(self.arena);
+                                const ret = try self.resolveReturnSig(fd.ret);
+                                const fn_idx: u32 = @intCast(efns.items.len);
+                                try efns.append(self.arena, .{
+                                    .name = fd.name,
+                                    .symbol = fd.symbol orelse fd.name,
+                                    .param_types = pslice,
+                                    .ret_kind = switch (ret) {
+                                        .void_ret => .void_ret,
+                                        .single => .single,
+                                        .fallible => |v| if (v != null) .fallible_val else .fallible_err_only,
+                                    },
+                                    .ret_val_ty = switch (ret) {
+                                        .void_ret => null,
+                                        .single => |t| t,
+                                        .fallible => |v| v,
+                                    },
+                                });
+                                try self.extern_fn_map.put(self.arena, fd.name, .{
+                                    .extern_id = ext_id,
+                                    .fn_idx = fn_idx,
+                                    .checked = ex.checked or self.dev_checks,
+                                    .params = pslice,
+                                    .ret = ret,
+                                });
+                            },
+                            .event_decl => |ev| {
+                                if (self.extern_event_map.contains(ev.name)) {
+                                    return self.failFmt(m.span, "duplicate extern event '{s}'", .{ev.name});
+                                }
+                                var sub_args: std.ArrayListUnmanaged(*const ir.Expr) = .empty;
+                                for (ev.subscribe.args) |sa| {
+                                    try sub_args.append(self.arena, try self.lowerExpr(sa, null));
+                                }
+                                const ev_idx: u32 = @intCast(eevs.items.len);
+                                try eevs.append(self.arena, .{
+                                    .name = ev.name,
+                                    .subscribe_fn = ev.subscribe.func_name,
+                                    .subscribe_args = try sub_args.toOwnedSlice(self.arena),
+                                });
+                                try self.extern_event_map.put(self.arena, ev.name, .{
+                                    .extern_id = ext_id,
+                                    .event_idx = ev_idx,
+                                });
+                            },
+                        }
+                    }
+                    try self.externs.append(self.arena, .{
+                        .id = ext_id,
+                        .checked = ex.checked or self.dev_checks,
+                        .kind = switch (ex.kind) {
+                            .lua => .lua,
+                            .c_ffi => .c_ffi,
+                        },
+                        .target = ex.target,
+                        .functions = try efns.toOwnedSlice(self.arena),
+                        .events = try eevs.toOwnedSlice(self.arena),
+                    });
+                },
+                .store_decl => |sd| {
+                    if (self.store_map.contains(sd.name)) {
+                        return self.failFmt(d.span, "duplicate store '{s}'", .{sd.name});
+                    }
+                    var sm = StoreMeta{
+                        .id = @intCast(self.store_order.items.len),
+                        .name = sd.name,
+                        .is_exported = d.is_exported,
+                    };
+                    for (sd.members) |m| {
+                        switch (m.kind) {
+                            .state_decl => |st| {
+                                const sty = try self.resolveType(st.type_expr);
+                                try sm.states.append(self.arena, .{
+                                    .name = st.name,
+                                    .ty = sty,
+                                    .span = m.span,
+                                    .init = st.init,
+                                });
+                            },
+                            .derive_decl => |dv| {
+                                const dty: TypeId = if (dv.type_ann) |ta| try self.resolveType(ta) else types_mod.ty_void;
+                                const fid = self.next_func_id;
+                                self.next_func_id += 1;
+                                try sm.derives.append(self.arena, .{
+                                    .name = dv.name,
+                                    .ty = dty,
+                                    .has_ann = dv.type_ann != null,
+                                    .span = m.span,
+                                    .value = dv.value,
+                                    .func_id = fid,
+                                });
+                            },
+                            .fn_decl => |fd| {
+                                var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
+                                for (fd.params) |p| try ptypes.append(self.arena, try self.resolveType(p.type_expr));
+                                const pslice = try ptypes.toOwnedSlice(self.arena);
+                                const ret = try self.resolveReturnSig(fd.ret);
+                                const fid = self.next_func_id;
+                                self.next_func_id += 1;
+                                try sm.actions.append(self.arena, .{
+                                    .name = fd.name,
+                                    .func_id = fid,
+                                    .params = pslice,
+                                    .ret = ret,
+                                    .decl = fd,
+                                });
+                            },
+                            .on_decl => |od| {
+                                const fid = self.next_func_id;
+                                self.next_func_id += 1;
+                                try sm.handlers.append(self.arena, .{
+                                    .func_id = fid,
+                                    .triggers = od.triggers,
+                                    .body = od.body,
+                                    .span = m.span,
+                                });
+                            },
+                        }
+                    }
+                    try self.store_map.put(self.arena, sd.name, sm);
+                    try self.store_order.append(self.arena, sd.name);
+                },
                 else => {},
             }
         }
 
-        // Reserve slots for top-level functions in `self.functions`
+        // Reserve slots for top-level & store functions in `self.functions`
         try self.functions.resize(self.arena, self.next_func_id);
 
         // Pass 4: lower top-level constants
@@ -427,7 +723,17 @@ const LowerCtx = struct {
             }
         }
 
-        // Pass 5: lower top-level function bodies
+        // Pass 5: lower stores (states, derives with DAG cycle check + topo sort, handlers, actions)
+        for (self.store_order.items) |sname| {
+            const sm = self.store_map.getPtr(sname).?;
+            const store_ir = try self.lowerStore(sm);
+            try self.stores_ir.append(self.arena, store_ir);
+            if (sm.is_exported) {
+                try exports.append(self.arena, .{ .name = sname, .kind = .store, .func_id = 0 });
+            }
+        }
+
+        // Pass 6: lower top-level function bodies
         for (self.fn_order.items) |fname| {
             const fm = self.fn_map.get(fname).?;
             const ir_fn = try self.lowerFn(
@@ -448,12 +754,179 @@ const LowerCtx = struct {
 
         return .{
             .filename = try self.arena.dupe(u8, filename),
+            .types = self.types.types.items,
             .structs = self.types.structs.items,
             .enums = self.types.enums.items,
+            .opaques = self.types.opaques.items,
+            .externs = try self.externs.toOwnedSlice(self.arena),
+            .stores = try self.stores_ir.toOwnedSlice(self.arena),
             .consts = try const_inits.toOwnedSlice(self.arena),
             .functions = try self.functions.toOwnedSlice(self.arena),
             .exports = try exports.toOwnedSlice(self.arena),
         };
+    }
+
+    fn lowerStore(self: *LowerCtx, sm: *StoreMeta) LowerError!ir.StoreInfo {
+        var states_ir: std.ArrayListUnmanaged(ir.StoreState) = .empty;
+        for (sm.states.items) |st| {
+            const init_ir = try self.lowerExpr(st.init, st.ty);
+            if (!self.types.canAssign(st.ty, init_ir.ty)) {
+                return self.failFmt(st.span, "state '{s}' initial value type mismatch", .{st.name});
+            }
+            try states_ir.append(self.arena, .{
+                .name = st.name,
+                .line = self.lineOf(st.span),
+                .init = init_ir,
+            });
+        }
+
+        const prev_store = self.cur_store;
+        self.cur_store = sm;
+        defer self.cur_store = prev_store;
+
+        // Lower derives and collect derive->derive dependency edges for DAG cycle detection + topo sort
+        const num_derives = sm.derives.items.len;
+        const dep_lists = try self.arena.alloc(std.ArrayListUnmanaged(usize), num_derives);
+        for (dep_lists) |*dl| dl.* = .empty;
+
+        for (sm.derives.items, 0..) |*dv, di| {
+            self.in_derive = true;
+            self.cur_derive_deps = &dep_lists[di];
+            defer {
+                self.in_derive = false;
+                self.cur_derive_deps = null;
+            }
+            const d_block = ast.Block{
+                .span = dv.value.span,
+                .stmts = &.{},
+                .tail = dv.value,
+            };
+            const d_ret: types_mod.ReturnKind = if (dv.has_ann) .{ .single = dv.ty } else blk: {
+                // Infer derive type via temporary probe
+                var probe_fb = FnBuild{
+                    .id = dv.func_id,
+                    .name = dv.name,
+                    .line = self.lineOf(dv.span),
+                    .end_line = self.endLineOf(dv.span),
+                    .param_count = 0,
+                    .ret = .void_ret,
+                    .is_top_level = true,
+                };
+                try probe_fb.pushScope(self.arena, false);
+                const prev_fn = self.cur_fn;
+                self.cur_fn = &probe_fb;
+                const probe_e = try self.lowerExpr(dv.value, null);
+                self.cur_fn = prev_fn;
+                dv.ty = probe_e.ty;
+                break :blk .{ .single = dv.ty };
+            };
+            const dfn = try self.lowerFn(dv.func_id, dv.name, &.{}, &.{}, d_ret, d_block, true, null);
+            self.functions.items[dv.func_id] = dfn;
+        }
+
+        // Topological sort + cycle check on derives (0 = unvisited, 1 = visiting, 2 = visited)
+        const colors = try self.arena.alloc(u8, num_derives);
+        @memset(colors, 0);
+        var topo_order: std.ArrayListUnmanaged(usize) = .empty;
+        for (0..num_derives) |i| {
+            if (colors[i] == 0) {
+                try self.topoVisitDerive(sm, i, dep_lists, colors, &topo_order);
+            }
+        }
+        var derives_ir: std.ArrayListUnmanaged(ir.StoreDerive) = .empty;
+        for (topo_order.items) |di| {
+            const dv = sm.derives.items[di];
+            try derives_ir.append(self.arena, .{
+                .name = dv.name,
+                .line = self.lineOf(dv.span),
+                .func_id = dv.func_id,
+            });
+        }
+
+        // Lower lifecycle & event handlers
+        var handlers_ir: std.ArrayListUnmanaged(ir.StoreHandler) = .empty;
+        for (sm.handlers.items) |h| {
+            var triggers: std.ArrayListUnmanaged(ir.StoreTrigger) = .empty;
+            for (h.triggers) |tr| {
+                switch (tr) {
+                    .mount => try triggers.append(self.arena, .mount),
+                    .unmount => try triggers.append(self.arena, .unmount),
+                    .event_path => |ep| {
+                        if (ep.qualifier) |q| {
+                            if (std.mem.eql(u8, q, "editor")) {
+                                const ek: ir.EditorEventKind = if (std.mem.eql(u8, ep.name, "buffer_changed"))
+                                    .buffer_changed
+                                else if (std.mem.eql(u8, ep.name, "cursor_moved"))
+                                    .cursor_moved
+                                else if (std.mem.eql(u8, ep.name, "diagnostics_changed"))
+                                    .diagnostics_changed
+                                else
+                                    return self.failFmt(h.span, "unknown editor event 'editor.{s}'", .{ep.name});
+                                try triggers.append(self.arena, .{ .editor_event = ek });
+                            } else {
+                                return self.failFmt(h.span, "unknown event qualifier '{s}'", .{q});
+                            }
+                        } else {
+                            const em = self.extern_event_map.get(ep.name) orelse {
+                                return self.failFmt(h.span, "unknown extern event '{s}'", .{ep.name});
+                            };
+                            try triggers.append(self.arena, .{ .extern_event = .{
+                                .extern_id = em.extern_id,
+                                .event_idx = em.event_idx,
+                            } });
+                        }
+                    },
+                }
+            }
+            const hfn = try self.lowerFn(h.func_id, "$on", &.{}, &.{}, .void_ret, h.body, true, null);
+            self.functions.items[h.func_id] = hfn;
+            try handlers_ir.append(self.arena, .{
+                .func_id = h.func_id,
+                .triggers = try triggers.toOwnedSlice(self.arena),
+            });
+        }
+
+        // Lower store actions
+        var actions_ir: std.ArrayListUnmanaged(ir.StoreAction) = .empty;
+        for (sm.actions.items) |ac| {
+            const afn = try self.lowerFn(ac.func_id, ac.name, ac.decl.params, ac.params, ac.ret, ac.decl.body, true, null);
+            self.functions.items[ac.func_id] = afn;
+            try actions_ir.append(self.arena, .{
+                .name = ac.name,
+                .func_id = ac.func_id,
+            });
+        }
+
+        return .{
+            .id = sm.id,
+            .name = sm.name,
+            .is_exported = sm.is_exported,
+            .states = try states_ir.toOwnedSlice(self.arena),
+            .derives = try derives_ir.toOwnedSlice(self.arena),
+            .handlers = try handlers_ir.toOwnedSlice(self.arena),
+            .actions = try actions_ir.toOwnedSlice(self.arena),
+        };
+    }
+
+    fn topoVisitDerive(
+        self: *LowerCtx,
+        sm: *const StoreMeta,
+        idx: usize,
+        dep_lists: []const std.ArrayListUnmanaged(usize),
+        colors: []u8,
+        out: *std.ArrayListUnmanaged(usize),
+    ) LowerError!void {
+        colors[idx] = 1;
+        for (dep_lists[idx].items) |dep| {
+            if (colors[dep] == 1) {
+                return self.failFmt(sm.derives.items[idx].span, "cyclic derive dependency involving '{s}'", .{sm.derives.items[dep].name});
+            }
+            if (colors[dep] == 0) {
+                try self.topoVisitDerive(sm, dep, dep_lists, colors, out);
+            }
+        }
+        colors[idx] = 2;
+        try out.append(self.arena, idx);
     }
 
     fn resolveType(self: *LowerCtx, te: ast.TypeExpr) LowerError!TypeId {
@@ -466,6 +939,7 @@ const LowerCtx = struct {
                 if (std.mem.eql(u8, name, "Error")) break :blk types_mod.ty_error;
                 if (self.struct_map.get(name)) |sm| break :blk sm.type_id;
                 if (self.enum_map.get(name)) |em| break :blk em.type_id;
+                if (self.opaque_map.get(name)) |ot| break :blk ot;
                 return self.failFmt(te.span, "unknown type '{s}'", .{name});
             },
             .optional => |inner_te| blk: {
@@ -915,6 +1389,21 @@ const LowerCtx = struct {
                         }
                         try out.append(self.arena, .{ .line = line, .kind = .{ .set_upval = .{ .upval_idx = uv.idx, .value = final_rhs } } });
                     },
+                    .store_state => |ss| {
+                        if (self.in_derive) {
+                            return self.failFmt(target.span, "cannot mutate store state '{s}' inside 'derive'", .{ss.field});
+                        }
+                        const lhs_ir = try self.makeExpr(line, ss.ty, .{ .store_get = .{ .store_name = ss.store_name, .field = ss.field } });
+                        const final_rhs = try makeCompound(self, lhs_ir, rhs_base, op, line, span);
+                        if (!self.types.canAssign(ss.ty, final_rhs.ty)) {
+                            return self.failFmt(value.span, "assignment type mismatch for store state '{s}'", .{ss.field});
+                        }
+                        try out.append(self.arena, .{ .line = line, .kind = .{ .store_set = .{
+                            .store_name = ss.store_name,
+                            .field = ss.field,
+                            .value = final_rhs,
+                        } } });
+                    },
                     else => return self.failFmt(target.span, "cannot assign to '{s}'", .{name}),
                 }
             },
@@ -973,11 +1462,14 @@ const LowerCtx = struct {
     fn isTargetConst(self: *LowerCtx, expr: *const ast.Expr) LowerError!bool {
         return switch (expr.kind) {
             .ident => |name| blk: {
+                if (std.mem.eql(u8, name, "editor")) break :blk true;
+                if (self.store_map.contains(name)) break :blk true;
                 const res = try self.resolveIdent(name, expr.span);
                 break :blk switch (res) {
                     .local => |l| l.is_const,
                     .upval => |u| u.is_const,
-                    .module_const, .module_fn => true,
+                    .store_state => self.in_derive,
+                    .store_derive, .module_const, .module_fn => true,
                 };
             },
             .field => |f| try self.isTargetConst(f.object),
@@ -1443,11 +1935,20 @@ const LowerCtx = struct {
         };
         if (call.callee.kind == .ident) {
             const name = call.callee.kind.ident;
+            if (self.cur_store) |sm| {
+                if (sm.findAction(name)) |ac| return ac.ret;
+            }
             if (self.fn_map.get(name)) |fm| return fm.ret;
+            if (self.extern_fn_map.get(name)) |em| return em.ret;
             if (self.cur_fn) |fb| {
                 if (fb.lookupLocal(name)) |v| {
                     if (self.types.get(v.ty) == .fn_ty) return self.types.get(v.ty).fn_ty.ret;
                 }
+            }
+        } else if (call.callee.kind == .field and call.callee.kind.field.object.kind == .ident) {
+            const qname = call.callee.kind.field.object.kind.ident;
+            if (self.store_map.getPtr(qname)) |sm| {
+                if (sm.findAction(call.callee.kind.field.name)) |ac| return ac.ret;
             }
         }
         return null;
@@ -1459,6 +1960,54 @@ const LowerCtx = struct {
             .call => |c| c,
             else => return self.fail(expr.span, "expected function call"),
         };
+
+        // Direct extern function call
+        if (call.callee.kind == .ident) {
+            const name = call.callee.kind.ident;
+            if (self.extern_fn_map.get(name)) |efm| {
+                if (self.cur_fn) |fb| fb.uses_module = true;
+                if (call.args.len != efm.params.len) {
+                    return self.failFmt(expr.span, "extern '{s}' expects {d} argument(s), got {d}", .{ name, efm.params.len, call.args.len });
+                }
+                var args_ir: std.ArrayListUnmanaged(*const ir.Expr) = .empty;
+                for (call.args, efm.params) |arg, pty| {
+                    const ae = try self.lowerExpr(arg.value, pty);
+                    if (!self.types.canAssign(pty, ae.ty)) return self.fail(arg.span, "argument type mismatch");
+                    try args_ir.append(self.arena, ae);
+                }
+                const out_ty: TypeId = switch (efm.ret) {
+                    .void_ret => types_mod.ty_void,
+                    .single => |t| t,
+                    .fallible => |maybe_t| maybe_t orelse try self.types.makeOptional(self.arena, types_mod.ty_error),
+                };
+                return self.makeExpr(line, out_ty, .{ .extern_call = .{
+                    .extern_id = efm.extern_id,
+                    .fn_idx = efm.fn_idx,
+                    .args = try args_ir.toOwnedSlice(self.arena),
+                    .ret_count = ret_count,
+                    .check_boundary = efm.checked,
+                } });
+            }
+            // Bare store action call inside the store
+            if (self.cur_store) |sm| {
+                if (sm.findAction(name)) |ac| {
+                    if (self.in_derive) return self.failFmt(expr.span, "cannot call store action '{s}' inside 'derive'", .{name});
+                    return self.lowerStoreActionCall(sm.name, ac, call.args, ret_count, expr.span, line);
+                }
+            }
+        }
+
+        // Qualified store action call: `MyStore.action(...)`
+        if (call.callee.kind == .field and call.callee.kind.field.object.kind == .ident) {
+            const qname = call.callee.kind.field.object.kind.ident;
+            if (self.store_map.getPtr(qname)) |sm| {
+                const aname = call.callee.kind.field.name;
+                const ac = sm.findAction(aname) orelse return self.failFmt(call.callee.span, "unknown action '{s}' on store '{s}'", .{ aname, qname });
+                if (self.in_derive) return self.failFmt(expr.span, "cannot call store action '{s}.{s}' inside 'derive'", .{ qname, aname });
+                return self.lowerStoreActionCall(sm.name, ac, call.args, ret_count, expr.span, line);
+            }
+        }
+
         const callee_ir = try self.lowerExpr(call.callee, null);
         const fty = switch (self.types.get(callee_ir.ty)) {
             .fn_ty => |ft| ft,
@@ -1487,6 +2036,38 @@ const LowerCtx = struct {
         } });
     }
 
+    fn lowerStoreActionCall(
+        self: *LowerCtx,
+        store_name: []const u8,
+        ac: *const StoreActionMeta,
+        args: []const ast.Arg,
+        ret_count: u8,
+        sp: Span,
+        line: u32,
+    ) LowerError!*const ir.Expr {
+        if (self.cur_fn) |fb| fb.uses_module = true;
+        if (args.len != ac.params.len) {
+            return self.failFmt(sp, "action '{s}.{s}' expects {d} argument(s), got {d}", .{ store_name, ac.name, ac.params.len, args.len });
+        }
+        var args_ir: std.ArrayListUnmanaged(*const ir.Expr) = .empty;
+        for (args, ac.params) |arg, pty| {
+            const ae = try self.lowerExpr(arg.value, pty);
+            if (!self.types.canAssign(pty, ae.ty)) return self.fail(arg.span, "argument type mismatch");
+            try args_ir.append(self.arena, ae);
+        }
+        const out_ty: TypeId = switch (ac.ret) {
+            .void_ret => types_mod.ty_void,
+            .single => |t| t,
+            .fallible => |maybe_t| maybe_t orelse try self.types.makeOptional(self.arena, types_mod.ty_error),
+        };
+        return self.makeExpr(line, out_ty, .{ .store_action_call = .{
+            .store_name = store_name,
+            .action = ac.name,
+            .args = try args_ir.toOwnedSlice(self.arena),
+            .ret_count = ret_count,
+        } });
+    }
+
     fn resolveIdent(self: *LowerCtx, name: []const u8, sp: Span) LowerError!ResolvedIdent {
         if (self.cur_fn) |fb| {
             if (fb.lookupLocal(name)) |v| {
@@ -1494,6 +2075,20 @@ const LowerCtx = struct {
             }
             if (try self.resolveUpvalue(fb, name)) |uv| {
                 return .{ .upval = .{ .idx = uv.idx, .ty = uv.ty, .is_const = uv.is_const } };
+            }
+        }
+        if (self.cur_store) |sm| {
+            if (sm.findState(name)) |st| {
+                if (self.cur_fn) |fb| fb.uses_module = true;
+                return .{ .store_state = .{ .store_name = sm.name, .field = st.name, .ty = st.ty } };
+            }
+            if (sm.findDeriveIdx(name)) |didx| {
+                if (self.cur_fn) |fb| fb.uses_module = true;
+                if (self.cur_derive_deps) |deps| {
+                    try deps.append(self.arena, didx);
+                }
+                const dv = &sm.derives.items[didx];
+                return .{ .store_derive = .{ .store_name = sm.name, .field = dv.name, .ty = dv.ty } };
             }
         }
         if (self.const_map.get(name)) |cm| {
@@ -1541,6 +2136,8 @@ const LowerCtx = struct {
                 return switch (res) {
                     .local => |l| self.makeExpr(line, l.ty, .{ .local = l.id }),
                     .upval => |u| self.makeExpr(line, u.ty, .{ .upval = u.idx }),
+                    .store_state => |ss| self.makeExpr(line, ss.ty, .{ .store_get = .{ .store_name = ss.store_name, .field = ss.field } }),
+                    .store_derive => |sd| self.makeExpr(line, sd.ty, .{ .store_get = .{ .store_name = sd.store_name, .field = sd.field } }),
                     .module_const => |mc| self.makeExpr(line, mc.ty, .{ .module_get = mc.name }),
                     .module_fn => |mf| self.makeExpr(line, mf.meta.type_id, .{ .module_get = mf.name }),
                 };
@@ -1784,11 +2381,48 @@ const LowerCtx = struct {
         args: []const ast.Arg,
         line: u32,
     ) LowerError!*const ir.Expr {
-        // Qualified enum variant constructor: `TurnState.streaming(10, "qwen")`
+        // Qualified enum variant constructor, store actions, or editor actions
         if (callee.kind == .field and callee.kind.field.object.kind == .ident) {
             const type_name = callee.kind.field.object.kind.ident;
+            const mname = callee.kind.field.name;
             if (self.enum_map.get(type_name)) |em| {
-                return self.buildEnumVariant(em.idx, em.type_id, callee.kind.field.name, args, call_expr.span, line);
+                return self.buildEnumVariant(em.idx, em.type_id, mname, args, call_expr.span, line);
+            }
+            if (self.store_map.contains(type_name)) {
+                return self.lowerCallRaw(call_expr, 1);
+            }
+            if (std.mem.eql(u8, type_name, "editor")) {
+                if (self.in_derive) return self.fail(call_expr.span, "cannot invoke editor action inside 'derive'");
+                if (std.mem.eql(u8, mname, "jump")) {
+                    if (args.len != 3) return self.fail(call_expr.span, "editor.jump expects (buffer: BufferId, line: Number, col: Number)");
+                    const b_ir = try self.lowerExpr(args[0].value, self.ty_buffer_id);
+                    const l_ir = try self.lowerExpr(args[1].value, types_mod.ty_number);
+                    const c_ir = try self.lowerExpr(args[2].value, types_mod.ty_number);
+                    if (b_ir.ty != self.ty_buffer_id or l_ir.ty != types_mod.ty_number or c_ir.ty != types_mod.ty_number) {
+                        return self.fail(call_expr.span, "editor.jump argument types must be (BufferId, Number, Number)");
+                    }
+                    return self.makeExpr(line, types_mod.ty_void, .{ .editor_action = .{
+                        .kind = .jump,
+                        .args = try self.arena.dupe(*const ir.Expr, &.{ b_ir, l_ir, c_ir }),
+                    } });
+                }
+                if (std.mem.eql(u8, mname, "open")) {
+                    if (args.len != 1) return self.fail(call_expr.span, "editor.open expects (path: Text)");
+                    const p_ir = try self.lowerExpr(args[0].value, types_mod.ty_text);
+                    if (p_ir.ty != types_mod.ty_text) return self.fail(args[0].span, "editor.open expects Text path");
+                    return self.makeExpr(line, types_mod.ty_void, .{ .editor_action = .{
+                        .kind = .open,
+                        .args = try self.arena.dupe(*const ir.Expr, &.{p_ir}),
+                    } });
+                }
+                if (std.mem.eql(u8, mname, "close")) {
+                    if (args.len != 0) return self.fail(call_expr.span, "editor.close takes no arguments");
+                    return self.makeExpr(line, types_mod.ty_void, .{ .editor_action = .{
+                        .kind = .close,
+                        .args = &.{},
+                    } });
+                }
+                return self.failFmt(callee.span, "unknown editor action 'editor.{s}'", .{mname});
             }
         }
 
@@ -1908,10 +2542,28 @@ const LowerCtx = struct {
     }
 
     fn lowerField(self: *LowerCtx, obj_ast: *ast.Expr, field: []const u8, sp: Span, line: u32) LowerError!*const ir.Expr {
-        // Qualified enum unit variant: `Severity.error`
+        // Qualified enum unit variant, built-in `editor.*`, or `Store.field`
         if (obj_ast.kind == .ident) {
-            if (self.enum_map.get(obj_ast.kind.ident)) |em| {
+            const qname = obj_ast.kind.ident;
+            if (self.enum_map.get(qname)) |em| {
                 return self.buildEnumVariant(em.idx, em.type_id, field, &.{}, sp, line);
+            }
+            if (std.mem.eql(u8, qname, "editor")) {
+                if (std.mem.eql(u8, field, "buffer")) return self.makeExpr(line, self.ty_editor_buffer, .{ .editor_read = .buffer });
+                if (std.mem.eql(u8, field, "cursor")) return self.makeExpr(line, self.ty_editor_cursor, .{ .editor_read = .cursor });
+                if (std.mem.eql(u8, field, "diagnostics")) return self.makeExpr(line, self.ty_editor_diag_list, .{ .editor_read = .diagnostics });
+                if (std.mem.eql(u8, field, "mode")) return self.makeExpr(line, types_mod.ty_text, .{ .editor_read = .mode });
+                return self.failFmt(sp, "unknown editor field 'editor.{s}'", .{field});
+            }
+            if (self.store_map.getPtr(qname)) |sm| {
+                if (self.cur_fn) |fb| fb.uses_module = true;
+                if (sm.findState(field)) |st| {
+                    return self.makeExpr(line, st.ty, .{ .store_get = .{ .store_name = sm.name, .field = st.name } });
+                }
+                if (sm.findDerive(field)) |dv| {
+                    return self.makeExpr(line, dv.ty, .{ .store_get = .{ .store_name = sm.name, .field = dv.name } });
+                }
+                return self.failFmt(sp, "unknown field '{s}' on store '{s}'", .{ field, qname });
             }
         }
 

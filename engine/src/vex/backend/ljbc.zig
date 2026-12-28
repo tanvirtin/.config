@@ -2,6 +2,7 @@ const std = @import("std");
 const ir = @import("../ir.zig");
 const fmt = @import("ljbc_format.zig");
 const slots_mod = @import("ljbc_slots.zig");
+const rt_mod = @import("runtime.zig");
 
 const Op = fmt.Op;
 const Proto = fmt.Proto;
@@ -9,6 +10,7 @@ const SlotPool = slots_mod.SlotPool;
 
 pub const EmitError = error{
     FrameOverflow,
+    WriteFailed,
     OutOfMemory,
 };
 
@@ -22,9 +24,9 @@ pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) EmitError![]u8 
 
     var root_slots = SlotPool{};
     const mod_slot = try root_slots.alloc(); // slot 0 = `_M` module table
-    _ = try root.emitAd(a, .tnew, mod_slot, fmt.tnewSize(0, @intCast(mod.functions.len + mod.consts.len)), 1);
+    _ = try root.emitAd(a, .tnew, mod_slot, fmt.tnewSize(0, @intCast(mod.functions.len + mod.consts.len + mod.stores.len + 1)), 1);
 
-    // Build a minimal emitter for root constant initializers
+    // Build a minimal emitter for root constant & store initializers
     var root_emit = FnEmitter{
         .a = a,
         .mod = mod,
@@ -36,6 +38,22 @@ pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) EmitError![]u8 
         .uv_offset = 0,
     };
 
+    // Bootstrap shared host runtime into `_M.__rt` only if the module uses extern/store/editor
+    if (rt_mod.needsRuntime(mod)) {
+        const rt_src = try rt_mod.buildRuntimeLua(a, mod);
+        const mark = root_emit.slots.mark();
+        const cbase = try root_emit.slots.allocCallFrame(1, 1);
+        const load_k = try root.addStrConst(a, "load");
+        const src_k = try root.addStrConst(a, rt_src);
+        _ = try root.emitAd(a, .gget, cbase, load_k, 1);
+        _ = try root.emitAd(a, .kstr, cbase + 2, src_k, 1);
+        _ = try root.emitAbc(a, .call, cbase, 2, 2, 1); // load(rt_src) -> chunk
+        _ = try root.emitAbc(a, .call, cbase, 2, 1, 1); // chunk() -> _RT
+        const rt_k = try root.addStrConst(a, "__rt");
+        _ = try root.emitAbc(a, .tsets, cbase, mod_slot, @intCast(rt_k), 1);
+        root_emit.slots.restore(mark);
+    }
+
     for (mod.consts) |c| {
         const mark = root_emit.slots.mark();
         const r = try root_emit.slots.alloc();
@@ -45,9 +63,17 @@ pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) EmitError![]u8 
         root_emit.slots.restore(mark);
     }
 
-    // Compile all top-level functions and bind into `_M.<name>`
+    // Compile all top-level functions (excluding store internals) and bind into `_M.<name>`
+    var is_store_fn = try a.alloc(bool, mod.functions.len);
+    @memset(is_store_fn, false);
+    for (mod.stores) |st| {
+        for (st.derives) |d| is_store_fn[d.func_id] = true;
+        for (st.handlers) |h| is_store_fn[h.func_id] = true;
+        for (st.actions) |ac| is_store_fn[ac.func_id] = true;
+    }
+
     for (mod.functions) |*f| {
-        if (!f.is_top_level) continue;
+        if (!f.is_top_level or is_store_fn[f.id]) continue;
         const child = try compileFunction(a, mod, f, null, null);
         const pidx = try root.addChildConst(a, child);
         const mark = root_emit.slots.mark();
@@ -55,6 +81,148 @@ pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) EmitError![]u8 
         _ = try root.emitAd(a, .fnew, tmp, pidx, f.line);
         const k = try root.addStrConst(a, f.name);
         _ = try root.emitAbc(a, .tsets, tmp, mod_slot, @intCast(k), f.line);
+        root_emit.slots.restore(mark);
+    }
+
+    // Initialize stores via `_M.__rt.create_store(_M, name, init_state, derives, handlers, actions)`
+    for (mod.stores) |st| {
+        const mark = root_emit.slots.mark();
+        const cbase = try root_emit.slots.allocCallFrame(6, 1);
+        const rt_r = try root_emit.slots.alloc();
+        const rt_k = try root.addStrConst(a, "__rt");
+        const cs_k = try root.addStrConst(a, "create_store");
+        _ = try root.emitAbc(a, .tgets, rt_r, mod_slot, @intCast(rt_k), 1);
+        _ = try root.emitAbc(a, .tgets, cbase, rt_r, @intCast(cs_k), 1);
+
+        // arg 0: _M module table (so derives can read `_M[name]` during initial computation)
+        _ = try root.emitAd(a, .mov, cbase + 2, mod_slot, 1);
+
+        // arg 1: store name
+        const name_k = try root.addStrConst(a, st.name);
+        _ = try root.emitAd(a, .kstr, cbase + 3, name_k, 1);
+
+        // arg 2: init_state table
+        _ = try root.emitAd(a, .tnew, cbase + 4, fmt.tnewSize(0, @intCast(st.states.len)), 1);
+        for (st.states) |sf| {
+            const smark = root_emit.slots.mark();
+            const vr = try root_emit.slots.alloc();
+            try root_emit.emitExprInto(sf.init, vr);
+            const fk = try root.addStrConst(a, sf.name);
+            _ = try root.emitAbc(a, .tsets, vr, cbase + 4, @intCast(fk), sf.line);
+            root_emit.slots.restore(smark);
+        }
+
+        // arg 3: derives array { { name = ..., fn = ... }, ... }
+        _ = try root.emitAd(a, .tnew, cbase + 5, fmt.tnewSize(@intCast(st.derives.len), 0), 1);
+        for (st.derives, 0..) |dv, di| {
+            const dmark = root_emit.slots.mark();
+            const entry = try root_emit.slots.alloc();
+            _ = try root.emitAd(a, .tnew, entry, fmt.tnewSize(0, 2), dv.line);
+            const nr = try root_emit.slots.alloc();
+            const dnk = try root.addStrConst(a, dv.name);
+            _ = try root.emitAd(a, .kstr, nr, dnk, dv.line);
+            const k_name = try root.addStrConst(a, "name");
+            _ = try root.emitAbc(a, .tsets, nr, entry, @intCast(k_name), dv.line);
+            const fr = try root_emit.slots.alloc();
+            const df_child = try compileFunction(a, mod, &mod.functions[dv.func_id], null, null);
+            const pidx = try root.addChildConst(a, df_child);
+            _ = try root.emitAd(a, .fnew, fr, pidx, dv.line);
+            const k_fn = try root.addStrConst(a, "fn");
+            _ = try root.emitAbc(a, .tsets, fr, entry, @intCast(k_fn), dv.line);
+            _ = try root.emitAbc(a, .tsetb, entry, cbase + 5, @intCast(di + 1), dv.line);
+            root_emit.slots.restore(dmark);
+        }
+
+        // arg 4: handlers array
+        _ = try root.emitAd(a, .tnew, cbase + 6, fmt.tnewSize(@intCast(st.handlers.len), 0), 1);
+        for (st.handlers, 0..) |hd, hi| {
+            const hmark = root_emit.slots.mark();
+            const entry = try root_emit.slots.alloc();
+            _ = try root.emitAd(a, .tnew, entry, fmt.tnewSize(0, 2), 1);
+            const fr = try root_emit.slots.alloc();
+            const hf_child = try compileFunction(a, mod, &mod.functions[hd.func_id], null, null);
+            const pidx = try root.addChildConst(a, hf_child);
+            _ = try root.emitAd(a, .fnew, fr, pidx, 1);
+            const k_fn = try root.addStrConst(a, "fn");
+            _ = try root.emitAbc(a, .tsets, fr, entry, @intCast(k_fn), 1);
+
+            const tlist = try root_emit.slots.alloc();
+            _ = try root.emitAd(a, .tnew, tlist, fmt.tnewSize(@intCast(hd.triggers.len), 0), 1);
+            for (hd.triggers, 0..) |tr, ti| {
+                const tmark = root_emit.slots.mark();
+                const tobj = try root_emit.slots.alloc();
+                _ = try root.emitAd(a, .tnew, tobj, fmt.tnewSize(0, 4), 1);
+                const k_kind = try root.addStrConst(a, "kind");
+                const kr = try root_emit.slots.alloc();
+                switch (tr) {
+                    .mount => {
+                        const s = try root.addStrConst(a, "mount");
+                        _ = try root.emitAd(a, .kstr, kr, s, 1);
+                        _ = try root.emitAbc(a, .tsets, kr, tobj, @intCast(k_kind), 1);
+                    },
+                    .unmount => {
+                        const s = try root.addStrConst(a, "unmount");
+                        _ = try root.emitAd(a, .kstr, kr, s, 1);
+                        _ = try root.emitAbc(a, .tsets, kr, tobj, @intCast(k_kind), 1);
+                    },
+                    .editor_event => |ek| {
+                        const s = try root.addStrConst(a, "editor");
+                        _ = try root.emitAd(a, .kstr, kr, s, 1);
+                        _ = try root.emitAbc(a, .tsets, kr, tobj, @intCast(k_kind), 1);
+                        const evr = try root_emit.slots.alloc();
+                        const evs = try root.addStrConst(a, @tagName(ek));
+                        const k_ev = try root.addStrConst(a, "event");
+                        _ = try root.emitAd(a, .kstr, evr, evs, 1);
+                        _ = try root.emitAbc(a, .tsets, evr, tobj, @intCast(k_ev), 1);
+                    },
+                    .extern_event => |ee| {
+                        const ext_ev = mod.externs[ee.extern_id].events[ee.event_idx];
+                        const s = try root.addStrConst(a, "extern");
+                        _ = try root.emitAd(a, .kstr, kr, s, 1);
+                        _ = try root.emitAbc(a, .tsets, kr, tobj, @intCast(k_kind), 1);
+                        const idr = try root_emit.slots.alloc();
+                        _ = try root.emitAd(a, .kshort, idr, @intCast(ee.extern_id), 1);
+                        const k_eid = try root.addStrConst(a, "extern_id");
+                        _ = try root.emitAbc(a, .tsets, idr, tobj, @intCast(k_eid), 1);
+                        const sfr = try root_emit.slots.alloc();
+                        const sfs = try root.addStrConst(a, ext_ev.subscribe_fn);
+                        const k_sf = try root.addStrConst(a, "sub_fn");
+                        _ = try root.emitAd(a, .kstr, sfr, sfs, 1);
+                        _ = try root.emitAbc(a, .tsets, sfr, tobj, @intCast(k_sf), 1);
+                        const alist = try root_emit.slots.alloc();
+                        _ = try root.emitAd(a, .tnew, alist, fmt.tnewSize(@intCast(ext_ev.subscribe_args.len), 0), 1);
+                        for (ext_ev.subscribe_args, 0..) |sa, sai| {
+                            const ar = try root_emit.slots.alloc();
+                            try root_emit.emitExprInto(sa, ar);
+                            _ = try root.emitAbc(a, .tsetb, ar, alist, @intCast(sai + 1), 1);
+                        }
+                        const k_sa = try root.addStrConst(a, "sub_args");
+                        _ = try root.emitAbc(a, .tsets, alist, tobj, @intCast(k_sa), 1);
+                    },
+                }
+                _ = try root.emitAbc(a, .tsetb, tobj, tlist, @intCast(ti + 1), 1);
+                root_emit.slots.restore(tmark);
+            }
+            const k_tr = try root.addStrConst(a, "triggers");
+            _ = try root.emitAbc(a, .tsets, tlist, entry, @intCast(k_tr), 1);
+            _ = try root.emitAbc(a, .tsetb, entry, cbase + 6, @intCast(hi + 1), 1);
+            root_emit.slots.restore(hmark);
+        }
+
+        // arg 5: actions table { action_name = fn, ... }
+        _ = try root.emitAd(a, .tnew, cbase + 7, fmt.tnewSize(0, @intCast(st.actions.len)), 1);
+        for (st.actions) |ac| {
+            const amark = root_emit.slots.mark();
+            const fr = try root_emit.slots.alloc();
+            const af_child = try compileFunction(a, mod, &mod.functions[ac.func_id], null, null);
+            const pidx = try root.addChildConst(a, af_child);
+            _ = try root.emitAd(a, .fnew, fr, pidx, 1);
+            const ak = try root.addStrConst(a, ac.name);
+            _ = try root.emitAbc(a, .tsets, fr, cbase + 7, @intCast(ak), 1);
+            root_emit.slots.restore(amark);
+        }
+
+        _ = try root.emitAbc(a, .call, cbase, 2, 7, 1);
         root_emit.slots.restore(mark);
     }
 
@@ -95,7 +263,7 @@ fn compileFunction(
 
     var uv_offset: u16 = 0;
     var mod_uv: ?u16 = null;
-    if (f.uses_module) {
+    if (f.uses_module or rt_mod.needsRuntime(mod)) {
         mod_uv = 0;
         uv_offset = 1;
         if (f.is_top_level) {
@@ -203,13 +371,7 @@ const FnEmitter = struct {
             },
             .let_pair => |lp| {
                 const mark = self.slots.mark();
-                const call = lp.call.kind.call;
-                const base = try self.slots.allocCallFrame(@intCast(call.args.len), 2);
-                try self.emitExprInto(call.callee, base);
-                for (call.args, 0..) |arg, i| {
-                    try self.emitExprInto(arg, base + SlotPool.fr2_call_header + @as(u8, @intCast(i)));
-                }
-                _ = try self.proto.emitAbc(self.a, .call, base, 3, @intCast(call.args.len + 1), line);
+                const base = try self.emitCallExpr(lp.call, 2, line);
                 if (lp.val_local) |vl| {
                     _ = try self.proto.emitAd(self.a, .mov, self.local_slots[vl], base, line);
                 }
@@ -280,6 +442,19 @@ const FnEmitter = struct {
                 _ = try self.proto.emitAd(self.a, .kshort, one, 1, line);
                 _ = try self.proto.emitAbc(self.a, .addvv, n, n, one, line);
                 _ = try self.proto.emitAbc(self.a, .tsetv, val, lst, n, line);
+                self.slots.restore(mark);
+            },
+            .store_set => |ss| {
+                const mark = self.slots.mark();
+                const cb = try self.slots.allocCallFrame(2, 0);
+                const st_r = try self.slots.alloc();
+                try self.emitGetModuleField(ss.store_name, st_r, line);
+                const set_k = try self.proto.addStrConst(self.a, "_set");
+                _ = try self.proto.emitAbc(self.a, .tgets, cb, st_r, @intCast(set_k), line);
+                const fk = try self.proto.addStrConst(self.a, ss.field);
+                _ = try self.proto.emitAd(self.a, .kstr, cb + 2, fk, line);
+                try self.emitExprInto(ss.value, cb + 3);
+                _ = try self.proto.emitAbc(self.a, .call, cb, 1, 3, line);
                 self.slots.restore(mark);
             },
             .expr_stmt => |e| {
@@ -548,14 +723,13 @@ const FnEmitter = struct {
             },
             .try_expr => |te| {
                 const mark = self.slots.mark();
-                const call = te.call.kind.call;
-                const ret_c: u8 = call.ret_count;
-                const base = try self.slots.allocCallFrame(@intCast(call.args.len), ret_c);
-                try self.emitExprInto(call.callee, base);
-                for (call.args, 0..) |arg, i| {
-                    try self.emitExprInto(arg, base + SlotPool.fr2_call_header + @as(u8, @intCast(i)));
-                }
-                _ = try self.proto.emitAbc(self.a, .call, base, ret_c + 1, @intCast(call.args.len + 1), line);
+                const ret_c: u8 = switch (te.call.kind) {
+                    .call => |c| c.ret_count,
+                    .extern_call => |ec| ec.ret_count,
+                    .store_action_call => |sc| sc.ret_count,
+                    else => 2,
+                };
+                const base = try self.emitCallExpr(te.call, ret_c, line);
                 const err_slot = if (ret_c == 2) base + 1 else base;
                 _ = try self.proto.emitAd(self.a, .iseqp, err_slot, fmt.pri_nil, line);
                 const jmp_ok = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
@@ -582,15 +756,47 @@ const FnEmitter = struct {
                 }
                 self.slots.restore(mark);
             },
-            .call => |c| {
+            .call, .extern_call, .store_action_call => {
                 const mark = self.slots.mark();
-                const base = try self.slots.allocCallFrame(@intCast(c.args.len), 1);
-                try self.emitExprInto(c.callee, base);
-                for (c.args, 0..) |arg, i| {
-                    try self.emitExprInto(arg, base + SlotPool.fr2_call_header + @as(u8, @intCast(i)));
-                }
-                _ = try self.proto.emitAbc(self.a, .call, base, 2, @intCast(c.args.len + 1), line);
+                const base = try self.emitCallExpr(e, 1, line);
                 _ = try self.proto.emitAd(self.a, .mov, dst, base, line);
+                self.slots.restore(mark);
+            },
+            .store_get => |sg| {
+                const mark = self.slots.mark();
+                const st_r = try self.slots.alloc();
+                try self.emitGetModuleField(sg.store_name, st_r, line);
+                const fk = try self.proto.addStrConst(self.a, sg.field);
+                _ = try self.proto.emitAbc(self.a, .tgets, dst, st_r, @intCast(fk), line);
+                self.slots.restore(mark);
+            },
+            .editor_read => |ek| {
+                const mark = self.slots.mark();
+                const cb = try self.slots.allocCallFrame(1, 1);
+                const rt_r = try self.slots.alloc();
+                try self.emitGetModuleField("__rt", rt_r, line);
+                const fk = try self.proto.addStrConst(self.a, "editor_read");
+                _ = try self.proto.emitAbc(self.a, .tgets, cb, rt_r, @intCast(fk), line);
+                const kk = try self.proto.addStrConst(self.a, @tagName(ek));
+                _ = try self.proto.emitAd(self.a, .kstr, cb + 2, kk, line);
+                _ = try self.proto.emitAbc(self.a, .call, cb, 2, 2, line);
+                _ = try self.proto.emitAd(self.a, .mov, dst, cb, line);
+                self.slots.restore(mark);
+            },
+            .editor_action => |ea| {
+                const mark = self.slots.mark();
+                const cb = try self.slots.allocCallFrame(@intCast(ea.args.len + 1), 1);
+                const rt_r = try self.slots.alloc();
+                try self.emitGetModuleField("__rt", rt_r, line);
+                const fk = try self.proto.addStrConst(self.a, "editor_action");
+                _ = try self.proto.emitAbc(self.a, .tgets, cb, rt_r, @intCast(fk), line);
+                const kk = try self.proto.addStrConst(self.a, @tagName(ea.kind));
+                _ = try self.proto.emitAd(self.a, .kstr, cb + 2, kk, line);
+                for (ea.args, 0..) |arg, i| {
+                    try self.emitExprInto(arg, cb + 3 + @as(u8, @intCast(i)));
+                }
+                _ = try self.proto.emitAbc(self.a, .call, cb, 2, @intCast(ea.args.len + 2), line);
+                _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_nil, line);
                 self.slots.restore(mark);
             },
             .builtin_call => |bc| try self.emitBuiltin(bc.builtin, bc.args, dst, line),
@@ -1130,6 +1336,65 @@ const FnEmitter = struct {
 
                 _ = try self.proto.emitAd(self.a, .mov, dst, out_t, line);
             },
+        }
+    }
+
+    fn emitGetModuleField(self: *FnEmitter, name: []const u8, dst: u8, line: u32) EmitError!void {
+        const mark = self.slots.mark();
+        const mreg = try self.slots.alloc();
+        if (self.mod_slot) |ms| {
+            _ = try self.proto.emitAd(self.a, .mov, mreg, ms, line);
+        } else {
+            _ = try self.proto.emitAd(self.a, .uget, mreg, self.mod_uv.?, line);
+        }
+        const k = try self.proto.addStrConst(self.a, name);
+        _ = try self.proto.emitAbc(self.a, .tgets, dst, mreg, @intCast(k), line);
+        self.slots.restore(mark);
+    }
+
+    fn emitCallExpr(self: *FnEmitter, e: *const ir.Expr, ret_c: u8, line: u32) EmitError!u8 {
+        switch (e.kind) {
+            .call => |c| {
+                const base = try self.slots.allocCallFrame(@intCast(c.args.len), ret_c);
+                try self.emitExprInto(c.callee, base);
+                for (c.args, 0..) |arg, i| {
+                    try self.emitExprInto(arg, base + SlotPool.fr2_call_header + @as(u8, @intCast(i)));
+                }
+                _ = try self.proto.emitAbc(self.a, .call, base, ret_c + 1, @intCast(c.args.len + 1), line);
+                return base;
+            },
+            .store_action_call => |sc| {
+                const base = try self.slots.allocCallFrame(@intCast(sc.args.len), ret_c);
+                const st_r = try self.slots.alloc();
+                try self.emitGetModuleField(sc.store_name, st_r, line);
+                const ak = try self.proto.addStrConst(self.a, sc.action);
+                _ = try self.proto.emitAbc(self.a, .tgets, base, st_r, @intCast(ak), line);
+                for (sc.args, 0..) |arg, i| {
+                    try self.emitExprInto(arg, base + SlotPool.fr2_call_header + @as(u8, @intCast(i)));
+                }
+                _ = try self.proto.emitAbc(self.a, .call, base, ret_c + 1, @intCast(sc.args.len + 1), line);
+                return base;
+            },
+            .extern_call => |ec| {
+                // _M.__rt.extern_call(id, fn_idx, check, loc, args...)
+                const base = try self.slots.allocCallFrame(@intCast(ec.args.len + 4), ret_c);
+                const rt_r = try self.slots.alloc();
+                try self.emitGetModuleField("__rt", rt_r, line);
+                const fk = try self.proto.addStrConst(self.a, "extern_call");
+                _ = try self.proto.emitAbc(self.a, .tgets, base, rt_r, @intCast(fk), line);
+                _ = try self.proto.emitAd(self.a, .kshort, base + 2, @intCast(ec.extern_id), line);
+                _ = try self.proto.emitAd(self.a, .kshort, base + 3, @intCast(ec.fn_idx), line);
+                _ = try self.proto.emitAd(self.a, .kpri, base + 4, if (ec.check_boundary) fmt.pri_true else fmt.pri_false, line);
+                const loc_str = try std.fmt.allocPrint(self.a, "{s}:{d}", .{ self.mod.filename, line });
+                const lk = try self.proto.addStrConst(self.a, loc_str);
+                _ = try self.proto.emitAd(self.a, .kstr, base + 5, lk, line);
+                for (ec.args, 0..) |arg, i| {
+                    try self.emitExprInto(arg, base + 6 + @as(u8, @intCast(i)));
+                }
+                _ = try self.proto.emitAbc(self.a, .call, base, ret_c + 1, @intCast(ec.args.len + 5), line);
+                return base;
+            },
+            else => unreachable,
         }
     }
 

@@ -140,6 +140,8 @@ const Parser = struct {
             .kw_struct => try self.parseStructDecl(start, is_exported),
             .kw_enum => try self.parseEnumDecl(start, is_exported),
             .kw_fn => try self.parseFnDecl(start, is_exported),
+            .kw_extern => try self.parseExternDecl(start, is_exported),
+            .kw_store => try self.parseStoreDecl(start, is_exported),
             else => {
                 try self.diags.addErrorFmt(self.gpa, self.current().span, "expected top-level declaration, found '{s}'", .{
                     self.textOf(self.current()),
@@ -281,6 +283,220 @@ const Parser = struct {
                 .params = params,
                 .ret = ret,
                 .body = body,
+            } },
+        };
+    }
+
+    fn parseExternDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
+        _ = try self.expect(.kw_extern, "'extern'");
+        var checked = false;
+        if (self.current().kind == .kw_checked) {
+            _ = self.advance();
+            checked = true;
+        }
+        const first_str = try self.expect(.string, "module path or \"c\"");
+        const first_val = try lex_mod.unescapeString(self.arena, self.textOf(first_str));
+        var kind: ast.ExternKind = .lua;
+        var target: []const u8 = first_val;
+        if (std.mem.eql(u8, first_val, "c") and self.current().kind == .string) {
+            kind = .c_ffi;
+            const lib_tok = self.advance();
+            target = try lex_mod.unescapeString(self.arena, self.textOf(lib_tok));
+        }
+        self.skipNewlines();
+        _ = try self.expect(.l_brace, "'{'");
+
+        var members: std.ArrayListUnmanaged(ast.ExternMember) = .empty;
+        while (true) {
+            self.skipSeparators();
+            if (self.current().kind == .r_brace) break;
+            const mstart = self.current().span;
+            switch (self.current().kind) {
+                .kw_opaque => {
+                    _ = self.advance();
+                    const tname = try self.expectIdent("opaque type name");
+                    try members.append(self.arena, .{
+                        .span = mstart.join(tname.span),
+                        .kind = .{ .opaque_type = self.textOf(tname) },
+                    });
+                },
+                .kw_fn => {
+                    _ = self.advance();
+                    const fname = try self.expectIdent("extern function name");
+                    const params = try self.parseParamList();
+                    const ret = try self.parseOptionalReturnSig();
+                    var symbol: ?[]const u8 = null;
+                    var end_sp = self.tokens[self.pos - 1].span;
+                    if (self.current().kind == .eq) {
+                        _ = self.advance();
+                        const sym_tok = try self.expect(.string, "extern symbol name");
+                        symbol = try lex_mod.unescapeString(self.arena, self.textOf(sym_tok));
+                        end_sp = sym_tok.span;
+                    }
+                    try members.append(self.arena, .{
+                        .span = mstart.join(end_sp),
+                        .kind = .{ .fn_decl = .{
+                            .name = self.textOf(fname),
+                            .symbol = symbol,
+                            .params = params,
+                            .ret = ret,
+                        } },
+                    });
+                },
+                .kw_event => {
+                    _ = self.advance();
+                    const ename = try self.expectIdent("event name");
+                    const params = try self.parseParamList();
+                    _ = try self.expect(.eq, "'='");
+                    const sub_fn = try self.expectIdent("subscribe function name");
+                    _ = try self.expect(.l_paren, "'('");
+                    var sub_args: std.ArrayListUnmanaged(*ast.Expr) = .empty;
+                    while (true) {
+                        self.skipNewlines();
+                        if (self.current().kind == .r_paren) break;
+                        try sub_args.append(self.arena, try self.parseExpr());
+                        self.skipNewlines();
+                        if (self.current().kind == .comma) {
+                            _ = self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                    const rp = try self.expect(.r_paren, "')'");
+                    try members.append(self.arena, .{
+                        .span = mstart.join(rp.span),
+                        .kind = .{ .event_decl = .{
+                            .name = self.textOf(ename),
+                            .params = params,
+                            .subscribe = .{
+                                .func_name = self.textOf(sub_fn),
+                                .args = try sub_args.toOwnedSlice(self.arena),
+                            },
+                        } },
+                    });
+                },
+                else => return self.failAt(self.current().span, "expected 'opaque', 'fn', or 'event' inside extern block"),
+            }
+        }
+        const close = try self.expect(.r_brace, "'}'");
+        return .{
+            .span = start.join(close.span),
+            .is_exported = is_exported,
+            .kind = .{ .extern_decl = .{
+                .checked = checked,
+                .kind = kind,
+                .target = target,
+                .members = try members.toOwnedSlice(self.arena),
+            } },
+        };
+    }
+
+    fn parseStoreDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
+        _ = try self.expect(.kw_store, "'store'");
+        const name_tok = try self.expectIdent("store name");
+        self.skipNewlines();
+        _ = try self.expect(.l_brace, "'{'");
+
+        var members: std.ArrayListUnmanaged(ast.StoreMember) = .empty;
+        while (true) {
+            self.skipSeparators();
+            if (self.current().kind == .r_brace) break;
+            const mstart = self.current().span;
+            switch (self.current().kind) {
+                .kw_state => {
+                    _ = self.advance();
+                    const sname = try self.expectIdent("state field name");
+                    _ = try self.expect(.colon, "':'");
+                    const sty = try self.parseType();
+                    _ = try self.expect(.eq, "'='");
+                    self.skipNewlines();
+                    const init_e = try self.parseExpr();
+                    try members.append(self.arena, .{
+                        .span = mstart.join(init_e.span),
+                        .kind = .{ .state_decl = .{
+                            .name = self.textOf(sname),
+                            .type_expr = sty,
+                            .init = init_e,
+                        } },
+                    });
+                },
+                .kw_derive => {
+                    _ = self.advance();
+                    const dname = try self.expectIdent("derive field name");
+                    var dty: ?ast.TypeExpr = null;
+                    if (self.current().kind == .colon) {
+                        _ = self.advance();
+                        dty = try self.parseType();
+                    }
+                    _ = try self.expect(.eq, "'='");
+                    self.skipNewlines();
+                    const val_e = try self.parseExpr();
+                    try members.append(self.arena, .{
+                        .span = mstart.join(val_e.span),
+                        .kind = .{ .derive_decl = .{
+                            .name = self.textOf(dname),
+                            .type_ann = dty,
+                            .value = val_e,
+                        } },
+                    });
+                },
+                .kw_on => {
+                    _ = self.advance();
+                    var triggers: std.ArrayListUnmanaged(ast.OnTrigger) = .empty;
+                    while (true) {
+                        self.skipNewlines();
+                        const ttok = try self.expectIdent("lifecycle or event trigger");
+                        const tname = self.textOf(ttok);
+                        if (std.mem.eql(u8, tname, "mount")) {
+                            try triggers.append(self.arena, .mount);
+                        } else if (std.mem.eql(u8, tname, "unmount")) {
+                            try triggers.append(self.arena, .unmount);
+                        } else if (self.current().kind == .dot) {
+                            _ = self.advance();
+                            const ev_tok = try self.expectIdent("event name");
+                            try triggers.append(self.arena, .{ .event_path = .{
+                                .qualifier = tname,
+                                .name = self.textOf(ev_tok),
+                            } });
+                        } else {
+                            try triggers.append(self.arena, .{ .event_path = .{
+                                .qualifier = null,
+                                .name = tname,
+                            } });
+                        }
+                        if (self.current().kind == .comma) {
+                            _ = self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                    self.skipNewlines();
+                    const body = try self.parseBlock();
+                    try members.append(self.arena, .{
+                        .span = mstart.join(body.span),
+                        .kind = .{ .on_decl = .{
+                            .triggers = try triggers.toOwnedSlice(self.arena),
+                            .body = body,
+                        } },
+                    });
+                },
+                .kw_fn => {
+                    const fd = try self.parseFnDecl(mstart, false);
+                    try members.append(self.arena, .{
+                        .span = fd.span,
+                        .kind = .{ .fn_decl = fd.kind.fn_decl },
+                    });
+                },
+                else => return self.failAt(self.current().span, "expected 'state', 'derive', 'on', or 'fn' inside store"),
+            }
+        }
+        const close = try self.expect(.r_brace, "'}'");
+        return .{
+            .span = start.join(close.span),
+            .is_exported = is_exported,
+            .kind = .{ .store_decl = .{
+                .name = self.textOf(name_tok),
+                .members = try members.toOwnedSlice(self.arena),
             } },
         };
     }
