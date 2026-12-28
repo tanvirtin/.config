@@ -292,10 +292,10 @@ pub const NvimEmitter = struct {
         }
         try bundle_body.append(alloc, .blank_line);
         try bundle_body.append(alloc, .{
-            .return_stmt = try shared_b.dupeExprs(&.{try shared_b.table(&.{
-                .{ .key = .{ .ident = "__bundle" }, .value = try shared_b.boolLit(true) },
-                .{ .key = .{ .ident = "modules" }, .value = try shared_b.ident("_MODULES") },
-            })}),
+            .return_stmt = try shared_b.dupeExprs(&.{try shared_b.call(
+                try shared_b.ident("_make_bundle"),
+                &.{ try shared_b.ident("_MODULES"), try shared_b.ident("_PORT") },
+            )}),
         });
 
         var usage = ast.UsageSet{};
@@ -467,6 +467,9 @@ pub const NvimEmitter = struct {
         }
         if (usage.usesIdent("_dispatch")) {
             try out.append(self.alloc, .{ .raw_block = helper_dispatch });
+        }
+        if (usage.usesIdent("_PORT")) {
+            try out.append(self.alloc, .{ .raw_block = helper_port });
         }
         if (usage.usesIdent("_open_window") or usage.usesIdent("_build_win_cfg") or usage.usesIdent("_resolve_dim") or usage.usesIdent("_merge_win_spec")) {
             try out.append(self.alloc, .{ .raw_block = helper_window });
@@ -1055,7 +1058,7 @@ pub const NvimEmitter = struct {
             try body.append(self.alloc, .{
                 .local_decl = .{
                     .name = "port_mod",
-                    .init = try self.b.call(try self.b.ident("require"), &.{try self.b.str("ui.pact.port")}),
+                    .init = try self.b.ident("_PORT"),
                 },
             });
             try body.append(self.alloc, .{
@@ -1187,7 +1190,7 @@ pub const NvimEmitter = struct {
             try body.append(self.alloc, .{
                 .local_decl = .{
                     .name = "port_mod",
-                    .init = try self.b.call(try self.b.ident("require"), &.{try self.b.str("ui.pact.port")}),
+                    .init = try self.b.ident("_PORT"),
                 },
             });
             try body.append(self.alloc, .{
@@ -5188,6 +5191,203 @@ const helper_load_direct =
     \\end
 ;
 
+const helper_port =
+    \\local _PACT_SERVICES = _G.__PACT_SERVICES
+    \\if not _PACT_SERVICES then
+    \\  _PACT_SERVICES = {}
+    \\  _G.__PACT_SERVICES = _PACT_SERVICES
+    \\end
+    \\
+    \\local function _port_shallow_copy(tbl)
+    \\  local out = {}
+    \\  if type(tbl) == 'table' then
+    \\    for k, v in pairs(tbl) do out[k] = v end
+    \\  end
+    \\  return out
+    \\end
+    \\
+    \\local _PORT = { _services = _PACT_SERVICES }
+    \\
+    \\function _PORT.validate_value(value, schema, models, path)
+    \\  if not schema or schema.kind == 'any' then return true end
+    \\  local label = path or 'value'
+    \\  local kind = schema.kind
+    \\  if kind == 'optional' then
+    \\    if value == nil then return true end
+    \\    return _PORT.validate_value(value, schema.inner, models, label)
+    \\  end
+    \\  if kind == 'id' then
+    \\    if (type(value) == 'string' and value ~= '') or type(value) == 'number' then return true end
+    \\    return false, label .. ': expected non-empty Id'
+    \\  end
+    \\  if kind == 'text' then
+    \\    if type(value) == 'string' then return true end
+    \\    return false, label .. ': expected Text'
+    \\  end
+    \\  if kind == 'number' then
+    \\    if type(value) == 'number' then return true end
+    \\    return false, label .. ': expected Number'
+    \\  end
+    \\  if kind == 'bool' then
+    \\    if type(value) == 'boolean' then return true end
+    \\    return false, label .. ': expected Bool'
+    \\  end
+    \\  if kind == 'union' then
+    \\    for _, allowed in ipairs(schema.values or {}) do
+    \\      if value == allowed then return true end
+    \\    end
+    \\    return false, label .. ': expected one of ' .. table.concat(schema.values or {}, ', ')
+    \\  end
+    \\  if kind == 'list' then
+    \\    if type(value) ~= 'table' then return false, label .. ': expected List' end
+    \\    for index, item in ipairs(value) do
+    \\      local ok, err = _PORT.validate_value(item, schema.item, models, label .. '[' .. index .. ']')
+    \\      if not ok then return false, err end
+    \\    end
+    \\    return true
+    \\  end
+    \\  if kind == 'model' then
+    \\    if type(value) ~= 'table' then return false, label .. ': expected model ' .. tostring(schema.name) end
+    \\    local model_fields = models and models[schema.name]
+    \\    if not model_fields then return true end
+    \\    for field_name, field_schema in pairs(model_fields) do
+    \\      local ok, err = _PORT.validate_value(value[field_name], field_schema, models, label .. '.' .. field_name)
+    \\      if not ok then return false, err end
+    \\    end
+    \\    return true
+    \\  end
+    \\  return true
+    \\end
+    \\
+    \\local _PortChannel = {}
+    \\_PortChannel.__index = _PortChannel
+    \\
+    \\function _PortChannel:read(source_name)
+    \\  return self.values[source_name]
+    \\end
+    \\
+    \\function _PortChannel:get_revision(source_name)
+    \\  return self.revisions[source_name] or 0
+    \\end
+    \\
+    \\function _PortChannel:subscribe(listener)
+    \\  self.next_listener_id = self.next_listener_id + 1
+    \\  local id = self.next_listener_id
+    \\  self.listeners[id] = listener
+    \\  self.listener_count = self.listener_count + 1
+    \\  if self.listener_count == 1 and type(self.on_attach) == 'function' then
+    \\    self._detach = self.on_attach(self)
+    \\  end
+    \\  local active = true
+    \\  return function()
+    \\    if not active then return end
+    \\    active = false
+    \\    self.listeners[id] = nil
+    \\    self.listener_count = self.listener_count - 1
+    \\    if self.listener_count == 0 and type(self._detach) == 'function' then
+    \\      local detach = self._detach
+    \\      self._detach = nil
+    \\      detach()
+    \\    end
+    \\  end
+    \\end
+    \\
+    \\function _PortChannel:push(source_name, data, revision)
+    \\  local schema = self.contract.sources and self.contract.sources[source_name]
+    \\  if not schema then return false, 'unknown source ' .. tostring(source_name) .. ' on port ' .. self.name end
+    \\  local current_rev = self.revisions[source_name] or 0
+    \\  if revision ~= nil and revision <= current_rev then
+    \\    return false, 'stale revision ' .. tostring(revision) .. ' <= ' .. tostring(current_rev)
+    \\  end
+    \\  local valid, err = _PORT.validate_value(data, schema, self.models, source_name)
+    \\  if not valid then return false, err end
+    \\  local next_rev = revision ~= nil and revision or (current_rev + 1)
+    \\  self.values[source_name] = data
+    \\  self.revisions[source_name] = next_rev
+    \\  for _, listener in pairs(self.listeners) do
+    \\    listener(source_name, next_rev)
+    \\  end
+    \\  return true
+    \\end
+    \\
+    \\function _PortChannel:emit(intent_name, args)
+    \\  local params = self.contract.intents and self.contract.intents[intent_name]
+    \\  if not params then return nil, 'unknown intent ' .. tostring(intent_name) .. ' on port ' .. self.name end
+    \\  args = args or {}
+    \\  if #args ~= #params then
+    \\    return nil, string.format('intent %s expects %d argument(s), got %d', intent_name, #params, #args)
+    \\  end
+    \\  for index, param in ipairs(params) do
+    \\    local ok, err = _PORT.validate_value(args[index], param.type, self.models, intent_name .. '.' .. param.name)
+    \\    if not ok then return nil, err end
+    \\  end
+    \\  local envelope = {
+    \\    port = self.name,
+    \\    intent = intent_name,
+    \\    args = args,
+    \\    revisions = _port_shallow_copy(self.revisions),
+    \\    origin = 'user',
+    \\  }
+    \\  self.emitted[#self.emitted + 1] = envelope
+    \\  local handler = self.handlers[intent_name]
+    \\  if type(handler) == 'function' then return handler(envelope) end
+    \\  if type(self.on_intent) == 'function' then return self.on_intent(envelope) end
+    \\  return envelope
+    \\end
+    \\
+    \\_PORT.Channel = _PortChannel
+    \\
+    \\function _PORT.create(name, contract, opts)
+    \\  opts = opts or {}
+    \\  return setmetatable({
+    \\    name = name,
+    \\    contract = contract or { sources = {}, intents = {} },
+    \\    models = opts.models or {},
+    \\    values = _port_shallow_copy(opts.initial),
+    \\    revisions = {},
+    \\    handlers = opts.handlers or {},
+    \\    on_intent = opts.on_intent,
+    \\    on_attach = opts.on_attach,
+    \\    _detach = nil,
+    \\    listeners = {},
+    \\    listener_count = 0,
+    \\    next_listener_id = 0,
+    \\    emitted = {},
+    \\  }, _PortChannel)
+    \\end
+    \\
+    \\function _PORT.register_service(name, factory)
+    \\  _PACT_SERVICES[name] = factory
+    \\  return _PORT
+    \\end
+    \\
+    \\function _PORT.unregister_service(name)
+    \\  _PACT_SERVICES[name] = nil
+    \\  return _PORT
+    \\end
+    \\
+    \\function _PORT.resolve(binding, manifest, opts)
+    \\  opts = opts or {}
+    \\  local contract = manifest and manifest.ports and manifest.ports[binding.port]
+    \\  local models = manifest and manifest.models or {}
+    \\  local supplied = opts.ports and opts.ports[binding.param]
+    \\  if supplied then return supplied end
+    \\  local factory = _PACT_SERVICES[binding.port]
+    \\  if type(factory) == 'function' then
+    \\    local instance, err = factory(contract, models, opts)
+    \\    if not instance then return nil, err or ('failed to create service port ' .. binding.port) end
+    \\    return instance
+    \\  end
+    \\  if opts.strict_ports then return nil, 'unregistered port ' .. binding.port end
+    \\  return _PORT.create(binding.port, contract, {
+    \\    models = models,
+    \\    initial = opts.initial_ports and opts.initial_ports[binding.param] or nil,
+    \\    handlers = opts.intent_handlers and opts.intent_handlers[binding.param] or nil,
+    \\    on_intent = opts.on_intent,
+    \\  })
+    \\end
+;
+
 const helper_bundle_runtime =
     \\local _BUNDLE_FACTORIES = {}
     \\local _BUNDLE_CACHE = {}
@@ -5199,6 +5399,108 @@ const helper_bundle_runtime =
     \\  local mod = factory()
     \\  _BUNDLE_CACHE[name] = mod
     \\  return mod
+    \\end
+    \\
+    \\local function _make_bundle(modules, port_mod)
+    \\  local bundle = {
+    \\    __bundle = true,
+    \\    modules = modules,
+    \\    port = port_mod,
+    \\  }
+    \\  local function _normalize(raw)
+    \\    return (tostring(raw):gsub('^%./', ''):gsub('%.pact$', ''))
+    \\  end
+    \\  function bundle.load(raw_name)
+    \\    local name = _normalize(raw_name)
+    \\    local mod = modules[name]
+    \\    if not mod then return nil, 'pact bundle missing module ' .. tostring(name) end
+    \\    return mod
+    \\  end
+    \\  function bundle.get_view(module_name, view_name)
+    \\    local mod, err = bundle.load(module_name)
+    \\    if not mod then return nil, err end
+    \\    local view_def = mod[view_name]
+    \\    if not view_def then return nil, 'unknown pact view ' .. tostring(view_name) .. ' in ' .. tostring(module_name) end
+    \\    return view_def
+    \\  end
+    \\  function bundle.render(module_name, view_name, opts)
+    \\    opts = opts or {}
+    \\    local view_def, err = bundle.get_view(module_name, view_name)
+    \\    if not view_def then return nil, err end
+    \\    local resolved_ports = {}
+    \\    for _, binding in ipairs(view_def.ports or {}) do
+    \\      local channel, port_err = port_mod.resolve(binding, view_def.manifest, {
+    \\        ports = opts.ports,
+    \\        initial_ports = opts.initial_ports,
+    \\        intent_handlers = opts.intent_handlers,
+    \\        on_intent = opts.on_intent,
+    \\        strict_ports = opts.strict_ports,
+    \\      })
+    \\      if not channel then return nil, port_err end
+    \\      resolved_ports[binding.param] = channel
+    \\    end
+    \\    local props = {}
+    \\    for key, value in pairs(opts.props or {}) do props[key] = value end
+    \\    for param_name, channel in pairs(resolved_ports) do props[param_name] = channel end
+    \\    local plan = view_def.project(props, {
+    \\      pixels = opts.pixels == true,
+    \\      width = opts.width,
+    \\    })
+    \\    return { plan = plan, ports = resolved_ports }
+    \\  end
+    \\  function bundle.mount(module_name, view_name, opts)
+    \\    local view_def, err = bundle.get_view(module_name, view_name)
+    \\    if not view_def then return nil, err end
+    \\    return view_def.mount(opts)
+    \\  end
+    \\  function bundle.build_highlights(plan)
+    \\    local out = {}
+    \\    for _, item in ipairs(plan and plan.highlights or {}) do
+    \\      if item.fill then
+    \\        out[#out + 1] = {
+    \\          row = item.row,
+    \\          from = item.col_start,
+    \\          to = item.col_end,
+    \\          hl = item.fill,
+    \\        }
+    \\      end
+    \\    end
+    \\    return out
+    \\  end
+    \\  function bundle.build_extmarks(plan)
+    \\    if plan and plan.extmarks then return plan.extmarks end
+    \\    local out = {}
+    \\    for _, item in ipairs(plan and plan.highlights or {}) do
+    \\      if item.fill then
+    \\        out[#out + 1] = {
+    \\          hl = item.fill,
+    \\          row = item.row,
+    \\          col_range = { from = item.col_start, to = item.col_end },
+    \\        }
+    \\      end
+    \\    end
+    \\    return out
+    \\  end
+    \\  function bundle.build_chunks(plan)
+    \\    return plan and plan.chunks or {}
+    \\  end
+    \\  function bundle.build_spans(chunks)
+    \\    local out = {}
+    \\    for index, chunk in ipairs(chunks or {}) do
+    \\      out[#out + 1] = {
+    \\        id = tostring(index),
+    \\        text = tostring(chunk[1] or ''),
+    \\        has_hl = chunk[2] ~= nil,
+    \\        hl = chunk[2] or '',
+    \\      }
+    \\    end
+    \\    return out
+    \\  end
+    \\  function bundle.dispatch_row(plan, row, event_name, payload)
+    \\    if plan and type(plan.dispatch) == 'function' then return plan.dispatch(event_name, row, payload) end
+    \\    return false
+    \\  end
+    \\  return bundle
     \\end
 ;
 

@@ -4,7 +4,6 @@ local Buffer = require('core.editor.Buffer')
 local fs = require('core.system.fs')
 local pact = require('ui.pact')
 local loader = require('ui.pact.loader')
-local port = require('ui.pact.port')
 local preview = require('ui.pact.preview')
 
 local function fixture_path(name)
@@ -177,6 +176,7 @@ describe('ui.pact:', function()
         mod.LiveTranscript.mount({ strict_ports = true })
       end, 'unregistered port AgentSession')
 
+      local port = assert(pact.get_port())
       local shared_channel = nil
       port.register_service('AgentSession', function(contract, models)
         shared_channel = port.create('AgentSession', contract, {

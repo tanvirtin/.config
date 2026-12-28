@@ -1,5 +1,5 @@
+local pact = require('ui.pact')
 local event = require('core.event')
-local port = require('ui.pact.port')
 local fs = require('core.system.fs')
 local client = require('agent_ui.client')
 local preview = require('ui.pact.preview')
@@ -69,6 +69,7 @@ function pact_bridge.create_session_port(session, contract, models, opts)
       end,
     }
 
+  local port = assert(pact.get_port())
   return port.create('AgentSession', contract, {
     models = models,
     initial = { thread = initial },
@@ -87,6 +88,7 @@ function pact_bridge.create_session_port(session, contract, models, opts)
 end
 
 function pact_bridge.register_services()
+  local port = assert(pact.get_port())
   port.register_service('AgentSession', function(contract, models, opts)
     local session = opts and opts.session
     if not session and opts and opts.session_key then session = client.session(opts.session_key) end
@@ -99,6 +101,7 @@ function pact_bridge.register_services()
 end
 
 function pact_bridge.unregister_services()
+  local port = assert(pact.get_port())
   port.unregister_service('AgentSession')
   return pact_bridge
 end

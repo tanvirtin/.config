@@ -831,7 +831,7 @@ test "compileBundle emits one shared preamble and resolves intra-bundle imports 
     try std.testing.expect(std.mem.indexOf(u8, lua, "local function _mod_primitives()") != null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "_load_bundle('primitives')") != null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "_load_direct") == null);
-    try std.testing.expect(std.mem.indexOf(u8, lua, "return { __bundle = true, modules = _MODULES }") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "return _make_bundle(_MODULES, _PORT)") != null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "_svg_begin") == null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "_rasterize_svg") == null);
     try std.testing.expect(std.mem.indexOf(u8, lua, "_mount_pane_group") == null);
@@ -1111,4 +1111,46 @@ test "nvim backend compiles single-pane split and floating views with self-conta
     try std.testing.expect(std.mem.indexOf(u8, plain_lua, "_create_pane") == null);
     try std.testing.expect(std.mem.indexOf(u8, plain_lua, "_mount_pane_group") == null);
     try std.testing.expect(std.mem.indexOf(u8, plain_lua, "_PANE_METHODS") == null);
+    try std.testing.expect(std.mem.indexOf(u8, plain_lua, "_PORT") == null);
+}
+
+test "pact embeds _PORT and self-contained bundle runtime without requiring ui.pact.port" {
+    const port_src =
+        \\model Item {
+        \\  id: Id
+        \\  label: Text
+        \\}
+        \\port FeedPort {
+        \\  in items: List<Item>
+        \\  out select(id: Id)
+        \\}
+        \\export view FeedView(feed: FeedPort) {
+        \\  <buffer mode="generated" key="feed">
+        \\    for item in feed.items key item.id {
+        \\      <text on:activate={feed.select(item.id)}>{item.label}</text>
+        \\    }
+        \\  </buffer>
+        \\}
+    ;
+
+    var single = try compileSource(std.testing.allocator, port_src, .nvim);
+    defer single.deinit();
+    try std.testing.expect(single.isOk());
+    const single_lua = single.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, single_lua, "ui.pact.port") == null);
+    try std.testing.expect(std.mem.indexOf(u8, single_lua, "local _PORT =") != null);
+    try std.testing.expect(std.mem.indexOf(u8, single_lua, "_G.__PACT_SERVICES") != null);
+
+    var bundle = try compileBundle(std.testing.allocator, &.{
+        .{ .name = "feed", .path = "feed.pact", .source = port_src },
+    });
+    defer bundle.deinit();
+    try std.testing.expect(bundle.isOk());
+    const bundle_lua = bundle.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, bundle_lua, "ui.pact.port") == null);
+    try std.testing.expect(std.mem.indexOf(u8, bundle_lua, "local function _make_bundle(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, bundle_lua, "return _make_bundle(_MODULES, _PORT)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, bundle_lua, "function bundle.render(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, bundle_lua, "function bundle.mount(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, bundle_lua, "function bundle.build_chunks(") != null);
 }
