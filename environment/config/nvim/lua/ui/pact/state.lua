@@ -58,7 +58,10 @@ function state.load_module(path)
   if registered then return registered end
 
   local normalized = path:gsub('^%./', ''):gsub('%.pact$', ''):gsub('/', '.')
-  local ok, loaded = pcall(require, normalized)
+  local ok, loaded = pcall(require, 'ui.pact.gen.' .. normalized)
+  if ok then return loaded end
+
+  ok, loaded = pcall(require, normalized)
   if ok then return loaded end
 
   error('pact module not registered: ' .. tostring(path), 0)

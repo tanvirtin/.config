@@ -1,8 +1,6 @@
 local compact = require('compact')
 local glyph = require('ui.design.glyph')
-local pact_port = require('ui.pact.port')
-local pact_state = require('ui.pact.state')
-local pact_project = require('ui.pact.project')
+local pact_render = require('ui.pact.render')
 local ask_card = require('ui.pact.gen.ask_card')
 local ASK = require('agent_ui.types.events').ASK
 local theme = require('agent_ui.transcript.theme')
@@ -126,17 +124,12 @@ function ask._build_elicitation_model(state, request)
 end
 
 function ask._render_card(model)
-  local manifest = ask_card.__manifest
-  local channel = pact_port.create('AskCardPort', manifest.ports.AskCardPort, {
-    models = manifest.models,
-    initial = { card = model },
+  local projected, err = pact_render.build_view(ask_card.AskCard, {
+    initial_ports = { ask = { card = model } },
   })
-  local instance = pact_state.create_instance(ask_card.AskCard, { capability = { pixels = false } })
-  local resolved, err = instance:render({ ask = channel })
-
   if err then error(err) end
 
-  return pact_project.build_chunks(pact_project.build_plan(resolved, { pixels = false }))
+  return pact_render.build_chunks(projected.plan)
 end
 
 function ask.applies(state)

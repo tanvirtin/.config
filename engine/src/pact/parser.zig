@@ -219,14 +219,18 @@ pub const Parser = struct {
     fn parseImport(self: *Parser) ParseError!ast.ImportDecl {
         const start = try self.expectCode(.kw_use, "'use'");
         var names: std.ArrayListUnmanaged([]const u8) = .empty;
+        const braced = self.peekCode().tag == .lbrace;
+        if (braced) _ = self.nextCode();
 
-        const first = try self.expectCode(.identifier, "imported component name");
+        const first = try self.expectCode(.identifier, "imported symbol name");
         try names.append(self.allocator, first.lexeme);
         while (self.peekCode().tag == .comma) {
             _ = self.nextCode();
-            const name_tok = try self.expectCode(.identifier, "imported component name");
+            if (braced and self.peekCode().tag == .rbrace) break;
+            const name_tok = try self.expectCode(.identifier, "imported symbol name");
             try names.append(self.allocator, name_tok.lexeme);
         }
+        if (braced) _ = try self.expectCode(.rbrace, "'}'");
 
         _ = try self.expectCode(.kw_from, "'from'");
         const path_tok = try self.expectCode(.string, "module path string");

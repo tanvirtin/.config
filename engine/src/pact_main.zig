@@ -3,8 +3,6 @@ const output = @import("lib/output.zig");
 const runtime = @import("lib/runtime.zig");
 const compiler = @import("pact/compiler.zig");
 
-const max_source_bytes: usize = 1024 * 1024;
-
 pub fn main(init: std.process.Init) !void {
     runtime.init(init);
     const allocator = init.arena.allocator();
@@ -41,19 +39,12 @@ pub fn main(init: std.process.Init) !void {
         std.process.exit(2);
     };
 
-    const source = try std.Io.Dir.cwd().readFileAlloc(
-        init.io,
-        source_path,
-        allocator,
-        .limited(max_source_bytes),
-    );
-
-    var result = try compiler.compileSource(allocator, source, mode);
+    var result = try compiler.compileFile(allocator, init.io, source_path, mode);
     defer result.deinit();
 
     if (!result.isOk()) {
         var err_buf = std.Io.Writer.Allocating.init(allocator);
-        try result.formatDiagnostics(&err_buf.writer, source_path, source);
+        try result.formatDiagnostics(&err_buf.writer, source_path, result.source_text orelse "");
         output.err("{s}", .{std.mem.trimEnd(u8, err_buf.written(), "\n")});
         std.process.exit(1);
     }

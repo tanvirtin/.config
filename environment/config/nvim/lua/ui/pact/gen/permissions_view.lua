@@ -3,10 +3,19 @@ local scene = require('ui.pact.scene')
 local state = require('ui.pact.state')
 
 local MODULE_DEFS = {}
+local mod_0 = state.load_module('./primitives.pact')
+for def_k, def_v in pairs(mod_0.__defs or {}) do
+  MODULE_DEFS[def_k] = def_v
+end
+local SectionHeader = mod_0.SectionHeader
 
 local MANIFEST = {
   models = {
-    ['WaitingRow'] = {
+    ['LineRow'] = {
+      ['id'] = { kind = 'id' },
+      ['line'] = { kind = 'text' },
+    },
+    ['TonedRow'] = {
       ['id'] = { kind = 'id' },
       ['line'] = { kind = 'text' },
       ['hl'] = { kind = 'text' },
@@ -16,36 +25,22 @@ local MANIFEST = {
       ['tool'] = { kind = 'text' },
       ['line'] = { kind = 'text' },
     },
-    ['RuleRow'] = {
-      ['id'] = { kind = 'id' },
-      ['line'] = { kind = 'text' },
-      ['hl'] = { kind = 'text' },
-    },
-    ['ProblemRow'] = {
-      ['id'] = { kind = 'id' },
-      ['line'] = { kind = 'text' },
-    },
-    ['DecisionRow'] = {
-      ['id'] = { kind = 'id' },
-      ['line'] = { kind = 'text' },
-      ['hl'] = { kind = 'text' },
-    },
     ['PermissionsProjection'] = {
       ['id'] = { kind = 'id' },
       ['mode_line'] = { kind = 'text' },
       ['has_policy'] = { kind = 'bool' },
       ['policy_line'] = { kind = 'text' },
       ['waiting_heading'] = { kind = 'text' },
-      ['waiting'] = { kind = 'list', item = { kind = 'model', name = 'WaitingRow' } },
+      ['waiting'] = { kind = 'list', item = { kind = 'model', name = 'TonedRow' } },
       ['grants_heading'] = { kind = 'text' },
       ['grants'] = { kind = 'list', item = { kind = 'model', name = 'GrantRow' } },
       ['no_grants'] = { kind = 'bool' },
       ['rules_heading'] = { kind = 'text' },
-      ['rules'] = { kind = 'list', item = { kind = 'model', name = 'RuleRow' } },
+      ['rules'] = { kind = 'list', item = { kind = 'model', name = 'TonedRow' } },
       ['supported'] = { kind = 'bool' },
-      ['problems'] = { kind = 'list', item = { kind = 'model', name = 'ProblemRow' } },
+      ['problems'] = { kind = 'list', item = { kind = 'model', name = 'LineRow' } },
       ['decisions_heading'] = { kind = 'text' },
-      ['decisions'] = { kind = 'list', item = { kind = 'model', name = 'DecisionRow' } },
+      ['decisions'] = { kind = 'list', item = { kind = 'model', name = 'TonedRow' } },
       ['footer'] = { kind = 'text' },
     },
   },
@@ -126,16 +121,9 @@ local PermissionsView = state.define({
               scene.build_element('text', {
                 tag = 'text',
               }),
-              scene.build_element('text', {
-                tag = 'text',
-                attrs = {
-                  ['fill'] = 'UiTitle',
-                  ['stroke'] = 'UiSurfaceRaised',
-                },
-                children = {
-                  scene.build_text(props.perms:read('model').waiting_heading),
-                },
-              }),
+              scene.build_component(SectionHeader, {
+                ['title'] = props.perms:read('model').waiting_heading,
+              }, {}, nil),
               scene.build_repeat(props.perms:read('model').waiting, function(loop_0, _index_0)
                 local key_0 = loop_0.id
                 return scene.build_keyed(key_0, {
@@ -153,16 +141,9 @@ local PermissionsView = state.define({
               scene.build_element('text', {
                 tag = 'text',
               }),
-              scene.build_element('text', {
-                tag = 'text',
-                attrs = {
-                  ['fill'] = 'UiTitle',
-                  ['stroke'] = 'UiSurfaceRaised',
-                },
-                children = {
-                  scene.build_text(props.perms:read('model').grants_heading),
-                },
-              }),
+              scene.build_component(SectionHeader, {
+                ['title'] = props.perms:read('model').grants_heading,
+              }, {}, nil),
               scene.build_repeat(props.perms:read('model').grants, function(loop_0, _index_0)
                 local key_0 = loop_0.id
                 return scene.build_keyed(key_0, {
@@ -197,16 +178,9 @@ local PermissionsView = state.define({
               scene.build_element('text', {
                 tag = 'text',
               }),
-              scene.build_element('text', {
-                tag = 'text',
-                attrs = {
-                  ['fill'] = 'UiTitle',
-                  ['stroke'] = 'UiSurfaceRaised',
-                },
-                children = {
-                  scene.build_text(props.perms:read('model').rules_heading),
-                },
-              }),
+              scene.build_component(SectionHeader, {
+                ['title'] = props.perms:read('model').rules_heading,
+              }, {}, nil),
               scene.build_repeat(props.perms:read('model').rules, function(loop_0, _index_0)
                 local key_0 = loop_0.id
                 return scene.build_keyed(key_0, {
@@ -258,16 +232,9 @@ local PermissionsView = state.define({
               scene.build_element('text', {
                 tag = 'text',
               }),
-              scene.build_element('text', {
-                tag = 'text',
-                attrs = {
-                  ['fill'] = 'UiTitle',
-                  ['stroke'] = 'UiSurfaceRaised',
-                },
-                children = {
-                  scene.build_text(props.perms:read('model').decisions_heading),
-                },
-              }),
+              scene.build_component(SectionHeader, {
+                ['title'] = props.perms:read('model').decisions_heading,
+              }, {}, nil),
               scene.build_repeat(props.perms:read('model').decisions, function(loop_0, _index_0)
                 local key_0 = loop_0.id
                 return scene.build_keyed(key_0, {

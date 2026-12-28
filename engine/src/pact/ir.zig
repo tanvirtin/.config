@@ -338,6 +338,8 @@ pub const Node = union(enum) {
 
 pub const ImportDecl = struct {
     names: []const []const u8,
+    component_names: []const []const u8 = &.{},
+    merges_defs: bool = false,
     path: []const u8,
     span: Span,
 };

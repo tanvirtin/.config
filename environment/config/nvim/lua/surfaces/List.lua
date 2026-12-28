@@ -5,6 +5,8 @@ local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local list = require('core.utils.list')
 local LinesComponent = require('ui.components.LinesComponent')
+local pact_render = require('ui.pact.render')
+local location_list = require('ui.pact.gen.location_list')
 local compact = require('compact')
 local schema = require('core.schema')
 
@@ -16,33 +18,75 @@ function List:constructor(opts)
   instance._items = list.extend({}, opts.items or {})
   instance._height = opts.height
   instance._rows = {}
+  instance._plan = nil
+  instance._pending_how = 'edit'
 
   return instance
 end
 
-function List:render()
-  local lines = { string.format('%s (%d)', self.title, #self._items) }
-  local highlights = { { row = 0, from = 0, to = #lines[1], hl = 'UiTitle' } }
-  local rows, lnums = {}, {}
+function List:_build_model()
+  local entries = {}
   local current
 
   for index, item in ipairs(self._items) do
     local key = item.path or '[No Name]'
+    local show_header = key ~= current
+    if show_header then current = key end
 
-    if key ~= current then
-      current = key
-      lines[#lines + 1] = compact.path(item.path)
-      highlights[#highlights + 1] = { row = #lines - 1, from = 0, to = #lines[#lines], hl = 'UiPath' }
-    end
-
-    local where = string.format('  %4s', item.line or '')
-    lines[#lines + 1] = where .. '  ' .. compact.line(item.text or '', 200)
-    highlights[#highlights + 1] = { row = #lines - 1, from = 0, to = #where, hl = 'UiLineNr' }
-    rows[#lines] = item
-    lnums[index] = #lines
+    entries[#entries + 1] = {
+      id = tostring(index),
+      item_index = index,
+      show_header = show_header,
+      header = show_header and compact.path(item.path) or '',
+      where = string.format('  %4s', item.line or ''),
+      body = '  ' .. compact.line(item.text or '', 200),
+    }
   end
 
-  return { lines = lines, highlights = highlights, rows = rows, lnums = lnums }
+  return {
+    id = tostring(self.id or 'list'),
+    heading = string.format('%s (%d)', self.title, #self._items),
+    entries = entries,
+  }
+end
+
+function List:_open(item, how)
+  self:emit('select', item, how)
+  surfaces.jump(item, how, self._origin)
+end
+
+function List:render()
+  local projected, err = pact_render.build_view(location_list.LocationList, {
+    initial_ports = { list_port = { model = self:_build_model() } },
+    on_intent = function(envelope)
+      if envelope.intent == 'open_item' then
+        local item = self._items[envelope.args[1]]
+        if item then self:_open(item, self._pending_how or 'edit') end
+      end
+    end,
+  })
+  if err then error(err) end
+
+  local plan = projected.plan
+  local rows, lnums = {}, {}
+
+  for _, hit in ipairs(plan.hits) do
+    local index = tonumber(hit.key)
+    if index and self._items[index] then
+      local lnum = hit.row_start + 1
+      rows[lnum] = self._items[index]
+      lnums[index] = lnum
+    end
+  end
+
+  self._plan = plan
+
+  return {
+    lines = plan.lines,
+    highlights = pact_render.build_highlights(plan),
+    rows = rows,
+    lnums = lnums,
+  }
 end
 
 function List:_refresh()
@@ -68,15 +112,12 @@ function List:item_at(lnum)
   return self._rows[lnum]
 end
 
-function List:_open(item, how)
-  self:emit('select', item, how)
-  surfaces.jump(item, how, self._origin)
-end
-
 function List:_open_current(how)
-  local item = self:item_at(self._body:get_lnum())
-
-  if item then self:_open(item, how) end
+  self._pending_how = how
+  if not pact_render.dispatch_row(self._plan, self._body:get_lnum() - 1, 'open') then
+    local item = self:item_at(self._body:get_lnum())
+    if item then self:_open(item, how) end
+  end
 end
 
 function List:open()

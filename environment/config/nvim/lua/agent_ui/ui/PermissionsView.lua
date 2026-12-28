@@ -4,15 +4,13 @@ local text = lazy('core.text')
 local Timer = lazy('core.Timer')
 local fs = lazy('core.system.fs')
 local compact = require('compact')
-local port = require('ui.pact.port')
 local console = lazy('core.console')
 local schema = require('core.schema')
 local glyph = lazy('ui.design.glyph')
-local state = require('ui.pact.state')
 local client = lazy('agent_ui.client')
-local project = require('ui.pact.project')
 local Surface = require('surfaces.Surface')
 local settings = require('agent_ui.settings')
+local pact_render = require('ui.pact.render')
 local theme = lazy('agent_ui.transcript.theme')
 local events = require('agent_ui.types.events')
 local permission = require('agent_ui.types.permission')
@@ -184,34 +182,20 @@ end
 
 function PermissionsView.render(model, handlers)
   local built = PermissionsView._project_model(model)
-  local view_def = pact_view.PermissionsView
-  local contract = pact_view.__manifest.ports.PermissionsPort
-  local channel = port.create('PermissionsPort', contract, {
-    models = pact_view.__manifest.models,
-    initial = { model = built.projection },
-    handlers = handlers,
+  local projected, err = pact_render.build_view(pact_view.PermissionsView, {
+    initial_ports = { perms = { model = built.projection } },
+    on_intent = handlers and function(envelope)
+      local fn = handlers[envelope.intent]
+      if fn then fn(envelope) end
+    end or nil,
   })
-  local instance = state.create_instance(view_def, {})
-  local resolved = assert(instance:render({ perms = channel }))
-  local plan = project.build_plan(resolved, { pixels = false })
-
-  local highlights = {}
-  for _, hl in ipairs(plan.highlights) do
-    if hl.fill then
-      highlights[#highlights + 1] = {
-        row = hl.row,
-        from = hl.col_start,
-        to = hl.col_end,
-        hl = hl.fill,
-      }
-    end
-  end
+  if err then error(err) end
 
   return {
-    lines = plan.lines,
-    highlights = highlights,
-    plan = plan,
-    channel = channel,
+    lines = projected.plan.lines,
+    highlights = pact_render.build_highlights(projected.plan),
+    plan = projected.plan,
+    channel = projected.ports.perms,
     rules_by_id = built.rules_by_id,
   }
 end
@@ -265,17 +249,7 @@ function PermissionsView:act()
     end,
   }
 
-  local row = self._body:get_lnum() - 1
-  for index = #self._plan.hits, 1, -1 do
-    local hit = self._plan.hits[index]
-    if row >= hit.row_start and row <= hit.row_end and hit.events.act then
-      local target = hit.events.act
-      target.instance:run_event(target.handler, 'act')
-      return true
-    end
-  end
-
-  return false
+  return pact_render.dispatch_row(self._plan, self._body:get_lnum() - 1, 'act')
 end
 
 function PermissionsView:close()

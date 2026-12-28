@@ -4,14 +4,15 @@ local text = lazy('core.text')
 local Timer = lazy('core.Timer')
 local surfaces = lazy('surfaces')
 local str = lazy('core.utils.str')
-local list = lazy('core.utils.list')
 local client = lazy('agent_ui.client')
 local Panel = require('surfaces.Panel')
 local mail = lazy('agent_ui.types.mail')
 local Window = lazy('core.editor.Window')
 local format = lazy('agent_ui.picker.format')
+local pact_render = require('ui.pact.render')
 local threads = lazy('agent_ui.picker.threads')
 local transcript = lazy('agent_ui.transcript.view')
+local thread_view = require('ui.pact.gen.thread_panel')
 
 local ThreadPanel = Panel:extend()
 
@@ -65,29 +66,60 @@ function ThreadPanel._get_height(lines)
 end
 
 function ThreadPanel.markdown(session, now)
-  local lines, targets = {}, {}
   local found = threads.of(session)
+  local thread_models = {}
+  local target_by_key = {}
 
-  if #found == 0 then return { lines = { ThreadPanel.EMPTY }, targets = targets } end
-
-  for t, thread in ipairs(found) do
-    if t > 1 then lines[#lines + 1] = '' end
-
+  for thread_index, thread in ipairs(found) do
     local count = #thread.messages
+    local thread_id = tostring(thread_index) .. ':' .. tostring(thread.peer)
+    local message_models = {}
 
-    lines[#lines + 1] = string.format('## with %s · %d %s', thread.peer, count, count == 1 and 'message' or 'messages')
+    for msg_index, message in ipairs(thread.messages) do
+      local msg_id = tostring(msg_index)
+      local body_lines = {}
+      for line_index, line in ipairs(str.split(message.text, '\n', { plain = true })) do
+        body_lines[#body_lines + 1] = { id = tostring(line_index), line = line }
+      end
 
-    for _, message in ipairs(thread.messages) do
-      lines[#lines + 1] = ''
-      lines[#lines + 1] = string.format('**%s → %s** · %s', message.from, message.to, format.ago(now - message.at))
-      targets[#lines] = message.to
-      lines[#lines + 1] = ''
-
-      list.extend(lines, str.split(message.text, '\n', { plain = true }))
+      target_by_key[thread_id .. '/' .. msg_id] = message.to
+      message_models[#message_models + 1] = {
+        id = msg_id,
+        heading = string.format('**%s → %s** · %s', message.from, message.to, format.ago(now - message.at)),
+        target = tostring(message.to),
+        body_lines = body_lines,
+      }
     end
+
+    thread_models[#thread_models + 1] = {
+      id = thread_id,
+      has_leading_gap = thread_index > 1,
+      heading = string.format('## with %s · %d %s', thread.peer, count, count == 1 and 'message' or 'messages'),
+      messages = message_models,
+    }
   end
 
-  return { lines = lines, targets = targets }
+  local projected, err = pact_render.build_view(thread_view.ThreadPanel, {
+    initial_ports = {
+      panel = {
+        model = {
+          id = tostring(session.key),
+          empty = #found == 0,
+          empty_text = ThreadPanel.EMPTY,
+          threads = thread_models,
+        },
+      },
+    },
+  })
+  if err then error(err) end
+
+  local targets = {}
+  for _, hit in ipairs(projected.plan.hits) do
+    local target = target_by_key[hit.key]
+    if target then targets[hit.row_start + 1] = target end
+  end
+
+  return { lines = projected.plan.lines, targets = targets }
 end
 
 function ThreadPanel:constructor(opts)

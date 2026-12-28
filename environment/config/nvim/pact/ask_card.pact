@@ -1,3 +1,5 @@
+use { KeyHint, IndentedRow } from "./primitives.pact"
+
 model AskChoice {
   id: Id
   key_label: Text
@@ -68,8 +70,7 @@ export view AskCard(ask: AskCardPort) {
 
         <g direction="row" gap={0} on:interrupt={ask.interrupt()}>
           <text>{"   "}</text>
-          <text fill="UiAccent">{ask.card.interrupt_key}</text>
-          <text fill="UiMuted">{" interrupt"}</text>
+          <KeyHint shortcut={ask.card.interrupt_key} label=" interrupt" />
         </g>
       } else {
         <g direction="row" gap={0}>
@@ -88,17 +89,11 @@ export view AskCard(ask: AskCardPort) {
         </g>
 
         when ask.card.has_label {
-          <g direction="row" gap={0}>
-            <text>{"   "}</text>
-            <text fill="UiWarn">{ask.card.label_text}</text>
-          </g>
+          <IndentedRow content={ask.card.label_text} tone="UiWarn" />
         }
 
         when ask.card.has_url {
-          <g direction="row" gap={0}>
-            <text>{"   "}</text>
-            <text fill="UiPath">{ask.card.url_text}</text>
-          </g>
+          <IndentedRow content={ask.card.url_text} tone="UiPath" />
         }
 
         when ask.card.has_writing {
@@ -126,18 +121,17 @@ export view AskCard(ask: AskCardPort) {
         }
 
         when ask.card.has_error {
-          <g direction="row" gap={0}>
-            <text>{"   "}</text>
-            <text fill="UiWarn">{ask.card.error_text}</text>
-          </g>
+          <IndentedRow content={ask.card.error_text} tone="UiWarn" />
         }
 
         <g direction="row" gap={0}>
           <text>{"   "}</text>
-          <text fill="UiAccent" on:decline={ask.decline()}>{ask.card.decline_key}</text>
-          <text fill="UiMuted">{" decline   "}</text>
-          <text fill="UiAccent" on:interrupt={ask.interrupt()}>{ask.card.interrupt_key}</text>
-          <text fill="UiMuted">{" interrupt"}</text>
+          <g direction="row" gap={0} on:decline={ask.decline()}>
+            <KeyHint shortcut={ask.card.decline_key} label=" decline   " />
+          </g>
+          <g direction="row" gap={0} on:interrupt={ask.interrupt()}>
+            <KeyHint shortcut={ask.card.interrupt_key} label=" interrupt" />
+          </g>
         </g>
       }
     </g>

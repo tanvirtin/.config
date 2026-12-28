@@ -1,0 +1,33 @@
+<defs>
+  <rect id="panel-card" stroke="UiBorder" rx={4} />
+  <circle id="status-dot" cx={8} cy={8} r={5} />
+</defs>
+
+model LineRow {
+  id: Id
+  line: Text
+}
+
+model TonedRow {
+  id: Id
+  line: Text
+  hl: Text
+}
+
+export component SectionHeader(title: Text) {
+  <text fill="UiTitle" stroke="UiSurfaceRaised">{title}</text>
+}
+
+export component KeyHint(shortcut: Text, label: Text) {
+  <g direction="row" gap={0}>
+    <text fill="UiAccent">{shortcut}</text>
+    <text fill="UiMuted">{label}</text>
+  </g>
+}
+
+export component IndentedRow(content: Text, tone: Text) {
+  <g direction="row" gap={0}>
+    <text>{"   "}</text>
+    <text fill={tone}>{content}</text>
+  </g>
+}

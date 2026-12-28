@@ -11,6 +11,8 @@ local Element = require('ui.elements.Element')
 local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local Renderer = require('ui.markdown.Renderer')
+local pact_render = require('ui.pact.render')
+local info_lens_view = require('ui.pact.gen.info_lens')
 
 local InfoLens = Surface:extend()
 
@@ -38,31 +40,44 @@ function InfoLens:constructor(opts)
 end
 
 function InfoLens.compose(hover, refs)
-  local lines, targets = {}, {}
-
-  for i = 1, math.min(#hover, InfoLens.MAX_HOVER) do
-    lines[#lines + 1] = hover[i]
+  local hover_lines = {}
+  for index = 1, math.min(#hover, InfoLens.MAX_HOVER) do
+    hover_lines[#hover_lines + 1] = { id = tostring(index), line = tostring(hover[index] or '') }
   end
 
-  if #hover > InfoLens.MAX_HOVER then lines[#lines + 1] = '…' end
-  if #hover == 0 then lines[#lines + 1] = '*No hover information*' end
-
-  lines[#lines + 1] = ''
-
-  if #refs == 0 then
-    lines[#lines + 1] = '*Not used anywhere else*'
-  else
-    lines[#lines + 1] = string.format('**Used in %d place%s**', #refs, #refs == 1 and '' or 's')
-
-    for i = 1, math.min(#refs, InfoLens.MAX_REFS) do
-      lines[#lines + 1] = string.format('- %s:%d', fs.display(refs[i].path), refs[i].line)
-      targets[#lines] = refs[i]
-    end
-
-    if #refs > InfoLens.MAX_REFS then lines[#lines + 1] = string.format('… %d more', #refs - InfoLens.MAX_REFS) end
+  local ref_rows = {}
+  for index = 1, math.min(#refs, InfoLens.MAX_REFS) do
+    ref_rows[#ref_rows + 1] = {
+      id = tostring(index),
+      ref_index = index,
+      line = string.format('- %s:%d', fs.display(refs[index].path), refs[index].line),
+    }
   end
 
-  return { lines = lines, targets = targets }
+  local model = {
+    id = 'info-lens',
+    has_hover = #hover > 0,
+    hover_lines = hover_lines,
+    hover_truncated = #hover > InfoLens.MAX_HOVER,
+    has_refs = #refs > 0,
+    refs_heading = string.format('**Used in %d place%s**', #refs, #refs == 1 and '' or 's'),
+    refs = ref_rows,
+    has_more_refs = #refs > InfoLens.MAX_REFS,
+    more_refs_text = #refs > InfoLens.MAX_REFS and string.format('… %d more', #refs - InfoLens.MAX_REFS) or '',
+  }
+
+  local projected, err = pact_render.build_view(info_lens_view.InfoLens, {
+    initial_ports = { info = { model = model } },
+  })
+  if err then error(err) end
+
+  local targets = {}
+  for _, hit in ipairs(projected.plan.hits) do
+    local index = tonumber(hit.key)
+    if index and refs[index] then targets[hit.row_start + 1] = refs[index] end
+  end
+
+  return { lines = projected.plan.lines, targets = targets }
 end
 
 function InfoLens._extract_hover(results)

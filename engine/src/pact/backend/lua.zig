@@ -27,26 +27,25 @@ pub const LuaEmitter = struct {
         try emitter.writeLine("local state = require('ui.pact.state')");
         try emitter.writer.writeByte('\n');
 
-        for (module.imports) |imp| {
-            try emitter.emitImport(imp);
+        try emitter.writeLine("local MODULE_DEFS = {}");
+        var emitted_import = false;
+        for (module.imports, 0..) |imp, idx| {
+            if (try emitter.emitImport(imp, idx)) emitted_import = true;
         }
-        if (module.imports.len > 0) try emitter.writer.writeByte('\n');
+        if (emitted_import) try emitter.writer.writeByte('\n');
 
         if (module.defs.len > 0) {
-            try emitter.writeLine("local MODULE_DEFS = {");
-            emitter.indent += 1;
             for (module.defs) |def| {
                 try emitter.writeIndent();
-                try emitter.writer.writeByte('[');
+                try emitter.writer.writeAll("MODULE_DEFS[");
                 try emitter.writeLuaString(def.id);
                 try emitter.writer.writeAll("] = ");
                 try emitter.emitElement(def.element);
-                try emitter.writer.writeAll(",\n");
+                try emitter.writer.writeByte('\n');
             }
-            emitter.indent -= 1;
-            try emitter.writeLine("}\n");
-        } else {
-            try emitter.writeLine("local MODULE_DEFS = {}\n");
+            try emitter.writer.writeByte('\n');
+        } else if (!emitted_import) {
+            try emitter.writer.writeByte('\n');
         }
 
         try emitter.emitManifest(module);
@@ -70,17 +69,24 @@ pub const LuaEmitter = struct {
         try emitter.writeLine("return exported");
     }
 
-    fn emitImport(self: *LuaEmitter, imp: ir.ImportDecl) !void {
+    fn emitImport(self: *LuaEmitter, imp: ir.ImportDecl, index: usize) EmitError!bool {
+        if (imp.component_names.len == 0 and !imp.merges_defs) return false;
         try self.writeIndent();
-        try self.writer.writeAll("local _mod_");
-        try self.writer.writeAll(imp.names[0]);
-        try self.writer.writeAll(" = state.load_module(");
+        try self.writer.print("local mod_{d} = state.load_module(", .{index});
         try self.writeLuaString(imp.path);
         try self.writer.writeAll(")\n");
-        for (imp.names) |name| {
+        if (imp.merges_defs) {
             try self.writeIndent();
-            try self.writer.print("local {s} = _mod_{s}.{s}\n", .{ name, imp.names[0], name });
+            try self.writer.print(
+                "for def_k, def_v in pairs(mod_{d}.__defs or {{}}) do MODULE_DEFS[def_k] = def_v end\n",
+                .{index},
+            );
         }
+        for (imp.component_names) |name| {
+            try self.writeIndent();
+            try self.writer.print("local {s} = mod_{d}.{s}\n", .{ name, index, name });
+        }
+        return true;
     }
 
     fn emitTypeSchema(self: *LuaEmitter, t: ir.TypeRef) EmitError!void {

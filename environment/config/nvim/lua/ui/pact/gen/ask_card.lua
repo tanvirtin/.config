@@ -3,6 +3,12 @@ local scene = require('ui.pact.scene')
 local state = require('ui.pact.state')
 
 local MODULE_DEFS = {}
+local mod_0 = state.load_module('./primitives.pact')
+for def_k, def_v in pairs(mod_0.__defs or {}) do
+  MODULE_DEFS[def_k] = def_v
+end
+local KeyHint = mod_0.KeyHint
+local IndentedRow = mod_0.IndentedRow
 
 local MANIFEST = {
   models = {
@@ -227,24 +233,10 @@ local AskCard = state.define({
                           scene.build_text('   '),
                         },
                       }),
-                      scene.build_element('text', {
-                        tag = 'text',
-                        attrs = {
-                          ['fill'] = 'UiAccent',
-                        },
-                        children = {
-                          scene.build_text(props.ask:read('card').interrupt_key),
-                        },
-                      }),
-                      scene.build_element('text', {
-                        tag = 'text',
-                        attrs = {
-                          ['fill'] = 'UiMuted',
-                        },
-                        children = {
-                          scene.build_text(' interrupt'),
-                        },
-                      }),
+                      scene.build_component(KeyHint, {
+                        ['shortcut'] = props.ask:read('card').interrupt_key,
+                        ['label'] = ' interrupt',
+                      }, {}, nil),
                     },
                   }),
                 }
@@ -333,60 +325,20 @@ local AskCard = state.define({
                   }),
                   scene.build_branch(props.ask:read('card').has_label, function()
                     return {
-                      scene.build_element('group', {
-                        tag = 'g',
-                        attrs = {
-                          ['direction'] = 'row',
-                          ['gap'] = 0,
-                        },
-                        children = {
-                          scene.build_element('text', {
-                            tag = 'text',
-                            children = {
-                              scene.build_text('   '),
-                            },
-                          }),
-                          scene.build_element('text', {
-                            tag = 'text',
-                            attrs = {
-                              ['fill'] = 'UiWarn',
-                            },
-                            children = {
-                              scene.build_text(props.ask:read('card').label_text),
-                            },
-                          }),
-                        },
-                      }),
+                      scene.build_component(IndentedRow, {
+                        ['content'] = props.ask:read('card').label_text,
+                        ['tone'] = 'UiWarn',
+                      }, {}, nil),
                     }
                   end, function()
                     return {}
                   end),
                   scene.build_branch(props.ask:read('card').has_url, function()
                     return {
-                      scene.build_element('group', {
-                        tag = 'g',
-                        attrs = {
-                          ['direction'] = 'row',
-                          ['gap'] = 0,
-                        },
-                        children = {
-                          scene.build_element('text', {
-                            tag = 'text',
-                            children = {
-                              scene.build_text('   '),
-                            },
-                          }),
-                          scene.build_element('text', {
-                            tag = 'text',
-                            attrs = {
-                              ['fill'] = 'UiPath',
-                            },
-                            children = {
-                              scene.build_text(props.ask:read('card').url_text),
-                            },
-                          }),
-                        },
-                      }),
+                      scene.build_component(IndentedRow, {
+                        ['content'] = props.ask:read('card').url_text,
+                        ['tone'] = 'UiPath',
+                      }, {}, nil),
                     }
                   end, function()
                     return {}
@@ -517,30 +469,10 @@ local AskCard = state.define({
                   end),
                   scene.build_branch(props.ask:read('card').has_error, function()
                     return {
-                      scene.build_element('group', {
-                        tag = 'g',
-                        attrs = {
-                          ['direction'] = 'row',
-                          ['gap'] = 0,
-                        },
-                        children = {
-                          scene.build_element('text', {
-                            tag = 'text',
-                            children = {
-                              scene.build_text('   '),
-                            },
-                          }),
-                          scene.build_element('text', {
-                            tag = 'text',
-                            attrs = {
-                              ['fill'] = 'UiWarn',
-                            },
-                            children = {
-                              scene.build_text(props.ask:read('card').error_text),
-                            },
-                          }),
-                        },
-                      }),
+                      scene.build_component(IndentedRow, {
+                        ['content'] = props.ask:read('card').error_text,
+                        ['tone'] = 'UiWarn',
+                      }, {}, nil),
                     }
                   end, function()
                     return {}
@@ -558,10 +490,11 @@ local AskCard = state.define({
                           scene.build_text('   '),
                         },
                       }),
-                      scene.build_element('text', {
-                        tag = 'text',
+                      scene.build_element('group', {
+                        tag = 'g',
                         attrs = {
-                          ['fill'] = 'UiAccent',
+                          ['direction'] = 'row',
+                          ['gap'] = 0,
                         },
                         events = {
                           ['decline'] = function(event, value)
@@ -569,22 +502,17 @@ local AskCard = state.define({
                           end,
                         },
                         children = {
-                          scene.build_text(props.ask:read('card').decline_key),
+                          scene.build_component(KeyHint, {
+                            ['shortcut'] = props.ask:read('card').decline_key,
+                            ['label'] = ' decline   ',
+                          }, {}, nil),
                         },
                       }),
-                      scene.build_element('text', {
-                        tag = 'text',
+                      scene.build_element('group', {
+                        tag = 'g',
                         attrs = {
-                          ['fill'] = 'UiMuted',
-                        },
-                        children = {
-                          scene.build_text(' decline   '),
-                        },
-                      }),
-                      scene.build_element('text', {
-                        tag = 'text',
-                        attrs = {
-                          ['fill'] = 'UiAccent',
+                          ['direction'] = 'row',
+                          ['gap'] = 0,
                         },
                         events = {
                           ['interrupt'] = function(event, value)
@@ -592,16 +520,10 @@ local AskCard = state.define({
                           end,
                         },
                         children = {
-                          scene.build_text(props.ask:read('card').interrupt_key),
-                        },
-                      }),
-                      scene.build_element('text', {
-                        tag = 'text',
-                        attrs = {
-                          ['fill'] = 'UiMuted',
-                        },
-                        children = {
-                          scene.build_text(' interrupt'),
+                          scene.build_component(KeyHint, {
+                            ['shortcut'] = props.ask:read('card').interrupt_key,
+                            ['label'] = ' interrupt',
+                          }, {}, nil),
                         },
                       }),
                     },

@@ -1,30 +1,9 @@
-model WaitingRow {
-  id: Id
-  line: Text
-  hl: Text
-}
+use { LineRow, TonedRow, SectionHeader } from "./primitives.pact"
 
 model GrantRow {
   id: Id
   tool: Text
   line: Text
-}
-
-model RuleRow {
-  id: Id
-  line: Text
-  hl: Text
-}
-
-model ProblemRow {
-  id: Id
-  line: Text
-}
-
-model DecisionRow {
-  id: Id
-  line: Text
-  hl: Text
 }
 
 model PermissionsProjection {
@@ -33,16 +12,16 @@ model PermissionsProjection {
   has_policy: Bool
   policy_line: Text
   waiting_heading: Text
-  waiting: List<WaitingRow>
+  waiting: List<TonedRow>
   grants_heading: Text
   grants: List<GrantRow>
   no_grants: Bool
   rules_heading: Text
-  rules: List<RuleRow>
+  rules: List<TonedRow>
   supported: Bool
-  problems: List<ProblemRow>
+  problems: List<LineRow>
   decisions_heading: Text
-  decisions: List<DecisionRow>
+  decisions: List<TonedRow>
   footer: Text
 }
 
@@ -61,13 +40,13 @@ export view PermissionsView(perms: PermissionsPort) {
       }
 
       <text />
-      <text fill="UiTitle" stroke="UiSurfaceRaised">{perms.model.waiting_heading}</text>
+      <SectionHeader title={perms.model.waiting_heading} />
       for item in perms.model.waiting key item.id {
         <text fill={item.hl}>{item.line}</text>
       }
 
       <text />
-      <text fill="UiTitle" stroke="UiSurfaceRaised">{perms.model.grants_heading}</text>
+      <SectionHeader title={perms.model.grants_heading} />
       for grant in perms.model.grants key grant.id {
         <text on:act={perms.act_grant(grant.tool)}>{grant.line}</text>
       }
@@ -76,7 +55,7 @@ export view PermissionsView(perms: PermissionsPort) {
       }
 
       <text />
-      <text fill="UiTitle" stroke="UiSurfaceRaised">{perms.model.rules_heading}</text>
+      <SectionHeader title={perms.model.rules_heading} />
       for rule in perms.model.rules key rule.id {
         <text fill={rule.hl} on:act={perms.act_rule(rule.id)}>{rule.line}</text>
       }
@@ -88,7 +67,7 @@ export view PermissionsView(perms: PermissionsPort) {
       }
 
       <text />
-      <text fill="UiTitle" stroke="UiSurfaceRaised">{perms.model.decisions_heading}</text>
+      <SectionHeader title={perms.model.decisions_heading} />
       for decision in perms.model.decisions key decision.id {
         <text fill={decision.hl}>{decision.line}</text>
       }

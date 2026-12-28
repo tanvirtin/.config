@@ -50,6 +50,11 @@ const builtins = std.StaticStringMap(void).initComptime(.{
     .{ "str", {} },
 });
 
+pub const ImportedModule = struct {
+    path: []const u8,
+    module: ir.Module,
+};
+
 pub const Lowerer = struct {
     allocator: std.mem.Allocator,
     diagnostics: *DiagnosticList,
@@ -66,21 +71,74 @@ pub const Lowerer = struct {
     }
 
     pub fn lowerModuleLeaky(self: *Lowerer, module: ast.Module) LowerError!ir.Module {
+        return self.lowerModuleWithImportsLeaky(module, &.{});
+    }
+
+    pub fn lowerModuleWithImportsLeaky(
+        self: *Lowerer,
+        module: ast.Module,
+        imported_modules: []const ImportedModule,
+    ) LowerError!ir.Module {
         var imports: std.ArrayListUnmanaged(ir.ImportDecl) = .empty;
+        var lowered_models: std.ArrayListUnmanaged(ir.ModelDef) = .empty;
+        var lowered_ports: std.ArrayListUnmanaged(ir.PortDef) = .empty;
+
         for (module.imports) |imp| {
-            for (imp.names) |name| {
-                const gop = try self.known_components.getOrPut(self.allocator, name);
-                if (gop.found_existing) {
-                    try self.diagnostics.addErrorFmt(
-                        self.allocator,
-                        imp.span,
-                        "duplicate imported component '{s}'",
-                        .{name},
-                    );
+            const resolved = findImportedModule(imported_modules, imp.path);
+            var comp_names: std.ArrayListUnmanaged([]const u8) = .empty;
+            var merges_defs = false;
+
+            if (resolved) |dep| {
+                merges_defs = dep.defs.len > 0;
+                for (dep.defs) |def| {
+                    try self.module_defs.put(self.allocator, def.id, {});
+                }
+
+                for (imp.names) |name| {
+                    if (hasExportedComponent(dep, name)) {
+                        const gop = try self.known_components.getOrPut(self.allocator, name);
+                        if (gop.found_existing) {
+                            try self.diagnostics.addErrorFmt(
+                                self.allocator,
+                                imp.span,
+                                "duplicate imported component '{s}'",
+                                .{name},
+                            );
+                        }
+                        try comp_names.append(self.allocator, name);
+                    } else if (findModel(dep, name)) |m| {
+                        try self.importModelRecursive(dep, m, &lowered_models, imp.span);
+                    } else if (findPort(dep, name)) |p| {
+                        try self.importPort(dep, p, &lowered_models, &lowered_ports, imp.span);
+                    } else {
+                        try self.diagnostics.addErrorFmt(
+                            self.allocator,
+                            imp.span,
+                            "imported symbol '{s}' not found in '{s}'",
+                            .{ name, imp.path },
+                        );
+                    }
+                }
+            } else {
+                merges_defs = true;
+                for (imp.names) |name| {
+                    const gop = try self.known_components.getOrPut(self.allocator, name);
+                    if (gop.found_existing) {
+                        try self.diagnostics.addErrorFmt(
+                            self.allocator,
+                            imp.span,
+                            "duplicate imported component '{s}'",
+                            .{name},
+                        );
+                    }
+                    try comp_names.append(self.allocator, name);
                 }
             }
+
             try imports.append(self.allocator, .{
                 .names = imp.names,
+                .component_names = try comp_names.toOwnedSlice(self.allocator),
+                .merges_defs = merges_defs,
                 .path = imp.path,
                 .span = imp.span,
             });
@@ -105,14 +163,12 @@ pub const Lowerer = struct {
             gop.value_ptr.* = .{ .name = p.name, .sources = &.{}, .intents = &.{}, .span = p.span };
         }
 
-        var lowered_models: std.ArrayListUnmanaged(ir.ModelDef) = .empty;
         for (module.models) |m| {
             const def = try self.lowerModel(m);
             try self.models.put(self.allocator, def.name, def);
             try lowered_models.append(self.allocator, def);
         }
 
-        var lowered_ports: std.ArrayListUnmanaged(ir.PortDef) = .empty;
         for (module.ports) |p| {
             const def = try self.lowerPort(p);
             try self.ports.put(self.allocator, def.name, def);
@@ -151,6 +207,104 @@ pub const Lowerer = struct {
             .defs = try top_defs.toOwnedSlice(self.allocator),
             .components = try components.toOwnedSlice(self.allocator),
         };
+    }
+
+    fn findImportedModule(imported: []const ImportedModule, path: []const u8) ?ir.Module {
+        for (imported) |entry| {
+            if (std.mem.eql(u8, entry.path, path)) return entry.module;
+        }
+        return null;
+    }
+
+    fn hasExportedComponent(dep: ir.Module, name: []const u8) bool {
+        var has_explicit_export = false;
+        for (dep.components) |comp| {
+            if (comp.exported or comp.is_view) has_explicit_export = true;
+        }
+        for (dep.components) |comp| {
+            if (std.mem.eql(u8, comp.name, name)) {
+                return !has_explicit_export or comp.exported or comp.is_view;
+            }
+        }
+        return false;
+    }
+
+    fn findModel(dep: ir.Module, name: []const u8) ?ir.ModelDef {
+        for (dep.models) |m| {
+            if (std.mem.eql(u8, m.name, name)) return m;
+        }
+        return null;
+    }
+
+    fn findPort(dep: ir.Module, name: []const u8) ?ir.PortDef {
+        for (dep.ports) |p| {
+            if (std.mem.eql(u8, p.name, name)) return p;
+        }
+        return null;
+    }
+
+    fn importTypeDeps(
+        self: *Lowerer,
+        dep: ir.Module,
+        t: ir.TypeRef,
+        lowered_models: *std.ArrayListUnmanaged(ir.ModelDef),
+        span: Span,
+    ) LowerError!void {
+        switch (t) {
+            .model => |name| {
+                if (!self.models.contains(name)) {
+                    if (findModel(dep, name)) |m| {
+                        try self.importModelRecursive(dep, m, lowered_models, span);
+                    }
+                }
+            },
+            .list => |inner| try self.importTypeDeps(dep, inner.*, lowered_models, span),
+            .optional => |inner| try self.importTypeDeps(dep, inner.*, lowered_models, span),
+            else => {},
+        }
+    }
+
+    fn importModelRecursive(
+        self: *Lowerer,
+        dep: ir.Module,
+        m: ir.ModelDef,
+        lowered_models: *std.ArrayListUnmanaged(ir.ModelDef),
+        span: Span,
+    ) LowerError!void {
+        if (self.models.contains(m.name)) return;
+        try self.models.put(self.allocator, m.name, m);
+        try lowered_models.append(self.allocator, m);
+        for (m.fields) |field| {
+            try self.importTypeDeps(dep, field.type_ref, lowered_models, span);
+        }
+    }
+
+    fn importPort(
+        self: *Lowerer,
+        dep: ir.Module,
+        p: ir.PortDef,
+        lowered_models: *std.ArrayListUnmanaged(ir.ModelDef),
+        lowered_ports: *std.ArrayListUnmanaged(ir.PortDef),
+        span: Span,
+    ) LowerError!void {
+        if (self.models.contains(p.name)) {
+            try self.diagnostics.addErrorFmt(self.allocator, span, "imported port '{s}' collides with model name", .{p.name});
+            return;
+        }
+        if (self.ports.contains(p.name)) {
+            try self.diagnostics.addErrorFmt(self.allocator, span, "duplicate imported port '{s}'", .{p.name});
+            return;
+        }
+        try self.ports.put(self.allocator, p.name, p);
+        try lowered_ports.append(self.allocator, p);
+        for (p.sources) |src| {
+            try self.importTypeDeps(dep, src.type_ref, lowered_models, span);
+        }
+        for (p.intents) |intent| {
+            for (intent.params) |param| {
+                try self.importTypeDeps(dep, param.type_ref, lowered_models, span);
+            }
+        }
     }
 
     fn lowerTypeExpr(self: *Lowerer, expr: ast.TypeExpr) LowerError!ir.TypeRef {
