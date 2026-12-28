@@ -351,7 +351,7 @@ pub const NvimEmitter = struct {
                 try body.append(self.alloc, .{
                     .assign = .{
                         .target = try self.b.field(try self.b.ident("exported"), comp.name),
-                        .value = try self.b.ident(comp.name),
+                        .value = try self.b.ident(try self.componentName(comp.name)),
                     },
                 });
             }
@@ -363,13 +363,13 @@ pub const NvimEmitter = struct {
                 if (comp.host_kind == .statusline or comp.host_kind == .popup) {
                     try act_stmts.append(self.alloc, .{
                         .expr_call = try self.b.call(
-                            try self.b.field(try self.b.ident(comp.name), "activate"),
+                            try self.b.field(try self.b.ident(try self.componentName(comp.name)), "activate"),
                             &.{try self.b.ident("opts")},
                         ),
                     });
                     try deact_stmts.append(self.alloc, .{
                         .expr_call = try self.b.call(
-                            try self.b.field(try self.b.ident(comp.name), "deactivate"),
+                            try self.b.field(try self.b.ident(try self.componentName(comp.name)), "deactivate"),
                             &.{},
                         ),
                     });
@@ -411,6 +411,11 @@ pub const NvimEmitter = struct {
 
     fn fmtName(self: *NvimEmitter, comptime fmt: []const u8, args: anytype) ![]const u8 {
         return std.fmt.allocPrint(self.alloc, fmt, args);
+    }
+
+    fn componentName(self: *NvimEmitter, name: []const u8) ![]const u8 {
+        const prefix = ast.componentPrefix(name);
+        return if (prefix.len == 0) name else self.fmtName("{s}{s}", .{ prefix, name });
     }
 
     fn buildPreamble(self: *NvimEmitter, out: *std.ArrayListUnmanaged(ast.Stmt), usage: *const ast.UsageSet) !void {
@@ -574,7 +579,7 @@ pub const NvimEmitter = struct {
         for (imp.component_names) |name| {
             try out.append(self.alloc, .{
                 .local_decl = .{
-                    .name = name,
+                    .name = try self.componentName(name),
                     .init = try self.b.field(try self.b.ident(mod_name), name),
                 },
             });
@@ -717,7 +722,7 @@ pub const NvimEmitter = struct {
 
         try out.append(self.alloc, .{
             .local_decl = .{
-                .name = comp.name,
+                .name = try self.componentName(comp.name),
                 .init = try self.b.table(&.{
                     .{ .key = .{ .ident = "name" }, .value = try self.b.str(comp.name) },
                     .{ .key = .{ .ident = "is_view" }, .value = try self.b.boolLit(comp.is_view) },
@@ -780,7 +785,7 @@ pub const NvimEmitter = struct {
                 .expr_call = try self.b.call(
                     try self.b.ident(host_fn),
                     &.{
-                        try self.b.ident(comp.name),
+                        try self.b.ident(try self.componentName(comp.name)),
                         try self.b.str(comp.name),
                         try self.b.table(opt_fields.items),
                         events_tbl,
@@ -793,7 +798,7 @@ pub const NvimEmitter = struct {
                 .expr_call = try self.b.call(
                     try self.b.ident(host_fn),
                     &.{
-                        try self.b.ident(comp.name),
+                        try self.b.ident(try self.componentName(comp.name)),
                         try self.b.str(comp.name),
                         try self.b.table(opt_fields.items),
                         events_tbl,
@@ -889,7 +894,7 @@ pub const NvimEmitter = struct {
 
         try out.append(self.alloc, .{
             .func_decl = .{
-                .target = try self.fmtName("{s}._emit", .{comp.name}),
+                .target = try self.fmtName("{s}._emit", .{try self.componentName(comp.name)}),
                 .params = try self.b.dupeParams(&.{ "ctx", "props", "key_path" }),
                 .body = body.items,
             },
@@ -1031,7 +1036,7 @@ pub const NvimEmitter = struct {
 
         try body.append(self.alloc, .{
             .expr_call = try self.b.call(
-                try self.b.field(try self.b.ident(comp.name), "_emit"),
+                try self.b.field(try self.b.ident(try self.componentName(comp.name)), "_emit"),
                 &.{
                     try self.b.ident("ctx"),
                     try self.b.binary(.or_op, try self.b.ident("props"), try self.b.table(&.{})),
@@ -1157,7 +1162,7 @@ pub const NvimEmitter = struct {
 
         try out.append(self.alloc, .{
             .func_decl = .{
-                .target = try self.fmtName("{s}.project", .{comp.name}),
+                .target = try self.fmtName("{s}.project", .{try self.componentName(comp.name)}),
                 .params = try self.b.dupeParams(&.{ "props", "opts" }),
                 .body = body.items,
             },
@@ -1206,7 +1211,7 @@ pub const NvimEmitter = struct {
                 .for_ipairs = .{
                     .index = "_",
                     .value = "binding",
-                    .iterable = try self.b.field(try self.b.ident(comp.name), "ports"),
+                    .iterable = try self.b.field(try self.b.ident(try self.componentName(comp.name)), "ports"),
                     .body = try self.b.dupeStmts(&.{
                         .{
                             .raw_block = "      local ch, err = port_mod.resolve(binding, MANIFEST, opts)\n      if not ch then error(err or ('missing port ' .. binding.port), 0) end",
@@ -1232,7 +1237,7 @@ pub const NvimEmitter = struct {
             .local_decl = .{
                 .name = "plan",
                 .init = try self.b.call(
-                    try self.b.field(try self.b.ident(comp.name), "project"),
+                    try self.b.field(try self.b.ident(try self.componentName(comp.name)), "project"),
                     &.{
                         try self.b.ident("props"),
                         try self.b.table(&.{
@@ -1282,7 +1287,7 @@ pub const NvimEmitter = struct {
 
         try out.append(self.alloc, .{
             .func_decl = .{
-                .target = try self.fmtName("{s}.mount", .{comp.name}),
+                .target = try self.fmtName("{s}.mount", .{try self.componentName(comp.name)}),
                 .params = try self.b.dupeParams(&.{"opts"}),
                 .body = body.items,
             },
@@ -1338,7 +1343,7 @@ pub const NvimEmitter = struct {
                 .for_ipairs = .{
                     .index = "_",
                     .value = "binding",
-                    .iterable = try self.b.field(try self.b.ident(comp.name), "ports"),
+                    .iterable = try self.b.field(try self.b.ident(try self.componentName(comp.name)), "ports"),
                     .body = try self.b.dupeStmts(&.{
                         .{
                             .raw_block = "      local ch, err = port_mod.resolve(binding, MANIFEST, opts)\n      if not ch then error(err or ('missing port ' .. binding.port), 0) end",
@@ -1465,7 +1470,7 @@ pub const NvimEmitter = struct {
             .local_decl = .{
                 .name = "plan",
                 .init = try self.b.call(
-                    try self.b.field(try self.b.ident(comp.name), "project"),
+                    try self.b.field(try self.b.ident(try self.componentName(comp.name)), "project"),
                     &.{
                         try self.b.ident("props"),
                         try self.b.table(&.{
@@ -1835,7 +1840,7 @@ pub const NvimEmitter = struct {
 
         try out.append(self.alloc, .{
             .func_decl = .{
-                .target = try self.fmtName("{s}.mount", .{comp.name}),
+                .target = try self.fmtName("{s}.mount", .{try self.componentName(comp.name)}),
                 .params = try self.b.dupeParams(&.{"opts"}),
                 .body = body.items,
             },
@@ -3021,7 +3026,7 @@ pub const NvimEmitter = struct {
                 );
                 try target.append(self.alloc, .{
                     .expr_call = try self.b.call(
-                        try self.b.field(try self.b.ident(elem.tag), "_emit"),
+                        try self.b.field(try self.b.ident(try self.componentName(elem.tag)), "_emit"),
                         &.{ try self.b.ident("ctx"), try self.b.table(fields.items), key_expr },
                     ),
                 });

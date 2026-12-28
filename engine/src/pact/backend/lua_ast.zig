@@ -1,5 +1,56 @@
 const std = @import("std");
 
+const keywords = std.StaticStringMap(void).initComptime(.{
+    .{ "and", {} },
+    .{ "break", {} },
+    .{ "do", {} },
+    .{ "else", {} },
+    .{ "elseif", {} },
+    .{ "end", {} },
+    .{ "false", {} },
+    .{ "for", {} },
+    .{ "function", {} },
+    .{ "goto", {} },
+    .{ "if", {} },
+    .{ "in", {} },
+    .{ "local", {} },
+    .{ "nil", {} },
+    .{ "not", {} },
+    .{ "or", {} },
+    .{ "repeat", {} },
+    .{ "return", {} },
+    .{ "then", {} },
+    .{ "true", {} },
+    .{ "until", {} },
+    .{ "while", {} },
+});
+
+pub fn isIdentifier(name: []const u8) bool {
+    if (name.len == 0 or std.ascii.isDigit(name[0]) or keywords.has(name)) return false;
+    for (name) |c| {
+        if (!std.ascii.isAlphanumeric(c) and c != '_') return false;
+    }
+    return true;
+}
+
+pub fn componentPrefix(name: []const u8) []const u8 {
+    if (name.len > 0 and std.ascii.isUpper(name[0]) and !std.mem.eql(u8, name, "MANIFEST") and
+        !std.mem.eql(u8, name, "MODULE_DEFS")) return "";
+    return "_pc_";
+}
+
+pub fn writeKey(writer: *std.Io.Writer, name: []const u8) std.Io.Writer.Error!void {
+    if (isIdentifier(name)) return writer.writeAll(name);
+    try writer.writeByte('[');
+    try writeLuaString(writer, name);
+    try writer.writeByte(']');
+}
+
+pub fn writeAccess(writer: *std.Io.Writer, name: []const u8) std.Io.Writer.Error!void {
+    if (isIdentifier(name)) return writer.print(".{s}", .{name});
+    try writeKey(writer, name);
+}
+
 pub const BinOp = enum {
     or_op,
     and_op,
@@ -551,7 +602,7 @@ pub const Printer = struct {
                 if (wrap) try self.writer.writeByte('(');
                 try self.printExpr(f.object, 0);
                 if (wrap) try self.writer.writeByte(')');
-                try self.writer.print(".{s}", .{f.name});
+                try writeAccess(self.writer, f.name);
             },
             .index => |ix| {
                 const wrap = needsPrefixParens(ix.object);
@@ -570,7 +621,14 @@ pub const Printer = struct {
                     .negate => try self.writer.writeByte('-'),
                     .len => try self.writer.writeByte('#'),
                 }
+                const double_minus = u.op == .negate and switch (u.operand.*) {
+                    .unary => |inner| inner.op == .negate,
+                    .number => |s| std.mem.startsWith(u8, s, "-"),
+                    else => false,
+                };
+                if (double_minus) try self.writer.writeByte('(');
                 try self.printExpr(u.operand, UnaryOp.precedence);
+                if (double_minus) try self.writer.writeByte(')');
                 if (wrap) try self.writer.writeByte(')');
             },
             .binary => |b| {
@@ -597,11 +655,19 @@ pub const Printer = struct {
                 try self.writer.writeByte(')');
             },
             .method_call => |m| {
-                const wrap = needsPrefixParens(m.object);
-                if (wrap) try self.writer.writeByte('(');
-                try self.printExpr(m.object, 0);
-                if (wrap) try self.writer.writeByte(')');
-                try self.writer.print(":{s}(", .{m.name});
+                if (isIdentifier(m.name)) {
+                    const wrap = needsPrefixParens(m.object);
+                    if (wrap) try self.writer.writeByte('(');
+                    try self.printExpr(m.object, 0);
+                    if (wrap) try self.writer.writeByte(')');
+                    try self.writer.print(":{s}(", .{m.name});
+                } else {
+                    try self.writer.writeAll("(function(r) local f = r");
+                    try writeAccess(self.writer, m.name);
+                    try self.writer.writeAll(" return function(...) return f(r, ...) end end)(");
+                    try self.printExpr(m.object, 0);
+                    try self.writer.writeAll(")(");
+                }
                 for (m.args, 0..) |a, idx| {
                     if (idx > 0) try self.writer.writeAll(", ");
                     try self.printExpr(a, 0);
@@ -618,7 +684,10 @@ pub const Printer = struct {
                     if (idx > 0) try self.writer.writeAll(", ");
                     if (tf.key) |k| {
                         switch (k) {
-                            .ident => |name| try self.writer.print("{s} = ", .{name}),
+                            .ident => |name| {
+                                try writeKey(self.writer, name);
+                                try self.writer.writeAll(" = ");
+                            },
                             .expr => |ke| {
                                 try self.writer.writeByte('[');
                                 try self.printExpr(ke, 0);
@@ -677,6 +746,21 @@ pub fn writeLuaString(writer: *std.Io.Writer, value: []const u8) std.Io.Writer.E
         }
     }
     try writer.writeByte('\'');
+}
+
+test "Lua printer separates negations and quotes non-identifier keys" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const b = Builder.init(arena.allocator());
+    var out = std.Io.Writer.Allocating.init(arena.allocator());
+    var printer = Printer.init(&out.writer);
+    const receiver = try b.call(try b.ident("get"), &.{});
+    try printer.printExpr(try b.methodCall(receiver, "goto", &.{try b.intLit(1)}), 0);
+    try std.testing.expectEqualStrings("(function(r) local f = r['goto'] return function(...) return f(r, ...) end end)(get())(1)", out.written());
+    out.clearRetainingCapacity();
+    const negative = try b.unary(.negate, try b.num("-1"));
+    try printer.printExpr(try b.table(&.{.{ .key = .{ .ident = "end" }, .value = negative }}), 0);
+    try std.testing.expectEqualStrings("{ ['end'] = -(-1) }", out.written());
 }
 
 test "lua_ast prints minimal parentheses from operator precedence and folds constants" {

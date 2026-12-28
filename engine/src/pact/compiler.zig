@@ -501,6 +501,29 @@ test "compileSource tracks typed parameters across state, ordered derives and ne
     }
 }
 
+test "Lua targets preserve keyword keys and separate nested negations" {
+    const source =
+        \\export view end(end: Number, goto: Number) {
+        \\  <svg>
+        \\    <text>{-(-end)}</text>
+        \\    <text>{-(-1)}</text>
+        \\    <text>{goto}</text>
+        \\  </svg>
+        \\}
+    ;
+    for ([_]Target{ .lua, .nvim }) |target| {
+        var result = try compileSource(std.testing.allocator, source, target);
+        defer result.deinit();
+        try std.testing.expect(result.isOk());
+        const lua = result.lua_source.?;
+        for ([_][]const u8{ "props['end']", "props['goto']", "exported['end'] = _pc_end" }) |part| {
+            try std.testing.expect(std.mem.indexOf(u8, lua, part) != null);
+        }
+        try std.testing.expect(std.mem.indexOf(u8, lua, "--props") == null);
+        try std.testing.expect(std.mem.indexOf(u8, lua, "--1") == null);
+    }
+}
+
 test "compileToLua compiles SVG-templated reactive component end to end" {
     const src =
         \\<defs>

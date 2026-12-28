@@ -1,5 +1,6 @@
 const std = @import("std");
 const ir = @import("../ir.zig");
+const ast = @import("lua_ast.zig");
 
 const pure_builtins = std.StaticStringMap(void).initComptime(.{
     .{ "contains", {} },
@@ -63,7 +64,8 @@ pub const LuaEmitter = struct {
         }
         for (module.components) |comp| {
             if (!has_explicit_export or comp.exported or comp.is_view) {
-                try emitter.writer.print("exported.{s} = {s}\n", .{ comp.name, comp.name });
+                try emitter.writeField("exported", comp.name);
+                try emitter.writer.print(" = {s}{s}\n", .{ ast.componentPrefix(comp.name), comp.name });
             }
         }
         try emitter.writeLine("return exported");
@@ -84,7 +86,9 @@ pub const LuaEmitter = struct {
         }
         for (imp.component_names) |name| {
             try self.writeIndent();
-            try self.writer.print("local {s} = mod_{d}.{s}\n", .{ name, index, name });
+            try self.writer.print("local {s}{s} = mod_{d}", .{ ast.componentPrefix(name), name, index });
+            try ast.writeAccess(self.writer, name);
+            try self.writer.writeByte('\n');
         }
         return true;
     }
@@ -227,7 +231,7 @@ pub const LuaEmitter = struct {
     }
 
     fn emitComponent(self: *LuaEmitter, comp: ir.Component) !void {
-        try self.writer.print("local {s} = state.define({{\n", .{comp.name});
+        try self.writer.print("local {s}{s} = state.define({{\n", .{ ast.componentPrefix(comp.name), comp.name });
         self.indent += 1;
 
         try self.writeIndent();
@@ -270,7 +274,9 @@ pub const LuaEmitter = struct {
         for (comp.params) |param| {
             if (param.default) |def_expr| {
                 try self.writeIndent();
-                try self.writer.print("if props.{s} == nil then props.{s} = ", .{ param.name, param.name });
+                try self.writeField("if props", param.name);
+                try self.writeField(" == nil then props", param.name);
+                try self.writer.writeAll(" = ");
                 try self.emitExpr(def_expr);
                 try self.writer.writeAll(" end\n");
             }
@@ -284,7 +290,8 @@ pub const LuaEmitter = struct {
         self.indent += 1;
         for (comp.states) |st| {
             try self.writeIndent();
-            try self.writer.print("{s} = ", .{st.name});
+            try ast.writeKey(self.writer, st.name);
+            try self.writer.writeAll(" = ");
             try self.emitExpr(st.init);
             try self.writer.writeAll(",\n");
         }
@@ -298,7 +305,8 @@ pub const LuaEmitter = struct {
         try self.writeLine("local dv = {}");
         for (comp.derives) |dv| {
             try self.writeIndent();
-            try self.writer.print("dv.{s} = ", .{dv.name});
+            try self.writeField("dv", dv.name);
+            try self.writer.writeAll(" = ");
             try self.emitExpr(dv.value);
             try self.writer.writeByte('\n');
         }
@@ -451,7 +459,7 @@ pub const LuaEmitter = struct {
 
     fn emitElement(self: *LuaEmitter, elem: ir.ElementNode) EmitError!void {
         if (elem.kind == .component) {
-            try self.writer.print("scene.build_component({s}, {{\n", .{elem.tag});
+            try self.writer.print("scene.build_component({s}{s}, {{\n", .{ ast.componentPrefix(elem.tag), elem.tag });
             self.indent += 1;
             var key_attr: ?ir.Attribute = null;
             for (elem.attrs) |attr| {
@@ -566,9 +574,9 @@ pub const LuaEmitter = struct {
             .number => |n| try self.writer.writeAll(n),
             .boolean => |b| try self.writer.writeAll(if (b) "true" else "false"),
             .none => try self.writer.writeAll("nil"),
-            .param_ref => |p| try self.writer.print("props.{s}", .{p.name}),
-            .state_ref => |s| try self.writer.print("st.{s}", .{s.name}),
-            .derive_ref => |d| try self.writer.print("dv.{s}", .{d.name}),
+            .param_ref => |p| try self.writeField("props", p.name),
+            .state_ref => |s| try self.writeField("st", s.name),
+            .derive_ref => |d| try self.writeField("dv", d.name),
             .loop_ref => |l| try self.writer.print("loop_{d}", .{l.depth}),
             .host_ref => |name| {
                 if (std.mem.eql(u8, name, "value") or std.mem.eql(u8, name, "event")) {
@@ -576,18 +584,20 @@ pub const LuaEmitter = struct {
                 } else if (std.mem.eql(u8, name, "theme") or std.mem.eql(u8, name, "capability")) {
                     try self.writer.print("host.{s}", .{name});
                 } else if (pure_builtins.has(name)) {
-                    try self.writer.print("state.builtins.{s}", .{name});
+                    try self.writeField("state.builtins", name);
                 } else {
                     try self.writer.print("host.action({s})", .{name});
                 }
             },
             .port_source => |ps| {
-                try self.writer.print("props.{s}:read(", .{ps.param});
+                try self.writeField("props", ps.param);
+                try self.writer.writeAll(":read(");
                 try self.writeLuaString(ps.source);
                 try self.writer.writeByte(')');
             },
             .port_intent_call => |pi| {
-                try self.writer.print("props.{s}:emit(", .{pi.param});
+                try self.writeField("props", pi.param);
+                try self.writer.writeAll(":emit(");
                 try self.writeLuaString(pi.intent);
                 try self.writer.writeAll(", { ");
                 for (pi.args, 0..) |arg, idx| {
@@ -606,7 +616,7 @@ pub const LuaEmitter = struct {
             },
             .member => |m| {
                 try self.emitExpr(m.object);
-                try self.writer.print(".{s}", .{m.field});
+                try ast.writeAccess(self.writer, m.field);
             },
             .index => |i| {
                 try self.emitExpr(i.object);
@@ -657,7 +667,8 @@ pub const LuaEmitter = struct {
                 if (c.callee.kind == .host_ref) {
                     const name = c.callee.kind.host_ref;
                     if (pure_builtins.has(name)) {
-                        try self.writer.print("state.builtins.{s}(", .{name});
+                        try self.writeField("state.builtins", name);
+                        try self.writer.writeByte('(');
                         for (c.args, 0..) |arg, idx| {
                             if (idx > 0) try self.writer.writeAll(", ");
                             try self.emitExpr(arg);
@@ -701,7 +712,8 @@ pub const LuaEmitter = struct {
                 try self.writer.writeAll("{ ");
                 for (fields, 0..) |field, idx| {
                     if (idx > 0) try self.writer.writeAll(", ");
-                    try self.writer.print("{s} = ", .{field.name});
+                    try ast.writeKey(self.writer, field.name);
+                    try self.writer.writeAll(" = ");
                     try self.emitExpr(field.value);
                 }
                 try self.writer.writeAll(" }");
@@ -722,17 +734,11 @@ pub const LuaEmitter = struct {
     }
 
     fn writeLuaString(self: *LuaEmitter, value: []const u8) !void {
-        try self.writer.writeByte('\'');
-        for (value) |c| {
-            switch (c) {
-                '\'' => try self.writer.writeAll("\\'"),
-                '\\' => try self.writer.writeAll("\\\\"),
-                '\n' => try self.writer.writeAll("\\n"),
-                '\r' => try self.writer.writeAll("\\r"),
-                '\t' => try self.writer.writeAll("\\t"),
-                else => try self.writer.writeByte(c),
-            }
-        }
-        try self.writer.writeByte('\'');
+        try ast.writeLuaString(self.writer, value);
+    }
+
+    fn writeField(self: *LuaEmitter, base: []const u8, key: []const u8) EmitError!void {
+        try self.writer.writeAll(base);
+        try ast.writeAccess(self.writer, key);
     }
 };
