@@ -511,5 +511,27 @@ describe('ui.pact:', function()
       eq({ '1' }, received[1].args)
       mount:unmount()
     end)
+
+    it('highlights every production .pact file cleanly with Tree-sitter', function()
+      local parser_path = (vim.env.HOME or '') .. '/.local/share/nvim/site/parser/pact.so'
+      assert.is_true(vim.treesitter.language.add('pact', { path = parser_path }))
+      local hl = assert(vim.treesitter.query.get('pact', 'highlights'))
+      local ind = assert(vim.treesitter.query.get('pact', 'indents'))
+      local files = fs.glob(vim.fn.getcwd() .. '/pact/*.pact')
+      assert.is_true(#files >= 6)
+
+      for _, file in ipairs(files) do
+        local src = table.concat(vim.fn.readfile(file), '\n')
+        local root = vim.treesitter.get_string_parser(src, 'pact'):parse()[1]:root()
+        assert.is_false(root:has_error(), 'tree-sitter parse error in ' .. file)
+        local captures = 0
+        for _ in hl:iter_captures(root, src) do
+          captures = captures + 1
+        end
+        assert.is_true(captures > 0, 'expected highlight captures in ' .. file)
+        for _ in ind:iter_captures(root, src) do
+        end
+      end
+    end)
   end)
 end)
