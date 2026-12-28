@@ -1,4 +1,6 @@
+local pact_render = require('ui.pact.render')
 local theme = require('agent_ui.transcript.theme')
+local status_view = require('ui.pact.gen.status_line')
 
 local queue = {}
 
@@ -13,13 +15,31 @@ function queue.held.applies(state)
 end
 
 function queue.held.lines()
-  return {
-    {
-      theme.WAITING_ICON,
-      { 'waiting for a free turn: other sessions are running', 'UiWarn' },
-      { ' (max_running)', 'UiMuted' },
+  local icon = theme.WAITING_ICON
+  local projected, err = pact_render.build_view(status_view.StatusLine, {
+    initial_ports = {
+      status = {
+        model = {
+          id = 'status-held',
+          kind = 'held',
+          icon = icon[1],
+          icon_hl = icon[2] or 'UiWarn',
+          lead_spans = {},
+          has_mid_space = false,
+          mid_spans = {},
+          prompt_text = '',
+          has_elapsed = false,
+          elapsed_text = '',
+          separator = '',
+          interrupt_key = '',
+          tail_text = '',
+        },
+      },
     },
-  }
+  })
+  if err then error(err) end
+
+  return pact_render.build_chunks(projected.plan)
 end
 
 return queue

@@ -1,14 +1,15 @@
-local list = require('core.utils.list')
+local pact_render = require('ui.pact.render')
+local help_table = require('ui.pact.gen.help_table')
 
 local help = {}
 
 help.HEADER = { '| Key | Does |', '| --- | --- |' }
 
-local function keys_of(lhs)
+function help._format_keys(lhs)
   return type(lhs) == 'table' and table.concat(lhs, ' ') or lhs
 end
 
-local function escape(text)
+function help._escape_cell(text)
   return (text:gsub('|', '\\|'))
 end
 
@@ -16,7 +17,7 @@ function help.rows(bindings)
   local rows = {}
 
   for _, binding in ipairs(bindings) do
-    local lhs, desc = keys_of(binding[1]), binding[3]
+    local lhs, desc = help._format_keys(binding[1]), binding[3]
 
     if lhs and desc then rows[#rows + 1] = { lhs = lhs, desc = desc } end
   end
@@ -29,13 +30,22 @@ function help.rows(bindings)
 end
 
 function help.markdown(bindings)
-  local lines = list.extend({}, help.HEADER)
+  local items = {}
 
-  for _, row in ipairs(help.rows(bindings)) do
-    lines[#lines + 1] = string.format('| `%s` | %s |', escape(row.lhs), escape(row.desc))
+  for index, row in ipairs(help.rows(bindings)) do
+    items[#items + 1] = {
+      id = tostring(index),
+      lhs = help._escape_cell(row.lhs),
+      desc = help._escape_cell(row.desc),
+    }
   end
 
-  return table.concat(lines, '\n')
+  local projected, err = pact_render.build_view(help_table.HelpTable, {
+    initial_ports = { help_port = { model = { id = 'help-table', rows = items } } },
+  })
+  if err then error(err) end
+
+  return table.concat(projected.plan.lines, '\n')
 end
 
 return help

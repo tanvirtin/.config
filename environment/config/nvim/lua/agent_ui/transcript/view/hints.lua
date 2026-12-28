@@ -19,7 +19,7 @@ hints.EDITING = {
   [Block.CATEGORY.move] = true,
 }
 
-local function join(keys, pairs_)
+function hints._join_hints(keys, pairs_)
   local parts = {}
 
   for _, entry in ipairs(pairs_) do
@@ -35,28 +35,33 @@ function hints.text(block, keys, in_code)
   if not block then return nil end
 
   if block.kind == Block.KIND.diff then
-    return join(keys, { { 'diff', 'diff' }, { 'open', 'open' }, { 'revert', 'revert' } })
+    return hints._join_hints(keys, { { 'diff', 'diff' }, { 'open', 'open' }, { 'revert', 'revert' } })
   end
 
   if block.kind == Block.KIND.tool then
     if hints.EDITING[block.category] then
-      return join(keys, { { 'diff', 'diff' }, { 'open', 'open' }, { 'git_diff', 'git diff' }, { 'revert', 'revert' } })
+      return hints._join_hints(
+        keys,
+        { { 'diff', 'diff' }, { 'open', 'open' }, { 'git_diff', 'git diff' }, { 'revert', 'revert' } }
+      )
     end
 
     if block.category == Block.CATEGORY.read then
-      return join(keys, { { 'open', 'open' }, { 'git_diff', 'git diff' } })
+      return hints._join_hints(keys, { { 'open', 'open' }, { 'git_diff', 'git diff' } })
     end
 
     return nil
   end
 
   if block.kind == Block.KIND.message then
-    if in_code then return join(keys, { { 'apply', 'apply' }, { 'insert', 'insert' }, { 'yank', 'yank' } }) end
+    if in_code then
+      return hints._join_hints(keys, { { 'apply', 'apply' }, { 'insert', 'insert' }, { 'yank', 'yank' } })
+    end
 
-    return join(keys, { { 'yank', 'yank' }, { 'fork', 'fork' } })
+    return hints._join_hints(keys, { { 'yank', 'yank' }, { 'fork', 'fork' } })
   end
 
-  if block.kind == Block.KIND.prompt then return join(keys, { { 'fork', 'fork' } }) end
+  if block.kind == Block.KIND.prompt then return hints._join_hints(keys, { { 'fork', 'fork' } }) end
 
   return nil
 end

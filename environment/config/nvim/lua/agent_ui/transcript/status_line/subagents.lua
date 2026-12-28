@@ -1,5 +1,6 @@
-local list = require('core.utils.list')
+local pact_render = require('ui.pact.render')
 local theme = require('agent_ui.transcript.theme')
+local status_view = require('ui.pact.gen.status_line')
 
 local subagents = { id = 'subagents', order = 40, exclusive = true }
 
@@ -14,11 +15,30 @@ function subagents.lines(state, now)
     count = count + 1
   end
 
-  return {
-    list.extend(theme.working(now, nil, 'work', state.owner), {
-      { ' ' .. theme.plural(count, 'subagent') .. ' still working', 'UiMuted' },
-    }),
-  }
+  local projected, err = pact_render.build_view(status_view.StatusLine, {
+    initial_ports = {
+      status = {
+        model = {
+          id = 'status-subagents',
+          kind = 'subagents',
+          icon = '',
+          icon_hl = '',
+          lead_spans = pact_render.build_spans(theme.working(now, nil, 'work', state.owner)),
+          has_mid_space = false,
+          mid_spans = {},
+          prompt_text = '',
+          has_elapsed = false,
+          elapsed_text = '',
+          separator = '',
+          interrupt_key = '',
+          tail_text = ' ' .. theme.plural(count, 'subagent') .. ' still working',
+        },
+      },
+    },
+  })
+  if err then error(err) end
+
+  return pact_render.build_chunks(projected.plan)
 end
 
 return subagents

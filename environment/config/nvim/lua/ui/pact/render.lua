@@ -78,6 +78,19 @@ function render.build_chunks(plan)
   return project.build_chunks(plan)
 end
 
+function render.build_spans(chunks)
+  local out = {}
+  for index, chunk in ipairs(chunks or {}) do
+    out[#out + 1] = {
+      id = tostring(index),
+      text = tostring(chunk[1] or ''),
+      has_hl = chunk[2] ~= nil,
+      hl = chunk[2] or '',
+    }
+  end
+  return out
+end
+
 function render.dispatch_row(plan, row, event_name, payload)
   if not plan then return false end
 
