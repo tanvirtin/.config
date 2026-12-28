@@ -14,6 +14,13 @@ model TonedRow {
   hl: Text
 }
 
+model StyledSpan {
+  id: Id
+  text: Text
+  has_hl: Bool
+  hl: Text
+}
+
 export component SectionHeader(title: Text) {
   <text fill="UiTitle" stroke="UiSurfaceRaised">{title}</text>
 }

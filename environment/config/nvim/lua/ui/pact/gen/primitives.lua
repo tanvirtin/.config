@@ -32,6 +32,12 @@ local MANIFEST = {
       ['line'] = { kind = 'text' },
       ['hl'] = { kind = 'text' },
     },
+    ['StyledSpan'] = {
+      ['id'] = { kind = 'id' },
+      ['text'] = { kind = 'text' },
+      ['has_hl'] = { kind = 'bool' },
+      ['hl'] = { kind = 'text' },
+    },
   },
   ports = {},
   views = {},

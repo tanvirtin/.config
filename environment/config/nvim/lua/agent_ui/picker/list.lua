@@ -6,10 +6,12 @@ local clock = lazy('ui.clock')
 local Timer = lazy('core.Timer')
 local motion = lazy('ui.motion')
 local glyph = lazy('ui.design.glyph')
+local pact_render = require('ui.pact.render')
 local indicators = lazy('ui.pixel.indicators')
 local theme = lazy('agent_ui.transcript.theme')
 local format = require('agent_ui.picker.format')
 local session_types = lazy('agent_ui.types.session')
+local picker_list = require('ui.pact.gen.picker_list')
 
 local SECTION = format.SECTION
 local shorten = format.shorten
@@ -29,33 +31,64 @@ for _, column in ipairs(COLUMNS) do
   COLUMNS_WIDTH = COLUMNS_WIDTH + column.width
 end
 
-local function column_cells(cells)
-  local parts, spans, at = {}, {}, 0
+function list._build_column_header()
+  local parts = {}
 
-  for i, column in ipairs(COLUMNS) do
-    local cell = cells and cells[i] or column
-    local value = shorten(cell.text or '', column.width)
+  for _, column in ipairs(COLUMNS) do
+    local value = shorten(column.text or '', column.width)
     local pad = string.rep(' ', math.max(0, column.width - text.width(value)))
-    local from = at + (column.right and #pad or 0)
-
     parts[#parts + 1] = column.right and (pad .. value) or (value .. pad)
-    spans[#spans + 1] = { from = from, to = from + #value, hl = cells and cell.hl or 'UiMuted' }
-    at = at + #pad + #value + 1
   end
 
-  return { text = table.concat(parts, ' '), spans = spans }
+  return table.concat(parts, ' ')
 end
 
-local function match_ranges(positions, limit)
+function list._build_column_tail(cells)
+  local parts, segments = {}, {}
+
+  segments[#segments + 1] = { id = '0', text = ' ', has_hl = true, hl = 'UiMuted' }
+
+  for i, column in ipairs(COLUMNS) do
+    if i > 1 then segments[#segments + 1] = { id = tostring(#segments), text = ' ', has_hl = true, hl = 'UiMuted' } end
+
+    local cell = cells[i] or column
+    local value = shorten(cell.text or '', column.width)
+    local pad = string.rep(' ', math.max(0, column.width - text.width(value)))
+
+    parts[#parts + 1] = column.right and (pad .. value) or (value .. pad)
+
+    if column.right and #pad > 0 then
+      segments[#segments + 1] = { id = tostring(#segments), text = pad, has_hl = true, hl = 'UiMuted' }
+    end
+    if #value > 0 then
+      segments[#segments + 1] = {
+        id = tostring(#segments),
+        text = value,
+        has_hl = true,
+        hl = cell.hl or 'UiMuted',
+      }
+    end
+    if not column.right and #pad > 0 then
+      segments[#segments + 1] = { id = tostring(#segments), text = pad, has_hl = true, hl = 'UiMuted' }
+    end
+  end
+
+  segments[#segments + 1] = { id = tostring(#segments), text = ' ', has_hl = true, hl = 'UiMuted' }
+
+  return { text = table.concat(parts, ' '), segments = segments }
+end
+
+function list._build_label_segments(label, label_hl, positions)
+  if label == '' then return {} end
+
   local ranges, from, last = {}, nil, nil
 
   for _, at in ipairs(positions or {}) do
-    if at <= limit then
+    if at >= 1 and at <= #label then
       if from and at == last + 1 then
         last = at
       else
         if from then ranges[#ranges + 1] = { from, last } end
-
         from, last = at, at
       end
     end
@@ -63,10 +96,40 @@ local function match_ranges(positions, limit)
 
   if from then ranges[#ranges + 1] = { from, last } end
 
-  return ranges
+  local segments, cursor = {}, 1
+
+  for _, range in ipairs(ranges) do
+    if range[1] > cursor then
+      segments[#segments + 1] = {
+        id = tostring(#segments + 1),
+        text = label:sub(cursor, range[1] - 1),
+        has_hl = label_hl ~= nil,
+        hl = label_hl or '',
+      }
+    end
+
+    segments[#segments + 1] = {
+      id = tostring(#segments + 1),
+      text = label:sub(range[1], range[2]),
+      has_hl = true,
+      hl = 'UiAccent',
+    }
+    cursor = range[2] + 1
+  end
+
+  if cursor <= #label then
+    segments[#segments + 1] = {
+      id = tostring(#segments + 1),
+      text = label:sub(cursor),
+      has_hl = label_hl ~= nil,
+      hl = label_hl or '',
+    }
+  end
+
+  return segments
 end
 
-local function selected_as(window, group)
+function list._set_selected_hl(window, group)
   local winhl = window:get_option('winhl') or ''
   local next_winhl = winhl:gsub('CursorLine:[%w_]+', 'CursorLine:' .. group)
 
@@ -94,7 +157,7 @@ function list:_ease_selection(window, row)
     if progress >= 1 then
       if last_group ~= 'UiSelected' then
         last_group = 'UiSelected'
-        selected_as(window, 'UiSelected')
+        list._set_selected_hl(window, 'UiSelected')
       end
 
       return false
@@ -104,7 +167,7 @@ function list:_ease_selection(window, row)
 
     if group ~= last_group then
       last_group = group
-      selected_as(window, group)
+      list._set_selected_hl(window, group)
     end
 
     return true
@@ -115,9 +178,9 @@ end
 
 function list:_draw_indicators()
   local body = self._body
-  local list = body and body.elements.list
+  local element = body and body.elements.list
 
-  if not list or not list:is_valid() then return end
+  if not element or not element:is_valid() then return end
 
   local chunks, groups = {}, {}
 
@@ -131,42 +194,30 @@ function list:_draw_indicators()
   if drawn == self._marks_drawn then return end
 
   self._marks_drawn = drawn
-  list:clear_extmark_texts()
+  element:clear_extmark_texts()
 
   for index, mark in ipairs(self._marks or {}) do
     if chunks[index] then
-      list:place_extmark_text({ texts = { chunks[index] }, row = mark.row, col = mark.col or 1, pos = 'overlay' })
+      element:place_extmark_text({ texts = { chunks[index] }, row = mark.row, col = mark.col or 1, pos = 'overlay' })
     end
   end
 end
 
-function list:_draw_list()
-  local body = self._body
-
-  if not body or not body.elements.list then return end
-
-  local list = body.elements.list
-
-  if not list:is_valid() then return end
-
-  local window = list:get_window()
-  local width = window and window:get_width() or 70
+function list:_build_list_model(width)
   local inner = math.max(24, width - 2)
   local rows = self._filtered
-  local lines, highlights, marks = {}, {}, {}
-  local line_of, row_of = {}, {}
   local sectioned = self._query == '' and self._mode == 'sessions'
   local columned = inner - COLUMNS_WIDTH - 4 >= 8
   local section
-
-  local function push(line)
-    lines[#lines + 1] = line
-
-    return #lines - 1
-  end
+  local items, row_meta = {}, {}
 
   for i, row in ipairs(rows) do
-    if sectioned and row.section and row.section ~= section then
+    local show_section = sectioned and row.section ~= nil and row.section ~= section
+    local section_heading = ''
+    local show_columns = false
+    local column_heading = ''
+
+    if show_section then
       local count = 0
 
       for _, other in ipairs(rows) do
@@ -178,17 +229,14 @@ function list:_draw_list()
         end
       end
 
-      local at = push(' ' .. SECTION[row.section] .. ' ' .. count)
-
-      highlights[#highlights + 1] = { hl = 'UiMuted', row = at, col_range = { from = 1, to = #lines[#lines] } }
+      section_heading = SECTION[row.section] .. ' ' .. count
 
       if columned and row.section == 'live' then
-        local header = column_cells()
+        local header_text = list._build_column_header()
         local lead = ' SESSION'
-        local gap = string.rep(' ', math.max(1, width - text.width(lead) - text.width(header.text) - 2))
-        local header_at = push(lead .. gap .. ' ' .. header.text .. ' ')
-
-        highlights[#highlights + 1] = { hl = 'UiMuted', row = header_at, col_range = { from = 1, to = #lines[#lines] } }
+        local gap = string.rep(' ', math.max(1, width - text.width(lead) - text.width(header_text) - 2))
+        show_columns = true
+        column_heading = 'SESSION' .. gap .. ' ' .. header_text .. ' '
       end
     end
 
@@ -198,8 +246,8 @@ function list:_draw_list()
       and row.stored
       and session_types.get_identity(row.stored.agent, row.stored.id)
         == session_types.get_identity(self._loading.agent, self._loading.id)
-    local cells = columned and row.columns and column_cells(row.columns)
-    local meta = cells and cells.text
+    local column_tail = columned and row.columns and list._build_column_tail(row.columns)
+    local meta = column_tail and column_tail.text
       or shorten(loading and 'loading' or row.meta or '', math.max(8, math.floor(inner / 2)))
     local label = shorten(row.label or '', math.max(8, inner - text.width(meta) - 4))
     local icon = row.icon or ' '
@@ -211,55 +259,83 @@ function list:_draw_list()
 
     local tree = (row.branch or '') .. fold
     local head = ' ' .. tree .. icon .. ' ' .. label
-    local tail = meta ~= '' and (' ' .. meta .. ' ') or ''
-    local gap = tail ~= '' and string.rep(' ', math.max(1, width - text.width(head) - text.width(tail))) or ''
-    local at = push(head .. gap .. tail)
-    local line = lines[#lines]
-    local lead = 1 + #tree
-    local origin = lead + 1 + #icon
+    local tail_text = meta ~= '' and (' ' .. meta .. ' ') or ''
+    local gap = tail_text ~= '' and string.rep(' ', math.max(1, width - text.width(head) - text.width(tail_text))) or ''
+    local tail_segments = {}
 
-    line_of[i], row_of[at + 1] = at + 1, i
-
-    if tree ~= '' then
-      highlights[#highlights + 1] = { hl = 'UiMuted', row = at, col_range = { from = 1, to = lead } }
+    if column_tail then
+      tail_segments = column_tail.segments
+    elseif meta ~= '' then
+      tail_segments[1] = { id = '1', text = tail_text, has_hl = true, hl = 'UiMuted' }
     end
 
-    highlights[#highlights + 1] =
-      { hl = row.icon_hl or 'UiMuted', row = at, col_range = { from = lead, to = lead + #icon } }
+    local indicator = loading and { 'loading', 'accent' } or row.indicator
+    row_meta[i] = { lead = 1 + #tree, indicator = indicator }
 
-    if row.label_hl then
-      highlights[#highlights + 1] = { hl = row.label_hl, row = at, col_range = { from = origin, to = #head } }
-    end
+    items[#items + 1] = {
+      id = tostring(i),
+      row_index = i,
+      show_section = show_section,
+      section_heading = section_heading,
+      show_columns = show_columns,
+      column_heading = column_heading,
+      has_tree = tree ~= '',
+      tree = tree,
+      icon = icon,
+      icon_hl = row.icon_hl or 'UiMuted',
+      label_segments = list._build_label_segments(label, row.label_hl, row.match),
+      has_gap = gap ~= '',
+      gap = gap,
+      tail_segments = tail_segments,
+    }
+  end
 
-    for _, range in ipairs(match_ranges(row.match, #label)) do
-      highlights[#highlights + 1] =
-        { hl = 'UiAccent', row = at, col_range = { from = origin + range[1] - 1, to = origin + range[2] } }
-    end
+  return {
+    model = {
+      id = 'session-picker-list',
+      empty = #rows == 0,
+      items = items,
+    },
+    row_meta = row_meta,
+  }
+end
 
-    if tail ~= '' then
-      highlights[#highlights + 1] = { hl = 'UiMuted', row = at, col_range = { from = #head + #gap, to = #line } }
-    end
+function list:_draw_list()
+  local body = self._body
 
-    if cells then
-      for _, span in ipairs(cells.spans) do
-        highlights[#highlights + 1] = {
-          hl = span.hl,
-          row = at,
-          col_range = { from = #head + #gap + 1 + span.from, to = #head + #gap + 1 + span.to },
+  if not body or not body.elements.list then return end
+
+  local element = body.elements.list
+
+  if not element:is_valid() then return end
+
+  local window = element:get_window()
+  local width = window and window:get_width() or 70
+  local built = self:_build_list_model(width)
+  local projected, err = pact_render.build_view(picker_list.PickerList, {
+    initial_ports = { list_port = { model = built.model } },
+  })
+  if err then error(err) end
+
+  local lines = projected.plan.lines
+  local highlights = pact_render.build_extmarks(projected.plan)
+  local line_of, row_of, marks = {}, {}, {}
+
+  for _, hit in ipairs(projected.plan.hits) do
+    local index = tonumber(hit.key)
+    if index then
+      local row_zero = hit.row_start
+      line_of[index], row_of[row_zero + 1] = row_zero + 1, index
+      local meta = built.row_meta[index]
+      if meta and meta.indicator then
+        marks[#marks + 1] = {
+          row = row_zero,
+          col = meta.lead,
+          kind = meta.indicator[1],
+          role = meta.indicator[2],
         }
       end
     end
-
-    local indicator = row.indicator
-
-    if loading then indicator = { 'loading', 'accent' } end
-    if indicator then marks[#marks + 1] = { row = at, col = lead, kind = indicator[1], role = indicator[2] } end
-  end
-
-  if #rows == 0 then
-    local at = push('  no matches')
-
-    highlights[#highlights + 1] = { hl = 'UiMuted', row = at, col_range = { from = 2, to = #lines[#lines] } }
   end
 
   local signature = {}
@@ -279,11 +355,11 @@ function list:_draw_list()
   if key ~= self._drawn then
     self._drawn, self._marks, self._marks_drawn = key, marks, nil
 
-    list:set_lines(lines)
-    list:clear_extmark_highlights()
+    element:set_lines(lines)
+    element:clear_extmark_highlights()
 
     for _, mark in ipairs(highlights) do
-      list:place_extmark_highlight(mark)
+      element:place_extmark_highlight(mark)
     end
   end
 
@@ -292,7 +368,7 @@ function list:_draw_list()
   local row = math.min(line_of[self._selected] or 1, #lines)
 
   body.drawing = true
-  list:set_cursor({ row, 0 })
+  element:set_cursor({ row, 0 })
   body.drawing = false
 
   self:_ease_selection(window, row)

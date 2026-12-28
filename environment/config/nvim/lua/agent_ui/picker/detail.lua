@@ -50,7 +50,7 @@ function detail:_preview_columns()
   return 80
 end
 
-function detail:_build_model(row)
+function detail:_build_detail_model(row)
   local model = {
     id = 'picker-detail',
     has_title = false,
@@ -124,7 +124,7 @@ end
 
 function detail:_detail_of(row)
   local projected, err = pact_render.build_view(picker_detail.PickerDetail, {
-    initial_ports = { detail = { model = self:_build_model(row) } },
+    initial_ports = { detail = { model = self:_build_detail_model(row) } },
   })
   if err then error(err) end
 
