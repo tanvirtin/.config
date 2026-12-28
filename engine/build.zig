@@ -119,6 +119,35 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(pact_exe);
 
+    const raster_lib = b.addLibrary(.{
+        .linkage = .dynamic,
+        .name = "tin_raster",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/raster_ffi.zig"),
+            .target = target,
+            .optimize = if (optimize == .debug) .fast else optimize,
+        }),
+    });
+    b.installArtifact(raster_lib);
+
+    const raster_bitmap_test = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/lib/raster/bitmap.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const raster_bitmap_run = b.addRunArtifact(raster_bitmap_test);
+
+    const raster_paint_test = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/lib/raster/paint.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const raster_paint_run = b.addRunArtifact(raster_paint_test);
+
     const pact_unit_test = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/pact/compiler.zig"),
@@ -144,11 +173,15 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(yaml_suite_regression).step);
     test_step.dependOn(&architecture_run.step);
     test_step.dependOn(&pact_unit_run.step);
+    test_step.dependOn(&raster_bitmap_run.step);
+    test_step.dependOn(&raster_paint_run.step);
     test_step.dependOn(&yaml_unit_run.step);
 
     const unit_step = b.step("test-unit", "Run unit tests only");
     unit_step.dependOn(&unit_run.step);
     unit_step.dependOn(&pact_unit_run.step);
+    unit_step.dependOn(&raster_bitmap_run.step);
+    unit_step.dependOn(&raster_paint_run.step);
     unit_step.dependOn(&yaml_unit_run.step);
 
     const test_yaml_step = b.step("test-yaml", "Run YAML conformance against an explicit corpus: zig build test-yaml -- <corpus-dir>");
