@@ -809,6 +809,38 @@ pub const Lowerer = struct {
                     .span = branch.span,
                 } };
             },
+            .when_let => |wl| {
+                const value = try self.lowerExpr(scope, wl.value);
+                const inner_type: ir.TypeRef = switch (value.type_ref) {
+                    .optional => |inner| inner.*,
+                    else => value.type_ref,
+                };
+                const depth: u32 = @intCast(scope.loops.items.len);
+                var then_nodes: std.ArrayListUnmanaged(ir.Node) = .empty;
+                {
+                    try scope.loops.append(self.allocator, .{
+                        .name = wl.binding,
+                        .depth = depth,
+                        .type_ref = inner_type,
+                    });
+                    defer _ = scope.loops.pop();
+                    for (wl.then_body) |child| {
+                        try then_nodes.append(self.allocator, try self.lowerTemplateNode(scope, child));
+                    }
+                }
+                var else_nodes: std.ArrayListUnmanaged(ir.Node) = .empty;
+                for (wl.else_body) |child| {
+                    try else_nodes.append(self.allocator, try self.lowerTemplateNode(scope, child));
+                }
+                return .{ .when_let = .{
+                    .binding = wl.binding,
+                    .depth = depth,
+                    .value = value,
+                    .then_body = try then_nodes.toOwnedSlice(self.allocator),
+                    .else_body = try else_nodes.toOwnedSlice(self.allocator),
+                    .span = wl.span,
+                } };
+            },
         }
     }
 

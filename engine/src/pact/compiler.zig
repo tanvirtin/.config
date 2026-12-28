@@ -1370,3 +1370,84 @@ test "pact compiles standalone statusline and popup plugins with typed editor ca
     defer bad_act.deinit();
     try std.testing.expect(!bad_act.isOk());
 }
+
+test "pact when let narrows optional types, checks presence against nil, and scopes binding strictly to then branch" {
+    const valid_src =
+        \\model Notice {
+        \\  error: Text?
+        \\  severity: "warn" | "error"?
+        \\}
+        \\export view NoticeView(notice: Notice) {
+        \\  <svg>
+        \\    when let message = notice.error {
+        \\      <text fill="UiError">{message}</text>
+        \\    } else {
+        \\      <text fill="UiMuted">ok</text>
+        \\    }
+        \\  </svg>
+        \\}
+    ;
+
+    var res = try compileSource(std.testing.allocator, valid_src, .nvim);
+    defer res.deinit();
+    try std.testing.expect(res.isOk());
+    const lua = res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, lua, "local loop_0 = props.notice.error") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "if loop_0 ~= nil then") != null);
+
+    var zig_res = try compileSource(std.testing.allocator, valid_src, .zig);
+    defer zig_res.deinit();
+    try std.testing.expect(zig_res.isOk());
+    try std.testing.expect(std.mem.indexOf(u8, zig_res.zig_source.?, "if (props.notice.@\"error\") |message|") != null);
+
+    const bad_field_src =
+        \\model Notice {
+        \\  error: Text?
+        \\}
+        \\export view BadField(notice: Notice) {
+        \\  <svg>
+        \\    when let message = notice.error {
+        \\      <text>{message.typo}</text>
+        \\    }
+        \\  </svg>
+        \\}
+    ;
+    var bad_field = try compileSource(std.testing.allocator, bad_field_src, .nvim);
+    defer bad_field.deinit();
+    try std.testing.expect(!bad_field.isOk());
+
+    const out_of_scope_else =
+        \\model Notice {
+        \\  error: Text?
+        \\}
+        \\export view BadElse(notice: Notice) {
+        \\  <svg>
+        \\    when let message = notice.error {
+        \\      <text>{message}</text>
+        \\    } else {
+        \\      <text>{message}</text>
+        \\    }
+        \\  </svg>
+        \\}
+    ;
+    var bad_else = try compileSource(std.testing.allocator, out_of_scope_else, .nvim);
+    defer bad_else.deinit();
+    try std.testing.expect(!bad_else.isOk());
+
+    const out_of_scope_after =
+        \\model Notice {
+        \\  error: Text?
+        \\}
+        \\export view BadAfter(notice: Notice) {
+        \\  <svg>
+        \\    when let message = notice.error {
+        \\      <text>{message}</text>
+        \\    }
+        \\    <text>{message}</text>
+        \\  </svg>
+        \\}
+    ;
+    var bad_after = try compileSource(std.testing.allocator, out_of_scope_after, .nvim);
+    defer bad_after.deinit();
+    try std.testing.expect(!bad_after.isOk());
+}

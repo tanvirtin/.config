@@ -3,11 +3,14 @@ use { KeyHint, IndentedRow } from "./primitives.pact"
 model AskChoice {
   id: Id
   key_label: Text
-  has_check: Bool
-  check_text: Text
+  check_text: Text?
   label_text: Text
-  has_description: Bool
-  description_text: Text
+  description_text: Text?
+}
+
+model AskStep {
+  text: Text
+  bar: Text
 }
 
 model AskCardModel {
@@ -15,22 +18,14 @@ model AskCardModel {
   kind: "permission" | "elicitation"
   icon: Text
   icon_hl: Text
-  has_asker: Bool
-  asker: Text
+  asker: Text?
   prompt_text: Text
-  has_step: Bool
-  step_text: Text
-  step_bar: Text
-  has_more: Bool
-  more_text: Text
-  has_label: Bool
-  label_text: Text
-  has_url: Bool
-  url_text: Text
-  has_writing: Bool
-  writing_text: Text
-  has_error: Bool
-  error_text: Text
+  step: AskStep?
+  more_text: Text?
+  label_text: Text?
+  url_text: Text?
+  writing_text: Text?
+  error_text: Text?
   decline_key: Text
   interrupt_key: Text
   choices: List<AskChoice>
@@ -49,14 +44,14 @@ export view AskCard(ask: AskCardPort) {
       when ask.card.kind == "permission" {
         <g direction="row" gap={0}>
           <text fill={ask.card.icon_hl}>{ask.card.icon}</text>
-          when ask.card.has_asker {
-            <text fill="UiAccent">{ask.card.asker}</text>
+          when let asker = ask.card.asker {
+            <text fill="UiAccent">{asker}</text>
           }
           <text fill="UiWarn">{"Allow "}</text>
           <text fill="UiPromptBar">{ask.card.prompt_text}</text>
           <text fill="UiWarn">{"?"}</text>
-          when ask.card.has_more {
-            <text fill="UiMuted">{ask.card.more_text}</text>
+          when let more = ask.card.more_text {
+            <text fill="UiMuted">{more}</text>
           }
         </g>
 
@@ -75,32 +70,32 @@ export view AskCard(ask: AskCardPort) {
       } else {
         <g direction="row" gap={0}>
           <text fill={ask.card.icon_hl}>{ask.card.icon}</text>
-          when ask.card.has_asker {
-            <text fill="UiAccent">{ask.card.asker}</text>
+          when let asker = ask.card.asker {
+            <text fill="UiAccent">{asker}</text>
           }
           <text fill="UiPromptBar">{ask.card.prompt_text}</text>
-          when ask.card.has_step {
-            <text fill="UiMuted">{ask.card.step_text}</text>
-            <text fill="UiAccent">{ask.card.step_bar}</text>
+          when let step = ask.card.step {
+            <text fill="UiMuted">{step.text}</text>
+            <text fill="UiAccent">{step.bar}</text>
           }
-          when ask.card.has_more {
-            <text fill="UiMuted">{ask.card.more_text}</text>
+          when let more = ask.card.more_text {
+            <text fill="UiMuted">{more}</text>
           }
         </g>
 
-        when ask.card.has_label {
-          <IndentedRow content={ask.card.label_text} tone="UiWarn" />
+        when let label = ask.card.label_text {
+          <IndentedRow content={label} tone="UiWarn" />
         }
 
-        when ask.card.has_url {
-          <IndentedRow content={ask.card.url_text} tone="UiPath" />
+        when let url = ask.card.url_text {
+          <IndentedRow content={url} tone="UiPath" />
         }
 
-        when ask.card.has_writing {
+        when let writing = ask.card.writing_text {
           <g direction="row" gap={0}>
             <text>{"   "}</text>
             <text fill="UiMuted">{"write "}</text>
-            <text fill="UiPromptBar">{ask.card.writing_text}</text>
+            <text fill="UiPromptBar">{writing}</text>
             <text fill="UiMuted">{" in the composer, or close it to go back"}</text>
           </g>
         }
@@ -110,18 +105,18 @@ export view AskCard(ask: AskCardPort) {
             <text>{"   "}</text>
             <text fill="UiAccent">{choice.key_label}</text>
             <text>{" "}</text>
-            when choice.has_check {
-              <text fill="UiAccent">{choice.check_text}</text>
+            when let check = choice.check_text {
+              <text fill="UiAccent">{check}</text>
             }
             <text>{choice.label_text}</text>
-            when choice.has_description {
-              <text fill="UiMuted">{choice.description_text}</text>
+            when let description = choice.description_text {
+              <text fill="UiMuted">{description}</text>
             }
           </g>
         }
 
-        when ask.card.has_error {
-          <IndentedRow content={ask.card.error_text} tone="UiWarn" />
+        when let err_text = ask.card.error_text {
+          <IndentedRow content={err_text} tone="UiWarn" />
         }
 
         <g direction="row" gap={0}>

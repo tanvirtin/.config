@@ -82,8 +82,16 @@ pub const Parser = struct {
                 try values.append(self.allocator, try self.decodeString(next_str));
                 end_span = next_str.span;
             }
+            var result: ast.TypeExpr = .{ .string_union = try values.toOwnedSlice(self.allocator) };
+            if (self.peekCode().tag == .question) {
+                const q = self.nextCode();
+                const ptr = try self.allocator.create(ast.TypeExpr);
+                ptr.* = result;
+                result = .{ .optional = ptr };
+                end_span = q.span;
+            }
             return .{
-                .expr = .{ .string_union = try values.toOwnedSlice(self.allocator) },
+                .expr = result,
                 .span = Span.join(first.span, end_span),
             };
         }
@@ -672,6 +680,32 @@ pub const Parser = struct {
         defer self.depth -= 1;
 
         const kw = try self.expectCode(.kw_when, "'when'");
+        if (self.peekCode().tag == .kw_let) {
+            _ = self.nextCode();
+            const binding = try self.expectCode(.identifier, "binding name after 'when let'");
+            _ = try self.expectCode(.equal, "'='");
+            const value = try self.parseExpr();
+            _ = try self.expectCode(.lbrace, "'{'");
+            const then_body = try self.parseChildren(false, true);
+            var end = try self.expectCode(.rbrace, "'}'");
+
+            var else_body: []const ast.TemplateNode = &.{};
+            if (self.peekCode().tag == .kw_else) {
+                _ = self.nextCode();
+                _ = try self.expectCode(.lbrace, "'{'");
+                else_body = try self.parseChildren(false, true);
+                end = try self.expectCode(.rbrace, "'}'");
+            }
+
+            return .{ .when_let = .{
+                .binding = binding.lexeme,
+                .value = value,
+                .then_body = then_body,
+                .else_body = else_body,
+                .span = Span.join(kw.span, end.span),
+            } };
+        }
+
         const condition = try self.parseExpr();
         _ = try self.expectCode(.lbrace, "'{'");
         const then_body = try self.parseChildren(false, true);
@@ -1070,6 +1104,7 @@ pub const Parser = struct {
             .kw_in,
             .kw_key,
             .kw_when,
+            .kw_let,
             => true,
             else => false,
         };

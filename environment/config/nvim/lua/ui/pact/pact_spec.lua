@@ -338,33 +338,15 @@ describe('ui.pact:', function()
               kind = 'permission',
               icon = '? ',
               icon_hl = 'UiWarn',
-              has_asker = false,
-              asker = '',
               prompt_text = 'Bash ls',
-              has_step = false,
-              step_text = '',
-              step_bar = '',
-              has_more = true,
               more_text = '  (+1 more)',
-              has_label = false,
-              label_text = '',
-              has_url = false,
-              url_text = '',
-              has_writing = false,
-              writing_text = '',
-              has_error = false,
-              error_text = '',
               decline_key = '0',
               interrupt_key = '<C-c>',
               choices = {
                 {
                   id = '1:1',
                   key_label = '1',
-                  has_check = false,
-                  check_text = '',
                   label_text = ' Allow once',
-                  has_description = false,
-                  description_text = '',
                 },
               },
             },
@@ -793,5 +775,37 @@ describe('ui.pact:', function()
         fs.remove_file(tmp)
       end
     )
+
+    it('narrows optional values with when let, entering on empty strings and skipping only nil', function()
+      local tmp = fs.tmpname() .. '.pact'
+      fs.write_file(tmp, {
+        'model Card {',
+        '  error: Text?',
+        '}',
+        'export view OptionalNotice(card: Card) {',
+        '  <svg>',
+        '    when let msg = card.error {',
+        '      <text fill="UiError">present:[{msg}]</text>',
+        '    } else {',
+        '      <text fill="UiMuted">absent</text>',
+        '    }',
+        '  </svg>',
+        '}',
+      })
+
+      local mod, err = loader.compile_file(tmp, { target = 'nvim' })
+      assert.is_nil(err)
+
+      local absent_plan = mod.OptionalNotice.project({ card = { error = nil } })
+      eq({ 'absent' }, absent_plan.lines)
+
+      local empty_plan = mod.OptionalNotice.project({ card = { error = '' } })
+      eq({ 'present:[]' }, empty_plan.lines)
+
+      local full_plan = mod.OptionalNotice.project({ card = { error = 'boom' } })
+      eq({ 'present:[boom]' }, full_plan.lines)
+
+      fs.remove_file(tmp)
+    end)
   end)
 end)

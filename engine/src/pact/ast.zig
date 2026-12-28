@@ -227,4 +227,11 @@ pub const TemplateNode = union(enum) {
         else_body: []const TemplateNode,
         span: Span,
     },
+    when_let: struct {
+        binding: []const u8,
+        value: *const Expr,
+        then_body: []const TemplateNode,
+        else_body: []const TemplateNode,
+        span: Span,
+    },
 };

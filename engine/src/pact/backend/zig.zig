@@ -355,6 +355,28 @@ pub const ZigEmitter = struct {
                 try self.writeIndent();
                 try self.writer.writeAll("}\n");
             },
+            .when_let => |wl| {
+                try self.writeIndent();
+                try self.writer.writeAll("if (");
+                try self.emitExpr(wl.value, null);
+                try self.writer.print(") |{s}| {{\n", .{wl.binding});
+                self.indent += 1;
+                for (wl.then_body) |child| {
+                    try self.emitNode(child, in_row, row_gap, fg_var, in_svg);
+                }
+                self.indent -= 1;
+                if (wl.else_body.len > 0) {
+                    try self.writeIndent();
+                    try self.writer.writeAll("} else {\n");
+                    self.indent += 1;
+                    for (wl.else_body) |child| {
+                        try self.emitNode(child, in_row, row_gap, fg_var, in_svg);
+                    }
+                    self.indent -= 1;
+                }
+                try self.writeIndent();
+                try self.writer.writeAll("}\n");
+            },
         }
     }
 

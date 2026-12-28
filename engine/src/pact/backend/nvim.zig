@@ -2826,6 +2826,29 @@ pub const NvimEmitter = struct {
                     },
                 });
             },
+            .when_let => |wl| {
+                const bind_var = try self.fmtName("loop_{d}", .{wl.depth});
+                var block: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                try block.append(self.alloc, .{
+                    .local_decl = .{ .name = bind_var, .init = try self.buildExpr(wl.value) },
+                });
+                var then_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                for (wl.then_body) |child| {
+                    try self.buildNode(&then_stmts, child, inherited, local_defs);
+                }
+                var else_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                for (wl.else_body) |child| {
+                    try self.buildNode(&else_stmts, child, inherited, local_defs);
+                }
+                try block.append(self.alloc, .{
+                    .if_stmt = .{
+                        .cond = try self.b.binary(.neq, try self.b.ident(bind_var), try self.b.nil()),
+                        .then_body = then_stmts.items,
+                        .else_body = else_stmts.items,
+                    },
+                });
+                try out.append(self.alloc, .{ .do_block = block.items });
+            },
         }
     }
 
@@ -3432,7 +3455,7 @@ pub const NvimEmitter = struct {
     fn hasDynamicPaneChildren(nodes: []const ir.Node) bool {
         for (nodes) |node| {
             switch (node) {
-                .conditional, .repeat => return true,
+                .conditional, .when_let, .repeat => return true,
                 else => {},
             }
         }
@@ -3539,6 +3562,29 @@ pub const NvimEmitter = struct {
                         .else_body = else_stmts.items,
                     },
                 });
+            },
+            .when_let => |wl| {
+                const bind_var = try self.fmtName("loop_{d}", .{wl.depth});
+                var block: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                try block.append(self.alloc, .{
+                    .local_decl = .{ .name = bind_var, .init = try self.buildExpr(wl.value) },
+                });
+                var then_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                for (wl.then_body) |c| {
+                    try self.buildPaneChildAppendStmts(&then_stmts, c, local_defs);
+                }
+                var else_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                for (wl.else_body) |c| {
+                    try self.buildPaneChildAppendStmts(&else_stmts, c, local_defs);
+                }
+                try block.append(self.alloc, .{
+                    .if_stmt = .{
+                        .cond = try self.b.binary(.neq, try self.b.ident(bind_var), try self.b.nil()),
+                        .then_body = then_stmts.items,
+                        .else_body = else_stmts.items,
+                    },
+                });
+                try out.append(self.alloc, .{ .do_block = block.items });
             },
             .repeat => |rep| {
                 const loop_var = try self.fmtName("loop_{d}", .{rep.depth});
@@ -3811,6 +3857,29 @@ pub const NvimEmitter = struct {
                         .else_body = else_stmts.items,
                     },
                 });
+            },
+            .when_let => |wl| {
+                const bind_var = try self.fmtName("loop_{d}", .{wl.depth});
+                var block: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                try block.append(self.alloc, .{
+                    .local_decl = .{ .name = bind_var, .init = try self.buildExpr(wl.value) },
+                });
+                var then_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                for (wl.then_body) |child| {
+                    try self.buildSvgNode(&then_stmts, child, inherited, local_defs, use_depth);
+                }
+                var else_stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+                for (wl.else_body) |child| {
+                    try self.buildSvgNode(&else_stmts, child, inherited, local_defs, use_depth);
+                }
+                try block.append(self.alloc, .{
+                    .if_stmt = .{
+                        .cond = try self.b.binary(.neq, try self.b.ident(bind_var), try self.b.nil()),
+                        .then_body = then_stmts.items,
+                        .else_body = else_stmts.items,
+                    },
+                });
+                try out.append(self.alloc, .{ .do_block = block.items });
             },
             .text_literal, .text_expr => {},
         }

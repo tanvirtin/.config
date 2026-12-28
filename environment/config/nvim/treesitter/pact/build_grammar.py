@@ -193,7 +193,15 @@ grammar = {
         ),
         "when_statement": seq(
             str_tok("when"),
-            field("condition", sym("_expression")),
+            choice(
+                seq(
+                    str_tok("let"),
+                    field("binding", sym("identifier")),
+                    str_tok("="),
+                    field("value", sym("_expression")),
+                ),
+                field("condition", sym("_expression")),
+            ),
             field("consequence", sym("block")),
             optional(seq(str_tok("else"), field("alternative", choice(sym("when_statement"), sym("block"))))),
         ),
@@ -288,6 +296,7 @@ grammar = {
             str_tok("popup"),
             str_tok("export"),
             str_tok("when"),
+            str_tok("let"),
             str_tok("for"),
             str_tok("if"),
             str_tok("then"),

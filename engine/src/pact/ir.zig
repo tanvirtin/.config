@@ -344,6 +344,14 @@ pub const Node = union(enum) {
         else_body: []const Node,
         span: Span,
     },
+    when_let: struct {
+        binding: []const u8,
+        depth: u32,
+        value: *const Expr,
+        then_body: []const Node,
+        else_body: []const Node,
+        span: Span,
+    },
 };
 
 pub const ImportDecl = struct {
@@ -547,6 +555,19 @@ fn dumpNode(writer: *std.Io.Writer, node: Node, indent: usize) !void {
                 }
             }
         },
+        .when_let => |wl| {
+            try writer.print("when let {s} depth={d}\n", .{ wl.binding, wl.depth });
+            for (wl.then_body) |child| {
+                try dumpNode(writer, child, indent + 2);
+            }
+            if (wl.else_body.len > 0) {
+                for (0..indent) |_| try writer.writeByte(' ');
+                try writer.writeAll("else\n");
+                for (wl.else_body) |child| {
+                    try dumpNode(writer, child, indent + 2);
+                }
+            }
+        },
     }
 }
 
@@ -576,6 +597,9 @@ fn nodesHaveSvg(nodes: []const Node) bool {
             .conditional => |cond| {
                 if (nodesHaveSvg(cond.then_body) or nodesHaveSvg(cond.else_body)) return true;
             },
+            .when_let => |wl| {
+                if (nodesHaveSvg(wl.then_body) or nodesHaveSvg(wl.else_body)) return true;
+            },
             .text_literal, .text_expr => {},
         }
     }
@@ -594,6 +618,9 @@ pub fn nodesHavePane(nodes: []const Node) bool {
             },
             .conditional => |cond| {
                 if (nodesHavePane(cond.then_body) or nodesHavePane(cond.else_body)) return true;
+            },
+            .when_let => |wl| {
+                if (nodesHavePane(wl.then_body) or nodesHavePane(wl.else_body)) return true;
             },
             .text_literal, .text_expr => {},
         }

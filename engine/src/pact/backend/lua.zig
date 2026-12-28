@@ -407,6 +407,45 @@ pub const LuaEmitter = struct {
                 try self.writeIndent();
                 try self.writer.writeAll("end)");
             },
+            .when_let => |wl| {
+                try self.writer.writeAll("(function()\n");
+                self.indent += 1;
+                try self.writeIndent();
+                try self.writer.print("local loop_{d} = ", .{wl.depth});
+                try self.emitExpr(wl.value);
+                try self.writer.writeByte('\n');
+                try self.writeIndent();
+                try self.writer.print("return scene.build_branch(loop_{d} ~= nil, function()\n", .{wl.depth});
+                self.indent += 1;
+                try self.writeLine("return {");
+                self.indent += 1;
+                for (wl.then_body) |child| {
+                    try self.writeIndent();
+                    try self.emitNode(child);
+                    try self.writer.writeAll(",\n");
+                }
+                self.indent -= 1;
+                try self.writeLine("}");
+                self.indent -= 1;
+                try self.writeIndent();
+                try self.writer.writeAll("end, function()\n");
+                self.indent += 1;
+                try self.writeLine("return {");
+                self.indent += 1;
+                for (wl.else_body) |child| {
+                    try self.writeIndent();
+                    try self.emitNode(child);
+                    try self.writer.writeAll(",\n");
+                }
+                self.indent -= 1;
+                try self.writeLine("}");
+                self.indent -= 1;
+                try self.writeIndent();
+                try self.writer.writeAll("end)\n");
+                self.indent -= 1;
+                try self.writeIndent();
+                try self.writer.writeAll("end)()");
+            },
         }
     }
 

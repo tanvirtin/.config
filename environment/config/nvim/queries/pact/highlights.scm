@@ -23,6 +23,7 @@
 
 [
   "when"
+  "let"
   "if"
   "then"
   "else"
@@ -82,6 +83,9 @@
 
 (for_statement
   item: (identifier) @variable)
+
+(when_statement
+  binding: (identifier) @variable)
 
 (member_expression
   property: (field_name) @property)

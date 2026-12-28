@@ -20,30 +20,17 @@ function ask._build_base(state, request, kind)
   local keys = keymaps:get('transcript')
   local icon = theme.WAITING_ICON
   local session = request.session
-  local has_asker = session ~= nil and state.key ~= nil and session.key ~= state.key
-  local has_more = #(state.asks or {}) > 1
+  local show_asker = session ~= nil and state.key ~= nil and session.key ~= state.key
+  local show_more = #(state.asks or {}) > 1
 
   return {
     id = tostring(request.id or kind),
     kind = kind,
     icon = icon[1],
     icon_hl = icon[2] or 'UiWarn',
-    has_asker = has_asker,
-    asker = has_asker and (session.key .. ' ') or '',
+    asker = show_asker and (session.key .. ' ') or nil,
     prompt_text = '',
-    has_step = false,
-    step_text = '',
-    step_bar = '',
-    has_more = has_more,
-    more_text = has_more and string.format('  (+%d more)', #state.asks - 1) or '',
-    has_label = false,
-    label_text = '',
-    has_url = false,
-    url_text = '',
-    has_writing = false,
-    writing_text = '',
-    has_error = false,
-    error_text = '',
+    more_text = show_more and string.format('  (+%d more)', #state.asks - 1) or nil,
     decline_key = keys.decline,
     interrupt_key = keys.interrupt,
     choices = {},
@@ -60,11 +47,7 @@ function ask._build_permission_model(state, request)
     model.choices[#model.choices + 1] = {
       id = tostring(index) .. ':' .. key_label,
       key_label = key_label,
-      has_check = false,
-      check_text = '',
       label_text = ' ' .. ask._format_text(state, choice.label, 6),
-      has_description = false,
-      description_text = '',
     }
   end
 
@@ -77,47 +60,37 @@ function ask._build_elicitation_model(state, request)
 
   model.prompt_text = ask._format_text(state, view.message, 12)
   if view.count > 1 then
-    model.has_step = true
-    model.step_text = string.format('  %d/%d', view.step, view.count)
-    model.step_bar = ' ' .. plan_summary.bar(view.step, view.count, 6)
+    model.step = {
+      text = string.format('  %d/%d', view.step, view.count),
+      bar = ' ' .. plan_summary.bar(view.step, view.count, 6),
+    }
   end
 
   if view.label and (view.count > 1 or view.label ~= view.message) then
-    model.has_label = true
     model.label_text = ask._format_text(state, view.label, 3)
   end
 
-  if view.url then
-    model.has_url = true
-    model.url_text = ask._format_text(state, view.url, 3)
-  end
+  if view.url then model.url_text = ask._format_text(state, view.url, 3) end
 
-  if view.writing then
-    model.has_writing = true
-    model.writing_text = ask._format_text(state, view.writing, 46)
-  end
+  if view.writing then model.writing_text = ask._format_text(state, view.writing, 46) end
 
   for index, choice in ipairs(view.choices) do
     local key_label = tostring(choice.key or '')
-    local has_check = choice.checked ~= nil
-    local has_description = choice.description ~= nil
 
     model.choices[#model.choices + 1] = {
       id = tostring(index) .. ':' .. key_label,
       key_label = key_label,
-      has_check = has_check,
-      check_text = has_check and ((choice.checked and glyph.STATUS.selected or glyph.STATUS.pending) .. ' ') or '',
+      check_text = choice.checked ~= nil
+          and ((choice.checked and glyph.STATUS.selected or glyph.STATUS.pending) .. ' ')
+        or nil,
       label_text = ask._format_text(state, choice.label, 10),
-      has_description = has_description,
-      description_text = has_description and ('  ' .. ask._format_text(state, choice.description, 12 + #choice.label))
-        or '',
+      description_text = choice.description ~= nil
+          and ('  ' .. ask._format_text(state, choice.description, 12 + #choice.label))
+        or nil,
     }
   end
 
-  if view.error then
-    model.has_error = true
-    model.error_text = tostring(view.error)
-  end
+  if view.error then model.error_text = tostring(view.error) end
 
   return model
 end
