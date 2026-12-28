@@ -2,6 +2,7 @@ local lazy = require('core.lazy')
 local config = require('config')
 local pact_preview = require('ui.pact.preview')
 local pact_plugins = require('ui.pact.plugins')
+local vex = require('ui.vex')
 local lint = lazy('lint')
 
 local augroup = vim.api.nvim_create_augroup
@@ -36,5 +37,7 @@ require('features.LiveReload')():register_events()
 pact_preview.register_command()
 pact_plugins.register_commands()
 pact_plugins.load_dir()
+vex.register_commands()
+vex.activate_plugins()
 
 require('core.system.shutdown').setup()

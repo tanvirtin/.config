@@ -1,0 +1,254 @@
+local event = require('core.event')
+local fs = require('core.system.fs')
+local process = require('core.system.process')
+local notifier = require('ui.notifier')
+
+local vex = {}
+
+vex._bundle = nil
+vex._active_plugins = {}
+vex._statusline_handle = nil
+vex._watch_group = nil
+
+function vex.resolve_root()
+  local runtime_hit = fs.runtime_file('vex/primitives.vex')
+  if runtime_hit and runtime_hit ~= '' then return fs.dirname(fs.dirname(runtime_hit)) end
+
+  local self_path = debug.getinfo(1, 'S').source:sub(2)
+  return fs.dirname(fs.dirname(fs.dirname(self_path)))
+end
+
+function vex.resolve_vex_dir()
+  return fs.joinpath(vex.resolve_root(), 'vex')
+end
+
+function vex.resolve_bundle_path()
+  return fs.joinpath(vex.resolve_root(), 'dist', 'vex.ljbc')
+end
+
+function vex.find_binary(opts)
+  opts = opts or {}
+  if opts.bin and fs.exists(opts.bin) then return opts.bin end
+
+  local root = vex.resolve_root()
+  local repo_root = fs.dirname(fs.dirname(fs.dirname(root)))
+  local cwd = fs.cwd()
+  local candidates = {
+    fs.joinpath(cwd, 'engine', 'zig-out', 'bin', 'vex'),
+    fs.joinpath(repo_root, 'engine', 'zig-out', 'bin', 'vex'),
+    fs.expand('~/.tin/engine/zig-out/bin/vex'),
+  }
+
+  for _, candidate in ipairs(candidates) do
+    if fs.exists(candidate) then return candidate end
+  end
+
+  local on_path = fs.exepath('vex')
+  if on_path and on_path ~= '' then return on_path end
+
+  return nil, 'vex compiler binary not found (run zig build in engine/)'
+end
+
+function vex.list_sources(dir)
+  local files = fs.glob(fs.joinpath(dir or vex.resolve_vex_dir(), '*.vex'))
+  table.sort(files)
+  return files
+end
+
+function vex.is_bundle_stale(bundle_path, sources, bin)
+  local bundle_mtime = fs.get_mtime(bundle_path)
+  if not bundle_mtime then return true end
+
+  if bin then
+    local bin_mtime = fs.get_mtime(bin)
+    if bin_mtime and bin_mtime > bundle_mtime then return true end
+  end
+
+  for _, src in ipairs(sources) do
+    local src_mtime = fs.get_mtime(src)
+    if src_mtime and src_mtime > bundle_mtime then return true end
+  end
+
+  return false
+end
+
+function vex.build_bundle(opts)
+  opts = opts or {}
+  local bin, bin_err = vex.find_binary(opts)
+  if not bin then return nil, bin_err end
+
+  local sources = vex.list_sources(opts.vex_dir)
+  if #sources == 0 then return nil, 'no .vex source files found' end
+
+  local out_path = opts.bundle_path or vex.resolve_bundle_path()
+  fs.make_dir(fs.dirname(out_path))
+
+  local cmd = { bin, '--bundle', '--emit', 'ljbc', '-o', out_path }
+  for _, src in ipairs(sources) do
+    cmd[#cmd + 1] = src
+  end
+
+  local result = process.system(cmd, { text = true }):wait()
+  if result.code ~= 0 then
+    local raw = result.stderr and result.stderr ~= '' and result.stderr or ('vex exited with ' .. tostring(result.code))
+    local problem = (raw:gsub('%s+$', ''))
+    return nil, problem
+  end
+
+  return out_path
+end
+
+function vex._read_bytes(path)
+  local fh, open_err = io.open(path, 'rb')
+  if not fh then return nil, 'cannot open ' .. tostring(path) .. ': ' .. tostring(open_err) end
+  local data = fh:read('*a')
+  fh:close()
+  return data
+end
+
+function vex.load_bundle(opts)
+  opts = opts or {}
+  if vex._bundle and not opts.force then return vex._bundle end
+
+  local bundle_path = opts.bundle_path or vex.resolve_bundle_path()
+  local sources = vex.list_sources(opts.vex_dir)
+  local bin = vex.find_binary(opts)
+
+  if opts.rebuild or vex.is_bundle_stale(bundle_path, sources, bin) then
+    local built, build_err = vex.build_bundle(opts)
+    if not built then
+      if not fs.exists(bundle_path) then return nil, build_err end
+    end
+  end
+
+  local bytes, read_err = vex._read_bytes(bundle_path)
+  if not bytes then return nil, read_err end
+
+  local chunk, load_err = load(bytes, '@' .. bundle_path, 'b')
+  if not chunk then return nil, 'failed to load vex bundle: ' .. tostring(load_err) end
+
+  local ok, loaded = pcall(chunk)
+  if not ok then return nil, 'failed to execute vex bundle: ' .. tostring(loaded) end
+
+  vex._bundle = loaded
+  return loaded
+end
+
+function vex.get_module(name, opts)
+  local bundle, err = vex.load_bundle(opts)
+  if not bundle then return nil, err end
+
+  local mod = bundle[name]
+  if not mod then return nil, 'vex module not found: ' .. tostring(name) end
+
+  return mod
+end
+
+function vex.stop_statusline()
+  if vex._statusline_handle and type(vex._statusline_handle.deactivate) == 'function' then
+    pcall(vex._statusline_handle.deactivate)
+  end
+  vex._statusline_handle = nil
+  return true
+end
+
+function vex.activate_statusline(opts)
+  local mod, err = vex.get_module('statusline', opts)
+  if not mod or not mod.EditorStatusline then return nil, err or 'EditorStatusline missing' end
+
+  vex.stop_statusline()
+  local ok, handle = pcall(mod.EditorStatusline.activate)
+  if not ok then return nil, tostring(handle) end
+
+  vex._statusline_handle = handle
+  return handle
+end
+
+function vex.stop_plugins()
+  for i = #vex._active_plugins, 1, -1 do
+    local handle = vex._active_plugins[i]
+    if handle and type(handle.deactivate) == 'function' then pcall(handle.deactivate) end
+  end
+  vex._active_plugins = {}
+  return true
+end
+
+function vex.activate_plugins(opts)
+  local bundle, err = vex.load_bundle(opts)
+  if not bundle then return nil, err end
+
+  vex.stop_plugins()
+
+  local activated = {}
+  local hosts = {
+    { mod = bundle.diagnostics, name = 'DiagnosticsPopup' },
+    { mod = bundle.permissions, name = 'PermissionsPopup' },
+  }
+
+  for _, entry in ipairs(hosts) do
+    local host = entry.mod and entry.mod[entry.name]
+    if host and type(host.activate) == 'function' then
+      local ok, handle = pcall(host.activate)
+      if ok and handle then
+        vex._active_plugins[#vex._active_plugins + 1] = handle
+        activated[#activated + 1] = entry.name
+      end
+    end
+  end
+
+  return activated
+end
+
+function vex.reload(opts)
+  local was_statusline = vex._statusline_handle ~= nil
+  local had_plugins = #vex._active_plugins > 0
+
+  local merged = {
+    force = true,
+    rebuild = true,
+    bin = opts and opts.bin or nil,
+    vex_dir = opts and opts.vex_dir or nil,
+    bundle_path = opts and opts.bundle_path or nil,
+  }
+
+  local bundle, err = vex.load_bundle(merged)
+  if not bundle then return nil, err end
+
+  if had_plugins then vex.activate_plugins() end
+  if was_statusline then vex.activate_statusline() end
+
+  return bundle
+end
+
+function vex._ensure_watcher()
+  if vex._watch_group then return vex._watch_group end
+
+  vex._watch_group = event.augroup('vex.bundle.watch')
+  vex._watch_group.on('BufWritePost', function()
+    local _, err = vex.reload()
+    if err then notifier.warn('Vex reload failed: ' .. tostring(err)) end
+  end, { pattern = '*.vex' })
+
+  return vex._watch_group
+end
+
+function vex.register_commands()
+  event.command('VexReload', function()
+    local _, err = vex.reload()
+    if err then error(err, 0) end
+  end, { desc = 'Rebuild and hot-reload the compiled Vex bytecode bundle' })
+
+  event.command('VexStatusline', function()
+    local _, err = vex.activate_statusline()
+    if err then error(err, 0) end
+  end, { desc = 'Activate the zero-Lua Vex EditorStatusline' })
+
+  event.command('VexStatuslineOff', function()
+    vex.stop_statusline()
+  end, { desc = 'Deactivate the Vex EditorStatusline and restore the previous statusline' })
+
+  vex._ensure_watcher()
+  return vex
+end
+
+return vex
