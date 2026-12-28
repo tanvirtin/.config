@@ -108,6 +108,24 @@ describe('event:', function()
     end)
   end)
 
+  it('releases pending arguments on cleanup even when the debouncer is reused', function()
+    local pending = setmetatable({}, { __mode = 'v' })
+    local leading = event.debounce(function() end, 1000)
+    local trailing = event.debounce_trailing(function() end, 1000)
+
+    for _, handler in ipairs({ leading, trailing }) do
+      handler.run()
+      pending[handler] = {}
+      handler.run(pending[handler])
+      handler.cleanup()
+    end
+
+    assert.is_true(vim.wait(500, function()
+      collectgarbage('collect')
+      return pending[leading] == nil and pending[trailing] == nil
+    end, 10))
+  end)
+
   describe('debounce', function()
     it('should execute first call immediately', function()
       local call_count = 0

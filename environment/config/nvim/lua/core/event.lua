@@ -1,5 +1,6 @@
 local lazy = require('core.lazy')
 
+local Timer = lazy('core.Timer')
 local async = lazy('core.async')
 local shutdown = lazy('core.system.shutdown')
 
@@ -174,87 +175,37 @@ function event.emit(event_name, data)
   })
 end
 
+function event._debounce(fn, ms, leading)
+  local timer = Timer()
+
+  return {
+    run = function(...)
+      if leading and not timer:is_active() then
+        timer:after(ms, function()
+          timer:close()
+        end)
+        fn(...)
+        return
+      end
+
+      local args, argc = { ... }, select('#', ...)
+      timer:after(ms, function()
+        timer:close()
+        fn(unpack(args, 1, argc))
+      end)
+    end,
+    cleanup = function()
+      timer:close()
+    end,
+  }
+end
+
 function event.debounce(fn, ms)
-  local args, argc
-  local cooldown = false
-  local generation = 0
-  local timer = nil
-
-  local function close_timer()
-    if timer and not timer:is_closing() then timer:close() end
-    timer = nil
-  end
-
-  local debounced = function(...)
-    args = { ... }
-    argc = select('#', ...)
-    generation = generation + 1
-    local expected = generation
-
-    if not cooldown then
-      cooldown = true
-      close_timer()
-      timer = vim.uv.new_timer()
-      timer:start(ms, 0, function()
-        close_timer()
-        cooldown = false
-      end)
-      fn(...)
-      return
-    end
-
-    close_timer()
-    timer = vim.uv.new_timer()
-    timer:start(ms, 0, function()
-      close_timer()
-      cooldown = false
-      vim.schedule(function()
-        if generation == expected then fn(unpack(args, 1, argc)) end
-      end)
-    end)
-  end
-
-  local cleanup = function()
-    generation = generation + 1
-    close_timer()
-    cooldown = false
-  end
-
-  return { run = debounced, cleanup = cleanup }
+  return event._debounce(fn, ms, true)
 end
 
 function event.debounce_trailing(fn, ms)
-  local args, argc
-  local generation = 0
-  local timer = nil
-
-  local function close_timer()
-    if timer and not timer:is_closing() then timer:close() end
-    timer = nil
-  end
-
-  local debounced = function(...)
-    args = { ... }
-    argc = select('#', ...)
-    generation = generation + 1
-    local expected = generation
-
-    close_timer()
-    timer = vim.uv.new_timer()
-    timer:start(ms, 0, function()
-      close_timer()
-      vim.schedule(function()
-        if generation == expected then fn(unpack(args, 1, argc)) end
-      end)
-    end)
-  end
-
-  local cleanup = function()
-    generation = generation + 1
-    close_timer()
-  end
-
-  return { run = debounced, cleanup = cleanup }
+  return event._debounce(fn, ms, false)
 end
 
 return event

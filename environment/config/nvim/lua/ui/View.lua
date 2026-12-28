@@ -16,7 +16,6 @@ local View = Object:extend()
 function View:constructor()
   return {
     _destroyed = false,
-    _debounce_cleanups = {},
     _context = nil,
     _root_component = nil,
     _tracked_elements = {},
@@ -248,11 +247,6 @@ end
 function View:destroy()
   if self._destroyed then return end
   self._destroyed = true
-
-  for _, cleanup in ipairs(self._debounce_cleanups) do
-    cleanup()
-  end
-  self._debounce_cleanups = {}
 
   if self._lifecycle_cleanup then
     self._lifecycle_cleanup()
