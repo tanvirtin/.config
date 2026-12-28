@@ -9,6 +9,8 @@ local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local list = require('core.utils.list')
 local SearchComponent = require('ui.components.SearchComponent')
+local pact_render = require('ui.pact.render')
+local hint_bar = require('ui.pact.gen.hint_bar')
 local compact = require('compact')
 local sources = require('sources')
 
@@ -44,18 +46,31 @@ local HINTS = {
 }
 
 function Picker.footer(hints)
-  local chunks = { { ' ', 'UiMuted' } }
-
-  for i, hint in ipairs(hints) do
-    if i > 1 then chunks[#chunks + 1] = { '  ', 'UiMuted' } end
-
-    chunks[#chunks + 1] = { hint[1], 'UiAccent' }
-    chunks[#chunks + 1] = { ' ' .. hint[2], 'UiMuted' }
+  local entries = {}
+  for index, hint in ipairs(hints) do
+    entries[#entries + 1] = {
+      id = tostring(index),
+      has_gap = index > 1,
+      shortcut = tostring(hint[1]),
+      label = ' ' .. tostring(hint[2]),
+    }
   end
 
-  chunks[#chunks + 1] = { ' ', 'UiMuted' }
+  local projected, err = pact_render.build_view(hint_bar.HintBar, {
+    initial_ports = {
+      bar = {
+        model = {
+          id = 'picker-footer',
+          gap_text = '  ',
+          trailing_space = true,
+          hints = entries,
+        },
+      },
+    },
+  })
+  if err then error(err) end
 
-  return chunks
+  return pact_render.build_chunks(projected.plan)[1]
 end
 
 function Picker._flatten_line(text)

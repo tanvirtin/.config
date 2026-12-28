@@ -2,14 +2,16 @@ local lazy = require('core.lazy')
 
 local text = lazy('core.text')
 local client = lazy('agent_ui.client')
+local pact_render = require('ui.pact.render')
 local format = require('agent_ui.picker.format')
 local keymaps = lazy('agent_ui.settings.keymaps')
+local picker_detail = require('ui.pact.gen.picker_detail')
 
 local home = format.home
 
 local detail = {}
 
-local function wrap(value, width)
+function detail._wrap_text(value, width)
   local out, line = {}, ''
 
   for word in value:gmatch('%S+') do
@@ -28,6 +30,18 @@ local function wrap(value, width)
   return out
 end
 
+function detail._append_field(fields, label, value, tone)
+  if value == nil or value == '' then return end
+
+  fields[#fields + 1] = {
+    id = tostring(#fields + 1) .. ':' .. label,
+    label = label,
+    value = tostring(value),
+    has_tone = tone ~= nil,
+    tone = tone or '',
+  }
+end
+
 function detail:_preview_columns()
   local element = self._body and self._body.elements.preview
 
@@ -36,68 +50,88 @@ function detail:_preview_columns()
   return 80
 end
 
-function detail:_detail_of(row)
-  local lines, highlights = {}, {}
-
-  local function put(value, hl)
-    lines[#lines + 1] = value
-
-    if hl then highlights[#highlights + 1] = { hl = hl, row = #lines - 1, col_range = { from = 0, to = #value } } end
-  end
-
-  local function field(key, value, hl)
-    if value == nil or value == '' then return end
-
-    value = tostring(value)
-
-    local line = ' ' .. key
-    local from = #line + 2
-
-    lines[#lines + 1] = line .. '  ' .. value
-    highlights[#highlights + 1] = { hl = 'UiMuted', row = #lines - 1, col_range = { from = 1, to = 1 + #key } }
-
-    if hl then
-      highlights[#highlights + 1] = { hl = hl, row = #lines - 1, col_range = { from = from, to = #lines[#lines] } }
-    end
-  end
+function detail:_build_model(row)
+  local model = {
+    id = 'picker-detail',
+    has_title = false,
+    title = '',
+    paragraphs = {},
+    fields = {},
+    has_warning = false,
+    warning = '',
+    has_empty = false,
+    empty_text = '',
+  }
 
   if row and row.stored then
     local entry = row.stored
     local spec = client.agent(entry.agent)
 
-    put(' ' .. (entry.title or 'untitled'), 'UiTitle')
-    field('agent', entry.agent)
-    field('used', row.age, 'UiMuted')
-    field('dir', home(self._dir))
-    field('fork', spec and spec.fork_at_message and 'from any message' or 'not supported', 'UiMuted')
+    model.has_title = true
+    model.title = ' ' .. (entry.title or 'untitled')
+    detail._append_field(model.fields, 'agent', entry.agent)
+    detail._append_field(model.fields, 'used', row.age, 'UiMuted')
+    detail._append_field(model.fields, 'dir', home(self._dir))
+    detail._append_field(
+      model.fields,
+      'fork',
+      spec and spec.fork_at_message and 'from any message' or 'not supported',
+      'UiMuted'
+    )
 
     if self._pending_delete and self._pending_delete.entry == entry then
-      put(' press ' .. keymaps:get('sessions').delete .. ' again to delete, <Esc> to cancel', 'UiWarn')
+      model.has_warning = true
+      model.warning = ' press ' .. keymaps:get('sessions').delete .. ' again to delete, <Esc> to cancel'
     end
   elseif row and row.action == 'agent' then
-    put(' ' .. row.agent, 'UiTitle')
+    model.has_title = true
+    model.title = ' ' .. row.agent
 
-    for _, line in ipairs(wrap(row.spec.description or '', math.max(20, self:_preview_columns() - 2))) do
-      put(' ' .. line, 'UiMuted')
+    for index, line in ipairs(detail._wrap_text(row.spec.description or '', math.max(20, self:_preview_columns() - 2))) do
+      model.paragraphs[#model.paragraphs + 1] = { id = tostring(index), line = ' ' .. line }
     end
 
-    field('command', row.spec.command)
-    field('model', row.spec.model or 'whatever it is set to')
-    field('login', row.spec.login, 'UiMuted')
-    field('fork', row.spec.fork_at_message and 'from any message' or 'not supported', 'UiMuted')
+    detail._append_field(model.fields, 'command', row.spec.command)
+    detail._append_field(model.fields, 'model', row.spec.model or 'whatever it is set to')
+    detail._append_field(model.fields, 'login', row.spec.login, 'UiMuted')
+    detail._append_field(
+      model.fields,
+      'fork',
+      row.spec.fork_at_message and 'from any message' or 'not supported',
+      'UiMuted'
+    )
   elseif row and row.action == 'new' then
-    put(' New session', 'UiTitle')
-    put(' Start a conversation on any of the agents you have.', 'UiMuted')
-    put(' Press <CR> to see them, then <CR> again to start.', 'UiMuted')
+    model.has_title = true
+    model.title = ' New session'
+    model.paragraphs = {
+      { id = '1', line = ' Start a conversation on any of the agents you have.' },
+      { id = '2', line = ' Press <CR> to see them, then <CR> again to start.' },
+    }
   elseif row and row.action == 'back' then
-    put(' Sessions', 'UiTitle')
-    put(' Switch between the sessions you have open.', 'UiMuted')
-    put(' Each one is a transcript buffer; pick it to switch to it.', 'UiMuted')
+    model.has_title = true
+    model.title = ' Sessions'
+    model.paragraphs = {
+      { id = '1', line = ' Switch between the sessions you have open.' },
+      { id = '2', line = ' Each one is a transcript buffer; pick it to switch to it.' },
+    }
   else
-    put(' Nothing selected', 'UiMuted')
+    model.has_empty = true
+    model.empty_text = ' Nothing selected'
   end
 
-  return { lines = lines, highlights = highlights }
+  return model
+end
+
+function detail:_detail_of(row)
+  local projected, err = pact_render.build_view(picker_detail.PickerDetail, {
+    initial_ports = { detail = { model = self:_build_model(row) } },
+  })
+  if err then error(err) end
+
+  return {
+    lines = projected.plan.lines,
+    highlights = pact_render.build_extmarks(projected.plan),
+  }
 end
 
 function detail:_draw_detail()

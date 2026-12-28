@@ -4,7 +4,10 @@ local text = lazy('core.text')
 local fs = lazy('core.system.fs')
 local glyph = lazy('ui.design.glyph')
 local client = lazy('agent_ui.client')
+local pact_render = require('ui.pact.render')
+local hint_bar = require('ui.pact.gen.hint_bar')
 local keymaps = lazy('agent_ui.settings.keymaps')
+local picker_tabs = require('ui.pact.gen.picker_tabs')
 local FleetMember = lazy('agent_ui.transcript.model.FleetMember')
 
 local chrome = {}
@@ -80,26 +83,29 @@ function chrome:_draw_tabs()
 
   if not title:is_valid() then return end
 
-  local sessions_label = 'Sessions ' .. #self._live
-  local agents_label = 'New session ' .. #client.agents()
-  local line = ' Agent  ' .. sessions_label .. '    ' .. agents_label
-  local sessions_from = #' Agent  '
-  local agents_from = sessions_from + #sessions_label + 4
+  local projected, err = pact_render.build_view(picker_tabs.PickerTabs, {
+    initial_ports = {
+      tabs = {
+        model = {
+          id = 'picker-tabs',
+          sessions_label = 'Sessions ' .. #self._live,
+          sessions_hl = self._mode == 'sessions' and 'UiAccent' or 'UiMuted',
+          agents_label = 'New session ' .. #client.agents(),
+          agents_hl = self._mode == 'agents' and 'UiAccent' or 'UiMuted',
+        },
+      },
+    },
+  })
+  if err then error(err) end
+
+  local line = projected.plan.lines[1]
 
   title:set_lines({ line })
   title:clear_extmark_highlights()
   title:clear_extmark_texts()
-  title:place_extmark_highlight({ hl = 'UiTitle', row = 0, col_range = { from = 1, to = 8 } })
-  title:place_extmark_highlight({
-    hl = self._mode == 'sessions' and 'UiAccent' or 'UiMuted',
-    row = 0,
-    col_range = { from = sessions_from, to = sessions_from + #sessions_label },
-  })
-  title:place_extmark_highlight({
-    hl = self._mode == 'agents' and 'UiAccent' or 'UiMuted',
-    row = 0,
-    col_range = { from = agents_from, to = agents_from + #agents_label },
-  })
+  for _, mark in ipairs(pact_render.build_extmarks(projected.plan)) do
+    title:place_extmark_highlight(mark)
+  end
 
   local right
 
@@ -171,8 +177,18 @@ function chrome:_footer_hints()
   }
 end
 
-local function hint_width(hint)
+function chrome._measure_hint(hint)
   return #hint[1] + 1 + #hint[2]
+end
+
+function chrome._measure_hints(hints)
+  local width = 1
+
+  for i, hint in ipairs(hints) do
+    width = width + (i > 1 and chrome.HINT_GAP or 0) + chrome._measure_hint(hint)
+  end
+
+  return width
 end
 
 function chrome:_fit_hints(hints, budget)
@@ -182,22 +198,12 @@ function chrome:_fit_hints(hints, budget)
     kept[i] = hint
   end
 
-  local function measure()
-    local width = 1
-
-    for i, hint in ipairs(kept) do
-      width = width + (i > 1 and chrome.HINT_GAP or 0) + hint_width(hint)
-    end
-
-    return width
-  end
-
   for i = #hints, 1, -1 do
-    if measure() <= budget then break end
+    if chrome._measure_hints(kept) <= budget then break end
     if not kept[i].essential then table.remove(kept, i) end
   end
 
-  return { hints = kept, width = measure() }
+  return { hints = kept, width = chrome._measure_hints(kept) }
 end
 
 function chrome:_draw_footer()
@@ -212,26 +218,35 @@ function chrome:_draw_footer()
   local window = footer:get_window()
   local budget = window and window:is_valid() and window:get_width() or self:width()
   local hints = self:_fit_hints(self:_footer_hints(), budget).hints
+  local entries = {}
 
-  local line = ' '
-  local highlights = {}
-
-  for i, hint in ipairs(hints) do
-    if i > 1 then line = line .. string.rep(' ', chrome.HINT_GAP) end
-
-    local from = #line
-    line = line .. hint[1]
-    highlights[#highlights + 1] = { hl = 'UiAccent', row = 0, col_range = { from = from, to = #line } }
-
-    from = #line + 1
-    line = line .. ' ' .. hint[2]
-    highlights[#highlights + 1] = { hl = 'UiMuted', row = 0, col_range = { from = from, to = #line } }
+  for index, hint in ipairs(hints) do
+    entries[#entries + 1] = {
+      id = tostring(index),
+      has_gap = index > 1,
+      shortcut = tostring(hint[1]),
+      label = ' ' .. tostring(hint[2]),
+    }
   end
 
-  footer:set_lines({ line })
+  local projected, err = pact_render.build_view(hint_bar.HintBar, {
+    initial_ports = {
+      bar = {
+        model = {
+          id = 'session-picker-footer',
+          gap_text = string.rep(' ', chrome.HINT_GAP),
+          trailing_space = false,
+          hints = entries,
+        },
+      },
+    },
+  })
+  if err then error(err) end
+
+  footer:set_lines(projected.plan.lines)
   footer:clear_extmark_highlights()
 
-  for _, mark in ipairs(highlights) do
+  for _, mark in ipairs(pact_render.build_extmarks(projected.plan)) do
     footer:place_extmark_highlight(mark)
   end
 end

@@ -60,6 +60,20 @@ function render.build_highlights(plan)
   return out
 end
 
+function render.build_extmarks(plan)
+  local out = {}
+  for _, item in ipairs(plan.highlights or {}) do
+    if item.fill then
+      out[#out + 1] = {
+        hl = item.fill,
+        row = item.row,
+        col_range = { from = item.col_start, to = item.col_end },
+      }
+    end
+  end
+  return out
+end
+
 function render.build_chunks(plan)
   return project.build_chunks(plan)
 end

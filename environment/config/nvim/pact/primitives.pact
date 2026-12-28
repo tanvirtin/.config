@@ -31,3 +31,16 @@ export component IndentedRow(content: Text, tone: Text) {
     <text fill={tone}>{content}</text>
   </g>
 }
+
+export component KeyValueRow(label: Text, value: Text, has_tone: Bool, tone: Text) {
+  <g direction="row" gap={0}>
+    <text>{" "}</text>
+    <text fill="UiMuted">{label}</text>
+    <text>{"  "}</text>
+    when has_tone {
+      <text fill={tone}>{value}</text>
+    } else {
+      <text>{value}</text>
+    }
+  </g>
+}
