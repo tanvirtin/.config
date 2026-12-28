@@ -1,3 +1,19 @@
+model Diff {
+  path: Text
+}
+
+model ToolCall {
+  id: Id
+  title: Text
+  status: "pending" | "running" | "completed" | "failed"
+  diffs: List<Diff>
+}
+
+model Thread {
+  id: Id
+  tools: List<ToolCall>
+}
+
 <defs>
   <rect id="card" stroke="#3b4261" rx={4} padding={1} />
   <circle id="dot" cx={8} cy={8} r={5} />

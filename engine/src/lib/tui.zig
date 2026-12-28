@@ -43,7 +43,7 @@ pub const Line = struct {
     pub fn displayWidth(self: *const Line) usize {
         var total: usize = 0;
         for (self.spans.items) |sp| {
-            total += countCodepoints(sp.text);
+            total += displayWidthStr(sp.text);
         }
         return total;
     }
@@ -497,7 +497,7 @@ pub const Frame = struct {
                 if (self.opts.pixels) {
                     if (self.surfaceAt(row_idx, col)) |surf| {
                         try writeKittyImage(writer, surf);
-                        col += countCodepoints(sp.text);
+                        col += displayWidthStr(sp.text);
                         continue;
                     }
                 }
@@ -506,7 +506,7 @@ pub const Frame = struct {
                 if (sp.fg) |c| try writer.print("\x1b[38;2;{d};{d};{d}m", .{ c.r, c.g, c.b });
                 try writer.writeAll(sp.text);
                 if (has_style) try writer.writeAll("\x1b[0m");
-                col += countCodepoints(sp.text);
+                col += displayWidthStr(sp.text);
             }
             try writer.writeByte('\n');
         }
@@ -613,15 +613,93 @@ fn repeatStr(alloc: std.mem.Allocator, unit: []const u8, count: usize) ![]const 
     return out;
 }
 
-fn countCodepoints(text: []const u8) usize {
-    var count: usize = 0;
+fn isZeroWidthCodepoint(cp: u21) bool {
+    return cp == 0x200B or
+        cp == 0x200C or
+        cp == 0x200D or
+        cp == 0xFEFF or
+        (cp >= 0x0300 and cp <= 0x036F) or
+        (cp >= 0x1AB0 and cp <= 0x1AFF) or
+        (cp >= 0x1DC0 and cp <= 0x1DFF) or
+        (cp >= 0x20D0 and cp <= 0x20FF) or
+        (cp >= 0xFE00 and cp <= 0xFE0F) or
+        (cp >= 0xFE20 and cp <= 0xFE2F) or
+        (cp >= 0xE0100 and cp <= 0xE01EF);
+}
+
+fn isWideCodepoint(cp: u21) bool {
+    return (cp >= 0x1100 and cp <= 0x115F) or
+        cp == 0x2329 or
+        cp == 0x232A or
+        (cp >= 0x2E80 and cp <= 0xA4CF and cp != 0x303F) or
+        (cp >= 0xAC00 and cp <= 0xD7A3) or
+        (cp >= 0xF900 and cp <= 0xFAFF) or
+        (cp >= 0xFE10 and cp <= 0xFE19) or
+        (cp >= 0xFE30 and cp <= 0xFE6F) or
+        (cp >= 0xFF00 and cp <= 0xFF60) or
+        (cp >= 0xFFE0 and cp <= 0xFFE6) or
+        (cp >= 0x1F300 and cp <= 0x1FAFF) or
+        (cp >= 0x20000 and cp <= 0x3FFFD);
+}
+
+pub fn displayWidthStr(text: []const u8) usize {
+    var width: usize = 0;
     var i: usize = 0;
+    var zwj_active = false;
     while (i < text.len) {
-        const len = std.unicode.utf8ByteSequenceLength(text[i]) catch 1;
-        i += @min(len, text.len - i);
-        count += 1;
+        const len = std.unicode.utf8ByteSequenceLength(text[i]) catch {
+            i += 1;
+            width += 1;
+            zwj_active = false;
+            continue;
+        };
+        if (i + len > text.len) {
+            width += 1;
+            break;
+        }
+        const cp = std.unicode.utf8Decode(text[i .. i + len]) catch {
+            i += 1;
+            width += 1;
+            zwj_active = false;
+            continue;
+        };
+        i += len;
+        if (cp == 0x200D) {
+            zwj_active = true;
+            continue;
+        }
+        if (isZeroWidthCodepoint(cp)) {
+            continue;
+        }
+        if (zwj_active) {
+            zwj_active = false;
+            continue;
+        }
+        width += if (isWideCodepoint(cp)) 2 else 1;
     }
-    return count;
+    return width;
+}
+
+test "displayWidthStr aligns wide CJK, combining marks, and ZWJ emoji in boxes" {
+    const sample = "A界e\u{0301}\u{1F469}\u{200D}\u{1F4BB}";
+    try std.testing.expectEqual(@as(usize, 6), displayWidthStr(sample));
+
+    var frame = Frame.init(std.testing.allocator, .{ .pixels = false });
+    defer frame.deinit();
+
+    const box = try frame.openBox("#3b4261", 4, 1);
+    try frame.append(sample, "#c0caf5", false);
+    try frame.append(" ", null, false);
+    try frame.append("open", "#9ece6a", true);
+    frame.newLine();
+    try frame.append("0123456789x", "#c0caf5", false);
+    frame.newLine();
+    try frame.closeBox(box);
+
+    // Both rows have display width 11 (6 + 1 + 4 == 11), so border width is 1 + 1 + 11 + 1 + 1 == 15.
+    for (frame.lines.items) |line| {
+        try std.testing.expectEqual(@as(usize, 15), line.displayWidth());
+    }
 }
 
 test "Frame renders rounded boxes, ANSI truecolor, and Kitty graphics protocol with zero leaks" {

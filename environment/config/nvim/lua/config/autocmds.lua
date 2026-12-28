@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 local config = require('config')
 local pact_preview = require('ui.pact.preview')
+local pact_plugins = require('ui.pact.plugins')
 local lint = lazy('lint')
 
 local augroup = vim.api.nvim_create_augroup
@@ -33,5 +34,7 @@ autocmd({ 'FocusGained', 'BufEnter', 'CursorHold', 'CursorHoldI' }, {
 require('features.LiveReload')():register_events()
 
 pact_preview.register_command()
+pact_plugins.register_commands()
+pact_plugins.load_dir()
 
 require('core.system.shutdown').setup()

@@ -741,5 +741,57 @@ describe('ui.pact:', function()
         assert.is_true(ok, test_err)
       end
     )
+
+    it(
+      'keeps box borders, highlight byte offsets, and activation aligned across wide graphemes and ZWJ emoji',
+      function()
+        local sample = 'A界e\204\129\240\159\145\169\226\128\141\240\159\146\187'
+        local tmp = fs.tmpname() .. '.pact'
+        fs.write_file(tmp, {
+          '<defs>',
+          '  <rect id="box" stroke="#3b4261" rx={4} padding={1} />',
+          '</defs>',
+          'export view GraphemeView(prefix: Text) {',
+          '  state activated: Bool = false',
+          '  <buffer mode="generated" key="grapheme">',
+          '    <rect style="#box">',
+          '      <g direction="row" gap={1} on:activate={activated = true}>',
+          '        <text fill="UiNormal">{prefix}</text>',
+          '        <text fill="UiAccent">{activated ? "done" : "open"}</text>',
+          '      </g>',
+          '    </rect>',
+          '  </buffer>',
+          '}',
+        })
+
+        local mod, err = loader.compile_file(tmp, { target = 'nvim' })
+        assert.is_nil(err)
+
+        local handle = mod.GraphemeView.mount({ props = { prefix = sample } })
+        local lines = handle:get_lines()
+        eq(3, #lines)
+
+        local top_width = vim.fn.strdisplaywidth(lines[1])
+        eq(top_width, vim.fn.strdisplaywidth(lines[2]))
+        eq(top_width, vim.fn.strdisplaywidth(lines[3]))
+
+        local expected_byte_col = lines[2]:find('open', 1, true) - 1
+        local found_action_hl = false
+        for _, h in ipairs(handle.plan.highlights) do
+          if h.row == 1 and h.fill == 'UiAccent' then
+            eq(expected_byte_col, h.col_start)
+            eq(expected_byte_col + #'open', h.col_end)
+            found_action_hl = true
+          end
+        end
+        assert.is_true(found_action_hl)
+
+        assert.is_true(handle:dispatch('activate', 1))
+        assert.is_truthy(handle:get_lines()[2]:find('done', 1, true))
+
+        handle:unmount()
+        fs.remove_file(tmp)
+      end
+    )
   end)
 end)
