@@ -20,10 +20,12 @@ pub fn main(init: std.process.Init) !void {
             };
             if (std.mem.eql(u8, target, "lua")) {
                 mode = .lua;
+            } else if (std.mem.eql(u8, target, "nvim")) {
+                mode = .nvim;
             } else if (std.mem.eql(u8, target, "ir")) {
                 mode = .ir;
             } else {
-                output.err("unknown emit target '{s}' (expected 'lua' or 'ir')", .{target});
+                output.err("unknown emit target '{s}' (expected 'lua', 'nvim', or 'ir')", .{target});
                 std.process.exit(2);
             }
         } else if (path == null) {
@@ -50,7 +52,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     switch (mode) {
-        .lua => output.plain("{s}", .{result.lua_source.?}),
+        .lua, .nvim => output.plain("{s}", .{result.lua_source.?}),
         .ir => {
             var ir_buf = std.Io.Writer.Allocating.init(allocator);
             try result.formatIr(&ir_buf.writer);

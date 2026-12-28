@@ -67,6 +67,8 @@ function loader.inspect_ir(path, opts)
 end
 
 function loader.compile_source(path, opts)
+  opts = opts or {}
+  if opts.target then return loader._run_compiler({ '--emit', opts.target, path }, opts) end
   return loader._run_compiler({ path }, opts)
 end
 
@@ -111,7 +113,9 @@ end
 
 function loader.clear_cache(name)
   if name then
-    loader._loaded[loader.normalize_name(name)] = nil
+    local normalized = loader.normalize_name(name)
+    loader._loaded['lua:' .. normalized] = nil
+    loader._loaded['nvim:' .. normalized] = nil
   else
     loader._loaded = {}
   end
@@ -121,19 +125,21 @@ end
 function loader.load(raw_name, opts)
   opts = opts or {}
   local name = loader.normalize_name(raw_name)
-  if not opts.reload and loader._loaded[name] then return loader._loaded[name] end
+  local target = opts.target or 'lua'
+  local cache_key = target .. ':' .. name
+  if not opts.reload and loader._loaded[cache_key] then return loader._loaded[cache_key] end
 
   local pact_dir = opts.dir or loader.resolve_dir()
   local source_path = fs.joinpath(pact_dir, name .. '.pact')
   if not fs.exists(source_path) then return nil, 'pact view not found: ' .. source_path end
 
-  local cache_path = fs.cache_path('pact', source_path) .. '.lua'
+  local cache_path = fs.cache_path('pact', target .. ':' .. source_path) .. '.lua'
   if not opts.no_cache and loader._is_cache_fresh(cache_path, source_path, pact_dir, opts) then
     local chunk, load_err = loadfile(cache_path)
     if chunk then
       local ok, mod = pcall(chunk)
       if ok and type(mod) == 'table' then
-        loader._loaded[name] = mod
+        loader._loaded[cache_key] = mod
         return mod
       end
     elseif load_err then
@@ -149,7 +155,7 @@ function loader.load(raw_name, opts)
   local mod, mod_err = loader._load_lua_chunk(lua_source, source_path)
   if not mod then return nil, mod_err end
 
-  loader._loaded[name] = mod
+  loader._loaded[cache_key] = mod
   return mod
 end
 

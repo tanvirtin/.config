@@ -4,12 +4,14 @@ const parser_mod = @import("parser.zig");
 const ir_mod = @import("ir.zig");
 const lower_mod = @import("lower.zig");
 const lua_backend = @import("backend/lua.zig");
+const nvim_backend = @import("backend/nvim.zig");
 
 pub const DiagnosticList = diagnostic_mod.DiagnosticList;
 pub const Module = ir_mod.Module;
 
 pub const Target = enum {
     lua,
+    nvim,
     ir,
 };
 
@@ -152,6 +154,11 @@ pub fn compileFile(gpa: std.mem.Allocator, io: std.Io, file_path: []const u8, ta
             try lua_backend.LuaEmitter.emitModule(&lua_buf.writer, lowered);
             result.lua_source = lua_buf.written();
         },
+        .nvim => {
+            var lua_buf = std.Io.Writer.Allocating.init(alloc);
+            try nvim_backend.NvimEmitter.emitModule(&lua_buf.writer, lowered);
+            result.lua_source = lua_buf.written();
+        },
         .ir => {},
     }
     return result;
@@ -202,6 +209,11 @@ pub fn compileSourceWithImports(
         .lua => {
             var lua_buf = std.Io.Writer.Allocating.init(alloc);
             try lua_backend.LuaEmitter.emitModule(&lua_buf.writer, lowered);
+            result.lua_source = lua_buf.written();
+        },
+        .nvim => {
+            var lua_buf = std.Io.Writer.Allocating.init(alloc);
+            try nvim_backend.NvimEmitter.emitModule(&lua_buf.writer, lowered);
             result.lua_source = lua_buf.written();
         },
         .ir => {},
@@ -356,4 +368,49 @@ test "compileSourceWithImports rejects missing imported symbol" {
     defer res.deinit();
 
     try std.testing.expect(!res.isOk());
+}
+
+test "compileSource target nvim emits direct vim.api Lua with zero scene-tree runtime" {
+    const src =
+        \\<defs>
+        \\  <rect id="card" stroke="#444" rx={4} padding={1} />
+        \\</defs>
+        \\
+        \\model Step {
+        \\  id: Id
+        \\  label: Text
+        \\  done: Bool
+        \\}
+        \\
+        \\port StepsPort {
+        \\  in steps: List<Step>
+        \\}
+        \\
+        \\export view DirectPanel(p: StepsPort) {
+        \\  state selected: Id? = none
+        \\  <window mode="popup" border="rounded" title="Steps">
+        \\    <buffer mode="generated" key="direct-panel">
+        \\      <rect style="#card">
+        \\        for step in p.steps key step.id {
+        \\          <text fill={step.done ? "UiMuted" : "UiTitle"} on:activate={selected = step.id}>{step.label}</text>
+        \\        }
+        \\      </rect>
+        \\    </buffer>
+        \\  </window>
+        \\}
+    ;
+
+    var res = try compileSource(std.testing.allocator, src, .nvim);
+    defer res.deinit();
+
+    try std.testing.expect(res.isOk());
+    const lua = res.lua_source.?;
+    try std.testing.expect(std.mem.indexOf(u8, lua, "vim.api.nvim_create_buf") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "vim.api.nvim_open_win") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "vim.api.nvim_buf_set_lines") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "vim.api.nvim_buf_set_extmark") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "vim.keymap.set") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "ui.pact.scene") == null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "ui.pact.project") == null);
+    try std.testing.expect(std.mem.indexOf(u8, lua, "ui.pact.Mount") == null);
 }

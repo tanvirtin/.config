@@ -547,5 +547,70 @@ describe('ui.pact:', function()
       assert.is_nil(err2)
       assert.is_table(second.AskCard)
     end)
+
+    it('compiles directly to pure vim.api Lua via --emit nvim and mounts a live floating window', function()
+      local tmp = fs.tmpname() .. '.pact'
+      fs.write_file(tmp, {
+        '<defs>',
+        '  <rect id="box" stroke="#7aa2f7" rx={4} padding={1} />',
+        '</defs>',
+        'model TaskItem {',
+        '  id: Id',
+        '  title: Text',
+        '}',
+        'port TaskPort {',
+        '  in items: List<TaskItem>',
+        '  out pick(id: Id)',
+        '}',
+        'export view DirectTasks(feed: TaskPort) {',
+        '  state picked: Id? = none',
+        '  <window mode="popup" border="rounded" title="Direct Pact" width={40}>',
+        '    <buffer mode="generated" key="direct-tasks">',
+        '      <rect style="#box">',
+        '        for item in feed.items key item.id {',
+        '          <text fill={picked == item.id ? "#9ece6a" : "UiTitle"} on:activate={picked = item.id}>{item.title}</text>',
+        '        }',
+        '      </rect>',
+        '    </buffer>',
+        '  </window>',
+        '}',
+      })
+
+      local mod, err = loader.compile_file(tmp, { target = 'nvim' })
+      assert.is_nil(err)
+      assert.is_true(mod.__direct)
+
+      local handle = mod.DirectTasks.mount({
+        initial_ports = {
+          feed = {
+            items = {
+              { id = 'a', title = 'Compile IR' },
+              { id = 'b', title = 'Emit pure vim.api' },
+            },
+          },
+        },
+        keys = { ['<CR>'] = 'activate' },
+      })
+
+      assert.is_true(vim.api.nvim_buf_is_valid(handle.bufnr))
+      assert.is_true(vim.api.nvim_win_is_valid(handle.win))
+      local text = table.concat(vim.api.nvim_buf_get_lines(handle.bufnr, 0, -1, false), '\n')
+      assert.is_truthy(text:find('Compile IR', 1, true))
+      assert.is_truthy(text:find('Emit pure vim.api', 1, true))
+      assert.is_true(#vim.api.nvim_buf_get_extmarks(handle.bufnr, handle.namespace, 0, -1, {}) > 0)
+
+      assert.is_true(handle.ports.feed:push('items', {
+        { id = 'a', title = 'Compile IR' },
+        { id = 'b', title = 'Emit pure vim.api' },
+        { id = 'c', title = 'Zero scene tree' },
+      }, 2))
+      local updated = table.concat(vim.api.nvim_buf_get_lines(handle.bufnr, 0, -1, false), '\n')
+      assert.is_truthy(updated:find('Zero scene tree', 1, true))
+
+      assert.is_true(handle:dispatch('activate', 1))
+      handle:unmount()
+      assert.is_false(vim.api.nvim_win_is_valid(handle.win))
+      fs.remove_file(tmp)
+    end)
   end)
 end)
