@@ -696,9 +696,17 @@ const LowerCtx = struct {
                         .name = sd.name,
                         .is_exported = d.is_exported,
                     };
+                    var seen_members: std.StringHashMapUnmanaged(void) = .empty;
                     for (sd.members) |m| {
                         switch (m.kind) {
                             .state_decl => |st| {
+                                if (isReservedStoreMember(st.name)) {
+                                    return self.failFmt(m.span, "store member '{s}' conflicts with reserved store method", .{st.name});
+                                }
+                                if (seen_members.contains(st.name)) {
+                                    return self.failFmt(m.span, "duplicate store member '{s}'", .{st.name});
+                                }
+                                try seen_members.put(self.arena, st.name, {});
                                 const sty = try self.resolveType(st.type_expr);
                                 try sm.states.append(self.arena, .{
                                     .name = st.name,
@@ -708,6 +716,13 @@ const LowerCtx = struct {
                                 });
                             },
                             .derive_decl => |dv| {
+                                if (isReservedStoreMember(dv.name)) {
+                                    return self.failFmt(m.span, "store member '{s}' conflicts with reserved store method", .{dv.name});
+                                }
+                                if (seen_members.contains(dv.name)) {
+                                    return self.failFmt(m.span, "duplicate store member '{s}'", .{dv.name});
+                                }
+                                try seen_members.put(self.arena, dv.name, {});
                                 const dty: TypeId = if (dv.type_ann) |ta| try self.resolveType(ta) else types_mod.ty_void;
                                 const fid = self.next_func_id;
                                 self.next_func_id += 1;
@@ -721,6 +736,13 @@ const LowerCtx = struct {
                                 });
                             },
                             .fn_decl => |fd| {
+                                if (isReservedStoreMember(fd.name)) {
+                                    return self.failFmt(m.span, "store member '{s}' conflicts with reserved store method", .{fd.name});
+                                }
+                                if (seen_members.contains(fd.name)) {
+                                    return self.failFmt(m.span, "duplicate store member '{s}'", .{fd.name});
+                                }
+                                try seen_members.put(self.arena, fd.name, {});
                                 var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
                                 for (fd.params) |p| try ptypes.append(self.arena, try self.resolveType(p.type_expr));
                                 const pslice = try ptypes.toOwnedSlice(self.arena);
@@ -1831,6 +1853,8 @@ const LowerCtx = struct {
                     return self.failFmt(value.span, "field '{s}' assignment type mismatch", .{fld.name});
                 }
                 try out.append(self.arena, .{ .line = line, .kind = .{ .set_field = .{ .object = obj_ir, .field = fld.name, .value = final_rhs } } });
+                const mroot = try self.findMutatedRoot(target);
+                try self.emitRootDirty(mroot, target.span, line, out);
             },
             .index => |ix| {
                 const obj_ir = try self.lowerExpr(ix.object, null);
@@ -1849,6 +1873,8 @@ const LowerCtx = struct {
                             .index = idx_ir,
                             .value = final_rhs,
                         } } });
+                        const mroot = try self.findMutatedRoot(target);
+                        try self.emitRootDirty(mroot, target.span, line, out);
                     },
                     .map => |mt| {
                         const key_ir = try self.lowerExpr(ix.idx, mt.key);
@@ -1862,11 +1888,71 @@ const LowerCtx = struct {
                             .value = rhs_base,
                             .key_is_number = mt.key == types_mod.ty_number,
                         } } });
+                        const mroot = try self.findMutatedRoot(target);
+                        try self.emitRootDirty(mroot, target.span, line, out);
                     },
                     else => return self.fail(ix.object.span, "index assignment requires List or Map"),
                 }
             },
             else => return self.fail(target.span, "invalid assignment target"),
+        }
+    }
+
+    const MutatedRoot = union(enum) {
+        none,
+        store_state: struct { store_name: []const u8, field: []const u8, ty: TypeId },
+        view_state: struct { field: []const u8, ty: TypeId },
+    };
+
+    fn findMutatedRoot(self: *LowerCtx, expr: *const ast.Expr) LowerError!MutatedRoot {
+        return switch (expr.kind) {
+            .ident => |name| blk: {
+                if (std.mem.eql(u8, name, "editor") or self.store_map.contains(name)) break :blk .none;
+                const res = try self.resolveIdent(name, expr.span);
+                break :blk switch (res) {
+                    .store_state => |ss| .{ .store_state = .{ .store_name = ss.store_name, .field = ss.field, .ty = ss.ty } },
+                    .view_state => |vs| .{ .view_state = .{ .field = vs.field, .ty = vs.ty } },
+                    else => .none,
+                };
+            },
+            .field => |f| try self.findMutatedRoot(f.object),
+            .index => |i| try self.findMutatedRoot(i.object),
+            else => .none,
+        };
+    }
+
+    fn emitRootDirty(
+        self: *LowerCtx,
+        root: MutatedRoot,
+        span: Span,
+        line: u32,
+        out: *std.ArrayListUnmanaged(ir.Stmt),
+    ) LowerError!void {
+        switch (root) {
+            .none => {},
+            .store_state => |ss| {
+                const cur_val = try self.makeExpr(line, ss.ty, .{ .store_get = .{
+                    .store_name = ss.store_name,
+                    .field = ss.field,
+                } });
+                try out.append(self.arena, .{ .line = line, .kind = .{ .store_set = .{
+                    .store_name = ss.store_name,
+                    .field = ss.field,
+                    .value = cur_val,
+                } } });
+            },
+            .view_state => |vs| {
+                const st_ref = try self.resolveViewSpecial("$st", span, line);
+                const cur_val = try self.makeExpr(line, vs.ty, .{ .field_get = .{
+                    .object = st_ref,
+                    .field = vs.field,
+                } });
+                try out.append(self.arena, .{ .line = line, .kind = .{ .view_state_set = .{
+                    .state_obj = st_ref,
+                    .field = vs.field,
+                    .value = cur_val,
+                } } });
+            },
         }
     }
 
@@ -3194,10 +3280,15 @@ const LowerCtx = struct {
                         if (args.len != 1) return self.fail(call_expr.span, "List.push expects 1 argument");
                         const val_ir = try self.lowerExpr(args[0].value, elem_ty);
                         if (!self.types.canAssign(elem_ty, val_ir.ty)) return self.fail(args[0].span, "List.push element type mismatch");
-                        const push_stmt = ir.Stmt{ .line = line, .kind = .{ .list_push = .{ .list = obj_ir, .value = val_ir } } };
-                        const stmts = try self.arena.dupe(ir.Stmt, &.{push_stmt});
+                        var push_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
+                        try push_stmts.append(self.arena, .{ .line = line, .kind = .{ .list_push = .{ .list = obj_ir, .value = val_ir } } });
+                        const mroot = try self.findMutatedRoot(fld.object);
+                        try self.emitRootDirty(mroot, fld.object.span, line, &push_stmts);
                         const none_e = try self.makeExpr(line, types_mod.ty_void, .none_lit);
-                        return self.makeExpr(line, types_mod.ty_void, .{ .block_expr = .{ .stmts = stmts, .result = none_e } });
+                        return self.makeExpr(line, types_mod.ty_void, .{ .block_expr = .{
+                            .stmts = try push_stmts.toOwnedSlice(self.arena),
+                            .result = none_e,
+                        } });
                     }
                     if (std.mem.eql(u8, fld.name, "pop")) {
                         if (try self.isTargetConst(fld.object)) {
@@ -3206,7 +3297,18 @@ const LowerCtx = struct {
                         if (args.len != 0) return self.fail(call_expr.span, "List.pop takes no arguments");
                         const opt_ty = try self.types.makeOptional(self.arena, elem_ty);
                         const a_slice = try self.arena.dupe(*const ir.Expr, &.{obj_ir});
-                        return self.makeExpr(line, opt_ty, .{ .builtin_call = .{ .builtin = .list_pop, .args = a_slice } });
+                        const pop_e = try self.makeExpr(line, opt_ty, .{ .builtin_call = .{ .builtin = .list_pop, .args = a_slice } });
+                        const mroot = try self.findMutatedRoot(fld.object);
+                        if (mroot == .none) return pop_e;
+                        const lid = try self.cur_fn.?.allocLocal(self.arena, "$pop", true);
+                        var pop_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
+                        try pop_stmts.append(self.arena, .{ .line = line, .kind = .{ .let_local = .{ .local_id = lid, .value = pop_e } } });
+                        try self.emitRootDirty(mroot, fld.object.span, line, &pop_stmts);
+                        const res_e = try self.makeExpr(line, opt_ty, .{ .local = lid });
+                        return self.makeExpr(line, opt_ty, .{ .block_expr = .{
+                            .stmts = try pop_stmts.toOwnedSlice(self.arena),
+                            .result = res_e,
+                        } });
                     }
                     if (std.mem.eql(u8, fld.name, "slice")) {
                         if (args.len != 2) return self.fail(call_expr.span, "List.slice expects (start, end)");
@@ -3855,6 +3957,14 @@ const LowerCtx = struct {
         return self.fail(sp, "incompatible branch types");
     }
 };
+
+fn isReservedStoreMember(name: []const u8) bool {
+    return std.mem.eql(u8, name, "subscribe") or
+        std.mem.eql(u8, name, "mount") or
+        std.mem.eql(u8, name, "unmount") or
+        std.mem.eql(u8, name, "_set") or
+        std.mem.eql(u8, name, "_mounted");
+}
 
 fn stmtsAlwaysExit(stmts: []const ir.Stmt) bool {
     for (stmts) |s| {

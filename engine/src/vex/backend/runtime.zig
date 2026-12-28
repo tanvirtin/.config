@@ -413,22 +413,33 @@ pub fn buildRuntimeLua(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u
         \\  end
         \\end
         \\
+        \\local function _deep_copy(v, seen)
+        \\  if type(v) ~= "table" or getmetatable(v) ~= nil then return v end
+        \\  seen = seen or {}
+        \\  if seen[v] then return seen[v] end
+        \\  local copy = {}
+        \\  seen[v] = copy
+        \\  for k, val in pairs(v) do
+        \\    copy[_deep_copy(k, seen)] = _deep_copy(val, seen)
+        \\  end
+        \\  return copy
+        \\end
+        \\
         \\function _RT.create_store(mod_tbl, name, init_state, derives, handlers, actions)
+        \\  local state_map = {}
+        \\  local subs = {}
+        \\  local sub_count = 0
+        \\  local unsubs = {}
+        \\  local augroup = nil
+        \\  local batch = 0
+        \\  local dirty = {}
+        \\  local has_dirty = false
         \\  local st = {
-        \\    _name = name,
-        \\    _state = {},
-        \\    _subs = {},
-        \\    _sub_count = 0,
-        \\    _unsubs = {},
-        \\    _augroup = nil,
         \\    _mounted = false,
-        \\    _batch = 0,
-        \\    _dirty = {},
-        \\    _has_dirty = false,
         \\  }
         \\  mod_tbl[name] = st
         \\  for k, v in pairs(init_state) do
-        \\    st._state[k] = v
+        \\    state_map[k] = v
         \\    st[k] = v
         \\  end
         \\  local function recompute_derives()
@@ -440,18 +451,18 @@ pub fn buildRuntimeLua(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u
         \\  recompute_derives()
         \\  local function notify_subs(changed)
         \\    local list = {}
-        \\    for cb in pairs(st._subs) do list[#list + 1] = cb end
+        \\    for cb in pairs(subs) do list[#list + 1] = cb end
         \\    for i = 1, #list do
         \\      list[i](changed)
         \\    end
         \\  end
         \\  local function commit()
-        \\    if not st._has_dirty then return end
-        \\    local changed = st._dirty
-        \\    st._dirty = {}
-        \\    st._has_dirty = false
+        \\    if not has_dirty then return end
+        \\    local changed = dirty
+        \\    dirty = {}
+        \\    has_dirty = false
         \\    recompute_derives()
-        \\    if st._sub_count > 0 then
+        \\    if sub_count > 0 then
         \\      if vim and vim.in_fast_event and vim.in_fast_event() then
         \\        vim.schedule(function() notify_subs(changed) end)
         \\      else
@@ -460,18 +471,32 @@ pub fn buildRuntimeLua(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u
         \\    end
         \\  end
         \\  function st._set(field, val)
-        \\    st._state[field] = val
+        \\    state_map[field] = val
         \\    st[field] = val
-        \\    st._dirty[field] = true
-        \\    st._has_dirty = true
-        \\    if st._batch == 0 then commit() end
+        \\    dirty[field] = true
+        \\    has_dirty = true
+        \\    if batch == 0 then commit() end
         \\  end
         \\  local function run_batched(fn, ...)
-        \\    st._batch = st._batch + 1
+        \\    local is_outer = (batch == 0)
+        \\    local snap = is_outer and _deep_copy(state_map) or nil
+        \\    batch = batch + 1
         \\    local ok, r1, r2 = pcall(fn, ...)
-        \\    st._batch = st._batch - 1
-        \\    if st._batch == 0 then commit() end
-        \\    if not ok then error(r1, 0) end
+        \\    batch = batch - 1
+        \\    if not ok then
+        \\      if is_outer and snap then
+        \\        state_map = {}
+        \\        for k, v in pairs(snap) do
+        \\          state_map[k] = v
+        \\          st[k] = v
+        \\        end
+        \\        dirty = {}
+        \\        has_dirty = false
+        \\        recompute_derives()
+        \\      end
+        \\      error(r1, 0)
+        \\    end
+        \\    if batch == 0 then commit() end
         \\    return r1, r2
         \\  end
         \\  for aname, afn in pairs(actions) do
@@ -502,7 +527,7 @@ pub fn buildRuntimeLua(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u
         \\          args[#args + 1] = on_ev
         \\          local unsub = sub(unpack(args))
         \\          if type(unsub) == "function" then
-        \\            st._unsubs[#st._unsubs + 1] = unsub
+        \\            unsubs[#unsubs + 1] = unsub
         \\          end
         \\        elseif tr.kind == "editor" then
         \\          ed_events[#ed_events + 1] = { event = tr.event, fn = h.fn }
@@ -511,7 +536,7 @@ pub fn buildRuntimeLua(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u
         \\    end
         \\    if #ed_events > 0 and vim and vim.api then
         \\      local gid = vim.api.nvim_create_augroup("VexStore_" .. name, { clear = true })
-        \\      st._augroup = gid
+        \\      augroup = gid
         \\      for i = 1, #ed_events do
         \\        local ev = ed_events[i]
         \\        local cb = function() if st._mounted then run_batched(ev.fn) end end
@@ -541,26 +566,26 @@ pub fn buildRuntimeLua(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u
         \\      end
         \\    end
         \\    st._mounted = false
-        \\    for i = 1, #st._unsubs do
-        \\      pcall(st._unsubs[i])
+        \\    for i = 1, #unsubs do
+        \\      pcall(unsubs[i])
         \\    end
-        \\    st._unsubs = {}
-        \\    if st._augroup and vim and vim.api then
-        \\      pcall(vim.api.nvim_del_augroup_by_id, st._augroup)
-        \\      st._augroup = nil
+        \\    unsubs = {}
+        \\    if augroup and vim and vim.api then
+        \\      pcall(vim.api.nvim_del_augroup_by_id, augroup)
+        \\      augroup = nil
         \\    end
         \\  end
         \\  function st.subscribe(cb)
-        \\    if not st._subs[cb] then
-        \\      st._subs[cb] = true
-        \\      st._sub_count = st._sub_count + 1
-        \\      if st._sub_count == 1 then st.mount() end
+        \\    if not subs[cb] then
+        \\      subs[cb] = true
+        \\      sub_count = sub_count + 1
+        \\      if sub_count == 1 then st.mount() end
         \\    end
         \\    return function()
-        \\      if st._subs[cb] then
-        \\        st._subs[cb] = nil
-        \\        st._sub_count = st._sub_count - 1
-        \\        if st._sub_count == 0 then st.unmount() end
+        \\      if subs[cb] then
+        \\        subs[cb] = nil
+        \\        sub_count = sub_count - 1
+        \\        if sub_count == 0 then st.unmount() end
         \\      end
         \\    end
         \\  end
@@ -827,40 +852,54 @@ pub fn buildRuntimeLua(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u
             \\  end
             \\
             \\  if spec.host_kind == "statusline" then
-            \\    local prev_sl = nil
-            \\    local sl_augroup = nil
-            \\    local sl_unsubs = {}
+            \\    local last_token = nil
             \\    function vw.activate()
-            \\      active_token = active_token + 1
-            \\      local my_token = active_token
             \\      _G.__VEX_STATUSLINES = _G.__VEX_STATUSLINES or {}
+            \\      _G.__VEX_STATUSLINE_OWNERS = _G.__VEX_STATUSLINE_OWNERS or {}
+            \\      local my_token = {}
+            \\      last_token = my_token
+            \\      local prev_owner = _G.__VEX_STATUSLINE_OWNERS[spec.name]
+            \\      local saved_prev = nil
+            \\      if prev_owner then
+            \\        saved_prev = prev_owner.prev_sl
+            \\        if prev_owner.cleanup_subs then pcall(prev_owner.cleanup_subs) end
+            \\      elseif vim and vim.o then
+            \\        saved_prev = vim.o.statusline
+            \\      end
             \\      local st = make_state(nil)
             \\      _G.__VEX_STATUSLINES[spec.name] = function()
             \\        return _RT.project_statusline(spec.render(st, {}))
             \\      end
-            \\      if prev_sl == nil and vim and vim.o then prev_sl = vim.o.statusline end
             \\      local expr = "%!v:lua.__VEX_STATUSLINES." .. spec.name .. "()"
             \\      if vim and vim.o then vim.o.statusline = expr end
             \\      local redraw_pending = false
+            \\      local function is_current()
+            \\        local cur = _G.__VEX_STATUSLINE_OWNERS and _G.__VEX_STATUSLINE_OWNERS[spec.name]
+            \\        return cur ~= nil and cur.token == my_token
+            \\      end
             \\      local function schedule_redraw()
-            \\        if redraw_pending or active_token ~= my_token then return end
+            \\        if redraw_pending or not is_current() then return end
             \\        if vim and vim.o and vim.o.statusline ~= expr then return end
             \\        redraw_pending = true
             \\        vim.schedule(function()
             \\          redraw_pending = false
-            \\          if active_token == my_token and vim.o.statusline == expr then
+            \\          if is_current() and vim.o.statusline == expr then
             \\            vim.cmd("redrawstatus")
             \\          end
             \\        end)
             \\      end
-            \\      for i = 1, #sl_unsubs do pcall(sl_unsubs[i]) end
-            \\      sl_unsubs = {}
+            \\      local sl_unsubs = {}
             \\      for i = 1, #spec.store_deps do
             \\        local dep = mod_tbl[spec.store_deps[i]]
             \\        if dep and dep.subscribe then
             \\          sl_unsubs[#sl_unsubs + 1] = dep.subscribe(schedule_redraw)
             \\        end
             \\      end
+            \\      local function cleanup_subs()
+            \\        for i = 1, #sl_unsubs do pcall(sl_unsubs[i]) end
+            \\        sl_unsubs = {}
+            \\      end
+            \\      local sl_augroup = nil
             \\      if vim and vim.api then
             \\        local gid = vim.api.nvim_create_augroup("VexStatusline_" .. spec.name, { clear = true })
             \\        sl_augroup = gid
@@ -875,36 +914,32 @@ pub fn buildRuntimeLua(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u
             \\          vim.api.nvim_create_autocmd("ModeChanged", { group = gid, callback = schedule_redraw })
             \\        end
             \\      end
-            \\      return {
-            \\        deactivate = function()
-            \\          if active_token ~= my_token then return end
-            \\          active_token = active_token + 1
-            \\          for i = 1, #sl_unsubs do pcall(sl_unsubs[i]) end
-            \\          sl_unsubs = {}
-            \\          if sl_augroup and vim and vim.api then
-            \\            pcall(vim.api.nvim_del_augroup_by_id, sl_augroup)
-            \\            sl_augroup = nil
-            \\          end
-            \\          if vim and vim.o and vim.o.statusline == expr and prev_sl ~= nil then
-            \\            vim.o.statusline = prev_sl
-            \\          end
-            \\          prev_sl = nil
-            \\        end,
-            \\      }
-            \\    end
-            \\    function vw.deactivate()
-            \\      if sl_augroup or prev_sl ~= nil then
-            \\        active_token = active_token + 1
-            \\        for i = 1, #sl_unsubs do pcall(sl_unsubs[i]) end
-            \\        sl_unsubs = {}
+            \\      local function deactivate_owned()
+            \\        if not is_current() then return end
+            \\        _G.__VEX_STATUSLINE_OWNERS[spec.name] = nil
+            \\        cleanup_subs()
             \\        if sl_augroup and vim and vim.api then
             \\          pcall(vim.api.nvim_del_augroup_by_id, sl_augroup)
             \\          sl_augroup = nil
             \\        end
-            \\        if vim and vim.o and prev_sl ~= nil then
-            \\          vim.o.statusline = prev_sl
-            \\          prev_sl = nil
+            \\        if vim and vim.o and vim.o.statusline == expr and saved_prev ~= nil then
+            \\          vim.o.statusline = saved_prev
             \\        end
+            \\      end
+            \\      _G.__VEX_STATUSLINE_OWNERS[spec.name] = {
+            \\        token = my_token,
+            \\        prev_sl = saved_prev,
+            \\        cleanup_subs = cleanup_subs,
+            \\        deactivate = deactivate_owned,
+            \\      }
+            \\      return {
+            \\        deactivate = deactivate_owned,
+            \\      }
+            \\    end
+            \\    function vw.deactivate()
+            \\      local cur = _G.__VEX_STATUSLINE_OWNERS and _G.__VEX_STATUSLINE_OWNERS[spec.name]
+            \\      if cur and cur.token == last_token and cur.deactivate then
+            \\        cur.deactivate()
             \\      end
             \\    end
             \\  else

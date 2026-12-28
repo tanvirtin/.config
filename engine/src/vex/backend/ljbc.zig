@@ -1020,23 +1020,35 @@ const FnEmitter = struct {
                 try self.emitExprInto(lg.index, idx);
                 const zero = try self.slots.alloc();
                 _ = try self.proto.emitAd(self.a, .kshort, zero, 0, line);
+                const one = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .kshort, one, 1, line);
                 const n = try self.slots.alloc();
                 _ = try self.proto.emitAd(self.a, .len, n, lst, line);
+
+                _ = try self.proto.emitAd(self.a, .iseqv, idx, idx, line);
+                const jmp_not_nan = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                const jmp_oob_nan = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+                self.proto.patchJumpHere(jmp_not_nan);
 
                 _ = try self.proto.emitAd(self.a, .islt, idx, zero, line);
                 const jmp_oob1 = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
                 _ = try self.proto.emitAd(self.a, .isge, idx, n, line);
                 const jmp_oob2 = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
 
-                const one = try self.slots.alloc();
-                _ = try self.proto.emitAd(self.a, .kshort, one, 1, line);
+                const rem = try self.slots.alloc();
+                _ = try self.proto.emitAbc(self.a, .modvv, rem, idx, one, line);
+                _ = try self.proto.emitAd(self.a, .isnev, rem, zero, line);
+                const jmp_oob3 = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+
                 const lua_idx = try self.slots.alloc();
                 _ = try self.proto.emitAbc(self.a, .addvv, lua_idx, idx, one, line);
                 _ = try self.proto.emitAbc(self.a, .tgetv, dst, lst, lua_idx, line);
                 const jmp_done = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
 
+                self.proto.patchJumpHere(jmp_oob_nan);
                 self.proto.patchJumpHere(jmp_oob1);
                 self.proto.patchJumpHere(jmp_oob2);
+                self.proto.patchJumpHere(jmp_oob3);
                 _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_nil, line);
                 self.proto.patchJumpHere(jmp_done);
                 self.slots.restore(mark);
@@ -1378,17 +1390,31 @@ const FnEmitter = struct {
         const mark = self.slots.mark();
         const zero = try self.slots.alloc();
         _ = try self.proto.emitAd(self.a, .kshort, zero, 0, line);
+        const one = try self.slots.alloc();
+        _ = try self.proto.emitAd(self.a, .kshort, one, 1, line);
         const n = try self.slots.alloc();
         _ = try self.proto.emitAd(self.a, .len, n, lst, line);
+
+        _ = try self.proto.emitAd(self.a, .iseqv, idx, idx, line);
+        const not_nan = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+        const oob_nan = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+        self.proto.patchJumpHere(not_nan);
 
         _ = try self.proto.emitAd(self.a, .islt, idx, zero, line);
         const oob1 = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
         _ = try self.proto.emitAd(self.a, .isge, idx, n, line);
         const oob2 = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+
+        const rem = try self.slots.alloc();
+        _ = try self.proto.emitAbc(self.a, .modvv, rem, idx, one, line);
+        _ = try self.proto.emitAd(self.a, .isnev, rem, zero, line);
+        const oob3 = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
         const ok = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
 
+        self.proto.patchJumpHere(oob_nan);
         self.proto.patchJumpHere(oob1);
         self.proto.patchJumpHere(oob2);
+        self.proto.patchJumpHere(oob3);
         const msg = try std.fmt.allocPrint(self.a, "list index out of bounds at {s}:{d}", .{ self.mod.filename, line });
         try self.emitThrowError(msg, line);
         self.proto.patchJumpHere(ok);

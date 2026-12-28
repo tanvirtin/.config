@@ -63,15 +63,15 @@ const LuaEmitter = struct {
         try self.w.writeAll("local _M = {}\n");
         try self.w.writeAll(
             \\local function _v_get(t, i, loc)
-            \\  if i < 0 or i >= #t then error("list index out of bounds at " .. loc) end
+            \\  if not (i == i and i >= 0 and i < #t and i % 1 == 0) then error("list index out of bounds at " .. loc) end
             \\  return t[i + 1]
             \\end
             \\local function _v_set(t, i, v, loc)
-            \\  if i < 0 or i >= #t then error("list index out of bounds at " .. loc) end
+            \\  if not (i == i and i >= 0 and i < #t and i % 1 == 0) then error("list index out of bounds at " .. loc) end
             \\  t[i + 1] = v
             \\end
             \\local function _v_opt(t, i)
-            \\  if i < 0 or i >= #t then return nil end
+            \\  if not (i == i and i >= 0 and i < #t and i % 1 == 0) then return nil end
             \\  return t[i + 1]
             \\end
             \\local function _v_map_set(t, k, v, is_num, loc)

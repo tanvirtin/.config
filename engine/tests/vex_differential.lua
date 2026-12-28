@@ -894,6 +894,154 @@ export fn make_text() -> Text {
   end
 end
 
+-- ============================================================================
+-- Suite 15: Store in-place reactivity, atomic rollback, integer/NaN indexing,
+--           and cross-chunk statusline owner teardown
+-- ============================================================================
+do
+  local ok, err = pcall(function()
+    local bc, lua = compile_both('review_fixes', [[
+export store S {
+  state count: Number = 0
+  state xs: List<Number> = [1]
+  derive n: Number = xs.len
+
+  fn add() {
+    xs.push(2)
+  }
+
+  fn set_first(v: Number) {
+    xs[0] = v
+  }
+
+  fn pop_last() -> Number? {
+    return xs.pop()
+  }
+
+  fn fail_after_write() {
+    count = 99
+    xs.push(42)
+    let bad = xs[99]
+    count = bad
+  }
+}
+
+export fn index_checked(i: Number) -> Number {
+  const xs: List<Number> = [10, 20, 30]
+  return xs[i]
+}
+
+export fn index_opt(i: Number) -> Number? {
+  const xs: List<Number> = [10, 20, 30]
+  return xs.get(i)
+}
+
+export fn index_set_bad(i: Number) {
+  let xs: List<Number> = [10, 20, 30]
+  xs[i] = 99
+}
+
+export statusline DualChunkBar {
+  <svg>
+    <text>{editor.buffer.name}</text>
+  </svg>
+}
+]])
+
+    -- 1) In-place List push/index-set/pop on store state triggers derives + notifications
+    for _, pair in ipairs({ { 'ljbc', bc }, { 'lua', lua } }) do
+      local tag, mod = pair[1], pair[2]
+      local notes = 0
+      local unsub = mod.S.subscribe(function()
+        notes = notes + 1
+      end)
+      assert(mod.S.n == 1, tag .. ' initial n')
+      mod.S.add()
+      assert(#mod.S.xs == 2 and mod.S.n == 2, tag .. ' push updates derive n')
+      assert(notes == 1, tag .. ' push notified subscriber: ' .. tostring(notes))
+
+      mod.S.set_first(77)
+      assert(mod.S.xs[1] == 77, tag .. ' index set mutated xs[0]')
+      assert(notes == 2, tag .. ' index set notified subscriber')
+
+      local popped = mod.S.pop_last()
+      assert(popped == 2 and mod.S.n == 1, tag .. ' pop updated derive n')
+      assert(notes == 3, tag .. ' pop notified subscriber')
+
+      -- 5) Action writing state then failing OOB rolls back completely with 0 notifications
+      local ok_fail, err_fail = pcall(mod.S.fail_after_write)
+      assert(not ok_fail and tostring(err_fail):find('out of bounds', 1, true), tag .. ' expected OOB failure')
+      assert(mod.S.count == 0, tag .. ' count rolled back after error, got ' .. tostring(mod.S.count))
+      assert(#mod.S.xs == 1 and mod.S.xs[1] == 77 and mod.S.n == 1, tag .. ' xs rolled back after error')
+      assert(notes == 3, tag .. ' failed action must not notify subscribers, got ' .. tostring(notes))
+      unsub()
+    end
+
+    -- 3) Non-integer (0.5) and NaN / Inf list indexing behave identically in ljbc and lua
+    local nan = 0 / 0
+    local inf = 1 / 0
+    for _, bad_i in ipairs({ 0.5, -0.5, nan, inf, -inf }) do
+      local ok_b, err_b = pcall(bc.index_checked, bad_i)
+      local ok_l, err_l = pcall(lua.index_checked, bad_i)
+      assert(not ok_b and tostring(err_b):find('out of bounds', 1, true), 'ljbc must reject bad index ' .. tostring(bad_i))
+      assert(not ok_l and tostring(err_l):find('out of bounds', 1, true), 'lua must reject bad index ' .. tostring(bad_i))
+
+      local ok_sb = pcall(bc.index_set_bad, bad_i)
+      local ok_sl = pcall(lua.index_set_bad, bad_i)
+      assert(not ok_sb and not ok_sl, 'both backends must reject bad index assignment ' .. tostring(bad_i))
+
+      assert_same('index_opt ' .. tostring(bad_i), bc.index_opt(bad_i), lua.index_opt(bad_i), nil)
+    end
+    assert_same('index_checked valid', bc.index_checked(1), lua.index_checked(1), 20)
+    assert_same('index_opt valid', bc.index_opt(2), lua.index_opt(2), 30)
+
+    -- 4) Cross-chunk statusline reload (loading same compiled file twice like dofile):
+    --    activate A -> activate B -> A.deactivate() must NOT disable B, and B.deactivate() restores original!
+    local sl_path = tmp_dir .. '/dual_sl.vex'
+    local sf = assert(io.open(sl_path, 'wb'))
+    sf:write([[
+export statusline CrossChunkBar {
+  <svg>
+    <text>{editor.buffer.name}</text>
+  </svg>
+}
+]])
+    sf:close()
+
+    for _, mode in ipairs({ 'ljbc', 'nvim' }) do
+      local out_file = tmp_dir .. '/dual_sl_' .. mode .. (mode == 'ljbc' and '.ljbc' or '.lua')
+      local r = vim.system({ vex_bin, '--emit', mode, '-o', out_file, sl_path }):wait()
+      assert(r.code == 0, 'compile dual_sl ' .. mode .. ' failed: ' .. tostring(r.stderr))
+
+      local orig_sl = 'ORIGINAL_SL_' .. mode
+      vim.o.statusline = orig_sl
+
+      local chunk_a = assert(loadfile(out_file, mode == 'ljbc' and 'b' or 't'))()
+      local chunk_b = assert(loadfile(out_file, mode == 'ljbc' and 'b' or 't'))()
+
+      local h_a = chunk_a.CrossChunkBar.activate()
+      local active_sl = vim.o.statusline
+      assert(active_sl:find('CrossChunkBar', 1, true), mode .. ' A activated')
+
+      local h_b = chunk_b.CrossChunkBar.activate()
+      assert(vim.o.statusline == active_sl, mode .. ' B activated')
+
+      h_a.deactivate()
+      assert(vim.o.statusline == active_sl, mode .. ' stale A.deactivate() must NOT clobber B (got ' .. vim.o.statusline .. ')')
+      local aucs_after_a = vim.api.nvim_get_autocmds({ group = 'VexStatusline_CrossChunkBar' })
+      assert(#aucs_after_a > 0, mode .. ' stale A.deactivate() must NOT delete B augroup')
+
+      h_b.deactivate()
+      assert(vim.o.statusline == orig_sl, mode .. ' B.deactivate() must restore original statusline (got ' .. vim.o.statusline .. ')')
+    end
+  end)
+  if ok then
+    pass('review_soundness_and_lifecycle_fixes')
+  else
+    fail('review_soundness_and_lifecycle_fixes', tostring(err))
+  end
+end
+
 vim.fn.delete(tmp_dir, 'rf')
 io.stdout:write(string.format('Vex differential suite: %d passed, %d failed\n', passed, failed))
 if failed > 0 then

@@ -451,6 +451,23 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
             ,
             .needle = "const",
         },
+        .{
+            .src =
+            \\export store ReservedSub {
+            \\  state subscribe: Number = 1
+            \\}
+            ,
+            .needle = "reserved store method",
+        },
+        .{
+            .src =
+            \\export store DupMember {
+            \\  state count: Number = 0
+            \\  fn count() {}
+            \\}
+            ,
+            .needle = "duplicate store member",
+        },
     };
 
     for (bad_cases) |tc| {
