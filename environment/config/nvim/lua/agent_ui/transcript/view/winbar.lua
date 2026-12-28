@@ -1,15 +1,14 @@
 local lazy = require('core.lazy')
 
 local compact = lazy('compact')
+local pact = require('ui.pact')
 local Timer = require('core.Timer')
 local core_text = lazy('core.text')
 local client = lazy('agent_ui.client')
 local glyph = require('ui.design.glyph')
-local pact_render = require('ui.pact.render')
 local theme = lazy('agent_ui.transcript.theme')
 local keymaps = lazy('agent_ui.settings.keymaps')
 local global_keys = lazy('agent_ui.ui.global_keys')
-local winbar_view = require('ui.pact.gen.transcript_winbar')
 
 local winbar = {}
 
@@ -52,7 +51,7 @@ end
 function winbar.hints()
   local write = keymaps:get('transcript').write
   local help = keymaps:get('transcript').help
-  local projected, err = pact_render.build_view(winbar_view.WinbarHints, {
+  local projected, err = pact.render('transcript_winbar', 'WinbarHints', {
     initial_ports = {
       bar = {
         model = {
@@ -66,7 +65,7 @@ function winbar.hints()
   })
   if err then error(err) end
 
-  return winbar._render_chunks(pact_render.build_chunks(projected.plan)[1])
+  return winbar._render_chunks(pact.build_chunks(projected.plan)[1])
 end
 
 function winbar.visible_width(text)
@@ -77,7 +76,7 @@ function winbar.sticky(prompt, width)
   local first = (prompt.lines[1] or ''):gsub('^> ?', '')
   local head_text = ' ' .. theme.PROMPT_ICON .. ' '
   local room = math.max(math.min(width or winbar.STICKY_WIDTH, winbar.STICKY_WIDTH) - core_text.width(head_text), 8)
-  local projected, err = pact_render.build_view(winbar_view.WinbarSticky, {
+  local projected, err = pact.render('transcript_winbar', 'WinbarSticky', {
     initial_ports = {
       bar = {
         model = {
@@ -90,7 +89,7 @@ function winbar.sticky(prompt, width)
   })
   if err then error(err) end
 
-  return winbar._render_chunks(pact_render.build_chunks(projected.plan)[1])
+  return winbar._render_chunks(pact.build_chunks(projected.plan)[1])
 end
 
 function winbar.turns(session, prompt)
@@ -138,19 +137,19 @@ function winbar._build_context_chunks(usage)
 end
 
 function winbar.context(usage)
-  local projected, err = pact_render.build_view(winbar_view.WinbarStatus, {
+  local projected, err = pact.render('transcript_winbar', 'WinbarStatus', {
     initial_ports = {
       bar = {
         model = {
           id = 'winbar-context',
-          spans = pact_render.build_spans(winbar._build_context_chunks(usage)),
+          spans = pact.build_spans(winbar._build_context_chunks(usage)),
         },
       },
     },
   })
   if err then error(err) end
 
-  return winbar._render_chunks(pact_render.build_chunks(projected.plan)[1])
+  return winbar._render_chunks(pact.build_chunks(projected.plan)[1])
 end
 
 function winbar._format_status(session, prompt, target)
@@ -212,19 +211,19 @@ function winbar._format_status(session, prompt, target)
 
   chunks[#chunks + 1] = { ' ' }
 
-  local projected, err = pact_render.build_view(winbar_view.WinbarStatus, {
+  local projected, err = pact.render('transcript_winbar', 'WinbarStatus', {
     initial_ports = {
       bar = {
         model = {
           id = 'winbar-status',
-          spans = pact_render.build_spans(chunks),
+          spans = pact.build_spans(chunks),
         },
       },
     },
   })
   if err then error(err) end
 
-  return winbar._render_chunks(pact_render.build_chunks(projected.plan)[1])
+  return winbar._render_chunks(pact.build_chunks(projected.plan)[1])
 end
 
 function winbar.transcript(session, prompt, width, target)

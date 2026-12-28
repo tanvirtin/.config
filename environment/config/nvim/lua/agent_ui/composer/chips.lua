@@ -1,7 +1,6 @@
+local pact = require('ui.pact')
 local text = require('core.text')
 local surfaces = require('surfaces')
-local pact_render = require('ui.pact.render')
-local composer_bar = require('ui.pact.gen.composer_bar')
 
 local chips = {}
 
@@ -22,12 +21,12 @@ function chips.render(selection)
 
   if #items == 0 then return {} end
 
-  local projected, err = pact_render.build_view(composer_bar.ChipBar, {
+  local projected, err = pact.render('composer_bar', 'ChipBar', {
     initial_ports = { bar = { model = { id = 'composer-chips', chips = items } } },
   })
   if err then error(err) end
 
-  return pact_render.build_chunks(projected.plan)[1]
+  return pact.build_chunks(projected.plan)[1]
 end
 
 function chips.open(selection, on_toggle)

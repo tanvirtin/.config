@@ -1,11 +1,10 @@
 local lazy = require('core.lazy')
 
 local text = lazy('core.text')
+local pact = require('ui.pact')
 local client = lazy('agent_ui.client')
-local pact_render = require('ui.pact.render')
 local format = require('agent_ui.picker.format')
 local keymaps = lazy('agent_ui.settings.keymaps')
-local picker_detail = require('ui.pact.gen.picker_detail')
 
 local home = format.home
 
@@ -123,14 +122,14 @@ function detail:_build_detail_model(row)
 end
 
 function detail:_detail_of(row)
-  local projected, err = pact_render.build_view(picker_detail.PickerDetail, {
+  local projected, err = pact.render('picker_detail', 'PickerDetail', {
     initial_ports = { detail = { model = self:_build_detail_model(row) } },
   })
   if err then error(err) end
 
   return {
     lines = projected.plan.lines,
-    highlights = pact_render.build_extmarks(projected.plan),
+    highlights = pact.build_extmarks(projected.plan),
   }
 end
 

@@ -445,7 +445,8 @@ describe('ui.pact:', function()
     end)
 
     it('projects zero-gap rows into virt_line chunks and dispatches AskCard intents', function()
-      local ask_card = require('ui.pact.gen.ask_card')
+      local pact = require('ui.pact')
+      local ask_card = assert(pact.load('ask_card'))
       local received = {}
       local mount = Mount(ask_card.AskCard, {
         initial_ports = {
@@ -532,6 +533,19 @@ describe('ui.pact:', function()
         for _ in ind:iter_captures(root, src) do
         end
       end
+    end)
+
+    it('caches compiled .pact views on disk and reloads seamlessly without gen/ files', function()
+      local pact = require('ui.pact')
+      pact.clear_cache('ask_card')
+      local first, err1 = pact.load('ask_card')
+      assert.is_nil(err1)
+      assert.is_table(first.AskCard)
+
+      pact.clear_cache('ask_card')
+      local second, err2 = pact.load('ask_card')
+      assert.is_nil(err2)
+      assert.is_table(second.AskCard)
     end)
   end)
 end)

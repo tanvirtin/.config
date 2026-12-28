@@ -1,6 +1,5 @@
-local pact_render = require('ui.pact.render')
+local pact = require('ui.pact')
 local theme = require('agent_ui.transcript.theme')
-local status_view = require('ui.pact.gen.status_line')
 
 local subagents = { id = 'subagents', order = 40, exclusive = true }
 
@@ -15,7 +14,7 @@ function subagents.lines(state, now)
     count = count + 1
   end
 
-  local projected, err = pact_render.build_view(status_view.StatusLine, {
+  local projected, err = pact.render('status_line', 'StatusLine', {
     initial_ports = {
       status = {
         model = {
@@ -23,7 +22,7 @@ function subagents.lines(state, now)
           kind = 'subagents',
           icon = '',
           icon_hl = '',
-          lead_spans = pact_render.build_spans(theme.working(now, nil, 'work', state.owner)),
+          lead_spans = pact.build_spans(theme.working(now, nil, 'work', state.owner)),
           has_mid_space = false,
           mid_spans = {},
           prompt_text = '',
@@ -38,7 +37,7 @@ function subagents.lines(state, now)
   })
   if err then error(err) end
 
-  return pact_render.build_chunks(projected.plan)
+  return pact.build_chunks(projected.plan)
 end
 
 return subagents

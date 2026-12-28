@@ -1,7 +1,6 @@
+local pact = require('ui.pact')
 local compact = require('compact')
 local glyph = require('ui.design.glyph')
-local pact_render = require('ui.pact.render')
-local ask_card = require('ui.pact.gen.ask_card')
 local ASK = require('agent_ui.types.events').ASK
 local theme = require('agent_ui.transcript.theme')
 local keymaps = require('agent_ui.settings.keymaps')
@@ -124,12 +123,12 @@ function ask._build_elicitation_model(state, request)
 end
 
 function ask._render_card(model)
-  local projected, err = pact_render.build_view(ask_card.AskCard, {
+  local projected, err = pact.render('ask_card', 'AskCard', {
     initial_ports = { ask = { card = model } },
   })
   if err then error(err) end
 
-  return pact_render.build_chunks(projected.plan)
+  return pact.build_chunks(projected.plan)
 end
 
 function ask.applies(state)

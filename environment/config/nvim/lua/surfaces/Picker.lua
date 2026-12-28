@@ -9,8 +9,7 @@ local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local list = require('core.utils.list')
 local SearchComponent = require('ui.components.SearchComponent')
-local pact_render = require('ui.pact.render')
-local hint_bar = require('ui.pact.gen.hint_bar')
+local pact = require('ui.pact')
 local compact = require('compact')
 local sources = require('sources')
 
@@ -56,7 +55,7 @@ function Picker.footer(hints)
     }
   end
 
-  local projected, err = pact_render.build_view(hint_bar.HintBar, {
+  local projected, err = pact.render('hint_bar', 'HintBar', {
     initial_ports = {
       bar = {
         model = {
@@ -70,7 +69,7 @@ function Picker.footer(hints)
   })
   if err then error(err) end
 
-  return pact_render.build_chunks(projected.plan)[1]
+  return pact.build_chunks(projected.plan)[1]
 end
 
 function Picker._flatten_line(text)

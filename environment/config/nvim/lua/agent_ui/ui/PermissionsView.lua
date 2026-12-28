@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local text = lazy('core.text')
+local pact = require('ui.pact')
 local Timer = lazy('core.Timer')
 local fs = lazy('core.system.fs')
 local compact = require('compact')
@@ -10,11 +11,9 @@ local glyph = lazy('ui.design.glyph')
 local client = lazy('agent_ui.client')
 local Surface = require('surfaces.Surface')
 local settings = require('agent_ui.settings')
-local pact_render = require('ui.pact.render')
 local theme = lazy('agent_ui.transcript.theme')
 local events = require('agent_ui.types.events')
 local permission = require('agent_ui.types.permission')
-local pact_view = require('ui.pact.gen.permissions_view')
 local LinesComponent = require('ui.components.LinesComponent')
 
 local PermissionsView = Surface:extend()
@@ -182,7 +181,7 @@ end
 
 function PermissionsView.render(model, handlers)
   local built = PermissionsView._project_model(model)
-  local projected, err = pact_render.build_view(pact_view.PermissionsView, {
+  local projected, err = pact.render('permissions_view', 'PermissionsView', {
     initial_ports = { perms = { model = built.projection } },
     on_intent = handlers and function(envelope)
       local fn = handlers[envelope.intent]
@@ -193,7 +192,7 @@ function PermissionsView.render(model, handlers)
 
   return {
     lines = projected.plan.lines,
-    highlights = pact_render.build_highlights(projected.plan),
+    highlights = pact.build_highlights(projected.plan),
     plan = projected.plan,
     channel = projected.ports.perms,
     rules_by_id = built.rules_by_id,
@@ -249,7 +248,7 @@ function PermissionsView:act()
     end,
   }
 
-  return pact_render.dispatch_row(self._plan, self._body:get_lnum() - 1, 'act')
+  return pact.dispatch_row(self._plan, self._body:get_lnum() - 1, 'act')
 end
 
 function PermissionsView:close()

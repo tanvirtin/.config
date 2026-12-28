@@ -3,15 +3,14 @@ local lazy = require('core.lazy')
 local hl = lazy('ui.hl')
 local text = lazy('core.text')
 local clock = lazy('ui.clock')
+local pact = require('ui.pact')
 local Timer = lazy('core.Timer')
 local motion = lazy('ui.motion')
 local glyph = lazy('ui.design.glyph')
-local pact_render = require('ui.pact.render')
 local indicators = lazy('ui.pixel.indicators')
 local theme = lazy('agent_ui.transcript.theme')
 local format = require('agent_ui.picker.format')
 local session_types = lazy('agent_ui.types.session')
-local picker_list = require('ui.pact.gen.picker_list')
 
 local SECTION = format.SECTION
 local shorten = format.shorten
@@ -312,13 +311,13 @@ function list:_draw_list()
   local window = element:get_window()
   local width = window and window:get_width() or 70
   local built = self:_build_list_model(width)
-  local projected, err = pact_render.build_view(picker_list.PickerList, {
+  local projected, err = pact.render('picker_list', 'PickerList', {
     initial_ports = { list_port = { model = built.model } },
   })
   if err then error(err) end
 
   local lines = projected.plan.lines
-  local highlights = pact_render.build_extmarks(projected.plan)
+  local highlights = pact.build_extmarks(projected.plan)
   local line_of, row_of, marks = {}, {}, {}
 
   for _, hit in ipairs(projected.plan.hits) do

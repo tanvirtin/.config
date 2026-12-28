@@ -1,6 +1,8 @@
+local lazy = require('core.lazy')
 local Object = require('core.Object')
 local object = require('core.utils.object')
 local scene = require('ui.pact.scene')
+local loader = lazy('ui.pact.loader')
 
 local state = {}
 
@@ -57,14 +59,10 @@ function state.load_module(path)
   local registered = state._modules[path]
   if registered then return registered end
 
-  local normalized = path:gsub('^%./', ''):gsub('%.pact$', ''):gsub('/', '.')
-  local ok, loaded = pcall(require, 'ui.pact.gen.' .. normalized)
-  if ok then return loaded end
+  local loaded, err = loader.load(path)
+  if loaded then return loaded end
 
-  ok, loaded = pcall(require, normalized)
-  if ok then return loaded end
-
-  error('pact module not registered: ' .. tostring(path), 0)
+  error(err or ('pact module not registered: ' .. tostring(path)), 0)
 end
 
 local Instance = Object:extend()

@@ -1,5 +1,4 @@
-local pact_render = require('ui.pact.render')
-local help_table = require('ui.pact.gen.help_table')
+local pact = require('ui.pact')
 
 local help = {}
 
@@ -40,7 +39,7 @@ function help.markdown(bindings)
     }
   end
 
-  local projected, err = pact_render.build_view(help_table.HelpTable, {
+  local projected, err = pact.render('help_table', 'HelpTable', {
     initial_ports = { help_port = { model = { id = 'help-table', rows = items } } },
   })
   if err then error(err) end

@@ -103,15 +103,10 @@ PACT_TS_DIR := treesitter/pact
 PACT_PARSER_OUT ?= $(HOME)/.local/share/nvim/site/parser/pact.so
 
 pact:
-	@mkdir -p lua/ui/pact/gen
 	@for src in pact/*.pact; do \
 		[ -f "$$src" ] || continue; \
-		name=$$(basename "$$src" .pact); \
-		"$(PACT_BIN)" "$$src" > "lua/ui/pact/gen/$$name.lua"; \
+		"$(PACT_BIN)" "$$src" > /dev/null; \
 	done
-	@if [ -n "$(STYLUA)" ]; then \
-		$(STYLUA) --config-path stylua.toml lua/ui/pact/gen/; \
-	fi
 
 pact-parser:
 	@mkdir -p "$$(dirname "$(PACT_PARSER_OUT)")"

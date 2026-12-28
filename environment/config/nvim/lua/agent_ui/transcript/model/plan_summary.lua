@@ -1,8 +1,7 @@
+local pact = require('ui.pact')
 local text = require('core.text')
 local compact = require('compact')
-local pact_render = require('ui.pact.render')
 local theme = require('agent_ui.transcript.theme')
-local plan_panel = require('ui.pact.gen.plan_panel')
 local Block = require('agent_ui.transcript.model.Block')
 
 local plan_summary = {}
@@ -61,7 +60,7 @@ function plan_summary.render(entries)
     width = math.max(width, text.width(prefix .. content))
   end
 
-  local projected, err = pact_render.build_view(plan_panel.PlanPanel, {
+  local projected, err = pact.render('plan_panel', 'PlanPanel', {
     initial_ports = {
       panel = {
         model = {
@@ -84,7 +83,7 @@ function plan_summary.render(entries)
 
   return {
     lines = projected.plan.lines,
-    highlights = pact_render.build_highlights(projected.plan),
+    highlights = pact.build_highlights(projected.plan),
     width = width + 1,
     bar = bar,
   }

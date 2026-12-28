@@ -1,11 +1,10 @@
 local lazy = require('core.lazy')
 
 local text = lazy('core.text')
+local pact = require('ui.pact')
 local asks = lazy('agent_ui.asks')
-local pact_render = require('ui.pact.render')
 local theme = lazy('agent_ui.transcript.theme')
 local session_types = lazy('agent_ui.types.session')
-local composer_bar = require('ui.pact.gen.composer_bar')
 
 local header = {}
 
@@ -28,7 +27,7 @@ function header.build(session, chips, answering, anchored)
 
   local queued = #(session.queue or {})
   local has_waiting = not answering and #asks.asks_of(session) > 0
-  local projected, err = pact_render.build_view(composer_bar.ComposerBar, {
+  local projected, err = pact.render('composer_bar', 'ComposerBar', {
     initial_ports = {
       bar = {
         model = {
@@ -55,7 +54,7 @@ function header.build(session, chips, answering, anchored)
 
   if projected.plan.lines[1] == '' then return {} end
 
-  return pact_render.build_chunks(projected.plan)[1]
+  return pact.build_chunks(projected.plan)[1]
 end
 
 function header.encode(chunk)

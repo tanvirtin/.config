@@ -1,13 +1,12 @@
 local hl = require('ui.hl')
+local pact = require('ui.pact')
 local compact = require('compact')
 local motion = require('ui.motion')
 local glyph = require('ui.design.glyph')
 local tokens = require('ui.design.motion')
 local object = require('core.utils.object')
-local pact_render = require('ui.pact.render')
 local theme = require('agent_ui.transcript.theme')
 local keymaps = require('agent_ui.settings.keymaps')
-local status_view = require('ui.pact.gen.status_line')
 local settings = require('agent_ui.settings.transcript')
 
 local working = { id = 'working', order = 50, exclusive = true }
@@ -59,9 +58,9 @@ function working.lines(state, now)
       kind = 'waiting',
       icon = '',
       icon_hl = '',
-      lead_spans = pact_render.build_spans(theme.working(now, state.started, 'wait', state.owner)),
+      lead_spans = pact.build_spans(theme.working(now, state.started, 'wait', state.owner)),
       has_mid_space = false,
-      mid_spans = pact_render.build_spans(waiting_chunks),
+      mid_spans = pact.build_spans(waiting_chunks),
       prompt_text = compact.line(request.title or request.tool or 'a tool', settings:get('request_preview')),
       has_elapsed = false,
       elapsed_text = '',
@@ -79,9 +78,9 @@ function working.lines(state, now)
       kind = 'working',
       icon = '',
       icon_hl = '',
-      lead_spans = pact_render.build_spans(theme.working(now, state.started, mood, state.owner)),
+      lead_spans = pact.build_spans(theme.working(now, state.started, mood, state.owner)),
       has_mid_space = mood == 'work',
-      mid_spans = pact_render.build_spans(mid_chunks),
+      mid_spans = pact.build_spans(mid_chunks),
       prompt_text = '',
       has_elapsed = elapsed ~= nil,
       elapsed_text = elapsed and (glyph.SEPARATOR .. elapsed) or '',
@@ -91,12 +90,12 @@ function working.lines(state, now)
     }
   end
 
-  local projected, err = pact_render.build_view(status_view.StatusLine, {
+  local projected, err = pact.render('status_line', 'StatusLine', {
     initial_ports = { status = { model = model } },
   })
   if err then error(err) end
 
-  return pact_render.build_chunks(projected.plan)
+  return pact.build_chunks(projected.plan)
 end
 
 return working

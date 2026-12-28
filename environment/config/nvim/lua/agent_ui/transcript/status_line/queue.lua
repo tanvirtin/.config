@@ -1,6 +1,5 @@
-local pact_render = require('ui.pact.render')
+local pact = require('ui.pact')
 local theme = require('agent_ui.transcript.theme')
-local status_view = require('ui.pact.gen.status_line')
 
 local queue = {}
 
@@ -16,7 +15,7 @@ end
 
 function queue.held.lines()
   local icon = theme.WAITING_ICON
-  local projected, err = pact_render.build_view(status_view.StatusLine, {
+  local projected, err = pact.render('status_line', 'StatusLine', {
     initial_ports = {
       status = {
         model = {
@@ -39,7 +38,7 @@ function queue.held.lines()
   })
   if err then error(err) end
 
-  return pact_render.build_chunks(projected.plan)
+  return pact.build_chunks(projected.plan)
 end
 
 return queue

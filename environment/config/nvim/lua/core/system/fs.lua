@@ -113,6 +113,13 @@ function fs.exists(filepath)
   return vim.uv.fs_stat(filepath) ~= nil
 end
 
+function fs.get_mtime(filepath)
+  local stat = vim.uv.fs_stat(filepath)
+  if not stat or not stat.mtime then return nil end
+
+  return stat.mtime.sec * 1000000000 + (stat.mtime.nsec or 0)
+end
+
 function fs.read_file(filepath)
   if not fs.exists(filepath) then return nil, { 'file not found' } end
   return vim.fn.readfile(filepath), nil

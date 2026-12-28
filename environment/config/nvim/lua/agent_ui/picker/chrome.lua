@@ -1,13 +1,11 @@
 local lazy = require('core.lazy')
 
 local text = lazy('core.text')
+local pact = require('ui.pact')
 local fs = lazy('core.system.fs')
 local glyph = lazy('ui.design.glyph')
 local client = lazy('agent_ui.client')
-local pact_render = require('ui.pact.render')
-local hint_bar = require('ui.pact.gen.hint_bar')
 local keymaps = lazy('agent_ui.settings.keymaps')
-local picker_tabs = require('ui.pact.gen.picker_tabs')
 local FleetMember = lazy('agent_ui.transcript.model.FleetMember')
 
 local chrome = {}
@@ -83,7 +81,7 @@ function chrome:_draw_tabs()
 
   if not title:is_valid() then return end
 
-  local projected, err = pact_render.build_view(picker_tabs.PickerTabs, {
+  local projected, err = pact.render('picker_tabs', 'PickerTabs', {
     initial_ports = {
       tabs = {
         model = {
@@ -103,7 +101,7 @@ function chrome:_draw_tabs()
   title:set_lines({ line })
   title:clear_extmark_highlights()
   title:clear_extmark_texts()
-  for _, mark in ipairs(pact_render.build_extmarks(projected.plan)) do
+  for _, mark in ipairs(pact.build_extmarks(projected.plan)) do
     title:place_extmark_highlight(mark)
   end
 
@@ -229,7 +227,7 @@ function chrome:_draw_footer()
     }
   end
 
-  local projected, err = pact_render.build_view(hint_bar.HintBar, {
+  local projected, err = pact.render('hint_bar', 'HintBar', {
     initial_ports = {
       bar = {
         model = {
@@ -246,7 +244,7 @@ function chrome:_draw_footer()
   footer:set_lines(projected.plan.lines)
   footer:clear_extmark_highlights()
 
-  for _, mark in ipairs(pact_render.build_extmarks(projected.plan)) do
+  for _, mark in ipairs(pact.build_extmarks(projected.plan)) do
     footer:place_extmark_highlight(mark)
   end
 end

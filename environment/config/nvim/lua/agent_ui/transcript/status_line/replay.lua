@@ -1,7 +1,6 @@
+local pact = require('ui.pact')
 local glyph = require('ui.design.glyph')
-local pact_render = require('ui.pact.render')
 local theme = require('agent_ui.transcript.theme')
-local status_view = require('ui.pact.gen.status_line')
 
 local loading = { id = 'loading', order = 30, exclusive = true }
 
@@ -15,7 +14,7 @@ function loading.lines(_, now)
     lead[#lead + 1] = chunk
   end
 
-  local projected, err = pact_render.build_view(status_view.StatusLine, {
+  local projected, err = pact.render('status_line', 'StatusLine', {
     initial_ports = {
       status = {
         model = {
@@ -23,7 +22,7 @@ function loading.lines(_, now)
           kind = 'loading',
           icon = '',
           icon_hl = '',
-          lead_spans = pact_render.build_spans(lead),
+          lead_spans = pact.build_spans(lead),
           has_mid_space = false,
           mid_spans = {},
           prompt_text = '',
@@ -38,7 +37,7 @@ function loading.lines(_, now)
   })
   if err then error(err) end
 
-  return pact_render.build_chunks(projected.plan)
+  return pact.build_chunks(projected.plan)
 end
 
 return loading

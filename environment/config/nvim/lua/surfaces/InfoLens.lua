@@ -11,8 +11,7 @@ local Element = require('ui.elements.Element')
 local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local Renderer = require('ui.markdown.Renderer')
-local pact_render = require('ui.pact.render')
-local info_lens_view = require('ui.pact.gen.info_lens')
+local pact = require('ui.pact')
 
 local InfoLens = Surface:extend()
 
@@ -66,7 +65,7 @@ function InfoLens.compose(hover, refs)
     more_refs_text = #refs > InfoLens.MAX_REFS and string.format('… %d more', #refs - InfoLens.MAX_REFS) or '',
   }
 
-  local projected, err = pact_render.build_view(info_lens_view.InfoLens, {
+  local projected, err = pact.render('info_lens', 'InfoLens', {
     initial_ports = { info = { model = model } },
   })
   if err then error(err) end

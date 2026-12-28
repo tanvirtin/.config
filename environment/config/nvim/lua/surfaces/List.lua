@@ -5,8 +5,7 @@ local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local list = require('core.utils.list')
 local LinesComponent = require('ui.components.LinesComponent')
-local pact_render = require('ui.pact.render')
-local location_list = require('ui.pact.gen.location_list')
+local pact = require('ui.pact')
 local compact = require('compact')
 local schema = require('core.schema')
 
@@ -56,7 +55,7 @@ function List:_open(item, how)
 end
 
 function List:render()
-  local projected, err = pact_render.build_view(location_list.LocationList, {
+  local projected, err = pact.render('location_list', 'LocationList', {
     initial_ports = { list_port = { model = self:_build_model() } },
     on_intent = function(envelope)
       if envelope.intent == 'open_item' then
@@ -83,7 +82,7 @@ function List:render()
 
   return {
     lines = plan.lines,
-    highlights = pact_render.build_highlights(plan),
+    highlights = pact.build_highlights(plan),
     rows = rows,
     lnums = lnums,
   }
@@ -114,7 +113,7 @@ end
 
 function List:_open_current(how)
   self._pending_how = how
-  if not pact_render.dispatch_row(self._plan, self._body:get_lnum() - 1, 'open') then
+  if not pact.dispatch_row(self._plan, self._body:get_lnum() - 1, 'open') then
     local item = self:item_at(self._body:get_lnum())
     if item then self:_open(item, how) end
   end

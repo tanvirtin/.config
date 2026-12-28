@@ -3,14 +3,19 @@ local process = require('core.system.process')
 
 local loader = {}
 
+loader._loaded = {}
+
 function loader.find_binary(opts)
   opts = opts or {}
   if opts.bin and fs.exists(opts.bin) then return opts.bin end
 
   local cwd = fs.cwd()
+  local self_path = debug.getinfo(1, 'S').source:sub(2)
+  local repo_root = fs.dirname(fs.dirname(fs.dirname(fs.dirname(fs.dirname(fs.dirname(fs.dirname(self_path)))))))
   local candidates = {
     fs.joinpath(cwd, 'engine', 'zig-out', 'bin', 'pact'),
     fs.joinpath(fs.dirname(fs.dirname(fs.dirname(cwd))), 'engine', 'zig-out', 'bin', 'pact'),
+    fs.joinpath(repo_root, 'engine', 'zig-out', 'bin', 'pact'),
     fs.expand('~/.tin/engine/zig-out/bin/pact'),
   }
 
@@ -22,6 +27,19 @@ function loader.find_binary(opts)
   if on_path and on_path ~= '' then return on_path end
 
   return nil, 'pact compiler binary not found (run zig build in engine/)'
+end
+
+function loader.resolve_dir()
+  local runtime_hit = fs.runtime_file('pact/primitives.pact')
+  if runtime_hit and runtime_hit ~= '' then return fs.dirname(runtime_hit) end
+
+  local self_path = debug.getinfo(1, 'S').source:sub(2)
+  local nvim_root = fs.dirname(fs.dirname(fs.dirname(fs.dirname(self_path))))
+  return fs.joinpath(nvim_root, 'pact')
+end
+
+function loader.normalize_name(raw)
+  return (tostring(raw):gsub('^%./', ''):gsub('%.pact$', ''))
 end
 
 function loader._run_compiler(args, opts)
@@ -52,16 +70,86 @@ function loader.compile_source(path, opts)
   return loader._run_compiler({ path }, opts)
 end
 
-function loader.compile_file(path, opts)
-  local lua_source, err = loader.compile_source(path, opts)
-  if not lua_source then return nil, err end
-
-  local chunk, load_err = load(lua_source, '@' .. path)
+function loader._load_lua_chunk(lua_source, chunk_name)
+  local chunk, load_err = load(lua_source, '@' .. chunk_name)
   if not chunk then return nil, tostring(load_err) end
 
   local ok, mod = pcall(chunk)
   if not ok then return nil, tostring(mod) end
 
+  return mod
+end
+
+function loader.compile_file(path, opts)
+  local lua_source, err = loader.compile_source(path, opts)
+  if not lua_source then return nil, err end
+
+  return loader._load_lua_chunk(lua_source, path)
+end
+
+function loader._is_cache_fresh(cache_path, source_path, pact_dir, opts)
+  local cache_mtime = fs.get_mtime(cache_path)
+  if not cache_mtime then return false end
+
+  local source_mtime = fs.get_mtime(source_path)
+  if not source_mtime or source_mtime > cache_mtime then return false end
+
+  local primitives_path = fs.joinpath(pact_dir, 'primitives.pact')
+  if primitives_path ~= source_path then
+    local prim_mtime = fs.get_mtime(primitives_path)
+    if prim_mtime and prim_mtime > cache_mtime then return false end
+  end
+
+  local bin = loader.find_binary(opts)
+  if bin then
+    local bin_mtime = fs.get_mtime(bin)
+    if bin_mtime and bin_mtime > cache_mtime then return false end
+  end
+
+  return true
+end
+
+function loader.clear_cache(name)
+  if name then
+    loader._loaded[loader.normalize_name(name)] = nil
+  else
+    loader._loaded = {}
+  end
+  return loader
+end
+
+function loader.load(raw_name, opts)
+  opts = opts or {}
+  local name = loader.normalize_name(raw_name)
+  if not opts.reload and loader._loaded[name] then return loader._loaded[name] end
+
+  local pact_dir = opts.dir or loader.resolve_dir()
+  local source_path = fs.joinpath(pact_dir, name .. '.pact')
+  if not fs.exists(source_path) then return nil, 'pact view not found: ' .. source_path end
+
+  local cache_path = fs.cache_path('pact', source_path) .. '.lua'
+  if not opts.no_cache and loader._is_cache_fresh(cache_path, source_path, pact_dir, opts) then
+    local chunk, load_err = loadfile(cache_path)
+    if chunk then
+      local ok, mod = pcall(chunk)
+      if ok and type(mod) == 'table' then
+        loader._loaded[name] = mod
+        return mod
+      end
+    elseif load_err then
+      fs.remove_file(cache_path)
+    end
+  end
+
+  local lua_source, err = loader.compile_source(source_path, opts)
+  if not lua_source then return nil, err end
+
+  if not opts.no_cache then fs.write_private(cache_path, lua_source) end
+
+  local mod, mod_err = loader._load_lua_chunk(lua_source, source_path)
+  if not mod then return nil, mod_err end
+
+  loader._loaded[name] = mod
   return mod
 end
 

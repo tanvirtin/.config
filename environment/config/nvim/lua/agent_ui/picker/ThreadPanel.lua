@@ -1,6 +1,7 @@
 local lazy = require('core.lazy')
 
 local text = lazy('core.text')
+local pact = require('ui.pact')
 local Timer = lazy('core.Timer')
 local surfaces = lazy('surfaces')
 local str = lazy('core.utils.str')
@@ -9,10 +10,8 @@ local Panel = require('surfaces.Panel')
 local mail = lazy('agent_ui.types.mail')
 local Window = lazy('core.editor.Window')
 local format = lazy('agent_ui.picker.format')
-local pact_render = require('ui.pact.render')
 local threads = lazy('agent_ui.picker.threads')
 local transcript = lazy('agent_ui.transcript.view')
-local thread_view = require('ui.pact.gen.thread_panel')
 
 local ThreadPanel = Panel:extend()
 
@@ -99,7 +98,7 @@ function ThreadPanel.markdown(session, now)
     }
   end
 
-  local projected, err = pact_render.build_view(thread_view.ThreadPanel, {
+  local projected, err = pact.render('thread_panel', 'ThreadPanel', {
     initial_ports = {
       panel = {
         model = {
