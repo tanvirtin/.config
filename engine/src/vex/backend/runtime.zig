@@ -1156,24 +1156,52 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\end
         \\
         \\function _RT.new_plan()
+        \\  local n = _RT._plan_hint or 0
         \\  return setmetatable({
-        \\    lines = {}, actions = {}, inputs = {}, vectors = {},
-        \\    _sl = {}, _ss = {}, _se = {}, _sh = {}, _sn = 0,
+        \\    lines = _new_arr(n), actions = {}, inputs = {}, vectors = {},
+        \\    _sl = _new_arr(n), _ss = _new_arr(n), _se = _new_arr(n), _sh = _new_arr(n), _sn = 0,
+        \\    _afn = nil, _aarg = nil,
         \\  }, _plan_mt)
         \\end
         \\
-        \\function _RT.emit_line(plan, action)
+        \\function _RT.emit_line(plan, action, arg)
         \\  local lines = plan.lines
         \\  local i = #lines + 1
         \\  lines[i] = ""
-        \\  if action then plan.actions[i] = action end
+        \\  if action then
+        \\    if arg ~= nil then
+        \\      local afn = plan._afn
+        \\      if not afn then
+        \\        afn = {}
+        \\        plan._afn = afn
+        \\        plan._aarg = {}
+        \\      end
+        \\      afn[i] = action
+        \\      plan._aarg[i] = arg
+        \\    else
+        \\      plan.actions[i] = action
+        \\    end
+        \\  end
         \\end
         \\
-        \\function _RT.emit_text_line(plan, text, hl, action)
+        \\function _RT.emit_text_line(plan, text, hl, action, arg)
         \\  local lines = plan.lines
         \\  local i = #lines + 1
         \\  lines[i] = text
-        \\  if action then plan.actions[i] = action end
+        \\  if action then
+        \\    if arg ~= nil then
+        \\      local afn = plan._afn
+        \\      if not afn then
+        \\        afn = {}
+        \\        plan._afn = afn
+        \\        plan._aarg = {}
+        \\      end
+        \\      afn[i] = action
+        \\      plan._aarg[i] = arg
+        \\    else
+        \\      plan.actions[i] = action
+        \\    end
+        \\  end
         \\  if hl and #text > 0 then
         \\    local n = plan._sn + 1
         \\    plan._sn = n
@@ -1227,36 +1255,54 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\  local active_token = 0
         \\  local active_handle = nil
         \\
+        \\  local empty = {}
+        \\  local state_keys = {}
+        \\  for k in pairs(spec.init_state) do state_keys[#state_keys + 1] = k end
+        \\  local n_state_keys = #state_keys
+        \\
         \\  local function make_state(on_change)
+        \\    if n_state_keys == 0 and not on_change then return empty end
         \\    local st = {}
-        \\    for k, v in pairs(spec.init_state) do st[k] = v end
-        \\    function st._set(k, v)
-        \\      if st[k] == v then return end
-        \\      st[k] = v
-        \\      if on_change then on_change() end
+        \\    for i = 1, n_state_keys do
+        \\      local k = state_keys[i]
+        \\      st[k] = spec.init_state[k]
+        \\    end
+        \\    if on_change then
+        \\      function st._set(k, v)
+        \\        if st[k] == v then return end
+        \\        st[k] = v
+        \\        on_change()
+        \\      end
         \\    end
         \\    return st
         \\  end
         \\
         \\  function vw.render(st, props)
-        \\    return spec.render(st or make_state(nil), props or {})
+        \\    return spec.render(st or make_state(nil), props or empty)
         \\  end
         \\
+        \\  local last_n = 0
         \\  local function project(st, props)
-        \\    if spec.direct and spec.host_kind ~= "statusline" then return spec.direct(st, props) end
+        \\    if spec.direct and spec.host_kind ~= "statusline" then
+        \\      _RT._plan_hint = last_n
+        \\      local plan = spec.direct(st, props)
+        \\      _RT._plan_hint = 0
+        \\      local n = #plan.lines
+        \\      if n > last_n then last_n = n + 16 end
+        \\      return plan
+        \\    end
         \\    return _RT.project_svg(spec.render(st, props))
         \\  end
         \\  function vw.project(props)
-        \\    return project(make_state(nil), props or {})
+        \\    return project(make_state(nil), props or empty)
         \\  end
         \\
-        \\  local empty = {}
         \\  local function status(st)
         \\    if spec.direct and spec.host_kind == "statusline" then return spec.direct(st, empty) end
         \\    return _RT.project_statusline(spec.render(st, empty))
         \\  end
         \\  function vw.statusline_text()
-        \\    return status(next(spec.init_state) and make_state(nil) or empty)
+        \\    return status(n_state_keys > 0 and make_state(nil) or empty)
         \\  end
         \\
         \\  if spec.host_kind == "statusline" then
@@ -1519,7 +1565,14 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\
         \\      function handle.activate_line(line_nr)
         \\        local ln = line_nr or (vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_cursor(win)[1] or 1)
-        \\        local fn = handle.plan and handle.plan.actions[ln]
+        \\        local p = handle.plan
+        \\        if not p then return end
+        \\        local afn = p._afn and p._afn[ln]
+        \\        if afn then
+        \\          afn(p._aarg[ln])
+        \\          return
+        \\        end
+        \\        local fn = p.actions[ln]
         \\        if fn then fn() end
         \\      end
         \\

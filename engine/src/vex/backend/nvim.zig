@@ -229,6 +229,15 @@ const LuaEmitter = struct {
         }
 
         for (self.mod.views) |vw| {
+            if (vw.direct) |direct| {
+                for (direct.handlers) |*hf| {
+                    try self.w.writeAll("_M[");
+                    try writeLuaString(self.w, hf.name);
+                    try self.w.writeAll("] = ");
+                    try self.emitFunctionExpr(hf);
+                    try self.w.writeByte('\n');
+                }
+            }
             const st_r = self.freshTmp();
             try self.w.print("local _t{d} = {{}}\n", .{st_r});
             for (vw.states) |sf| {

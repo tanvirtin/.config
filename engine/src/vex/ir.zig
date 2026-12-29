@@ -56,6 +56,7 @@ pub const HostConfigVal = struct {
 pub const Projection = struct {
     function: Function,
     colors: []const Color,
+    handlers: []const Function = &.{},
 
     pub const Color = struct { fill: []const u8, bold: bool };
 };

@@ -413,6 +413,11 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
         _ = try root.emitAbc(a, .tsets, nr, cbase + 3, @intCast(try root.addStrConst(a, "render")), 1);
 
         if (vw.direct) |direct| {
+            for (direct.handlers) |*hf| {
+                const hproto = try compileFunction(a, mod, hf, null, null);
+                _ = try root.emitAd(a, .fnew, nr, try root.addChildConst(a, hproto), 1);
+                _ = try root.emitAbc(a, .tsets, nr, mod_slot, @intCast(try root.addStrConst(a, hf.name)), 1);
+            }
             const fn_proto = try compileFunction(a, mod, &direct.function, null, null);
             _ = try root.emitAd(a, .fnew, nr, try root.addChildConst(a, fn_proto), 1);
             _ = try root.emitAbc(a, .tsets, nr, cbase + 3, @intCast(try root.addStrConst(a, "direct")), 1);

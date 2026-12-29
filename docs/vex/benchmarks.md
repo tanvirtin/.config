@@ -121,4 +121,27 @@ Cumulative wins vs. `b64c77e` baseline (bytecode beats Lua on **6 / 6** workload
 - **50-row diagnostics popup:** `117.9 → 42.93 µs` (**2.75× faster**), heap `212.1 → 49.56 KiB` (**-76.6%**).
 - **Simple store update (8 derives):** `0.386 → 0.107 µs` (**3.6× faster**).
 
+## Phase 5b: Closure-free loop actions & `table.new` pre-sized plans
+
+Hoisting single-capture loop `on:activate` closures into module-level 1-param
+dispatchers (`$dh_<view>_<i>`) + refreshing `captures_loop_var` to eliminate
+per-row `FNEW`/`UCLO`, pre-sizing `new_plan()` arrays via `table.new` +
+`_plan_hint`, and avoiding `pairs`/`FNEW` in read-only `make_state(nil)`
+produced (`46,086`-byte bundle, `0` nested loads):
+
+| Scenario | Bytecode µs | Lua µs | Bytecode KiB | NYI (Bytecode / Lua) |
+| --- | ---: | ---: | ---: | ---: |
+| Load and initialize | 98.00 / 152.79 | 814.04 / 870.54 | 117.69 | 0 / 1 |
+| 500 statusline projections | **0.596 / 1.615** | 0.528 / 1.683 | **0.365** | **0 / 0** |
+| 500 projections of 50 diagnostics | **32.46 / 33.23** | 41.36 / 41.94 | **44.92** | 225 / 214 |
+| 100 appends after 5,000 rows | **98.36 / 102.06** | 102.97 / 106.99 | **200.68** | **10 / 11** |
+| 10,000 simple actions | **0.107 / 0.110** | 0.106 / 0.109 | 0.038 | 29 / 29 |
+| 10,000 fallible actions, success path | **0.369 / 0.393** | 0.368 / 0.378 | 0.219 | 83 / 97 |
+
+Cumulative wins vs. `b64c77e` baseline:
+- **5,000-row streaming append:** `4,172.7 → 98.36 µs` (**42.4× faster**), heap `4,324 → 200.7 KiB` (**-95.4% / 21.5× less memory**).
+- **50-row diagnostics popup:** `117.9 → 32.46 µs` (**3.6× faster**, **27% faster than Lua**), heap `212.1 → 44.9 KiB` (**-78.8%**).
+- **Statusline projection:** `8.67 → 0.596 µs` (**14.5× faster**), **0 aborts / 0 NYI**.
+
+
 

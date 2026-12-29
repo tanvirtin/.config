@@ -123,9 +123,19 @@ const Node = struct {
 
 /// Keep the original render function for components and callers inspecting SVG.
 /// Only substitute a projection when the entire root has a known shape.
-pub fn project(a: std.mem.Allocator, f: ir.Function, host: ir.HostKind) error{OutOfMemory}!?ir.Projection {
+pub fn project(
+    a: std.mem.Allocator,
+    functions: []const ir.Function,
+    f: ir.Function,
+    host: ir.HostKind,
+) error{OutOfMemory}!?ir.Projection {
     if (host == .view) return null;
-    var builder = Builder{ .a = a, .status = host == .statusline };
+    var builder = Builder{
+        .a = a,
+        .functions = functions,
+        .view_name = f.name,
+        .status = host == .statusline,
+    };
     return builder.lower(f) catch |err| switch (err) {
         error.Unsupported => null,
         error.OutOfMemory => return error.OutOfMemory,
@@ -146,11 +156,14 @@ fn sameHl(a: E, b: E) bool {
 
 const Builder = struct {
     a: std.mem.Allocator,
+    functions: []const ir.Function,
+    view_name: Str,
     status: bool,
     plan: E = undefined,
     parts: std.ArrayListUnmanaged(E) = .empty,
     row_items: std.ArrayListUnmanaged(RowItem) = .empty,
     colors: std.ArrayListUnmanaged(ir.Projection.Color) = .empty,
+    handlers: std.ArrayListUnmanaged(ir.Function) = .empty,
     symbols: std.StringHashMapUnmanaged(Str) = .empty,
     line: u32 = 1,
 
@@ -215,6 +228,57 @@ const Builder = struct {
         try self.parts.append(self.a, part);
     }
 
+    const HoistedAction = struct {
+        fn_expr: E,
+        arg_expr: ?E,
+    };
+
+    fn hoistAction(self: *Builder, action: E) Failure!HoistedAction {
+        if (action.kind != .closure) return .{ .fn_expr = action, .arg_expr = null };
+        const cf = self.functions[action.kind.closure];
+        if (cf.param_count != 0 or cf.upvalues.len != 1 or !cf.upvalues[0].is_local) {
+            return .{ .fn_expr = action, .arg_expr = null };
+        }
+        const shifted_body = hoistActionStmts(self.a, cf.body) catch |err| switch (err) {
+            error.Unsupported => return .{ .fn_expr = action, .arg_expr = null },
+            error.OutOfMemory => return error.OutOfMemory,
+        };
+        const hname = try std.fmt.allocPrint(self.a, "$dh_{s}_{d}", .{ self.view_name, self.handlers.items.len });
+        var locals = try self.a.alloc(ir.LocalInfo, cf.locals.len + 1);
+        locals[0] = .{
+            .id = 0,
+            .name = cf.upvalues[0].name,
+            .is_const = true,
+            .is_captured = false,
+        };
+        for (cf.locals, 0..) |loc, i| {
+            locals[i + 1] = .{
+                .id = loc.id + 1,
+                .name = loc.name,
+                .is_const = loc.is_const,
+                .is_captured = false,
+            };
+        }
+        try self.handlers.append(self.a, .{
+            .id = cf.id,
+            .name = hname,
+            .line = cf.line,
+            .end_line = cf.end_line,
+            .param_count = 1,
+            .locals = locals,
+            .upvalues = &.{},
+            .uses_module = cf.uses_module,
+            .is_top_level = true,
+            .ret_is_fallible = cf.ret_is_fallible,
+            .ret_has_value = cf.ret_has_value,
+            .body = shifted_body,
+        });
+        return .{
+            .fn_expr = try self.expr(.{ .module_get = hname }),
+            .arg_expr = try self.expr(.{ .local = cf.upvalues[0].index }),
+        };
+    }
+
     fn flushRow(self: *Builder, out: *Stmts, action: E) Failure!void {
         // Coalesce adjacent spans sharing the same highlight into a single concat (`CAT`).
         var merged: std.ArrayListUnmanaged(RowItem) = .empty;
@@ -249,11 +313,19 @@ const Builder = struct {
         }
         self.row_items.clearRetainingCapacity();
 
+        const act = try self.hoistAction(action);
         if (merged.items.len == 1 and merged.items[0] == .span) {
             const sp = merged.items[0].span;
-            return self.emit(out, "emit_text_line", &.{ self.plan, sp.value, sp.hl, action });
+            if (act.arg_expr) |arg| {
+                return self.emit(out, "emit_text_line", &.{ self.plan, sp.value, sp.hl, act.fn_expr, arg });
+            }
+            return self.emit(out, "emit_text_line", &.{ self.plan, sp.value, sp.hl, act.fn_expr });
         }
-        try self.emit(out, "emit_line", &.{ self.plan, action });
+        if (act.arg_expr) |arg| {
+            try self.emit(out, "emit_line", &.{ self.plan, act.fn_expr, arg });
+        } else {
+            try self.emit(out, "emit_line", &.{ self.plan, act.fn_expr });
+        }
         for (merged.items) |it| switch (it) {
             .gap => try self.emit(out, "emit_gap", &.{self.plan}),
             .span => |sp| try self.emit(out, "emit_span", &.{ self.plan, sp.value, sp.hl }),
@@ -369,9 +441,214 @@ const Builder = struct {
             try body.append(self.a, .{ .line = last.line, .kind = .{ .return_one = self.plan } });
         }
         result.body = try cseEditorReadsAndFormat(self.a, &result, body.items, last.line);
-        return .{ .function = result, .colors = self.colors.items };
+        if (self.handlers.items.len > 0) {
+            result.body = try refreshCapturedFlags(self.a, self.functions, &result, result.body);
+        }
+        return .{ .function = result, .colors = self.colors.items, .handlers = self.handlers.items };
     }
 };
+
+fn hoistActionStmts(a: std.mem.Allocator, stmts: []const ir.Stmt) Failure![]const ir.Stmt {
+    var out = try a.alloc(ir.Stmt, stmts.len);
+    for (stmts, 0..) |s, i| {
+        var ns = s;
+        switch (s.kind) {
+            .return_void => {},
+            .expr_stmt => |e| ns.kind.expr_stmt = try hoistActionExpr(a, e),
+            .return_one => |e| ns.kind.return_one = try hoistActionExpr(a, e),
+            .let_local => |ll| {
+                ns.kind.let_local = .{ .local_id = ll.local_id + 1, .value = try hoistActionExpr(a, ll.value) };
+            },
+            .set_local => |sl| {
+                ns.kind.set_local = .{ .local_id = sl.local_id + 1, .value = try hoistActionExpr(a, sl.value) };
+            },
+            .store_set => |ss| {
+                ns.kind.store_set = .{ .store_name = ss.store_name, .field = ss.field, .value = try hoistActionExpr(a, ss.value) };
+            },
+            else => return error.Unsupported,
+        }
+        out[i] = ns;
+    }
+    return out;
+}
+
+fn hoistActionExpr(a: std.mem.Allocator, e: E) Failure!E {
+    switch (e.kind) {
+        .number, .string, .bool_lit, .none_lit, .module_get, .store_get, .editor_read => return e,
+        .local => |lid| {
+            const ne = try a.create(ir.Expr);
+            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .local = lid + 1 } };
+            return ne;
+        },
+        .upval => |uid| {
+            if (uid != 0) return error.Unsupported;
+            const ne = try a.create(ir.Expr);
+            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .local = 0 } };
+            return ne;
+        },
+        .field_get => |fg| {
+            const ne = try a.create(ir.Expr);
+            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .field_get = .{
+                .object = try hoistActionExpr(a, fg.object),
+                .field = fg.field,
+            } } };
+            return ne;
+        },
+        .unary => |u| {
+            const ne = try a.create(ir.Expr);
+            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .unary = .{
+                .op = u.op,
+                .operand = try hoistActionExpr(a, u.operand),
+            } } };
+            return ne;
+        },
+        .binary => |b| {
+            const ne = try a.create(ir.Expr);
+            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .binary = .{
+                .op = b.op,
+                .lhs = try hoistActionExpr(a, b.lhs),
+                .rhs = try hoistActionExpr(a, b.rhs),
+            } } };
+            return ne;
+        },
+        .call => |c| {
+            var args = try a.alloc(E, c.args.len);
+            for (c.args, 0..) |arg, i| args[i] = try hoistActionExpr(a, arg);
+            const ne = try a.create(ir.Expr);
+            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .call = .{
+                .callee = try hoistActionExpr(a, c.callee),
+                .args = args,
+                .ret_count = c.ret_count,
+            } } };
+            return ne;
+        },
+        .store_action_call => |sc| {
+            var args = try a.alloc(E, sc.args.len);
+            for (sc.args, 0..) |arg, i| args[i] = try hoistActionExpr(a, arg);
+            const ne = try a.create(ir.Expr);
+            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .store_action_call = .{
+                .store_name = sc.store_name,
+                .action = sc.action,
+                .args = args,
+                .ret_count = sc.ret_count,
+            } } };
+            return ne;
+        },
+        .editor_action => |ea| {
+            var args = try a.alloc(E, ea.args.len);
+            for (ea.args, 0..) |arg, i| args[i] = try hoistActionExpr(a, arg);
+            const ne = try a.create(ir.Expr);
+            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .editor_action = .{
+                .kind = ea.kind,
+                .args = args,
+            } } };
+            return ne;
+        },
+        .builtin_call => |bc| {
+            var args = try a.alloc(E, bc.args.len);
+            for (bc.args, 0..) |arg, i| args[i] = try hoistActionExpr(a, arg);
+            const ne = try a.create(ir.Expr);
+            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .builtin_call = .{
+                .builtin = bc.builtin,
+                .args = args,
+            } } };
+            return ne;
+        },
+        else => return error.Unsupported,
+    }
+}
+
+fn markCapturedStmts(functions: []const ir.Function, captured: []bool, stmts: []const ir.Stmt) void {
+    for (stmts) |s| switch (s.kind) {
+        .let_local => |ll| markCapturedExpr(functions, captured, ll.value),
+        .expr_stmt => |e| markCapturedExpr(functions, captured, e),
+        .return_one => |e| markCapturedExpr(functions, captured, e),
+        .if_stmt => |ifs| {
+            markCapturedExpr(functions, captured, ifs.cond);
+            markCapturedStmts(functions, captured, ifs.then_stmts);
+            markCapturedStmts(functions, captured, ifs.else_stmts);
+        },
+        .for_list => |fl| {
+            markCapturedExpr(functions, captured, fl.list);
+            markCapturedStmts(functions, captured, fl.body);
+        },
+        else => {},
+    };
+}
+
+fn markCapturedExpr(functions: []const ir.Function, captured: []bool, e: E) void {
+    switch (e.kind) {
+        .closure => |cid| {
+            for (functions[cid].upvalues) |uv| {
+                if (uv.is_local and uv.index < captured.len) captured[uv.index] = true;
+            }
+        },
+        .struct_lit => |fields| for (fields) |fl| markCapturedExpr(functions, captured, fl.value),
+        .call => |c| {
+            markCapturedExpr(functions, captured, c.callee);
+            for (c.args) |arg| markCapturedExpr(functions, captured, arg);
+        },
+        .builtin_call => |bc| for (bc.args) |arg| markCapturedExpr(functions, captured, arg),
+        .field_get => |fg| markCapturedExpr(functions, captured, fg.object),
+        .unary => |u| markCapturedExpr(functions, captured, u.operand),
+        .binary => |b| {
+            markCapturedExpr(functions, captured, b.lhs);
+            markCapturedExpr(functions, captured, b.rhs);
+        },
+        .if_expr => |ie| {
+            markCapturedExpr(functions, captured, ie.cond);
+            markCapturedStmts(functions, captured, ie.then_stmts);
+            markCapturedExpr(functions, captured, ie.then_val);
+            markCapturedStmts(functions, captured, ie.else_stmts);
+            markCapturedExpr(functions, captured, ie.else_val);
+        },
+        .block_expr => |be| {
+            markCapturedStmts(functions, captured, be.stmts);
+            markCapturedExpr(functions, captured, be.result);
+        },
+        else => {},
+    }
+}
+
+fn updateForListCaptures(a: std.mem.Allocator, captured: []const bool, stmts: []const ir.Stmt) error{OutOfMemory}![]const ir.Stmt {
+    var out = try a.alloc(ir.Stmt, stmts.len);
+    for (stmts, 0..) |s, i| {
+        var ns = s;
+        switch (s.kind) {
+            .if_stmt => |ifs| {
+                ns.kind.if_stmt.then_stmts = try updateForListCaptures(a, captured, ifs.then_stmts);
+                ns.kind.if_stmt.else_stmts = try updateForListCaptures(a, captured, ifs.else_stmts);
+            },
+            .for_list => |fl| {
+                const item_cap = fl.item_local < captured.len and captured[fl.item_local];
+                const idx_cap = if (fl.idx_local) |il| (il < captured.len and captured[il]) else false;
+                ns.kind.for_list.captures_loop_var = item_cap or idx_cap;
+                ns.kind.for_list.body = try updateForListCaptures(a, captured, fl.body);
+            },
+            else => {},
+        }
+        out[i] = ns;
+    }
+    return out;
+}
+
+fn refreshCapturedFlags(
+    a: std.mem.Allocator,
+    functions: []const ir.Function,
+    f: *ir.Function,
+    body: []const ir.Stmt,
+) error{OutOfMemory}![]const ir.Stmt {
+    const captured = try a.alloc(bool, f.locals.len);
+    @memset(captured, false);
+    markCapturedStmts(functions, captured, body);
+    var locals = try a.alloc(ir.LocalInfo, f.locals.len);
+    for (f.locals, 0..) |loc, i| {
+        locals[i] = loc;
+        locals[i].is_captured = captured[i];
+    }
+    f.locals = locals;
+    return updateForListCaptures(a, captured, body);
+}
 
 const EditorCse = struct {
     a: std.mem.Allocator,
