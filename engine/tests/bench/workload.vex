@@ -1,0 +1,31 @@
+export store Totals {
+  state value: Number = 0
+  derive a: Number = value + 1
+  derive b: Number = a + 1
+  derive c: Number = b + 1
+  derive d: Number = c + 1
+  derive e: Number = d + 1
+  derive f: Number = e + 1
+  derive g: Number = f + 1
+  derive h: Number = g + 1
+  fn update(v: Number) { value = v }
+  fn validate_value(v: Number) -> Number, Error? {
+    if v < 0 { return none, Error("negative value") }
+    value = v
+    return v, none
+  }
+}
+
+export store Stream {
+  state rows: List<Text> = []
+  fn replace(input: List<Text>) { rows = input }
+  fn append(line: Text) { rows.push(line) }
+}
+
+export panel LogPanel {
+  <svg>
+    for row in Stream.rows key row {
+      <text fill="#7aa2f7">{row}</text>
+    }
+  </svg>
+}
