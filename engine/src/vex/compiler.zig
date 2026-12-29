@@ -682,5 +682,6 @@ test "parser error recovery collects multiple diagnostics and preserves survivin
 test {
     _ = ir_verify;
     _ = @import("ir_walk.zig");
+    _ = @import("checker.zig");
     _ = @import("backend/ljbc_host.zig");
 }

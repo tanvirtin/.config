@@ -1,6 +1,7 @@
 const std = @import("std");
 const ir = @import("ir.zig");
 const ast = @import("ast.zig");
+const checker = @import("checker.zig");
 const compiler = @import("compiler.zig");
 const formatter = @import("fmt.zig");
 const parser = @import("parser.zig");
@@ -326,6 +327,67 @@ const Server = struct {
 
     fn lookup(self: *Server, a: Allocator, req: Request, path: Text, source: Text, parsed: ast.ParsedAst, pos: Position) !void {
         const offset = offsetAt(source, pos) orelse return self.reply(req, null);
+        // Check `use` path navigation directly
+        for (parsed.program.uses) |use| {
+            const target = try importPath(a, path, use.path);
+            const span = nameSpan(source, use.path);
+            if (offset >= span.start and offset < span.end and eql(req.method, "textDocument/definition")) {
+                return self.reply(req, .{ .uri = try fileUri(a, target), .range = range("", .empty) });
+            }
+        }
+
+        // Build checker semantic side-table across direct imports + recovered entry document
+        var units: std.ArrayListUnmanaged(checker.SourceUnit) = .empty;
+        var imported_asts: std.ArrayListUnmanaged(ast.ParsedAst) = .empty;
+        var imported_sources: std.ArrayListUnmanaged(struct { path: Text, source: Text }) = .empty;
+        defer {
+            for (imported_asts.items) |*imp| imp.deinit();
+        }
+        for (parsed.program.uses) |use| {
+            const target = importPath(a, path, use.path) catch continue;
+            const content = self.documents.get(target) orelse std.Io.Dir.cwd().readFileAlloc(self.io, target, a, .limited(max_text)) catch continue;
+            var imp_diags = compiler.DiagnosticBag{};
+            defer imp_diags.deinit(a);
+            const imported = parser.parseRecovering(a, content, &imp_diags) catch continue;
+            try imported_asts.append(a, imported);
+            try imported_sources.append(a, .{ .path = target, .source = content });
+            try units.append(a, .{
+                .path = target,
+                .source = content,
+                .program = imported_asts.items[imported_asts.items.len - 1].program,
+                .is_entry = false,
+            });
+        }
+        try units.append(a, .{
+            .path = path,
+            .source = source,
+            .program = parsed.program,
+            .is_entry = true,
+        });
+
+        var sem = try checker.analyze(self.gpa, units.items);
+        defer sem.deinit();
+        if (sem.hitAt(@intCast(offset))) |hit| {
+            if (eql(req.method, "textDocument/hover")) {
+                if (hit.label.len > 0) {
+                    return self.reply(req, .{ .contents = .{ .kind = "plaintext", .value = hit.label } });
+                }
+            } else if (hit.def_path.len > 0 and hit.def_span.end > hit.def_span.start) {
+                const def_source = if (eql(hit.def_path, path))
+                    source
+                else blk: {
+                    for (imported_sources.items) |isrc| {
+                        if (eql(isrc.path, hit.def_path)) break :blk isrc.source;
+                    }
+                    break :blk source;
+                };
+                return self.reply(req, .{
+                    .uri = try fileUri(a, hit.def_path),
+                    .range = range(def_source, hit.def_span),
+                });
+            }
+        }
+
         var word: Text = "";
         var receiver: ?Text = null;
         for (parsed.tokens, 0..) |token, index| {
@@ -369,10 +431,6 @@ const Server = struct {
         }
         for (parsed.program.uses) |use| {
             const target = try importPath(a, path, use.path);
-            const span = nameSpan(source, use.path);
-            if (offset >= span.start and offset < span.end and eql(req.method, "textDocument/definition")) {
-                return self.reply(req, .{ .uri = try fileUri(a, target), .range = range("", .empty) });
-            }
             var wanted = word;
             for (use.items) |item| {
                 if (eql(item.alias orelse item.name, word)) wanted = item.name;
