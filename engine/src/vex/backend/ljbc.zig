@@ -212,16 +212,8 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
         try runtime.initialize(mod, mod_slot);
     }
 
-    for (mod.consts) |c| {
-        const mark = root_emit.slots.mark();
-        const r = try root_emit.slots.alloc();
-        try root_emit.emitExprInto(c.value, r);
-        const k = try root.addStrConst(a, c.name);
-        _ = try root.emitAbc(a, .tsets, r, mod_slot, @intCast(k), c.line);
-        root_emit.slots.restore(mark);
-    }
-
     // Compile all top-level functions (excluding store & view internals) and bind into `_M.<name>`
+    // before evaluating `mod.consts` so const tables/maps can reference module functions.
     var is_special_fn = try a.alloc(bool, mod.functions.len);
     @memset(is_special_fn, false);
     for (mod.stores) |st| {
@@ -247,6 +239,15 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
         _ = try root.emitAd(a, .fnew, tmp, pidx, f.line);
         const k = try root.addStrConst(a, f.name);
         _ = try root.emitAbc(a, .tsets, tmp, mod_slot, @intCast(k), f.line);
+        root_emit.slots.restore(mark);
+    }
+
+    for (mod.consts) |c| {
+        const mark = root_emit.slots.mark();
+        const r = try root_emit.slots.alloc();
+        try root_emit.emitExprInto(c.value, r);
+        const k = try root.addStrConst(a, c.name);
+        _ = try root.emitAbc(a, .tsets, r, mod_slot, @intCast(k), c.line);
         root_emit.slots.restore(mark);
     }
 

@@ -247,8 +247,17 @@
           "type": "FIELD",
           "name": "name",
           "content": {
-            "type": "SYMBOL",
-            "name": "identifier"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "identifier"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "const_identifier"
+              }
+            ]
           }
         },
         {
@@ -2085,6 +2094,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "const_identifier"
+        },
+        {
+          "type": "SYMBOL",
           "name": "type_identifier"
         },
         {
@@ -3821,11 +3834,18 @@
         "value": "[^<>{}\\s]+"
       }
     },
+    "const_identifier": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "[A-Z][A-Z0-9_]+"
+      }
+    },
     "type_identifier": {
       "type": "TOKEN",
       "content": {
         "type": "PATTERN",
-        "value": "[A-Z][A-Za-z0-9_]*"
+        "value": "[A-Z][a-z][A-Za-z0-9_]*|[A-Z]"
       }
     },
     "identifier": {

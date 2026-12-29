@@ -1,0 +1,33 @@
+use ./init { features }
+
+extern "nvim" {
+  fn augroup(name: Text, clear: Bool) -> Number
+  fn autocmd_cmd(events: List<Text>, group: Text, command: Text)
+  fn autocmd_fn(events: List<Text>, group: Text, cb: fn(), pattern: List<Text>?)
+  fn hl_yank()
+  fn try_lint()
+  fn start_live_reload()
+  fn setup_vex()
+  fn setup_shutdown()
+}
+
+export fn __init() {
+  augroup("YankHighlight", true)
+  autocmd_fn(["TextYankPost"], "YankHighlight", fn() {
+    hl_yank()
+  }, none)
+
+  if features.lint_on_save {
+    augroup("Linting", true)
+    autocmd_fn(["BufWritePost", "BufReadPost", "InsertLeave"], "Linting", fn() {
+      try_lint()
+    }, none)
+  }
+
+  augroup("AutoReload", true)
+  autocmd_cmd(["FocusGained", "BufEnter", "CursorHold", "CursorHoldI"], "AutoReload", "checktime")
+
+  start_live_reload()
+  setup_vex()
+  setup_shutdown()
+}

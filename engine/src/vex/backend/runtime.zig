@@ -482,6 +482,48 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\    sign_define = function(name, text, texthl) vim.fn.sign_define(name, { text = text, texthl = texthl }) end,
         \\    fail = function(msg) error(tostring(msg), 2) end,
         \\    lazy_mod = function(name) return require("core.lazy")(name) end,
+        \\    augroup = function(name, clear) return vim.api.nvim_create_augroup(name, { clear = clear }) end,
+        \\    autocmd_cmd = function(events, group, command)
+        \\      vim.api.nvim_create_autocmd(events, { group = group, command = command })
+        \\    end,
+        \\    autocmd_fn = function(events, group, cb, pattern)
+        \\      local opts = { group = group, callback = cb }
+        \\      if pattern ~= nil then opts.pattern = pattern end
+        \\      vim.api.nvim_create_autocmd(events, opts)
+        \\    end,
+        \\    hl_yank = function() vim.hl.hl_op() end,
+        \\    try_lint = function() require("lint").try_lint() end,
+        \\    start_live_reload = function() require("features.LiveReload")():register_events() end,
+        \\    setup_shutdown = function() require("core.system.shutdown").setup() end,
+        \\    setup_vex = function()
+        \\      local vex = require("ui.vex")
+        \\      vex.register_commands()
+        \\      vex.activate_plugins()
+        \\    end,
+        \\    open_composer = function() require("agent_ui").compose() end,
+        \\    buf_exists = function(buf) return require("core.editor.Buffer").exists(buf) end,
+        \\    buf_is_loaded = function(buf) return require("core.editor.Buffer")(buf):is_loaded() end,
+        \\    buf_is_listed = function(buf) return require("core.editor.Buffer")(buf):is_listed() end,
+        \\    buf_get_option = function(buf, name) return require("core.editor.Buffer")(buf):get_option(name) or "" end,
+        \\    buf_get_name = function(buf) return require("core.editor.Buffer")(buf):get_name() or "" end,
+        \\    sync_buf_keymap = function(buf, mode, keys, cb, desc, active)
+        \\      local Buffer = require("core.editor.Buffer")
+        \\      local keymap = require("core.editor.keymap")
+        \\      keymap.sync_buffer(Buffer(buf), mode, keys, cb, desc, active)
+        \\    end,
+        \\    str_trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end,
+        \\    str_sub = function(s, i, j) return j ~= nil and string.sub(s, i, j) or string.sub(s, i) end,
+        \\    str_find_plain = function(s, pat, init)
+        \\      local idx = string.find(s, pat, init or 1, true)
+        \\      return idx
+        \\    end,
+        \\    str_match = function(s, pat) return string.match(s, pat) end,
+        \\    is_string = function(v) return type(v) == "string" end,
+        \\    resolve_ease = function(spec_ease, table_map, fallback)
+        \\      if type(spec_ease) == "function" then return spec_ease end
+        \\      if type(spec_ease) == "string" and table_map[spec_ease] then return table_map[spec_ease] end
+        \\      return fallback
+        \\    end,
         \\  }
         \\  return _RT._nvim_mod
         \\end
@@ -496,6 +538,10 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\    mod = (spec.target == "" or spec.target == "C") and ffi.C or ffi.load(spec.target)
         \\  elseif spec.target == "nvim" then
         \\    mod = _RT._nvim_bridge()
+        \\  elseif spec.target == "math" then
+        \\    mod = math
+        \\  elseif spec.target == "string" then
+        \\    mod = string
         \\  elseif spec.target == "vex_host" then
         \\    mod = _RT._host_mod or {}
         \\  elseif spec.target:sub(1, 4) == "vim." or spec.target:sub(1, 4) == "jit." then

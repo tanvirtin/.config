@@ -79,6 +79,7 @@
 (fn_declaration
   name: (identifier) @function)
 
+(const_identifier) @constant
 (type_identifier) @type
 
 ; SVG tags & attributes

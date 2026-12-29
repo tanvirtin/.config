@@ -28,6 +28,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -136,6 +140,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -236,6 +244,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -351,6 +363,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -478,6 +494,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -581,6 +601,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -664,11 +688,6 @@
     }
   },
   {
-    "type": "component_tag",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "const_declaration",
     "named": true,
     "fields": {
@@ -676,6 +695,10 @@
         "multiple": false,
         "required": true,
         "types": [
+          {
+            "type": "const_identifier",
+            "named": true
+          },
           {
             "type": "identifier",
             "named": true
@@ -705,6 +728,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -820,6 +847,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -950,6 +981,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -1090,6 +1125,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -1204,6 +1243,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -1308,6 +1351,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -1456,6 +1503,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -1556,6 +1607,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -1662,6 +1717,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -1762,6 +1821,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -1868,6 +1931,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -1971,6 +2038,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -2071,6 +2142,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -2178,6 +2253,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -2314,6 +2393,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -2421,6 +2504,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -2521,6 +2608,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -2698,6 +2789,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -2883,6 +2978,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -2987,6 +3086,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -3262,6 +3365,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -3531,6 +3638,10 @@
           "named": true
         },
         {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "enum_shorthand",
           "named": true
         },
@@ -3606,11 +3717,6 @@
     }
   },
   {
-    "type": "type_identifier",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "unary_expression",
     "named": true,
     "fields": {},
@@ -3636,6 +3742,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -3831,6 +3941,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
           "named": true
         },
         {
@@ -4074,8 +4188,16 @@
     "named": true
   },
   {
+    "type": "component_tag",
+    "named": true
+  },
+  {
     "type": "const",
     "named": false
+  },
+  {
+    "type": "const_identifier",
+    "named": true
   },
   {
     "type": "continue",
@@ -4240,6 +4362,10 @@
   {
     "type": "tspan",
     "named": false
+  },
+  {
+    "type": "type_identifier",
+    "named": true
   },
   {
     "type": "use",

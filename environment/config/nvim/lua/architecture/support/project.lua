@@ -61,6 +61,11 @@ function project.collect_names(modules)
     out[module.name] = true
   end
 
+  for _, path in ipairs(vim.fn.globpath('vex', '**/*.vex', false, true)) do
+    local name = path:gsub('^vex/', ''):gsub('%.vex$', ''):gsub('/init$', ''):gsub('/', '.')
+    out[name] = true
+  end
+
   return out
 end
 

@@ -1,0 +1,58 @@
+extern "nvim" {
+  fn augroup(name: Text, clear: Bool) -> Number
+  fn autocmd_fn(events: List<Text>, group: Text, cb: fn(AttachArgs), pattern: List<Text>?)
+  fn open_composer()
+  fn buf_exists(buf: Number) -> Bool
+  fn buf_is_loaded(buf: Number) -> Bool
+  fn buf_is_listed(buf: Number) -> Bool
+  fn buf_get_option(buf: Number, name: Text) -> Text
+  fn buf_get_name(buf: Number) -> Text
+  fn sync_buf_keymap(buf: Number, mode: Text, keys: List<Text>, cb: fn(), desc: Text, active: Bool)
+  fn str_match(s: Text, pat: Text) -> Text?
+}
+
+export struct AttachArgs {
+  buf: Number
+}
+
+const KEYS: List<Text> = ["<leader>a", "<leader>i"]
+
+const SUPPORTED: Map<Text, Bool> = Map {
+  "agent_ui": true,
+  "agent_ui_composer": true,
+  "neo-tree": true,
+  "snacks_picker_input": true,
+  "snacks_picker_list": true,
+}
+
+export fn open() {
+  open_composer()
+}
+
+export fn attach(args: AttachArgs) {
+  if !buf_exists(args.buf) {
+    return
+  }
+  if !buf_is_loaded(args.buf) {
+    return
+  }
+
+  const kind = buf_get_option(args.buf, "buftype")
+  const ft = buf_get_option(args.buf, "filetype")
+  const terminal = kind == "terminal" and (ft == "" or ft == "terminal")
+  const name = buf_get_name(args.buf)
+  const has_scheme = if let _ = str_match(name, "^%w+://") { true } else { false }
+  const file = kind == "" and buf_is_listed(args.buf) and !has_scheme
+  const is_supported = SUPPORTED[ft] ?? false
+  const desc = "Compose a prompt"
+
+  sync_buf_keymap(args.buf, "n", KEYS, open, desc, file or terminal or is_supported)
+  sync_buf_keymap(args.buf, "x", KEYS, open, desc, file)
+  sync_buf_keymap(args.buf, "t", KEYS, open, desc, terminal)
+}
+
+export fn setup() {
+  augroup("config.composer", true)
+  autocmd_fn(["BufEnter", "BufWinEnter", "FileType", "TermOpen"], "config.composer", attach, none)
+  autocmd_fn(["OptionSet"], "config.composer", attach, ["buftype", "buflisted", "filetype"])
+}

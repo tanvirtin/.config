@@ -120,13 +120,6 @@ const LuaEmitter = struct {
             try self.w.writeAll("end)()\n");
         }
 
-        for (self.mod.consts) |c| {
-            const r = try self.emitExpr(c.value);
-            try self.w.writeAll("_M[");
-            try writeLuaString(self.w, c.name);
-            try self.w.print("] = _t{d}\n", .{r});
-        }
-
         const is_special_fn = try self.allocator.alloc(bool, self.mod.functions.len);
         defer self.allocator.free(is_special_fn);
         @memset(is_special_fn, false);
@@ -151,6 +144,13 @@ const LuaEmitter = struct {
             try self.w.writeAll("] = ");
             try self.emitFunctionExpr(f);
             try self.w.writeAll("\n");
+        }
+
+        for (self.mod.consts) |c| {
+            const r = try self.emitExpr(c.value);
+            try self.w.writeAll("_M[");
+            try writeLuaString(self.w, c.name);
+            try self.w.print("] = _t{d}\n", .{r});
         }
 
         for (self.mod.stores) |st| {
