@@ -1,0 +1,10 @@
+export store Counter {
+  state count: Number = 0
+}
+
+export view BadView() {
+  <svg>
+    <text on:activate={Counter.count = 1}>{format("%d", Counter.count)}</text>
+  </svg>
+}
+// error: 7:24: error: cannot mutate 'const' binding or deeply immutable value

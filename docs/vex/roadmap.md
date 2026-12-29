@@ -10,8 +10,8 @@
 | **M1: Bulletproof Boot & Atomic Builds** | **DONE** | Atomic bundle writes (`createFileAtomic`), re-entrancy-safe `vex._loading` loader, stale-bundle warning after `VimEnter`, `vex_boot.lua`. |
 | **M2: Vex Developer Tooling** | **DONE** | `vex check [--json]`, `vex fmt [--check]`, `vex lsp`, contextual struct field names, pre-commit & Makefile integration. |
 | **M2.5: 3-Layer Repo & Namespace Reorg** | **DONE** | `editor/` at repo root, `engine/src/{foundation,raster,schemalang,tin,vex}`, `engine/tests/{architecture,schemalang,tin,vex,yaml}`, `lower.zig` split into 5 files, `bench-startup` gate, `docs/pact*` purged. |
-| **M2.6: Compiler Refactor, Shared `foundation/` & Hardening** | **NEXT** | Shared `foundation/lib/{source,diagnostic,intern}.zig`, `ir_walk.zig`, `ir_verify.zig`, freeze `nvim_bridge`, split `parser.zig`/`ljbc.zig`, parser recovery, shared `checker` for `vex lsp`, 7-layer compiler testing bar. |
-| **M3: Language Capabilities for Self-Hosted Runtime** | **PARTIAL** | Struct field defaults **DONE**. Remaining: zero-cost `extern "vim.*"` lowering, closures/callbacks, scoped `try`/`catch`, zero-cost handle methods. |
+| **M2.6: Compiler Refactor, Shared `foundation/` & Hardening** | **DONE** | Shared `foundation/lib/{source,diagnostic,intern}.zig`, `ir_walk.zig`, `ir_verify.zig`, `nvim_bridge` freeze + `<=1,400` LOC ratchets, split `parser.zig`/`ljbc.zig`, parser recovery + `.invalid` poison nodes, shared `checker.zig` (`InternPool`) + upgraded `vex lsp`, 7-layer compiler hardening bar (`vex_hardening.zig` + 24 diagnostics). |
+| **M3: Language Capabilities for Self-Hosted Runtime** | **NEXT (PARTIAL)** | Struct field defaults **DONE**; direct `extern "vim.*"` basics **DONE**. Remaining: colon/method `extern` calls, closures/callbacks across `extern`, scoped `try`/`catch`, zero-cost handle methods. |
 | **M4: Self-Host Runtime in Vex & Gut `runtime.zig`** | **PENDING** | Move `writeViews` + `writeHost` (~2,400 LOC Lua-in-Zig) into `editor/hosts/nvim/` + `editor/std/`; delete `views.ljproto` & `host.ljproto`; cap `runtime.zig` at `<= 350` embedded Lua lines. |
 | **M4.5: Built-in Test Framework (`test` + `vex test`)** | **PENDING** | Top-level `test "..."` blocks (stripped to 0 B in prod), `editor/std/test.vex`, auto pure (`luajit`) vs. host (`nvim`) routing, clean per-test teardown. |
 | **M5: Async, Reactive Data, Keyed Stores & Verification** | **PENDING** | `async`/`await`, `async derive` (`Async<T>`), store `async(drop|queue|latest) fn`, keyed stores, Zig `uv_async` FFI, `invariant` + runtime-protocol BFS + deterministic schedule rattling. |
@@ -152,9 +152,34 @@
    5. **Formatter idempotence & semantic equivalence (`zig fmt` / `gofmt`):** For every fixture and every `.vex` file in `editor/`, assert `fmt(fmt(src)) == fmt(src)` and identical compiled behavior before/after formatting.
    6. **Malformed-input crash/hang/leak fuzzing (Go / `libFuzzer`):** Seeded fuzz tests over `lexer`, `parser`, `fmt`, and `lsp` with truncated, deeply nested, invalid UTF-8, and random token streams asserting **0 panics, 0 infinite loops, 0 leaks**, saving shrunk reproducers on failure.
    7. **In-process cursor-marker LSP tests (`rust-analyzer` / `zls`):** Marker fixtures (`foo.|bar`, expected hover/def/diagnostics) testing broken buffers, nested scopes, chained members, and incremental edits directly inside `zig build test-unit`.
+8. **Commit 2.6h (Additive) — Engine Package Consolidation (`foundation/` + `lang/` + `gfx/` + `tin/`):**
+   Once commits `2.6a`–`2.6g` are landed, flatten `foundation/lib/` and group all languages and graphics engines cleanly under `engine/src/`:
+   ```text
+   engine/src/
+   ├── foundation/             # Flat base layer (drop extra `lib/` nesting)
+   │   ├── root.zig
+   │   ├── source.zig          # Span, LineIndex, SourceMap
+   │   ├── diagnostic.zig      # Unified Severity, Diagnostic, Bag, text/JSON
+   │   ├── intern.zig          # InternPool, SymId
+   │   ├── fs.zig, process.zig, output.zig, runtime.zig, template.zig, utils.zig
+   │   └── platform/           # darwin.zig, linux.zig, platform.zig
+   ├── lang/                   # All parsed/compiled languages side-by-side
+   │   ├── yaml/               # YAML 1.2 scanner, parser, composer, tree, decode
+   │   ├── schema/             # Schemalang + sublang/expression + builtin schemas/
+   │   └── vex/                # Vex (+ SVG/JSX) compiler, optimizer, backends, fmt, lsp, main.zig
+   ├── gfx/                    # Native rendering engines (unify split raster!)
+   │   ├── raster/             # bitmap.zig, paint.zig, ffi.zig
+   │   └── tui.zig             # Terminal frame buffer
+   └── tin/                    # Workstation CLI (core/, commands/, router.zig, main.zig)
+   ```
+   - Update `engine/build.zig`, `engine/tests/architecture/project.zig`, and `engine/tests/architecture/rules.zig` in the same commit to enforce the 3-tier DAG:
+     - `foundation` depends on nothing above it.
+     - `lang/yaml`, `lang/schema` (may import `lang/yaml`), `lang/vex`, and `gfx/{raster,tui}` sit above `foundation` and stay decoupled from `tin` (and `lang/vex` stays decoupled from `lang/schema`).
+     - `tin` sits at the top consuming `foundation`, `lang/yaml`, and `lang/schema`.
+   - Mirror test paths cleanly if helpful (`engine/tests/{architecture,lang/{yaml,schema,vex},tin}` or keep `engine/tests/{architecture,yaml,schemalang,vex,tin}` with updated imports in `build.zig`).
 
 **Milestone 2.6 Exit Gate:**
-- All 9 flaws resolved; `foundation/lib/{source,diagnostic,intern}.zig` shared across `yaml`, `schemalang`, `vex`; `ir_verify` and `ir_walk` active; `parser.zig` and `ljbc.zig` split; `nvim_bridge` frozen; all 7 test layers green; all Rule 0 suites + `bench-startup` pass.
+- All 9 flaws resolved; `foundation/{source,diagnostic,intern}.zig` shared across `lang/yaml`, `lang/schema`, and `lang/vex`; `ir_verify` and `ir_walk` active; `parser.zig` and `ljbc.zig` split; `nvim_bridge` frozen; all 7 test layers green; `engine/src/` consolidated into `foundation/`, `lang/`, `gfx/`, `tin/`; all Rule 0 suites + `bench-startup` pass.
 
 ---
 

@@ -181,8 +181,19 @@ pub fn build(b: *std.Build) void {
     });
     vex_unit_test.root_module.addImport("foundation", foundation);
     const vex_unit_run = b.addRunArtifact(vex_unit_test);
+    const vex_hardening_test = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/vex/vex_hardening.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    vex_hardening_test.root_module.addImport("vex", vex_unit_test.root_module);
+    const vex_hardening_run = b.addRunArtifact(vex_hardening_test);
+    vex_hardening_run.setCwd(b.path("."));
     const vex_step = b.step("test-vex", "Run Vex compiler, fixture and Neovim conformance tests");
     vex_step.dependOn(&vex_unit_run.step);
+    vex_step.dependOn(&vex_hardening_run.step);
     const fixtures = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("tests/vex/vex_conformance.zig"),
@@ -239,6 +250,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(yaml_suite_regression).step);
     test_step.dependOn(&architecture_run.step);
     test_step.dependOn(&vex_unit_run.step);
+    test_step.dependOn(&vex_hardening_run.step);
     test_step.dependOn(&tui_frame_run.step);
     test_step.dependOn(&raster_bitmap_run.step);
     test_step.dependOn(&raster_paint_run.step);
@@ -252,6 +264,7 @@ pub fn build(b: *std.Build) void {
     }
     unit_step.dependOn(&unit_run.step);
     unit_step.dependOn(&vex_unit_run.step);
+    unit_step.dependOn(&vex_hardening_run.step);
     unit_step.dependOn(&tui_frame_run.step);
     unit_step.dependOn(&raster_bitmap_run.step);
     unit_step.dependOn(&raster_paint_run.step);
