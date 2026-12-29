@@ -4,6 +4,7 @@ const diag_mod = @import("diagnostic.zig");
 const ast = @import("ast.zig");
 const types_mod = @import("types.zig");
 const ir = @import("ir.zig");
+const effects = @import("optimizer.zig");
 
 const Span = span_mod.Span;
 const TypeId = types_mod.TypeId;
@@ -364,7 +365,7 @@ const LowerCtx = struct {
     in_derive: bool = false,
     allow_view_mutation: bool = false,
     cur_derive_deps: ?*std.ArrayListUnmanaged(usize) = null,
-    cur_view_store_deps: ?*std.ArrayListUnmanaged([]const u8) = null,
+    cur_view_store_deps: ?*std.ArrayListUnmanaged(ir.StoreDependency) = null,
     cur_view_editor_deps: ?*ir.EditorDeps = null,
     cur_view_has_input: bool = false,
 
@@ -901,12 +902,22 @@ const LowerCtx = struct {
         };
     }
 
-    fn recordStoreDep(self: *LowerCtx, store_name: []const u8) LowerError!void {
+    fn recordStoreDep(self: *LowerCtx, store_name: []const u8, field: []const u8) LowerError!void {
         const deps = self.cur_view_store_deps orelse return;
-        for (deps.items) |existing| {
-            if (std.mem.eql(u8, existing, store_name)) return;
+        var mask: u32 = effects.all;
+        for (self.stores_ir.items) |store| {
+            if (std.mem.eql(u8, store.name, store_name)) {
+                mask = effects.maskOf(store.states, store.derives, field);
+                break;
+            }
         }
-        try deps.append(self.arena, store_name);
+        for (deps.items) |*existing| {
+            if (std.mem.eql(u8, existing.name, store_name)) {
+                existing.mask |= mask;
+                return;
+            }
+        }
+        try deps.append(self.arena, .{ .name = store_name, .mask = mask });
     }
 
     fn recordEditorDep(self: *LowerCtx, kind: ir.EditorReadKind) void {
@@ -939,7 +950,7 @@ const LowerCtx = struct {
             });
         }
 
-        var store_deps: std.ArrayListUnmanaged([]const u8) = .empty;
+        var store_deps: std.ArrayListUnmanaged(ir.StoreDependency) = .empty;
         var editor_deps: ir.EditorDeps = .{};
 
         const prev_view = self.cur_view;
@@ -1179,12 +1190,13 @@ const LowerCtx = struct {
 
     fn lowerStore(self: *LowerCtx, sm: *StoreMeta) LowerError!ir.StoreInfo {
         var states_ir: std.ArrayListUnmanaged(ir.StoreState) = .empty;
-        for (sm.states.items) |st| {
+        for (sm.states.items, 0..) |st, index| {
             const init_ir = try self.lowerExpr(st.init, st.ty);
             if (!self.types.canAssign(st.ty, init_ir.ty)) {
                 return self.failFmt(st.span, "state '{s}' initial value type mismatch", .{st.name});
             }
             try states_ir.append(self.arena, .{
+                .mask = if (index < 32) @as(u32, 1) << @intCast(index) else effects.all,
                 .name = st.name,
                 .line = self.lineOf(st.span),
                 .init = init_ir,
@@ -1247,7 +1259,9 @@ const LowerCtx = struct {
         var derives_ir: std.ArrayListUnmanaged(ir.StoreDerive) = .empty;
         for (topo_order.items) |di| {
             const dv = sm.derives.items[di];
+            const info = effects.Analysis.analyze(states_ir.items, derives_ir.items, self.functions.items[dv.func_id]);
             try derives_ir.append(self.arena, .{
+                .read_mask = info.reads,
                 .name = dv.name,
                 .line = self.lineOf(dv.span),
                 .func_id = dv.func_id,
@@ -1302,7 +1316,10 @@ const LowerCtx = struct {
         for (sm.actions.items) |ac| {
             const afn = try self.lowerFn(ac.func_id, ac.name, ac.decl.params, ac.params, ac.ret, ac.decl.body, true, null);
             self.functions.items[ac.func_id] = afn;
+            const info = effects.Analysis.analyze(states_ir.items, derives_ir.items, afn);
             try actions_ir.append(self.arena, .{
+                .can_throw = info.can_throw,
+                .write_mask = info.writes,
                 .name = ac.name,
                 .func_id = ac.func_id,
             });
@@ -3419,7 +3436,7 @@ const LowerCtx = struct {
             }
             if (self.store_map.getPtr(qname)) |sm| {
                 if (self.cur_fn) |fb| fb.uses_module = true;
-                try self.recordStoreDep(sm.name);
+                try self.recordStoreDep(sm.name, field);
                 if (sm.findState(field)) |st| {
                     return self.makeExpr(line, st.ty, .{ .store_get = .{ .store_name = sm.name, .field = st.name } });
                 }

@@ -107,7 +107,35 @@ fn exprUsesEditor(e: *const ir.Expr) bool {
 }
 
 /// Both emitters consume the same extern metadata. All nested values live in the caller's arena.
+pub fn storeMetadata(a: std.mem.Allocator, store: ir.StoreInfo) !Metadata {
+    var fields = Metadata.object();
+    var reads = Metadata.object();
+    var writes = Metadata.object();
+    for (store.states) |st| try fields.put(a, st.name, .{ .mask = st.mask });
+    for (store.derives) |d| try reads.put(a, d.name, .{ .mask = d.read_mask });
+    for (store.actions) |action| {
+        if (action.can_throw) try writes.put(a, action.name, .{ .mask = action.write_mask });
+    }
+    var result = Metadata.object();
+    try result.put(a, "fields", fields);
+    try result.put(a, "reads", reads);
+    try result.put(a, "writes", writes);
+    return result;
+}
+
+pub fn viewMetadata(a: std.mem.Allocator, deps: []const ir.StoreDependency) !Metadata {
+    var result = Metadata.object();
+    for (deps, 1..) |dep, i| {
+        var item = Metadata.object();
+        try item.put(a, "name", Metadata.text(dep.name));
+        try item.put(a, "mask", .{ .mask = dep.mask });
+        try result.set(a, i, item);
+    }
+    return result;
+}
+
 pub const Metadata = union(enum) {
+    mask: u32,
     string: []const u8,
     yes,
     table: std.ArrayListUnmanaged(Field),
@@ -131,9 +159,10 @@ pub const Metadata = union(enum) {
         try self.table.append(a, .{ .key = .{ .index = index }, .value = value });
     }
 
-    fn write(self: Metadata, w: *std.Io.Writer) std.Io.Writer.Error!void {
+    pub fn write(self: Metadata, w: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (self) {
             .yes => try w.writeAll("true"),
+            .mask => |mask| try w.print("{d}", .{mask}),
             .string => |s| try writeQuoted(w, s),
             .table => |table| {
                 try w.writeByte('{');
@@ -518,15 +547,13 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\  return copy
         \\end
         \\
-        \\function _RT.create_store(mod_tbl, name, init_state, derives, handlers, actions)
+        \\function _RT.create_store(mod_tbl, name, init_state, derives, handlers, actions, effects)
         \\  local state_map = {}
-        \\  local subs = {}
-        \\  local sub_count = 0
-        \\  local unsubs = {}
+        \\  local subs, unsubs = {}, {}
         \\  local augroup = nil
-        \\  local batch = 0
+        \\  local batch, changed_mask = 0, 0
         \\  local dirty = {}
-        \\  local has_dirty = false
+        \\  local band, bor = bit.band, bit.bor
         \\  local st = {
         \\    _mounted = false,
         \\  }
@@ -535,54 +562,69 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\    state_map[k] = v
         \\    st[k] = v
         \\  end
-        \\  local function recompute_derives()
+        \\  local function recompute_derives(mask)
         \\    for i = 1, #derives do
         \\      local d = derives[i]
-        \\      st[d.name] = d.fn()
+        \\      if not mask or band(mask, effects.reads[d.name]) ~= 0 then
+        \\        st[d.name] = d.fn()
+        \\      end
         \\    end
         \\  end
         \\  recompute_derives()
-        \\  local function notify_subs(changed)
-        \\    local list = {}
-        \\    for cb in pairs(subs) do list[#list + 1] = cb end
+        \\  local function notify_subs(list, mask, changed)
         \\    for i = 1, #list do
-        \\      list[i](changed)
+        \\      local sub = list[i]
+        \\      if band(mask, sub.mask) ~= 0 then sub.cb(changed) end
         \\    end
         \\  end
         \\  local function commit()
-        \\    if not has_dirty then return end
+        \\    local mask = changed_mask
+        \\    if mask == 0 then return end
+        \\    changed_mask = 0
         \\    local changed = dirty
-        \\    dirty = {}
-        \\    has_dirty = false
-        \\    recompute_derives()
-        \\    if sub_count > 0 then
+        \\    if #subs > 0 then dirty = {} end
+        \\    recompute_derives(mask)
+        \\    if #subs > 0 then
         \\      if vim and vim.in_fast_event and vim.in_fast_event() then
-        \\        vim.schedule(function() notify_subs(changed) end)
+        \\        local pending = subs
+        \\        vim.schedule(function()
+        \\          if st._mounted then notify_subs(pending, mask, changed) end
+        \\        end)
         \\      else
-        \\        notify_subs(changed)
+        \\        notify_subs(subs, mask, changed)
         \\      end
         \\    end
         \\  end
         \\  function st._set(field, val)
         \\    state_map[field] = val
         \\    st[field] = val
-        \\    dirty[field] = true
-        \\    has_dirty = true
+        \\    changed_mask = bor(changed_mask, effects.fields[field])
+        \\    if #subs > 0 then dirty[field] = true end
         \\    if batch == 0 then commit() end
         \\  end
-        \\  local function run_batched(fn, ...)
-        \\    local is_outer = (batch == 0)
-        \\    local snap = is_outer and _deep_copy(state_map) or nil
+        \\  local function snapshot(mask)
+        \\    if mask == nil or mask == 4294967295 then return _deep_copy(state_map) end
+        \\    local saved = {}
+        \\    for k, bits in pairs(effects.fields) do
+        \\      if band(bits, mask) ~= 0 then saved[k] = state_map[k] end
+        \\    end
+        \\    return saved
+        \\  end
+        \\  local function run_batched(fn, mask, ...)
+        \\    local snap = batch == 0 and snapshot(mask)
         \\    batch = batch + 1
         \\    local ok, r1, r2 = pcall(fn, ...)
         \\    batch = batch - 1
         \\    if not ok then
-        \\      if is_outer and snap then
-        \\        for k in pairs(dirty) do st[k] = snap[k] end
-        \\        for k, v in pairs(snap) do st[k] = v end
-        \\        state_map = snap
+        \\      if snap then
+        \\        for k, bits in pairs(effects.fields) do
+        \\          if not mask or band(bits, mask) ~= 0 then
+        \\            state_map[k] = snap[k]
+        \\            st[k] = snap[k]
+        \\          end
+        \\        end
         \\        dirty = {}
-        \\        has_dirty = false
+        \\        changed_mask = 0
         \\        recompute_derives()
         \\      end
         \\      error(r1, 0)
@@ -591,7 +633,18 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\    return r1, r2
         \\  end
         \\  for aname, afn in pairs(actions) do
-        \\    st[aname] = function(...) return run_batched(afn, ...) end
+        \\    local mask = effects.writes[aname]
+        \\    if mask then
+        \\      st[aname] = function(...) return run_batched(afn, mask, ...) end
+        \\    else
+        \\      st[aname] = function(...)
+        \\        batch = batch + 1
+        \\        local r1, r2 = afn(...)
+        \\        batch = batch - 1
+        \\        if batch == 0 then commit() end
+        \\        return r1, r2
+        \\      end
+        \\    end
         \\  end
         \\  function st.mount()
         \\    if st._mounted then return end
@@ -666,19 +719,26 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\      augroup = nil
         \\    end
         \\  end
-        \\  function st.subscribe(cb)
-        \\    if not subs[cb] then
-        \\      subs[cb] = true
-        \\      sub_count = sub_count + 1
-        \\      if sub_count == 1 then st.mount() end
+        \\  function st.subscribe(cb, mask)
+        \\    for i = 1, #subs do
+        \\      if subs[i].cb == cb then return subs[i].stop end
         \\    end
-        \\    return function()
-        \\      if subs[cb] then
-        \\        subs[cb] = nil
-        \\        sub_count = sub_count - 1
-        \\        if sub_count == 0 then st.unmount() end
+        \\    local entry = { cb = cb, mask = mask or -1 }
+        \\    function entry.stop()
+        \\      local keep = {}
+        \\      for i = 1, #subs do
+        \\        if subs[i] ~= entry then keep[#keep + 1] = subs[i] end
         \\      end
+        \\      if #keep == #subs then return end
+        \\      subs = keep
+        \\      if #subs == 0 then st.unmount() end
         \\    end
+        \\    local next_subs = {}
+        \\    for i = 1, #subs do next_subs[i] = subs[i] end
+        \\    next_subs[#next_subs + 1] = entry
+        \\    subs = next_subs
+        \\    if #subs == 1 then st.mount() end
+        \\    return entry.stop
         \\  end
         \\  return st
         \\end
@@ -1073,9 +1133,9 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\      end
         \\      local sl_unsubs = {}
         \\      for i = 1, #spec.store_deps do
-        \\        local dep = mod_tbl[spec.store_deps[i]]
+        \\        local dep = mod_tbl[spec.store_deps[i].name]
         \\        if dep and dep.subscribe then
-        \\          sl_unsubs[#sl_unsubs + 1] = dep.subscribe(schedule_redraw)
+        \\          sl_unsubs[#sl_unsubs + 1] = dep.subscribe(schedule_redraw, spec.store_deps[i].mask)
         \\        end
         \\      end
         \\      local function cleanup_subs()
@@ -1327,11 +1387,11 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\      end
         \\
         \\      for i = 1, #spec.store_deps do
-        \\        local dep = mod_tbl[spec.store_deps[i]]
+        \\        local dep = mod_tbl[spec.store_deps[i].name]
         \\        if dep and dep.subscribe then
         \\          handle.unsubs[#handle.unsubs + 1] = dep.subscribe(function()
         \\            if handle.mounted then rerender() end
-        \\          end)
+        \\          end, spec.store_deps[i].mask)
         \\        end
         \\      end
         \\      local gid = vim.api.nvim_create_augroup("VexView_" .. spec.name .. "_" .. buf, { clear = true })

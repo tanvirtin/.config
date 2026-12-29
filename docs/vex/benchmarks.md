@@ -53,3 +53,21 @@ test forces a redraw at row 4,500 and checks the number of decorated rows,
 preserved extmark IDs, byte ranges, threshold transitions and provider teardown.
 Projection, prefix scanning and rollback snapshots still scale with input
 length. NYI aborts remain on the hot paths (119 during bytecode append).
+
+## Reactive dependency and write masks
+
+With a 40,036-byte bundle, the same five-run command measured the following
+bytecode medians / p95 in microseconds. Compare with the viewport column above.
+
+| Workload | µs | KiB per operation | NYI |
+| --- | ---: | ---: | ---: |
+| Statusline | 9.74 / 10.20 | 9.87 | 221 |
+| Popup | 123.54 / 127.61 | 217.63 | 246 |
+| Append | 1585.42 / 1604.59 | 3701.94 | 118 |
+| Simple update | 0.178 / 0.189 | 0.000 | 86 |
+| Fallible update | 0.332 / 0.385 | 0.219 | 79 |
+
+The simple setter skips protected calls and snapshots. Unknown calls and
+possibly aliased mutations keep conservative rollback. Fields past bit 31
+use a full mask. The append workload saves roughly 64 KiB per action, while
+the cost of building and projecting the SVG tree still dominates.

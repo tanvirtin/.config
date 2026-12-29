@@ -220,7 +220,12 @@ const LuaEmitter = struct {
 
             try self.w.writeAll("_M.__rt.create_store(_M, ");
             try writeLuaString(self.w, st.name);
-            try self.w.print(", _t{d}, _t{d}, _t{d}, _t{d})\n", .{ init_r, der_r, hdl_r, act_r });
+            try self.w.print(", _t{d}, _t{d}, _t{d}, _t{d}, ", .{ init_r, der_r, hdl_r, act_r });
+            var arena = std.heap.ArenaAllocator.init(self.allocator);
+            defer arena.deinit();
+            const metadata = try rt_mod.storeMetadata(arena.allocator(), st);
+            try metadata.write(self.w);
+            try self.w.writeAll(")\n");
         }
 
         for (self.mod.views) |vw| {
@@ -242,16 +247,16 @@ const LuaEmitter = struct {
             }
             try self.w.writeAll("_M.__rt.create_view(_M, {\n  name = ");
             try writeLuaString(self.w, vw.name);
-            try self.w.print(",\n  host_kind = \"{s}\",\n  init_state = _t{d},\n  host_configs = _t{d},\n  store_deps = {{ ", .{
+            try self.w.print(",\n  host_kind = \"{s}\",\n  init_state = _t{d},\n  host_configs = _t{d},\n  store_deps = ", .{
                 @tagName(vw.host_kind),
                 st_r,
                 hc_r,
             });
-            for (vw.store_deps, 0..) |dep, di| {
-                if (di > 0) try self.w.writeAll(", ");
-                try writeLuaString(self.w, dep);
-            }
-            try self.w.print(" }},\n  editor_deps = {{ buffer = {s}, cursor = {s}, diagnostics = {s}, mode = {s} }},\n  render = ", .{
+            var arena = std.heap.ArenaAllocator.init(self.allocator);
+            defer arena.deinit();
+            const metadata = try rt_mod.viewMetadata(arena.allocator(), vw.store_deps);
+            try metadata.write(self.w);
+            try self.w.print(",\n  editor_deps = {{ buffer = {s}, cursor = {s}, diagnostics = {s}, mode = {s} }},\n  render = ", .{
                 if (vw.editor_deps.buffer) "true" else "false",
                 if (vw.editor_deps.cursor) "true" else "false",
                 if (vw.editor_deps.diagnostics) "true" else "false",

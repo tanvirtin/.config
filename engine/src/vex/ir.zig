@@ -62,7 +62,7 @@ pub const ViewInfo = struct {
     states: []const StoreState,
     timers: []const ViewTimer,
     render_func_id: u32,
-    store_deps: []const []const u8,
+    store_deps: []const StoreDependency,
     editor_deps: EditorDeps,
     has_input: bool,
 };
@@ -111,13 +111,20 @@ pub const StoreTrigger = union(enum) {
     editor_event: EditorEventKind,
 };
 
+pub const StoreDependency = struct {
+    name: []const u8,
+    mask: u32,
+};
+
 pub const StoreState = struct {
+    mask: u32 = 0,
     name: []const u8,
     line: u32,
     init: *const Expr,
 };
 
 pub const StoreDerive = struct {
+    read_mask: u32,
     name: []const u8,
     line: u32,
     func_id: u32,
@@ -129,6 +136,8 @@ pub const StoreHandler = struct {
 };
 
 pub const StoreAction = struct {
+    can_throw: bool,
+    write_mask: u32,
     name: []const u8,
     func_id: u32,
 };

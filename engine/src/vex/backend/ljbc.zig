@@ -152,6 +152,7 @@ const RuntimeLinker = struct {
         switch (value) {
             .string => |s| _ = try root.emitAd(a, .kstr, dst, try root.addStrConst(a, s), 1),
             .yes => _ = try root.emitAd(a, .kpri, dst, fmt.pri_true, 1),
+            .mask => |mask| _ = try root.emitAd(a, .knum, dst, try root.addNumConst(a, @floatFromInt(mask)), 1),
             .table => |table| {
                 _ = try root.emitAd(a, .tnew, dst, 0, 1);
                 for (table.items) |field| {
@@ -244,7 +245,7 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
     // Initialize stores via `_M.__rt.create_store(_M, name, init_state, derives, handlers, actions)`
     for (mod.stores) |st| {
         const mark = root_emit.slots.mark();
-        const cbase = try root_emit.slots.allocCallFrame(6, 1);
+        const cbase = try root_emit.slots.allocCallFrame(7, 1);
         const rt_r = try root_emit.slots.alloc();
         const rt_k = try root.addStrConst(a, "__rt");
         const cs_k = try root.addStrConst(a, "create_store");
@@ -379,7 +380,9 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
             root_emit.slots.restore(amark);
         }
 
-        _ = try root.emitAbc(a, .call, cbase, 2, 7, 1);
+        var linker = RuntimeLinker{ .a = a, .root = root, .slots = &root_emit.slots };
+        try linker.metadata(cbase + 8, try rt_mod.storeMetadata(a, st));
+        _ = try root.emitAbc(a, .call, cbase, 2, 8, 1);
         root_emit.slots.restore(mark);
     }
 
@@ -435,11 +438,8 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
 
         // store_deps
         const sd_tbl = try root_emit.slots.alloc();
-        _ = try root.emitAd(a, .tnew, sd_tbl, fmt.tnewSize(@intCast(vw.store_deps.len), 0), 1);
-        for (vw.store_deps, 0..) |dep, di| {
-            _ = try root.emitAd(a, .kstr, nr, try root.addStrConst(a, dep), 1);
-            _ = try root.emitAbc(a, .tsetb, nr, sd_tbl, @intCast(di + 1), 1);
-        }
+        var linker = RuntimeLinker{ .a = a, .root = root, .slots = &root_emit.slots };
+        try linker.metadata(sd_tbl, try rt_mod.viewMetadata(a, vw.store_deps));
         _ = try root.emitAbc(a, .tsets, sd_tbl, cbase + 3, @intCast(try root.addStrConst(a, "store_deps")), 1);
 
         // editor_deps

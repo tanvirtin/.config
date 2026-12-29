@@ -1,6 +1,14 @@
 export store Paint {
   state rows: List<Text> = []
   state accent: Bool = false
+  state unrelated: Number = 0
+  derive flipped: Bool = accent
+  derive selected: Bool = flipped
+  fn ignore() { unrelated += 1 }
+  fn reject(index: Number) {
+    unrelated = 99
+    const bad = rows[index]
+  }
   fn replace(input: List<Text>) { rows = input }
   fn toggle() { accent = !accent }
 }
@@ -8,7 +16,7 @@ export store Paint {
 export panel PaintPanel {
   <svg>
     for line in Paint.rows key line {
-      <text fill={if Paint.accent and line == "b" { "ErrorMsg" } else { "Title" }}>{line}</text>
+      <text fill={if Paint.selected and line == "b" { "ErrorMsg" } else { "Title" }}>{line}</text>
     }
   </svg>
 }
