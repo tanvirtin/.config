@@ -1,0 +1,12 @@
+export struct HelpRow {
+  lhs: Text
+  desc: Text
+}
+
+export fn render_markdown(rows: List<HelpRow>) -> Text {
+  let out = "| Key | Does |\n| --- | --- |"
+  for row in rows {
+    out = format("%s\n| `%s` | %s |", out, row.lhs, row.desc)
+  }
+  return out
+}

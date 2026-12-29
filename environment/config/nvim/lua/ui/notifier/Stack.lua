@@ -1,4 +1,4 @@
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local text = require('core.text')
 local clock = require('ui.clock')
 local event = require('core.event')
@@ -138,34 +138,21 @@ function Stack:_build_toast(item)
     end
   end
 
-  local rows = {}
-
-  for index, line in ipairs(rest) do
-    rows[#rows + 1] = { id = tostring(index), line = line }
-  end
-
   local count = item.count or 0
-  local projected, err = pact.render('notifier_toast', 'NotifierToast', {
-    initial_ports = {
-      toast = {
-        model = {
-          id = 'notifier-toast-' .. tostring(item.id or 'toast'),
-          icon = icon,
-          head = head,
-          count = count > 1 and count or nil,
-          hl = style.hl,
-          indent = string.rep(' ', Stack.INDENT),
-          body = rows,
-        },
-      },
-    },
+  local plan, err = vex.render_view('notifier_toast', 'NotifierToast', {
+    icon = icon,
+    head = head,
+    count = count > 1 and count or nil,
+    hl = style.hl,
+    indent = string.rep(' ', Stack.INDENT),
+    body = rest,
   })
 
   if err then error(err) end
 
   return {
-    lines = projected.plan.lines,
-    extmarks = pact.build_extmarks(projected.plan),
+    lines = plan.lines,
+    extmarks = vex.build_extmarks(plan),
     style = style,
   }
 end

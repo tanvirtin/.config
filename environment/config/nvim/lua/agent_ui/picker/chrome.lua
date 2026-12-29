@@ -1,7 +1,7 @@
 local lazy = require('core.lazy')
 
+local vex = require('ui.vex')
 local text = lazy('core.text')
-local pact = require('ui.pact')
 local fs = lazy('core.system.fs')
 local glyph = lazy('ui.design.glyph')
 local client = lazy('agent_ui.client')
@@ -72,19 +72,16 @@ function chrome:_swarm_parts()
   return parts
 end
 
-function chrome._render_into(element, module_name, view_name, opts, clear_texts)
-  local projected, err = pact.render(module_name, view_name, opts)
-  if err then error(err) end
-
-  element:set_lines(projected.plan.lines)
+function chrome._paint_plan(element, plan, clear_texts)
+  element:set_lines(plan.lines)
   element:clear_extmark_highlights()
   if clear_texts then element:clear_extmark_texts() end
 
-  for _, mark in ipairs(pact.build_extmarks(projected.plan)) do
+  for _, mark in ipairs(vex.build_extmarks(plan)) do
     element:place_extmark_highlight(mark)
   end
 
-  return projected.plan
+  return plan
 end
 
 function chrome:_draw_tabs()
@@ -96,14 +93,15 @@ function chrome:_draw_tabs()
 
   if not title:is_valid() then return end
 
-  local plan = chrome._render_into(title, 'picker_tabs', 'PickerTabs', {
-    props = {
-      sessions_label = 'Sessions ' .. #self._live,
-      sessions_hl = self._mode == 'sessions' and 'UiAccent' or 'UiMuted',
-      agents_label = 'New session ' .. #client.agents(),
-      agents_hl = self._mode == 'agents' and 'UiAccent' or 'UiMuted',
-    },
-  }, true)
+  local plan, err = vex.render_view('picker_tabs', 'PickerTabs', {
+    sessions_label = 'Sessions ' .. #self._live,
+    sessions_hl = self._mode == 'sessions' and 'UiAccent' or 'UiMuted',
+    agents_label = 'New session ' .. #client.agents(),
+    agents_hl = self._mode == 'agents' and 'UiAccent' or 'UiMuted',
+  })
+  if err then error(err) end
+
+  chrome._paint_plan(title, plan, true)
   local line = plan.lines[1]
 
   local right
@@ -219,27 +217,17 @@ function chrome:_draw_footer()
   local hints = self:_fit_hints(self:_footer_hints(), budget).hints
   local entries = {}
 
-  for index, hint in ipairs(hints) do
+  for _, hint in ipairs(hints) do
     entries[#entries + 1] = {
-      id = tostring(index),
-      has_gap = index > 1,
       shortcut = tostring(hint[1]),
       label = ' ' .. tostring(hint[2]),
     }
   end
 
-  chrome._render_into(footer, 'hint_bar', 'HintBar', {
-    initial_ports = {
-      bar = {
-        model = {
-          id = 'session-picker-footer',
-          gap_text = string.rep(' ', chrome.HINT_GAP),
-          trailing_space = false,
-          hints = entries,
-        },
-      },
-    },
-  })
+  local mod, err = vex.get_module('hint_bar')
+  if err then error(err) end
+
+  chrome._paint_plan(footer, mod.build_hint_bar(entries, string.rep(' ', chrome.HINT_GAP), false))
 end
 
 return chrome

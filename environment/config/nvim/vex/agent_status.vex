@@ -1,0 +1,16 @@
+export fn format_summary(running: Text?, agents: Text?, waiting: Text?, separator: Text) -> Text {
+  let parts: List<Text> = []
+  if let r = running { parts.push(r) }
+  if let a = agents { parts.push(a) }
+  if let w = waiting { parts.push(w) }
+  let out = ""
+  for i, p in parts {
+    if i > 0 { out = format("%s%s", out, separator) }
+    out = format("%s%s", out, p)
+  }
+  return out
+}
+
+export fn format_current(icon: Text, session_key: Text, title: Text, separator: Text, status_label: Text) -> Text {
+  return format("%s %s %s%s%s", icon, session_key, title, separator, status_label)
+}

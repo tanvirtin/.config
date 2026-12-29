@@ -1,0 +1,16 @@
+export struct FleetSummaryMember {
+  label: Text
+  spawned: Bool
+}
+
+export view FleetSummary(title: Text, members: List<FleetSummaryMember>) {
+  <svg>
+    <text fill="UiToolName">{"-> "}{title}</text>
+    for member in members key member.label {
+      <text>
+        <tspan>{"   "}</tspan>
+        <tspan fill={if member.spawned { "UiTitle" } else { "UiMuted" }}>{member.label}</tspan>
+      </text>
+    }
+  </svg>
+}

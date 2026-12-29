@@ -1,0 +1,49 @@
+export struct HintItem {
+  shortcut: Text
+  label: Text
+}
+
+export struct HintSpan {
+  line: Number
+  col_start: Number
+  col_end: Number
+  hl: Text
+}
+
+export struct HintPlan {
+  lines: List<Text>
+  spans: List<HintSpan>
+}
+
+export fn build_hint_bar(hints: List<HintItem>, gap_text: Text, trailing_space: Bool) -> HintPlan {
+  let text = " "
+  let spans: List<HintSpan> = [HintSpan { line: 1, col_start: 0, col_end: 1, hl: "UiMuted" }]
+  let col = 1
+  for i, item in hints {
+    if i > 0 {
+      let gl = byte_len(gap_text)
+      text = format("%s%s", text, gap_text)
+      if gl > 0 {
+        spans.push(HintSpan { line: 1, col_start: col, col_end: col + gl, hl: "UiMuted" })
+        col += gl
+      }
+    }
+    let sl = byte_len(item.shortcut)
+    text = format("%s%s", text, item.shortcut)
+    if sl > 0 {
+      spans.push(HintSpan { line: 1, col_start: col, col_end: col + sl, hl: "UiAccent" })
+      col += sl
+    }
+    let ll = byte_len(item.label)
+    text = format("%s%s", text, item.label)
+    if ll > 0 {
+      spans.push(HintSpan { line: 1, col_start: col, col_end: col + ll, hl: "UiMuted" })
+      col += ll
+    }
+  }
+  if trailing_space {
+    text = format("%s ", text)
+    spans.push(HintSpan { line: 1, col_start: col, col_end: col + 1, hl: "UiMuted" })
+  }
+  return HintPlan { lines: [text], spans: spans }
+}

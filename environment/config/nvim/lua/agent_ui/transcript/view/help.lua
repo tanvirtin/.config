@@ -1,4 +1,4 @@
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 
 local help = {}
 
@@ -31,20 +31,17 @@ end
 function help.markdown(bindings)
   local items = {}
 
-  for index, row in ipairs(help.rows(bindings)) do
+  for _, row in ipairs(help.rows(bindings)) do
     items[#items + 1] = {
-      id = tostring(index),
       lhs = help._escape_cell(row.lhs),
       desc = help._escape_cell(row.desc),
     }
   end
 
-  local projected, err = pact.render('help_table', 'HelpTable', {
-    initial_ports = { help_port = { model = { id = 'help-table', rows = items } } },
-  })
+  local mod, err = vex.get_module('help_table')
   if err then error(err) end
 
-  return table.concat(projected.plan.lines, '\n')
+  return mod.render_markdown(items)
 end
 
 return help

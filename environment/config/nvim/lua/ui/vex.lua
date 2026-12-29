@@ -1,7 +1,9 @@
+local lazy = require('core.lazy')
+
 local event = require('core.event')
 local fs = require('core.system.fs')
 local process = require('core.system.process')
-local notifier = require('ui.notifier')
+local notifier = lazy('ui.notifier')
 
 local vex = {}
 
@@ -143,6 +145,67 @@ function vex.get_module(name, opts)
   if not mod then return nil, 'vex module not found: ' .. tostring(name) end
 
   return mod
+end
+
+function vex.render_view(module_name, view_name, props, opts)
+  local mod, err = vex.get_module(module_name, opts)
+  if not mod then return nil, err end
+
+  local view = mod[view_name]
+  if not view or type(view.project) ~= 'function' then
+    return nil, 'vex view not found: ' .. tostring(module_name) .. '.' .. tostring(view_name)
+  end
+
+  return view.project(props)
+end
+
+function vex.build_extmarks(plan)
+  local out = {}
+  local spans = plan and plan.spans or {}
+  for i = 1, #spans do
+    local sp = spans[i]
+    if sp.hl then
+      out[#out + 1] = {
+        hl = sp.hl,
+        row = sp.line - 1,
+        col_range = { from = sp.col_start, to = sp.col_end },
+      }
+    end
+  end
+  return out
+end
+
+function vex.build_chunks(plan)
+  local lines = plan and plan.lines or {}
+  local by_row = {}
+  for _, sp in ipairs(plan and plan.spans or {}) do
+    local k = sp.line
+    by_row[k] = by_row[k] or {}
+    by_row[k][#by_row[k] + 1] = sp
+  end
+
+  local rows = {}
+  for r, line in ipairs(lines) do
+    local spans = by_row[r] or {}
+    table.sort(spans, function(a, b)
+      if a.col_start ~= b.col_start then return a.col_start < b.col_start end
+      return a.col_end < b.col_end
+    end)
+
+    local chunks, cursor = {}, 0
+    for _, sp in ipairs(spans) do
+      if sp.col_start > cursor then chunks[#chunks + 1] = { line:sub(cursor + 1, sp.col_start) } end
+      if sp.col_end > sp.col_start and sp.col_start >= cursor then
+        chunks[#chunks + 1] = { line:sub(sp.col_start + 1, sp.col_end), sp.hl }
+        cursor = sp.col_end
+      end
+    end
+    if cursor < #line then chunks[#chunks + 1] = { line:sub(cursor + 1) } end
+    if #chunks == 0 then chunks[1] = { '' } end
+    rows[r] = chunks
+  end
+
+  return rows
 end
 
 function vex.stop_statusline()

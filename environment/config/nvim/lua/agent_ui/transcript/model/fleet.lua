@@ -1,4 +1,4 @@
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local json = require('core.utils.json')
 local Block = require('agent_ui.transcript.model.Block')
 
@@ -120,37 +120,29 @@ function fleet.members(run)
   return members
 end
 
-function fleet._render_summary(id, members)
+function fleet._render_summary(members)
   local rows = {}
 
   for index, member in ipairs(members) do
     rows[index] = {
-      id = member.key,
-      key = member.key,
-      tone = member.spawned and 'UiTitle' or 'UiMuted',
+      label = member.key,
+      spawned = member.spawned == true,
     }
   end
 
-  local projected, err = pact.render('fleet_summary', 'FleetSummary', {
-    initial_ports = {
-      summary = {
-        model = {
-          id = id,
-          title = 'fleet',
-          members = rows,
-        },
-      },
-    },
+  local plan, err = vex.render_view('fleet_summary', 'FleetSummary', {
+    title = 'fleet',
+    members = rows,
   })
   if err then error(err) end
 
-  return projected.plan.lines
+  return plan.lines
 end
 
 function fleet.block(run)
   local id = 'fleet:' .. (run[1].id or '')
   local members = fleet.members(run)
-  local lines = fleet._render_summary(id, members)
+  local lines = fleet._render_summary(members)
   local settled = true
   local failed = false
 

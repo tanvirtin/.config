@@ -12,6 +12,7 @@ local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local list = require('core.utils.list')
 local pact = require('ui.pact')
+local vex = require('ui.vex')
 local compact = require('compact')
 local sources = require('sources')
 local schema = require('core.schema')
@@ -59,30 +60,17 @@ local HINTS = {
 
 function Picker.footer(hints)
   local entries = {}
-  for index, hint in ipairs(hints) do
+  for _, hint in ipairs(hints) do
     entries[#entries + 1] = {
-      id = tostring(index),
-      has_gap = index > 1,
       shortcut = tostring(hint[1]),
       label = ' ' .. tostring(hint[2]),
     }
   end
 
-  local projected, err = pact.render('hint_bar', 'HintBar', {
-    initial_ports = {
-      bar = {
-        model = {
-          id = 'picker-footer',
-          gap_text = '  ',
-          trailing_space = true,
-          hints = entries,
-        },
-      },
-    },
-  })
+  local mod, err = vex.get_module('hint_bar')
   if err then error(err) end
 
-  return pact.build_chunks(projected.plan)[1]
+  return vex.build_chunks(mod.build_hint_bar(entries, '  ', true))[1]
 end
 
 function Picker._flatten_line(text)

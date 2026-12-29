@@ -1,0 +1,18 @@
+export view NotifierToast(icon: Text, head: Text, count: Number?, hl: Text, indent: Text, body: List<Text>) {
+  <svg>
+    if let n = count {
+      <text>
+        <tspan>{" "}</tspan>
+        <tspan fill={hl}>{format("%s  %s  ×%d", icon, head, n)}</tspan>
+      </text>
+    } else {
+      <text>
+        <tspan>{" "}</tspan>
+        <tspan fill={hl}>{format("%s  %s", icon, head)}</tspan>
+      </text>
+    }
+    for line in body {
+      <text>{indent}{line}</text>
+    }
+  </svg>
+}

@@ -1,6 +1,6 @@
 local lazy = require('core.lazy')
 
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local compact = require('compact')
 local console = lazy('core.console')
 local client = lazy('agent_ui.client')
@@ -58,19 +58,15 @@ function status.text(list)
       or (icon .. counts.waiting .. ' waiting')
   end
 
-  local projected, err = pact.render('agent_status', 'AgentStatusSummary', {
-    props = {
-      data = {
-        running_text = counts.running > 0 and (theme.working_text() .. ' ' .. counts.running .. ' running') or nil,
-        agents_text = counts.agents > 0 and theme.plural(counts.agents, 'agent') or nil,
-        waiting_text = waiting_text,
-        separator = glyph.SEPARATOR,
-      },
-    },
-  })
+  local mod, err = vex.get_module('agent_status')
   if err then error(err) end
 
-  return projected.plan.lines[1] or ''
+  return mod.format_summary(
+    counts.running > 0 and (theme.working_text() .. ' ' .. counts.running .. ' running') or nil,
+    counts.agents > 0 and theme.plural(counts.agents, 'agent') or nil,
+    waiting_text,
+    glyph.SEPARATOR
+  )
 end
 
 function status.current()
@@ -87,20 +83,16 @@ function status.current_text()
 
   if not session then return '' end
 
-  local projected, err = pact.render('agent_status', 'CurrentSessionBadge', {
-    props = {
-      data = {
-        icon = glyph.STATUS.current,
-        key = session.key,
-        title = compact.line(session_types.label(session), 32),
-        separator = glyph.SEPARATOR,
-        state = #(session:waiting() or {}) > 0 and 'waiting' or session:running() and 'running' or 'idle',
-      },
-    },
-  })
+  local mod, err = vex.get_module('agent_status')
   if err then error(err) end
 
-  return projected.plan.lines[1] or ''
+  return mod.format_current(
+    glyph.STATUS.current,
+    session.key,
+    compact.line(session_types.label(session), 32),
+    glyph.SEPARATOR,
+    #(session:waiting() or {}) > 0 and 'waiting' or session:running() and 'running' or 'idle'
+  )
 end
 
 function status.visible(list)
