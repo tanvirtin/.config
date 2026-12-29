@@ -14,6 +14,7 @@ pub const Span = span_mod.Span;
 pub const TypeId = types_mod.TypeId;
 
 pub const LowerError = error{
+    SourceTooLarge,
     TypeError,
     OutOfMemory,
 };
@@ -34,15 +35,12 @@ pub fn lower(
     var ctx = LowerCtx{
         .gpa = gpa,
         .arena = a,
-        .source = source,
+        .lines = try span_mod.LineIndex.init(a, source),
         .diags = diags,
         .types = &type_table,
     };
 
-    const mod = ctx.lowerProgram(filename, program) catch |err| switch (err) {
-        error.TypeError => return error.TypeError,
-        error.OutOfMemory => return error.OutOfMemory,
-    };
+    const mod = try ctx.lowerProgram(filename, program);
     if (diags.hasErrors()) return error.TypeError;
 
     return .{
@@ -327,7 +325,7 @@ const DefaultFieldKey = struct {
 pub const LowerCtx = struct {
     gpa: std.mem.Allocator,
     arena: std.mem.Allocator,
-    source: []const u8,
+    lines: span_mod.LineIndex,
     diags: *diag_mod.Bag,
     types: *types_mod.TypeTable,
     dev_checks: bool = true,
@@ -372,11 +370,11 @@ pub const LowerCtx = struct {
     cur_view_has_input: bool = false,
 
     pub fn lineOf(self: *const LowerCtx, sp: Span) u32 {
-        return span_mod.locate(self.source, sp.start).line;
+        return self.lines.locate(sp.start).line;
     }
 
     pub fn endLineOf(self: *const LowerCtx, sp: Span) u32 {
-        return span_mod.locate(self.source, sp.end).line;
+        return self.lines.locate(sp.end).line;
     }
 
     pub fn fail(self: *LowerCtx, sp: Span, msg: []const u8) LowerError {

@@ -22,34 +22,7 @@ pub const TokenTag = enum {
 
 pub const ScalarStyle = enum { plain, single_quoted, double_quoted, literal, folded };
 
-pub const SourceMap = struct {
-    entries: []const Entry,
-
-    pub const Entry = struct {
-        parsed: u32,
-        source: u32,
-    };
-
-    pub fn map(self: SourceMap, offset: u32) u32 {
-        if (self.entries.len == 0) return offset;
-
-        var low: usize = 0;
-        var high: usize = self.entries.len;
-
-        while (low < high) {
-            const mid = low + (high - low) / 2;
-            if (self.entries[mid].parsed <= offset) {
-                low = mid + 1;
-            } else {
-                high = mid;
-            }
-        }
-
-        if (low == 0) return self.entries[0].source + offset;
-        const entry = self.entries[low - 1];
-        return entry.source + (offset - entry.parsed);
-    }
-};
+pub const SourceMap = @import("foundation").source.SourceMap;
 
 pub const Token = struct {
     tag: TokenTag,

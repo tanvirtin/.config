@@ -197,17 +197,7 @@ fn checkFiles(allocator: std.mem.Allocator, io: std.Io, paths: []const []const u
             try writeErr(io, message);
             continue;
         }
-        for (diagnostics.items.items) |item| {
-            if (output.written().len > 1) try writer.writeByte(',');
-            const loc = @import("span.zig").locate(source, item.span.start);
-            try std.json.Stringify.value(.{
-                .path = filename,
-                .line = loc.line,
-                .col = loc.col,
-                .severity = "error",
-                .message = item.message,
-            }, .{}, writer);
-        }
+        try diagnostics.writeJsonEntries(allocator, writer, filename, source, output.written().len > 1);
     }
     if (json) {
         try writer.writeAll("]\n");

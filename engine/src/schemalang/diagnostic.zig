@@ -1,37 +1,12 @@
-const std = @import("std");
 const yaml = @import("yaml");
 const output = @import("foundation").output;
 
-pub const Severity = enum {
-    err,
-    warn,
-    hint,
-};
-
-pub const Span = struct {
-    file_id: u32,
-    start: u32,
-    end: u32,
-};
-
-pub const Related = struct {
-    span: Span,
-    message: []const u8,
-};
-
-pub const Suggestion = struct {
-    span: Span,
-    replacement: []const u8,
-};
-
-pub const Diagnostic = struct {
-    severity: Severity,
-    span: Span,
-    code: []const u8,
-    message: []const u8,
-    related: []const Related,
-    suggestions: []const Suggestion,
-};
+const shared = @import("foundation").diagnostic;
+pub const Span = shared.Span;
+pub const Severity = shared.Severity;
+pub const Related = shared.Related;
+pub const Suggestion = shared.Suggestion;
+pub const Diagnostic = shared.Diagnostic;
 
 pub fn spanFromValue(value: yaml.Value) Span {
     if (value.idx >= value.tree.nodes.items.len)

@@ -5,6 +5,8 @@ const composer_mod = @import("yaml/composer.zig");
 const value_mod = @import("yaml/value.zig");
 const decode_mod = @import("yaml/decode.zig");
 
+const Bag = @import("foundation").diagnostic.Bag;
+const Token = @import("yaml/token.zig").Token;
 const Tree = value_mod.Tree;
 
 pub const Value = value_mod.Value;
@@ -31,6 +33,34 @@ pub const DocNode = struct {
 };
 
 pub fn parse(allocator: std.mem.Allocator, input: []const u8) !DocNode {
+    return parseImpl(allocator, input, null);
+}
+
+pub fn parseWithDiagnostics(allocator: std.mem.Allocator, input: []const u8, bag: *Bag) !DocNode {
+    return parseImpl(allocator, input, bag);
+}
+
+fn tokenOffset(tokens: []const Token, pos: usize, source: []const u8) usize {
+    if (pos >= tokens.len) return source.len;
+    const token = tokens[pos];
+    switch (token.tag) {
+        // Scanner stores these names as source slices without their sigil or span.
+        .anchor, .alias => if (token.value) |name| {
+            return (@intFromPtr(name.ptr) - @intFromPtr(source.ptr)) -| 1;
+        },
+        .value_token => return token.start -| 1,
+        else => {},
+    }
+    return token.start;
+}
+
+fn reportInvalid(allocator: std.mem.Allocator, bag: ?*Bag, len: usize, offset: usize, message: []const u8) !void {
+    const diagnostics = bag orelse return;
+    const start: u32 = @intCast(@min(offset, len));
+    try diagnostics.addError(allocator, .{ .start = start, .end = if (start < len) start +| 1 else start }, message);
+}
+
+fn parseImpl(allocator: std.mem.Allocator, input: []const u8, bag: ?*Bag) !DocNode {
     const mutable = try allocator.dupe(u8, input);
     errdefer allocator.free(mutable);
 
@@ -42,7 +72,10 @@ pub fn parse(allocator: std.mem.Allocator, input: []const u8) !DocNode {
     }
 
     var scanner = scanner_mod.Scanner{ .alloc = allocator, .src = mutable };
-    const tokens = try scanner.scan();
+    const tokens = scanner.scan() catch |err| {
+        if (err == error.InvalidYaml) try reportInvalid(allocator, bag, input.len, scanner.pos, "Invalid YAML token");
+        return err;
+    };
     errdefer {
         for (tokens) |t| {
             if (t.value) |v| {
@@ -56,14 +89,20 @@ pub fn parse(allocator: std.mem.Allocator, input: []const u8) !DocNode {
     }
 
     var parser = parser_mod.Parser{ .tokens = tokens };
-    try parser.validate();
+    parser.validate() catch |err| {
+        if (err == error.InvalidYaml) try reportInvalid(allocator, bag, input.len, tokenOffset(tokens, parser.pos, mutable), "Unexpected YAML token");
+        return err;
+    };
 
     var tree = try Tree.init(allocator, mutable);
     errdefer tree.deinit(allocator);
 
     var composer = composer_mod.Composer.init(allocator, tokens, mutable, tree);
     defer composer.deinit();
-    try composer.compose();
+    composer.compose() catch |err| {
+        if (err == error.InvalidYaml) try reportInvalid(allocator, bag, input.len, tokenOffset(tokens, composer.pos, mutable), "Invalid YAML anchor or alias");
+        return err;
+    };
     tree.tokens = tokens;
 
     const root_value = Value{ .tree = tree, .idx = 0, .arena = arena };
@@ -267,4 +306,28 @@ test "Value.getBool parses YAML booleans consistently" {
     try std.testing.expectEqual(@as(?bool, false), doc.value.get("e").?.getBool());
     try std.testing.expectEqual(@as(?bool, false), doc.value.get("f").?.getBool());
     try std.testing.expectEqual(@as(?bool, null), doc.value.get("g").?.getBool());
+}
+
+test "parseWithDiagnostics releases successful document without errors" {
+    const allocator = std.testing.allocator;
+    var bag: Bag = .{};
+    defer bag.deinit(allocator);
+    var doc = try parseWithDiagnostics(allocator, "key: 'can''t'", &bag);
+    defer doc.deinit();
+    try std.testing.expect(!bag.hasErrors());
+    try std.testing.expectEqualStrings("can't", doc.value.get("key").?.getString().?);
+}
+
+test "parseWithDiagnostics reports scanner parser and composer failures without leaks" {
+    const allocator = std.testing.allocator;
+    for ([_][]const u8{ "key: [1", "[ \"a\"\n: b ]\n", "key: &one &two value" }, [_]u32{ 7, 6, 10 }) |input, offset| {
+        var bag: Bag = .{};
+        defer bag.deinit(allocator);
+        try std.testing.expectError(error.InvalidYaml, parseWithDiagnostics(allocator, input, &bag));
+        try std.testing.expect(bag.hasErrors());
+        try std.testing.expectEqual(1, bag.items.items.len);
+        const span = bag.items.items[0].span;
+        try std.testing.expectEqual(offset, span.start);
+        try std.testing.expectEqual(@min(input.len, offset + 1), span.end);
+    }
 }

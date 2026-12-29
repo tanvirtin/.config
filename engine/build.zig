@@ -9,7 +9,7 @@ pub fn build(b: *std.Build) void {
     });
 
     const foundation = b.createModule(.{ .root_source_file = b.path("src/foundation/root.zig"), .target = target, .optimize = optimize });
-    foundation.addImport("yaml", yaml_mod);
+    yaml_mod.addImport("foundation", foundation);
     const schemalang = b.createModule(.{ .root_source_file = b.path("src/schemalang/root.zig"), .target = target, .optimize = optimize });
     schemalang.addImport("foundation", foundation);
     schemalang.addImport("yaml", yaml_mod);
@@ -129,6 +129,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
+    vex_exe.root_module.addImport("foundation", foundation);
     b.installArtifact(vex_exe);
     install_tin_step.dependOn(&b.addInstallArtifact(vex_exe, .{}).step);
 
@@ -178,6 +179,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
+    vex_unit_test.root_module.addImport("foundation", foundation);
     const vex_unit_run = b.addRunArtifact(vex_unit_test);
     const vex_step = b.step("test-vex", "Run Vex compiler, fixture and Neovim conformance tests");
     vex_step.dependOn(&vex_unit_run.step);
@@ -227,6 +229,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
+    yaml_unit_test.root_module.addImport("foundation", foundation);
     const yaml_unit_run = b.addRunArtifact(yaml_unit_test);
 
     const test_step = b.step("test", "Run the local suite: unit, integration, expressions, architecture, vex, and yaml");
