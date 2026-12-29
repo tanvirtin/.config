@@ -132,11 +132,24 @@ pub fn project(a: std.mem.Allocator, f: ir.Function, host: ir.HostKind) error{Ou
     };
 }
 
+const RowItem = union(enum) {
+    span: struct { value: E, hl: E },
+    gap,
+};
+
+fn sameHl(a: E, b: E) bool {
+    if (a.kind == .none_lit and b.kind == .none_lit) return true;
+    if (a.kind == .string and b.kind == .string) return eq(a.kind.string, b.kind.string);
+    if (a.kind == .local and b.kind == .local) return a.kind.local == b.kind.local;
+    return false;
+}
+
 const Builder = struct {
     a: std.mem.Allocator,
     status: bool,
     plan: E = undefined,
     parts: std.ArrayListUnmanaged(E) = .empty,
+    row_items: std.ArrayListUnmanaged(RowItem) = .empty,
     colors: std.ArrayListUnmanaged(ir.Projection.Color) = .empty,
     symbols: std.StringHashMapUnmanaged(Str) = .empty,
     line: u32 = 1,
@@ -190,12 +203,61 @@ const Builder = struct {
     }
 
     fn span(self: *Builder, out: *Stmts, value: E, hl: E) Failure!void {
-        if (!self.status) return self.emit(out, "emit_span", &.{ self.plan, value, hl });
+        _ = out;
+        if (!self.status) {
+            try self.row_items.append(self.a, .{ .span = .{ .value = value, .hl = hl } });
+            return;
+        }
         const part = if (hl.kind == .string)
             try self.call("status_part", &.{ value, try self.string(try std.fmt.allocPrint(self.a, "%#{s}#", .{hl.kind.string})) })
         else
             value;
         try self.parts.append(self.a, part);
+    }
+
+    fn flushRow(self: *Builder, out: *Stmts, action: E) Failure!void {
+        // Coalesce adjacent spans sharing the same highlight into a single concat (`CAT`).
+        var merged: std.ArrayListUnmanaged(RowItem) = .empty;
+        var i: usize = 0;
+        const items = self.row_items.items;
+        while (i < items.len) {
+            switch (items[i]) {
+                .gap => {
+                    try merged.append(self.a, .gap);
+                    i += 1;
+                },
+                .span => |first| {
+                    var run: std.ArrayListUnmanaged(E) = .empty;
+                    try run.append(self.a, first.value);
+                    var j = i + 1;
+                    while (j < items.len and run.items.len < 16) : (j += 1) {
+                        switch (items[j]) {
+                            .span => |next| if (sameHl(first.hl, next.hl)) {
+                                try run.append(self.a, next.value);
+                            } else break,
+                            .gap => break,
+                        }
+                    }
+                    const combined = if (run.items.len == 1)
+                        run.items[0]
+                    else
+                        try self.expr(.{ .builtin_call = .{ .builtin = .concat, .args = run.items } });
+                    try merged.append(self.a, .{ .span = .{ .value = combined, .hl = first.hl } });
+                    i = j;
+                },
+            }
+        }
+        self.row_items.clearRetainingCapacity();
+
+        if (merged.items.len == 1 and merged.items[0] == .span) {
+            const sp = merged.items[0].span;
+            return self.emit(out, "emit_text_line", &.{ self.plan, sp.value, sp.hl, action });
+        }
+        try self.emit(out, "emit_line", &.{ self.plan, action });
+        for (merged.items) |it| switch (it) {
+            .gap => try self.emit(out, "emit_gap", &.{self.plan}),
+            .span => |sp| try self.emit(out, "emit_span", &.{ self.plan, sp.value, sp.hl }),
+        };
     }
 
     fn inlineNode(self: *Builder, out: *Stmts, e: E, inherited: E) Failure!void {
@@ -232,13 +294,16 @@ const Builder = struct {
         const none = try self.expr(.none_lit);
         if (self.status) {
             if (group_row or n.attr("on:activate") != null) return error.Unsupported;
-        } else try self.emit(out, "emit_line", &.{ self.plan, n.attr("on:activate") orelse none });
+        }
+        const action = n.attr("on:activate") orelse none;
         const hl = try self.group(n, none, out);
+        self.row_items.clearRetainingCapacity();
         for (n.children, 0..) |s, i| {
             if (s.kind != .list_push) return error.Unsupported;
-            if (group_row and i > 0) try self.emit(out, "emit_gap", &.{self.plan});
+            if (group_row and i > 0) try self.row_items.append(self.a, .gap);
             try self.inlineNode(out, s.kind.list_push.value, hl);
         }
+        if (!self.status) try self.flushRow(out, action);
     }
 
     fn rows(self: *Builder, stmts: []const ir.Stmt) Failure![]const ir.Stmt {
@@ -303,7 +368,239 @@ const Builder = struct {
             try body.appendSlice(self.a, try self.rows(children));
             try body.append(self.a, .{ .line = last.line, .kind = .{ .return_one = self.plan } });
         }
-        result.body = body.items;
+        result.body = try cseEditorReadsAndFormat(self.a, &result, body.items, last.line);
         return .{ .function = result, .colors = self.colors.items };
     }
 };
+
+const EditorCse = struct {
+    a: std.mem.Allocator,
+    buf_id: ?u32 = null,
+    cur_id: ?u32 = null,
+    buf_count: usize = 0,
+    cur_count: usize = 0,
+
+    fn countStmts(self: *EditorCse, stmts: []const ir.Stmt) void {
+        for (stmts) |s| switch (s.kind) {
+            .let_local => |ll| self.countExpr(ll.value),
+            .expr_stmt => |e| self.countExpr(e),
+            .return_one => |e| self.countExpr(e),
+            .if_stmt => |ifs| {
+                self.countExpr(ifs.cond);
+                self.countStmts(ifs.then_stmts);
+                self.countStmts(ifs.else_stmts);
+            },
+            .for_list => |fl| {
+                self.countExpr(fl.list);
+                self.countStmts(fl.body);
+            },
+            else => {},
+        };
+    }
+
+    fn countExpr(self: *EditorCse, e: E) void {
+        switch (e.kind) {
+            .editor_read => |rk| {
+                if (rk == .buffer) self.buf_count += 1;
+                if (rk == .cursor) self.cur_count += 1;
+            },
+            .field_get => |fg| self.countExpr(fg.object),
+            .unary => |u| self.countExpr(u.operand),
+            .binary => |b| {
+                self.countExpr(b.lhs);
+                self.countExpr(b.rhs);
+            },
+            .call => |c| {
+                self.countExpr(c.callee);
+                for (c.args) |arg| self.countExpr(arg);
+            },
+            .builtin_call => |bc| for (bc.args) |arg| self.countExpr(arg),
+            .if_expr => |ie| {
+                self.countExpr(ie.cond);
+                self.countStmts(ie.then_stmts);
+                self.countExpr(ie.then_val);
+                self.countStmts(ie.else_stmts);
+                self.countExpr(ie.else_val);
+            },
+            .block_expr => |be| {
+                self.countStmts(be.stmts);
+                self.countExpr(be.result);
+            },
+            .list_len => |l| self.countExpr(l),
+            else => {},
+        }
+    }
+
+    fn rewriteStmts(self: *EditorCse, stmts: []const ir.Stmt) error{OutOfMemory}![]const ir.Stmt {
+        var out = try self.a.alloc(ir.Stmt, stmts.len);
+        for (stmts, 0..) |s, i| {
+            var ns = s;
+            switch (s.kind) {
+                .let_local => |ll| ns.kind.let_local.value = try self.rewriteExpr(ll.value),
+                .expr_stmt => |e| ns.kind.expr_stmt = try self.rewriteExpr(e),
+                .return_one => |e| ns.kind.return_one = try self.rewriteExpr(e),
+                .if_stmt => |ifs| {
+                    ns.kind.if_stmt.cond = try self.rewriteExpr(ifs.cond);
+                    ns.kind.if_stmt.then_stmts = try self.rewriteStmts(ifs.then_stmts);
+                    ns.kind.if_stmt.else_stmts = try self.rewriteStmts(ifs.else_stmts);
+                },
+                .for_list => |fl| {
+                    ns.kind.for_list.list = try self.rewriteExpr(fl.list);
+                    ns.kind.for_list.body = try self.rewriteStmts(fl.body);
+                },
+                else => {},
+            }
+            out[i] = ns;
+        }
+        return out;
+    }
+
+    fn rewriteExpr(self: *EditorCse, e: E) error{OutOfMemory}!E {
+        switch (e.kind) {
+            .editor_read => |rk| {
+                if (rk == .buffer) if (self.buf_id) |bid| {
+                    const ne = try self.a.create(ir.Expr);
+                    ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .local = bid } };
+                    return ne;
+                };
+                if (rk == .cursor) if (self.cur_id) |cid| {
+                    const ne = try self.a.create(ir.Expr);
+                    ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .local = cid } };
+                    return ne;
+                };
+                return e;
+            },
+            .field_get => |fg| {
+                const obj = try self.rewriteExpr(fg.object);
+                if (obj == fg.object) return e;
+                const ne = try self.a.create(ir.Expr);
+                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .field_get = .{ .object = obj, .field = fg.field } } };
+                return ne;
+            },
+            .unary => |u| {
+                const op = try self.rewriteExpr(u.operand);
+                if (op == u.operand) return e;
+                const ne = try self.a.create(ir.Expr);
+                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .unary = .{ .op = u.op, .operand = op } } };
+                return ne;
+            },
+            .binary => |b| {
+                const l = try self.rewriteExpr(b.lhs);
+                const r = try self.rewriteExpr(b.rhs);
+                if (l == b.lhs and r == b.rhs) return e;
+                const ne = try self.a.create(ir.Expr);
+                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .binary = .{ .op = b.op, .lhs = l, .rhs = r } } };
+                return ne;
+            },
+            .call => |c| {
+                const callee = try self.rewriteExpr(c.callee);
+                var args = try self.a.alloc(E, c.args.len);
+                for (c.args, 0..) |arg, i| args[i] = try self.rewriteExpr(arg);
+                const ne = try self.a.create(ir.Expr);
+                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .call = .{ .callee = callee, .args = args, .ret_count = c.ret_count } } };
+                return ne;
+            },
+            .builtin_call => |bc| {
+                var args = try self.a.alloc(E, bc.args.len);
+                for (bc.args, 0..) |arg, i| args[i] = try self.rewriteExpr(arg);
+                // Lower trivial `format("<pre>%s<suf>", x)` to multi-operand `CAT` (avoids C string.format call).
+                if (bc.builtin == .format and args.len == 2 and args[0].kind == .string) {
+                    const fmt = args[0].kind.string;
+                    if (std.mem.indexOf(u8, fmt, "%s")) |pos| {
+                        const pre = fmt[0..pos];
+                        const suf = fmt[pos + 2 ..];
+                        if (std.mem.indexOfScalar(u8, pre, '%') == null and std.mem.indexOfScalar(u8, suf, '%') == null) {
+                            var parts: std.ArrayListUnmanaged(E) = .empty;
+                            if (pre.len > 0) {
+                                const pe = try self.a.create(ir.Expr);
+                                pe.* = .{ .line = e.line, .ty = types.ty_text, .kind = .{ .string = pre } };
+                                try parts.append(self.a, pe);
+                            }
+                            try parts.append(self.a, args[1]);
+                            if (suf.len > 0) {
+                                const se = try self.a.create(ir.Expr);
+                                se.* = .{ .line = e.line, .ty = types.ty_text, .kind = .{ .string = suf } };
+                                try parts.append(self.a, se);
+                            }
+                            if (parts.items.len == 1) return parts.items[0];
+                            const ne = try self.a.create(ir.Expr);
+                            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .builtin_call = .{ .builtin = .concat, .args = parts.items } } };
+                            return ne;
+                        }
+                    }
+                }
+                const ne = try self.a.create(ir.Expr);
+                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .builtin_call = .{ .builtin = bc.builtin, .args = args } } };
+                return ne;
+            },
+            .if_expr => |ie| {
+                const cond = try self.rewriteExpr(ie.cond);
+                const ts = try self.rewriteStmts(ie.then_stmts);
+                const tv = try self.rewriteExpr(ie.then_val);
+                const es = try self.rewriteStmts(ie.else_stmts);
+                const ev = try self.rewriteExpr(ie.else_val);
+                const ne = try self.a.create(ir.Expr);
+                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .if_expr = .{
+                    .cond = cond,
+                    .then_stmts = ts,
+                    .then_val = tv,
+                    .else_stmts = es,
+                    .else_val = ev,
+                } } };
+                return ne;
+            },
+            .block_expr => |be| {
+                const stmts = try self.rewriteStmts(be.stmts);
+                const res = try self.rewriteExpr(be.result);
+                const ne = try self.a.create(ir.Expr);
+                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .block_expr = .{ .stmts = stmts, .result = res } } };
+                return ne;
+            },
+            .list_len => |l| {
+                const nl = try self.rewriteExpr(l);
+                if (nl == l) return e;
+                const ne = try self.a.create(ir.Expr);
+                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .list_len = nl } };
+                return ne;
+            },
+            else => return e,
+        }
+    }
+};
+
+fn cseEditorReadsAndFormat(
+    a: std.mem.Allocator,
+    f: *ir.Function,
+    body: []const ir.Stmt,
+    line: u32,
+) error{OutOfMemory}![]const ir.Stmt {
+    var cse = EditorCse{ .a = a };
+    cse.countStmts(body);
+
+    var locals: std.ArrayListUnmanaged(ir.LocalInfo) = .empty;
+    try locals.appendSlice(a, f.locals);
+    var prefix: Stmts = .empty;
+
+    if (cse.buf_count >= 2) {
+        const bid: u32 = @intCast(locals.items.len);
+        try locals.append(a, .{ .id = bid, .name = "$ed_buf", .is_const = true, .is_captured = false });
+        cse.buf_id = bid;
+        const init_e = try a.create(ir.Expr);
+        init_e.* = .{ .line = line, .ty = types.ty_text, .kind = .{ .editor_read = .buffer } };
+        try prefix.append(a, .{ .line = line, .kind = .{ .let_local = .{ .local_id = bid, .value = init_e } } });
+    }
+    if (cse.cur_count >= 2) {
+        const cid: u32 = @intCast(locals.items.len);
+        try locals.append(a, .{ .id = cid, .name = "$ed_cur", .is_const = true, .is_captured = false });
+        cse.cur_id = cid;
+        const init_e = try a.create(ir.Expr);
+        init_e.* = .{ .line = line, .ty = types.ty_text, .kind = .{ .editor_read = .cursor } };
+        try prefix.append(a, .{ .line = line, .kind = .{ .let_local = .{ .local_id = cid, .value = init_e } } });
+    }
+
+    f.locals = locals.items;
+    const rewritten = try cse.rewriteStmts(body);
+    if (prefix.items.len == 0) return rewritten;
+    try prefix.appendSlice(a, rewritten);
+    return prefix.items;
+}

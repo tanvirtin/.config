@@ -497,23 +497,26 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\  end
         \\end
         \\
+        \\local _opt_buf = { buf = 0 }
         \\function _RT.editor_read(kind)
-        \\  local cur_buf = (_RT._source_buf and vim.api.nvim_buf_is_valid(_RT._source_buf)) and _RT._source_buf or vim.api.nvim_get_current_buf()
-        \\  local cur_win = (_RT._source_win and vim.api.nvim_win_is_valid(_RT._source_win)) and _RT._source_win or vim.api.nvim_get_current_win()
         \\  if kind == "buffer" then
+        \\    local cur_buf = (_RT._source_buf and vim.api.nvim_buf_is_valid(_RT._source_buf)) and _RT._source_buf or vim.api.nvim_get_current_buf()
         \\    local path = vim.api.nvim_buf_get_name(cur_buf)
-        \\    local name = path == "" and "[No Name]" or vim.fn.fnamemodify(path, ":t")
+        \\    local name = path == "" and "[No Name]" or (path:match("([^/\\]*)$") or path)
+        \\    _opt_buf.buf = cur_buf
         \\    return {
         \\      id = cur_buf,
         \\      name = name,
         \\      path = path,
-        \\      modified = vim.bo[cur_buf].modified,
-        \\      filetype = vim.bo[cur_buf].filetype or "",
+        \\      modified = vim.api.nvim_get_option_value("modified", _opt_buf),
+        \\      filetype = vim.api.nvim_get_option_value("filetype", _opt_buf) or "",
         \\    }
         \\  elseif kind == "cursor" then
+        \\    local cur_win = (_RT._source_win and vim.api.nvim_win_is_valid(_RT._source_win)) and _RT._source_win or vim.api.nvim_get_current_win()
         \\    local pos = vim.api.nvim_win_get_cursor(cur_win)
         \\    return { line = pos[1], col = pos[2] }
         \\  elseif kind == "diagnostics" then
+        \\    local cur_buf = (_RT._source_buf and vim.api.nvim_buf_is_valid(_RT._source_buf)) and _RT._source_buf or vim.api.nvim_get_current_buf()
         \\    local raw = vim.diagnostic.get(cur_buf)
         \\    local out = {}
         \\    for i = 1, #raw do
@@ -963,13 +966,56 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\  return lo
         \\end
         \\
-        \\local function _paint(buf, ns, spans, first, last, ephemeral)
+        \\local _view_opt_buf = { buf = 0 }
+        \\local _ext_opts = { end_col = 0, hl_group = nil, ephemeral = false }
+        \\local _ok_tnew, _tnew = pcall(require, "table.new")
+        \\local function _new_arr(n)
+        \\  if _ok_tnew and n > 0 then return _tnew(n, 0) end
+        \\  return {}
+        \\end
+        \\local _plan_mt = {
+        \\  __index = function(t, k)
+        \\    if k ~= "spans" then return nil end
+        \\    local n = t._sn or 0
+        \\    local out = _new_arr(n)
+        \\    local sl, ss, se, sh = t._sl, t._ss, t._se, t._sh
+        \\    for i = 1, n do
+        \\      out[i] = { line = sl[i], col_start = ss[i], col_end = se[i], hl = sh[i] }
+        \\    end
+        \\    rawset(t, "spans", out)
+        \\    return out
+        \\  end,
+        \\}
+        \\local function _first_span_flat(sl, n, row)
+        \\  local lo, hi = 1, n + 1
+        \\  while lo < hi do
+        \\    local mid = math.floor((lo + hi) / 2)
+        \\    if sl[mid] <= row then lo = mid + 1 else hi = mid end
+        \\  end
+        \\  return lo
+        \\end
+        \\
+        \\local function _paint(buf, ns, plan, first, last, ephemeral)
+        \\  if plan._sn ~= nil then
+        \\    local n, sl, ss, se, sh = plan._sn, plan._sl, plan._ss, plan._se, plan._sh
+        \\    _ext_opts.ephemeral = ephemeral
+        \\    for i = _first_span_flat(sl, n, first), n do
+        \\      local line = sl[i]
+        \\      if line > last then break end
+        \\      _ext_opts.end_col = se[i]
+        \\      _ext_opts.hl_group = sh[i]
+        \\      vim.api.nvim_buf_set_extmark(buf, ns, line - 1, ss[i], _ext_opts)
+        \\    end
+        \\    return
+        \\  end
+        \\  local spans = plan.spans
+        \\  _ext_opts.ephemeral = ephemeral
         \\  for i = _first_span(spans, first), #spans do
         \\    local sp = spans[i]
         \\    if sp.line > last then break end
-        \\    vim.api.nvim_buf_set_extmark(buf, ns, sp.line - 1, sp.col_start, {
-        \\      end_col = sp.col_end, hl_group = sp.hl, ephemeral = ephemeral,
-        \\    })
+        \\    _ext_opts.end_col = sp.col_end
+        \\    _ext_opts.hl_group = sp.hl
+        \\    vim.api.nvim_buf_set_extmark(buf, ns, sp.line - 1, sp.col_start, _ext_opts)
         \\  end
         \\end
         \\
@@ -993,7 +1039,7 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\      on_range = function(_, _, buf, first, _, last, col)
         \\        local current = registry.buffers[buf]
         \\        if current then
-        \\          _paint(buf, registry.ns, current.plan.spans, first, last + (col > 0 and 1 or 0), true)
+        \\          _paint(buf, registry.ns, current.plan, first, last + (col > 0 and 1 or 0), true)
         \\        end
         \\      end,
         \\    }
@@ -1001,7 +1047,7 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\      opts.on_range = nil
         \\      opts.on_line = function(_, _, buf, row)
         \\        local current = registry.buffers[buf]
-        \\        if current then _paint(buf, registry.ns, current.plan.spans, row, row + 1, true) end
+        \\        if current then _paint(buf, registry.ns, current.plan, row, row + 1, true) end
         \\      end
         \\      vim.api.nvim_set_decoration_provider(registry.ns, opts)
         \\    end
@@ -1011,8 +1057,34 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\  handle.viewport = registry
         \\end
         \\
-        \\local function _refresh_styles(buf, ns, old, new, from, to, count)
+        \\local function _refresh_styles(buf, ns, old_plan, new_plan, from, to, count)
         \\  if count == 0 then return end
+        \\  if old_plan._sn ~= nil and new_plan._sn ~= nil then
+        \\    local on, osl, oss, ose, osh = old_plan._sn, old_plan._sl, old_plan._ss, old_plan._se, old_plan._sh
+        \\    local nn, nsl, nss, nse, nsh = new_plan._sn, new_plan._sl, new_plan._ss, new_plan._se, new_plan._sh
+        \\    local i, j = _first_span_flat(osl, on, from), _first_span_flat(nsl, nn, to)
+        \\    for delta = 0, count - 1 do
+        \\      local changed = false
+        \\      local oline, nline = from + delta + 1, to + delta + 1
+        \\      while true do
+        \\        local left = i <= on and osl[i] == oline
+        \\        local right = j <= nn and nsl[j] == nline
+        \\        if not left and not right then break end
+        \\        if not left or not right or osh[i] ~= nsh[j] or oss[i] ~= nss[j] or ose[i] ~= nse[j] then
+        \\          changed = true
+        \\        end
+        \\        if left then i = i + 1 end
+        \\        if right then j = j + 1 end
+        \\      end
+        \\      if changed then
+        \\        local row = to + delta
+        \\        vim.api.nvim_buf_clear_namespace(buf, ns, row, row + 1)
+        \\        _paint(buf, ns, new_plan, row, row + 1, false)
+        \\      end
+        \\    end
+        \\    return
+        \\  end
+        \\  local old, new = old_plan.spans, new_plan.spans
         \\  local i, j = _first_span(old, from), _first_span(new, to)
         \\  for delta = 0, count - 1 do
         \\    local changed = false
@@ -1030,7 +1102,7 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\    if changed then
         \\      local row = to + delta
         \\      vim.api.nvim_buf_clear_namespace(buf, ns, row, row + 1)
-        \\      _paint(buf, ns, new, row, row + 1, false)
+        \\      _paint(buf, ns, new_plan, row, row + 1, false)
         \\    end
         \\  end
         \\end
@@ -1055,11 +1127,12 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\    end
         \\  end
         \\  if not previous or pre < old_end or pre < new_end then
-        \\    local mid = {}
+        \\    local mid = _new_arr(new_end - pre)
         \\    for i = pre + 1, new_end do mid[#mid + 1] = lines[i] end
-        \\    vim.bo[buf].modifiable = true
+        \\    _view_opt_buf.buf = buf
+        \\    vim.api.nvim_set_option_value("modifiable", true, _view_opt_buf)
         \\    vim.api.nvim_buf_set_lines(buf, pre, previous and old_end or -1, false, mid)
-        \\    vim.bo[buf].modifiable = false
+        \\    vim.api.nvim_set_option_value("modifiable", false, _view_opt_buf)
         \\  end
         \\  handle.plan = plan
         \\  if switched then _set_viewport(handle, viewport) end
@@ -1068,11 +1141,11 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\  end
         \\  if viewport then return end
         \\  if switched or not previous then
-        \\    _paint(buf, ns, plan.spans, 0, #lines, false)
+        \\    _paint(buf, ns, plan, 0, #lines, false)
         \\  else
-        \\    if pre < new_end then _paint(buf, ns, plan.spans, pre, new_end, false) end
-        \\    _refresh_styles(buf, ns, previous.spans, plan.spans, 0, 0, pre)
-        \\    _refresh_styles(buf, ns, previous.spans, plan.spans, old_end, new_end, suf)
+        \\    if pre < new_end then _paint(buf, ns, plan, pre, new_end, false) end
+        \\    _refresh_styles(buf, ns, previous, plan, 0, 0, pre)
+        \\    _refresh_styles(buf, ns, previous, plan, old_end, new_end, suf)
         \\  end
         \\end
         \\
@@ -1083,21 +1156,47 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\end
         \\
         \\function _RT.new_plan()
-        \\  return { lines = {}, spans = {}, actions = {}, inputs = {}, vectors = {} }
+        \\  return setmetatable({
+        \\    lines = {}, actions = {}, inputs = {}, vectors = {},
+        \\    _sl = {}, _ss = {}, _se = {}, _sh = {}, _sn = 0,
+        \\  }, _plan_mt)
         \\end
         \\
         \\function _RT.emit_line(plan, action)
-        \\  local i = #plan.lines + 1
-        \\  plan.lines[i] = ""
+        \\  local lines = plan.lines
+        \\  local i = #lines + 1
+        \\  lines[i] = ""
         \\  if action then plan.actions[i] = action end
         \\end
         \\
-        \\function _RT.emit_span(plan, text, hl)
-        \\  local i = #plan.lines
-        \\  local prev = plan.lines[i]
-        \\  plan.lines[i] = prev .. text
+        \\function _RT.emit_text_line(plan, text, hl, action)
+        \\  local lines = plan.lines
+        \\  local i = #lines + 1
+        \\  lines[i] = text
+        \\  if action then plan.actions[i] = action end
         \\  if hl and #text > 0 then
-        \\    plan.spans[#plan.spans + 1] = { line = i, col_start = #prev, col_end = #prev + #text, hl = hl }
+        \\    local n = plan._sn + 1
+        \\    plan._sn = n
+        \\    plan._sl[n] = i
+        \\    plan._ss[n] = 0
+        \\    plan._se[n] = #text
+        \\    plan._sh[n] = hl
+        \\  end
+        \\end
+        \\
+        \\function _RT.emit_span(plan, text, hl)
+        \\  local lines = plan.lines
+        \\  local i = #lines
+        \\  local prev = lines[i]
+        \\  local plen = #prev
+        \\  lines[i] = prev .. text
+        \\  if hl and #text > 0 then
+        \\    local n = plan._sn + 1
+        \\    plan._sn = n
+        \\    plan._sl[n] = i
+        \\    plan._ss[n] = plen
+        \\    plan._se[n] = plen + #text
+        \\    plan._sh[n] = hl
         \\  end
         \\end
         \\

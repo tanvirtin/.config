@@ -96,3 +96,29 @@ Compared to the `b64c77e` baseline:
 - **50-row diagnostics popup:** `117.9 → 67.8 µs` (**1.74× faster**), heap `212.1 → 104.4 KiB` (**-51%**).
 - **Load + init** trades ~60 µs once at startup to register constant highlight groups via `nvim_set_hl` once instead of per render (still **9× faster** than Lua's `764 µs`).
 
+## Phase 5a: Dead `UCLO` elimination, flat span arrays, `editor_read` CSE & option C-API
+
+Eliminating dead `UCLO` instructions (only emitting `UCLO` when `LocalInfo.is_captured`
+is true), coalescing adjacent same-highlight spans into `CAT` + single-call
+`emit_text_line`, switching plan spans to flat parallel arrays (`_sl`/`_ss`/`_se`/`_sh`
+with lazy `plan.spans`), CSE'ing repeated `editor.buffer`/`editor.cursor` reads +
+trivial `format("%s")` → `CAT`, and replacing `vim.bo[buf]`/`vim.fn.fnamemodify`
+with direct `nvim_get/set_option_value` + pure-Lua basename produced (`45,596`-byte
+bundle, `0` nested loads):
+
+| Scenario | Bytecode µs | Lua µs | Bytecode KiB | NYI (Bytecode / Lua) |
+| --- | ---: | ---: | ---: | ---: |
+| Load and initialize | 85.33 / 127.96 | 804.33 / 883.21 | 114.06 | 0 / 0 |
+| 500 statusline projections | **0.523 / 1.873** | 0.809 / 1.693 | **0.366** | **0 / 0** |
+| 500 projections of 50 diagnostics | **42.93 / 44.42** | 43.13 / 46.64 | **49.56** | 247 / 265 |
+| 100 appends after 5,000 rows | **111.98 / 113.77** | 115.61 / 118.31 | **321.42** | **9 / 5** |
+| 10,000 simple actions | **0.107 / 0.112** | 0.108 / 0.110 | 0.036 | 23 / 30 |
+| 10,000 fallible actions, success path | **0.321 / 0.373** | 0.374 / 0.395 | 0.219 | 74 / 88 |
+
+Cumulative wins vs. `b64c77e` baseline (bytecode beats Lua on **6 / 6** workloads):
+- **Statusline projection:** `8.67 → 0.523 µs` (**16.6× faster**), heap `9.87 → 0.366 KiB` (**-96%**), **0 aborts / 0 NYI** (**55% faster than Lua**).
+- **5,000-row streaming append:** `4,172.7 → 111.98 µs` (**37.3× faster**), heap `4,324 → 321.4 KiB` (**-92.6%**), NYI `116 → 9`.
+- **50-row diagnostics popup:** `117.9 → 42.93 µs` (**2.75× faster**), heap `212.1 → 49.56 KiB` (**-76.6%**).
+- **Simple store update (8 derives):** `0.386 → 0.107 µs` (**3.6× faster**).
+
+

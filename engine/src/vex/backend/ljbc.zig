@@ -595,6 +595,7 @@ fn compileFunction(
         .mod_slot = null,
         .mod_uv = mod_uv,
         .uv_offset = uv_offset,
+        .has_captured_local = funcCapturesAnyLocal(f),
     };
 
     for (f.body) |s| {
@@ -609,6 +610,13 @@ fn compileFunction(
 
     pt.framesize = em.slots.frameSize();
     return pt;
+}
+
+fn funcCapturesAnyLocal(f: *const ir.Function) bool {
+    for (f.locals) |loc| {
+        if (loc.is_captured) return true;
+    }
+    return false;
 }
 
 fn isRetInstruction(ins: u32) bool {
@@ -630,10 +638,11 @@ const FnEmitter = struct {
     mod_slot: ?u8,
     mod_uv: ?u16,
     uv_offset: u16,
+    has_captured_local: bool = true,
     loops: std.ArrayListUnmanaged(LoopCtx) = .empty,
 
     fn emitCloseAllUpvals(self: *FnEmitter, line: u32) EmitError!void {
-        if (self.local_slots.len > 0) {
+        if (self.has_captured_local and self.local_slots.len > 0) {
             _ = try self.proto.emitAj(self.a, .uclo, 0, 0, line);
         }
     }
