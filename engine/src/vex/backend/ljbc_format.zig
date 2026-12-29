@@ -164,6 +164,7 @@ pub const UpvalDesc = struct {
 pub const KgcConst = union(enum) {
     string: []const u8,
     child: *Proto,
+    linked: []const u8,
 };
 
 pub const Proto = struct {
@@ -281,6 +282,7 @@ fn writeProto(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, pt
     for (pt.kgc.items) |k| {
         switch (k) {
             .child => |child| try writeProto(out, allocator, child),
+            .linked => |protos| try out.appendSlice(allocator, protos),
             .string => {},
         }
     }
@@ -355,7 +357,7 @@ fn writeProto(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, pt
     while (ki > 0) {
         ki -= 1;
         switch (pt.kgc.items[ki]) {
-            .child => try writeUleb128(&body, allocator, kgc_child),
+            .child, .linked => try writeUleb128(&body, allocator, kgc_child),
             .string => |s| {
                 try writeUleb128(&body, allocator, kgc_str + @as(u32, @intCast(s.len)));
                 try body.appendSlice(allocator, s);

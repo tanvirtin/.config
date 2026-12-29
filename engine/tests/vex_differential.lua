@@ -5,6 +5,11 @@
 
 local vex_bin = assert(arg[1], 'usage: nvim -l vex_differential.lua <path-to-vex-bin>')
 
+local mode = arg[2] or 'on'
+assert(mode == 'on' or mode == 'off', 'expected JIT mode on or off')
+if mode == 'off' then jit.off() else jit.on() end
+assert(jit.status() == (mode == 'on'), 'requested JIT mode unavailable')
+
 local tmp_dir = vim.fn.tempname()
 vim.fn.mkdir(tmp_dir, 'p')
 
@@ -338,7 +343,8 @@ export fn hot_sum(n: Number) -> Number {
   acc
 }
 ]], function(bc, lua)
-  assert_same('hot_sum(10000)', bc.hot_sum(10000), lua.hot_sum(10000))
+  assert_same('hot_sum(10000)', bc.hot_sum(10000), lua.hot_sum(10000), 16674999)
+  if mode == 'off' then return end
   -- Verify LuaJIT actually compiles a trace with 0 aborts when running ljbc hot_sum!
   local jit = require('jit')
   local jutil = require('jit.util')
@@ -1043,7 +1049,7 @@ export statusline CrossChunkBar {
 end
 
 vim.fn.delete(tmp_dir, 'rf')
-io.stdout:write(string.format('Vex differential suite: %d passed, %d failed\n', passed, failed))
+io.stdout:write(string.format('Vex differential suite (JIT %s): %d passed, %d failed\n', mode, passed, failed))
 if failed > 0 then
   os.exit(1)
 end

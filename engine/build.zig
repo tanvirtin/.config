@@ -226,6 +226,39 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const vex_unit_run = b.addRunArtifact(vex_unit_test);
+    const vex_step = b.step("test-vex", "Run Vex compiler, fixture and Neovim conformance tests");
+    vex_step.dependOn(&vex_unit_run.step);
+    const fixtures = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/vex_conformance.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    fixtures.root_module.addImport("vex", vex_unit_test.root_module);
+    const vex_options = b.addOptions();
+    vex_options.addOption(u64, "seed", b.option(u64, "vex-seed", "Vex generator seed") orelse 0x564558);
+    vex_options.addOption(u16, "programs", b.option(u16, "vex-programs", "Generated Vex programs per target") orelse 48);
+    fixtures.root_module.addOptions("vex_options", vex_options);
+    const fixture_run = std.Build.Step.Run.create(b, "Vex conformance fixtures");
+    fixture_run.addArtifactArg(fixtures);
+    fixture_run.setCwd(b.path("."));
+    fixture_run.has_side_effects = true;
+    vex_step.dependOn(&fixture_run.step);
+    for ([_][]const u8{ "on", "off" }) |mode| {
+        const differential = b.addSystemCommand(&.{ "nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l" });
+        differential.addFileArg(b.path("tests/vex_differential.lua"));
+        differential.addArtifactArg(vex_exe);
+        differential.addArg(mode);
+        vex_step.dependOn(&differential.step);
+
+        const lifecycle = b.addSystemCommand(&.{ "nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l" });
+        lifecycle.addFileArg(b.path("tests/vex_hosts.lua"));
+        lifecycle.addArtifactArg(vex_exe);
+        lifecycle.addDirectoryArg(b.path("tests/vex_hosts"));
+        lifecycle.addArg(mode);
+        vex_step.dependOn(&lifecycle.step);
+    }
 
     const yaml_unit_test = b.addTest(.{
         .root_module = b.createModule(.{

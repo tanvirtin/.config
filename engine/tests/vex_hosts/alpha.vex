@@ -1,0 +1,15 @@
+extern "vex_alpha" { fn read_tag() -> Text }
+export fn tag() -> Text { return read_tag() }
+
+export store Counter {
+  state total: Number = 0
+  fn increment() { total += 1 }
+}
+
+export statusline TestBar {
+  <svg><text>{editor.buffer.name} {Counter.total}</text></svg>
+}
+
+export popup TestBoard(key: "<F8>", command: "VexTestBoard", width: 30, height: 5) {
+  <svg><text>{Counter.total}</text></svg>
+}

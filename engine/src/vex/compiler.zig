@@ -1,5 +1,6 @@
 const std = @import("std");
 const diag_mod = @import("diagnostic.zig");
+pub const DiagnosticBag = diag_mod.Bag;
 const ast = @import("ast.zig");
 const parser = @import("parser.zig");
 const ir = @import("ir.zig");
@@ -275,6 +276,12 @@ pub fn compileBundle(
 
         const base = std.fs.path.basename(p);
         const stem = if (std.mem.endsWith(u8, base, ".vex")) base[0 .. base.len - 4] else base;
+        for (names.items, 0..) |existing, idx| {
+            if (std.mem.eql(u8, existing, stem)) {
+                try diags.addErrorFmt(allocator, .empty, "duplicate bundle module '{s}' from '{s}' and '{s}'", .{ stem, paths[idx], p });
+                return error.ImportError;
+            }
+        }
         try names.append(allocator, try allocator.dupe(u8, stem));
     }
 

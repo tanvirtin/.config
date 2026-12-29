@@ -24,7 +24,7 @@ pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) EmitError![]u8 
     defer arena.deinit();
 
     const a = arena.allocator();
-    const root = try compileModuleProto(a, mod);
+    const root = try compileModuleProto(a, mod, false);
 
     const chunkname = try std.fmt.allocPrint(a, "@{s}", .{mod.filename});
     return fmt.serializeDump(allocator, chunkname, root);
@@ -42,15 +42,24 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) Em
     const out_tbl = try pool.alloc();
     _ = try bundle_root.emitAd(a, .tnew, out_tbl, fmt.tnewSize(0, @intCast(entries.len)), 1);
 
+    var runtime = RuntimeLinker{ .a = a, .root = bundle_root, .slots = &pool };
+
     for (entries) |ent| {
-        const mod_proto = try compileModuleProto(a, ent.module);
+        const inject = rt_mod.needsRuntime(ent.module);
+        const mod_proto = try compileModuleProto(a, ent.module, inject);
         const pidx = try bundle_root.addChildConst(a, mod_proto);
         const mark = pool.mark();
         const cbase = try pool.allocCallFrame(0, 1);
-        _ = try bundle_root.emitAd(a, .fnew, cbase, pidx, 1);
-        _ = try bundle_root.emitAbc(a, .call, cbase, 2, 1, 1);
         const k = try bundle_root.addStrConst(a, ent.name);
-        _ = try bundle_root.emitAbc(a, .tsets, cbase, out_tbl, @intCast(k), 1);
+        _ = try bundle_root.emitAd(a, .fnew, cbase, pidx, 1);
+        if (inject) {
+            // Pass the initialized module table as the initializer's first FR2 argument.
+            const module = try pool.alloc();
+            _ = try bundle_root.emitAd(a, .tnew, module, 0, 1);
+            try runtime.initialize(ent.module, module);
+        }
+        _ = try bundle_root.emitAbc(a, .call, cbase, 2, if (inject) 2 else 1, 1);
+        try runtime.setString(out_tbl, k, cbase);
         pool.restore(mark);
     }
 
@@ -60,13 +69,107 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) Em
     return fmt.serializeDump(allocator, "@vex.bundle.ljbc", bundle_root);
 }
 
-fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module) EmitError!*Proto {
+fn artifact(helper: rt_mod.Helper) []const u8 {
+    return switch (helper) {
+        .core => @embedFile("core.ljproto"),
+        .views => @embedFile("views.ljproto"),
+    };
+}
+
+test "Vex runtime prototypes match their sources (zig run src/vex/regen_runtime.zig)" {
+    for (std.enums.values(rt_mod.Helper)) |helper| {
+        const source = try helper.source(std.testing.allocator);
+        defer std.testing.allocator.free(source);
+        const hash = std.mem.readInt(u64, artifact(helper)[0..8], .little);
+        try std.testing.expectEqual(hash, std.hash.Wyhash.hash(0, source));
+    }
+}
+
+const RuntimeLinker = struct {
+    a: std.mem.Allocator,
+    root: *Proto,
+    slots: *SlotPool,
+    core: ?u16 = null,
+    views: ?u16 = null,
+
+    fn instantiate(self: *RuntimeLinker, helper: rt_mod.Helper, dst: u8) EmitError!void {
+        const index = switch (helper) {
+            .core => &self.core,
+            .views => &self.views,
+        };
+        if (index.* == null) {
+            self.root.flags |= fmt.proto_child;
+            index.* = @intCast(self.root.kgc.items.len);
+            try self.root.kgc.append(self.a, .{ .linked = artifact(helper)[8..] });
+        }
+        _ = try self.root.emitAd(self.a, .fnew, dst, index.*.?, 1);
+    }
+
+    fn initialize(self: *RuntimeLinker, mod: *const ir.Module, module: u8) EmitError!void {
+        const mark = self.slots.mark();
+        defer self.slots.restore(mark);
+        const base = try self.slots.allocCallFrame(1, 1);
+        try self.instantiate(.core, base);
+        try self.metadata(base + 2, try rt_mod.externMetadata(self.a, mod));
+        _ = try self.root.emitAbc(self.a, .call, base, 2, 2, 1);
+        if (mod.views.len > 0) {
+            _ = try self.root.emitAd(self.a, .mov, base + 2, base, 1);
+            try self.instantiate(.views, base);
+            _ = try self.root.emitAbc(self.a, .call, base, 2, 2, 1);
+        }
+        try self.setString(module, try self.root.addStrConst(self.a, "__rt"), base);
+    }
+
+    fn setString(self: *RuntimeLinker, table: u8, key: u16, value: u8) EmitError!void {
+        if (key <= 255) {
+            _ = try self.root.emitAbc(self.a, .tsets, value, table, @intCast(key), 1);
+        } else {
+            const r = try self.slots.alloc();
+            defer self.slots.restore(r);
+            _ = try self.root.emitAd(self.a, .kstr, r, key, 1);
+            _ = try self.root.emitAbc(self.a, .tsetv, value, table, r, 1);
+        }
+    }
+
+    fn metadata(self: *RuntimeLinker, dst: u8, value: rt_mod.Metadata) EmitError!void {
+        const root = self.root;
+        const a = self.a;
+        switch (value) {
+            .string => |s| _ = try root.emitAd(a, .kstr, dst, try root.addStrConst(a, s), 1),
+            .yes => _ = try root.emitAd(a, .kpri, dst, fmt.pri_true, 1),
+            .table => |table| {
+                _ = try root.emitAd(a, .tnew, dst, 0, 1);
+                for (table.items) |field| {
+                    const tmp = try self.slots.alloc();
+                    defer self.slots.restore(tmp);
+                    try self.metadata(tmp, field.value);
+                    switch (field.key) {
+                        .name => |s| try self.setString(dst, try root.addStrConst(a, s), tmp),
+                        .index => |i| if (i <= 255) {
+                            _ = try root.emitAbc(a, .tsetb, tmp, dst, @intCast(i), 1);
+                        } else {
+                            const key = try self.slots.alloc();
+                            _ = try root.emitAd(a, .knum, key, try root.addNumConst(a, @floatFromInt(i)), 1);
+                            _ = try root.emitAbc(a, .tsetv, tmp, dst, key, 1);
+                        },
+                    }
+                }
+            },
+        }
+    }
+};
+
+fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: bool) EmitError!*Proto {
     const root = try a.create(Proto);
     root.* = .{};
 
     var root_slots = SlotPool{};
     const mod_slot = try root_slots.alloc(); // slot 0 = `_M` module table
-    _ = try root.emitAd(a, .tnew, mod_slot, fmt.tnewSize(0, @intCast(mod.functions.len + mod.consts.len + mod.stores.len + mod.views.len + 1)), 1);
+    if (injected) {
+        root.numparams = 1;
+    } else {
+        _ = try root.emitAd(a, .tnew, mod_slot, fmt.tnewSize(0, @intCast(mod.functions.len + mod.consts.len + mod.stores.len + mod.views.len + 1)), 1);
+    }
 
     // Build a minimal emitter for root constant & store initializers
     var root_emit = FnEmitter{
@@ -80,20 +183,9 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module) EmitError!*Pr
         .uv_offset = 0,
     };
 
-    // Bootstrap shared host runtime into `_M.__rt` only if the module uses extern/store/editor
-    if (rt_mod.needsRuntime(mod)) {
-        const rt_src = try rt_mod.buildRuntimeLua(a, mod);
-        const mark = root_emit.slots.mark();
-        const cbase = try root_emit.slots.allocCallFrame(1, 1);
-        const load_k = try root.addStrConst(a, "load");
-        const src_k = try root.addStrConst(a, rt_src);
-        _ = try root.emitAd(a, .gget, cbase, load_k, 1);
-        _ = try root.emitAd(a, .kstr, cbase + 2, src_k, 1);
-        _ = try root.emitAbc(a, .call, cbase, 2, 2, 1); // load(rt_src) -> chunk
-        _ = try root.emitAbc(a, .call, cbase, 2, 1, 1); // chunk() -> _RT
-        const rt_k = try root.addStrConst(a, "__rt");
-        _ = try root.emitAbc(a, .tsets, cbase, mod_slot, @intCast(rt_k), 1);
-        root_emit.slots.restore(mark);
+    if (!injected and rt_mod.needsRuntime(mod)) {
+        var runtime = RuntimeLinker{ .a = a, .root = root, .slots = &root_emit.slots };
+        try runtime.initialize(mod, mod_slot);
     }
 
     for (mod.consts) |c| {

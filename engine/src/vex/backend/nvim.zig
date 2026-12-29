@@ -25,14 +25,25 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) ![
     errdefer out.deinit();
     const w = &out.writer;
     try w.writeAll("local _BUNDLE = {}\n");
+    if (try rt_mod.buildBundleFactory(allocator, entries)) |factory| {
+        defer allocator.free(factory);
+        try w.writeAll("local _newModule = (function()\n");
+        try w.writeAll(factory);
+        try w.writeAll("end)()\n");
+    }
     for (entries) |ent| {
-        const mod_src = try emit(allocator, ent.module);
-        defer allocator.free(mod_src);
         try w.writeAll("_BUNDLE[");
         try writeLuaString(w, ent.name);
-        try w.writeAll("] = (function()\n");
-        try w.writeAll(mod_src);
-        try w.writeAll("end)()\n");
+        try w.writeAll("] = (function(_M)\n");
+        var em = LuaEmitter{ .allocator = allocator, .w = w, .mod = ent.module, .bundled = true };
+        try em.emitModule();
+        try w.writeAll("end)(");
+        if (rt_mod.needsRuntime(ent.module)) {
+            try w.writeAll("_newModule(");
+            try writeLuaString(w, ent.name);
+            try w.writeAll(")");
+        } else try w.writeAll("{}");
+        try w.writeAll(")\n");
     }
     try w.writeAll("return _BUNDLE\n");
     return out.toOwnedSlice();
@@ -42,6 +53,7 @@ const LuaEmitter = struct {
     allocator: std.mem.Allocator,
     w: *std.Io.Writer,
     mod: *const ir.Module,
+    bundled: bool = false,
     indent: usize = 0,
     next_tmp: u32 = 0,
     next_label: u32 = 0,
@@ -60,7 +72,7 @@ const LuaEmitter = struct {
     }
 
     fn emitModule(self: *LuaEmitter) !void {
-        try self.w.writeAll("local _M = {}\n");
+        if (!self.bundled) try self.w.writeAll("local _M = {}\n");
         try self.w.writeAll(
             \\local function _v_get(t, i, loc)
             \\  if not (i == i and i >= 0 and i < #t and i % 1 == 0) then error("list index out of bounds at " .. loc) end
@@ -92,7 +104,7 @@ const LuaEmitter = struct {
             \\
         );
 
-        if (rt_mod.needsRuntime(self.mod)) {
+        if (!self.bundled and rt_mod.needsRuntime(self.mod)) {
             const rt_src = try rt_mod.buildRuntimeLua(self.allocator, self.mod);
             defer self.allocator.free(rt_src);
             try self.w.writeAll("_M.__rt = (function()\n");

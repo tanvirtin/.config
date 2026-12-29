@@ -1,0 +1,2 @@
+export store S { state subscribe: Number = 1 }
+// error: 1:18: error: store member 'subscribe' conflicts with reserved store method
