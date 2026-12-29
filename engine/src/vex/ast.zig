@@ -44,6 +44,7 @@ pub const Decl = struct {
         extern_decl: ExternDecl,
         store_decl: StoreDecl,
         view_decl: ViewDecl,
+        invalid,
     };
 };
 
@@ -322,6 +323,7 @@ pub const Stmt = struct {
         },
         block_stmt: Block,
         expr_stmt: *Expr,
+        invalid,
     };
 };
 
@@ -506,5 +508,6 @@ pub const Expr = struct {
             fields: []const StructFieldInit,
         },
         svg_elem: SvgElement,
+        invalid,
     };
 };

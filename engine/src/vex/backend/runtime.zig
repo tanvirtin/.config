@@ -139,7 +139,7 @@ fn schema(a: std.mem.Allocator, mod: *const ir.Module, tid: types_mod.TypeId) er
         .void_ty => return text("void"),
         .error_ty => return text("error"),
         .opaque_ty => return text("opaque"),
-        .never, .none_lit => return text("any"),
+        .never, .none_lit, .invalid => return text("any"),
         .fn_ty => return text("function"),
         .optional => |inner| {
             try value.put(a, "kind", text("opt"));

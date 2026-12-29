@@ -16,7 +16,20 @@ pub const ParseError = error{
     OutOfMemory,
 };
 
+const max_recovery_errors: usize = 64;
+
 pub fn parse(
+    gpa: std.mem.Allocator,
+    source: []const u8,
+    diags: *diagnostic.Bag,
+) !ast.ParsedAst {
+    var parsed = try parseRecovering(gpa, source, diags);
+    errdefer parsed.deinit();
+    if (diags.hasErrors()) return error.SyntaxError;
+    return parsed;
+}
+
+pub fn parseRecovering(
     gpa: std.mem.Allocator,
     source: []const u8,
     diags: *diagnostic.Bag,
@@ -34,11 +47,9 @@ pub fn parse(
     };
 
     const program = p.parseProgram() catch |err| switch (err) {
-        error.SyntaxError => return error.SyntaxError,
+        error.SyntaxError => ast.Program{ .uses = &.{}, .decls = &.{} },
         error.OutOfMemory => return error.OutOfMemory,
     };
-
-    if (diags.hasErrors()) return error.SyntaxError;
 
     return .{
         .arena = arena,
@@ -126,17 +137,89 @@ pub const Parser = struct {
         return error.SyntaxError;
     }
 
+    fn isDeclStart(k: Kind) bool {
+        return switch (k) {
+            .kw_export, .kw_use, .kw_fn, .kw_struct, .kw_enum, .kw_const, .kw_store, .kw_view, .kw_statusline, .kw_popup, .kw_panel, .kw_extern => true,
+            else => false,
+        };
+    }
+
+    fn isStmtStart(k: Kind) bool {
+        return switch (k) {
+            .kw_const, .kw_let, .kw_defer, .kw_return, .kw_break, .kw_continue, .kw_if, .kw_while, .kw_for => true,
+            else => false,
+        };
+    }
+
+    fn synchronizeDecl(self: *Parser, start_pos: usize) void {
+        if (self.pos <= start_pos and self.current().kind != .eof) {
+            _ = self.advance();
+        }
+        var depth: usize = 0;
+        while (self.current().kind != .eof) {
+            const k = self.current().kind;
+            if (depth == 0 and isDeclStart(k)) break;
+            if (k == .l_brace) {
+                depth += 1;
+            } else if (k == .r_brace) {
+                if (depth > 0) {
+                    depth -= 1;
+                } else {
+                    _ = self.advance();
+                    break;
+                }
+            }
+            _ = self.advance();
+        }
+    }
+
+    fn synchronizeStmt(self: *Parser, start_pos: usize) void {
+        if (self.pos <= start_pos and self.current().kind != .eof and self.current().kind != .r_brace) {
+            _ = self.advance();
+        }
+        while (self.current().kind != .eof and self.current().kind != .r_brace) {
+            const k = self.current().kind;
+            if (k == .semicolon or k == .newline) {
+                _ = self.advance();
+                break;
+            }
+            if (isStmtStart(k) or isDeclStart(k)) break;
+            _ = self.advance();
+        }
+    }
+
     fn parseProgram(self: *Parser) ParseError!ast.Program {
         var uses: std.ArrayListUnmanaged(ast.UseDecl) = .empty;
         var decls: std.ArrayListUnmanaged(ast.Decl) = .empty;
+        var recovery_errors: usize = 0;
         while (true) {
             self.skipSeparators();
             if (self.current().kind == .eof) break;
+            const start_pos = self.pos;
+            const start_span = self.current().span;
             if (self.current().kind == .kw_use) {
-                try uses.append(self.arena, try self.parseUseDecl());
+                const u = self.parseUseDecl() catch |err| switch (err) {
+                    error.SyntaxError => {
+                        recovery_errors += 1;
+                        if (recovery_errors >= max_recovery_errors) break;
+                        self.synchronizeDecl(start_pos);
+                        continue;
+                    },
+                    error.OutOfMemory => return error.OutOfMemory,
+                };
+                try uses.append(self.arena, u);
                 continue;
             }
-            const d = try self.parseDecl();
+            const d = self.parseDecl() catch |err| switch (err) {
+                error.SyntaxError => {
+                    try decls.append(self.arena, .{ .span = start_span, .is_exported = false, .kind = .invalid });
+                    recovery_errors += 1;
+                    if (recovery_errors >= max_recovery_errors) break;
+                    self.synchronizeDecl(start_pos);
+                    continue;
+                },
+                error.OutOfMemory => return error.OutOfMemory,
+            };
             try decls.append(self.arena, d);
         }
         return .{
@@ -817,12 +900,24 @@ pub const Parser = struct {
         const open_tok = try self.expect(.l_brace, "'{'");
         var stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
         var tail: ?*ast.Expr = null;
+        var recovery_errors: usize = 0;
 
         while (true) {
             self.skipSeparators();
             if (self.current().kind == .r_brace or self.current().kind == .eof) break;
 
-            const s = try self.parseStmt();
+            const start_pos = self.pos;
+            const start_span = self.current().span;
+            const s = self.parseStmt() catch |err| switch (err) {
+                error.SyntaxError => {
+                    try stmts.append(self.arena, .{ .span = start_span, .kind = .invalid });
+                    recovery_errors += 1;
+                    if (recovery_errors >= max_recovery_errors) break;
+                    self.synchronizeStmt(start_pos);
+                    continue;
+                },
+                error.OutOfMemory => return error.OutOfMemory,
+            };
             const had_semi = self.current().kind == .semicolon;
             self.skipSeparators();
 

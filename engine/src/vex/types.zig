@@ -9,6 +9,7 @@ pub const ty_void: TypeId = 3;
 pub const ty_error: TypeId = 4;
 pub const ty_never: TypeId = 5;
 pub const ty_none_lit: TypeId = 6;
+pub const ty_invalid: TypeId = 7;
 
 pub const ReturnKind = union(enum) {
     void_ret,
@@ -24,6 +25,7 @@ pub const Type = union(enum) {
     error_ty,
     never,
     none_lit,
+    invalid,
     optional: TypeId,
     list: TypeId,
     map: struct {
@@ -110,6 +112,7 @@ pub const TypeTable = struct {
             .error_ty,
             .never,
             .none_lit,
+            .invalid,
         });
         return self;
     }
@@ -162,6 +165,7 @@ pub const TypeTable = struct {
     }
 
     pub fn canAssign(self: *const TypeTable, expected: TypeId, actual: TypeId) bool {
+        if (expected == ty_invalid or actual == ty_invalid) return true;
         if (actual == ty_never) return true;
         if (expected == actual) return true;
         return switch (self.get(expected)) {
@@ -171,6 +175,7 @@ pub const TypeTable = struct {
     }
 
     pub fn canEquate(self: *const TypeTable, a: TypeId, b: TypeId) bool {
+        if (a == ty_invalid or b == ty_invalid) return true;
         if (a == ty_never or b == ty_never) return true;
         if (a == b) {
             return switch (self.get(a)) {
@@ -190,7 +195,7 @@ fn typesEql(a: Type, b: Type) bool {
     const Tag = std.meta.Tag(Type);
     if (@as(Tag, a) != @as(Tag, b)) return false;
     return switch (a) {
-        .number, .bool_ty, .text, .void_ty, .error_ty, .never, .none_lit => true,
+        .number, .bool_ty, .text, .void_ty, .error_ty, .never, .none_lit, .invalid => true,
         .optional => |x| x == b.optional,
         .list => |x| x == b.list,
         .map => |m| m.key == b.map.key and m.val == b.map.val,

@@ -28,9 +28,13 @@ pub const CompileResult = struct {
     }
 };
 
-fn parseSource(allocator: std.mem.Allocator, source: []const u8, diags: *diag_mod.Bag) !ast.ParsedAst {
-    var parsed = try parser.parse(allocator, source, diags);
+fn parseSource(allocator: std.mem.Allocator, source: []const u8, diags: *diag_mod.Bag, recover: bool) !ast.ParsedAst {
+    var parsed = if (recover)
+        try parser.parseRecovering(allocator, source, diags)
+    else
+        try parser.parse(allocator, source, diags);
     errdefer parsed.deinit();
+    var bad_bridge = false;
     for (parsed.program.decls) |decl| {
         if (decl.kind != .extern_decl) continue;
         const ext = decl.kind.extern_decl;
@@ -41,10 +45,11 @@ fn parseSource(allocator: std.mem.Allocator, source: []const u8, diags: *diag_mo
             const symbol = function.symbol orelse function.name;
             if (!runtime.hasNvimSymbol(symbol)) {
                 try diags.addErrorFmt(allocator, member.span, "unknown Neovim bridge function '{s}'", .{symbol});
-                return error.ImportError;
+                bad_bridge = true;
             }
         }
     }
+    if (bad_bridge and !recover) return error.ImportError;
     return parsed;
 }
 
@@ -55,7 +60,7 @@ pub fn compileSource(
     target: EmitTarget,
     diags: *diag_mod.Bag,
 ) !CompileResult {
-    var parsed = try parseSource(allocator, source, diags);
+    var parsed = try parseSource(allocator, source, diags, false);
     defer parsed.deinit();
 
     var compiled = try lower_mod.lower(allocator, filename, source, parsed.program, diags);
@@ -94,6 +99,7 @@ const ImportLoader = struct {
     io: std.Io,
     diags: *diag_mod.Bag,
     documents: ?*const Documents = null,
+    recover: bool = false,
     loaded: std.ArrayListUnmanaged(LoadedFile) = .empty,
     visiting: std.ArrayListUnmanaged([]const u8) = .empty,
     visited: std.StringHashMapUnmanaged(void) = .empty,
@@ -138,7 +144,7 @@ const ImportLoader = struct {
         var owns_source = true;
         errdefer if (owns_source) self.allocator.free(source);
 
-        var parsed = parseSource(self.allocator, source, self.diags) catch |err| {
+        var parsed = parseSource(self.allocator, source, self.diags, self.recover and is_entry) catch |err| {
             if (!is_entry and self.diags.failed_import == null) {
                 self.diags.failed_import = norm;
                 owns_norm = false;
@@ -223,7 +229,7 @@ pub fn declSymbolName(d: ast.Decl) ?[]const u8 {
         .fn_decl => |f| f.name,
         .store_decl => |s| s.name,
         .view_decl => |v| v.name,
-        .extern_decl => null,
+        .extern_decl, .invalid => null,
     };
 }
 
@@ -246,9 +252,11 @@ fn lowerFile(loader: *ImportLoader, path: []const u8) !ir.CompiledIr {
     var compiled = try lower_mod.lower(loader.allocator, path, source, merged, loader.diags);
     errdefer compiled.deinit();
     if (builtin.is_test or builtin.mode == .debug) {
-        ir_verify.verify(&compiled.module) catch |err| {
-            std.debug.panic("Vex IR verification failed ({s}): {s}", .{ path, @errorName(err) });
-        };
+        if (!loader.diags.hasErrors()) {
+            ir_verify.verify(&compiled.module) catch |err| {
+                std.debug.panic("Vex IR verification failed ({s}): {s}", .{ path, @errorName(err) });
+            };
+        }
     }
     return compiled;
 }
@@ -262,6 +270,7 @@ pub const Documents = std.StringHashMapUnmanaged([]const u8);
 pub fn checkDocument(allocator: std.mem.Allocator, io: std.Io, path: []const u8, diags: *diag_mod.Bag, documents: ?*const Documents) !void {
     var analysis = try analyzeDocument(allocator, io, path, diags, documents);
     defer analysis.deinit();
+    if (diags.hasErrors()) return error.TypeError;
 }
 
 pub const Analysis = struct {
@@ -275,7 +284,7 @@ pub const Analysis = struct {
 };
 
 pub fn analyzeDocument(allocator: std.mem.Allocator, io: std.Io, path: []const u8, diags: *diag_mod.Bag, documents: ?*const Documents) !Analysis {
-    var loader = ImportLoader{ .allocator = allocator, .io = io, .diags = diags, .documents = documents };
+    var loader = ImportLoader{ .allocator = allocator, .io = io, .diags = diags, .documents = documents, .recover = true };
     errdefer loader.deinit();
     const compiled = try lowerFile(&loader, path);
     return .{ .loader = loader, .compiled = compiled };
@@ -629,6 +638,45 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
         defer allocator.free(formatted);
         try std.testing.expect(std.mem.indexOf(u8, formatted, tc.needle) != null);
     }
+}
+
+test "parser error recovery collects multiple diagnostics and preserves surviving declarations" {
+    const allocator = std.testing.allocator;
+    const src =
+        \\export fn first() -> Number {
+        \\  const a =
+        \\  const b: Number = 2
+        \\  return b
+        \\}
+        \\export fn broken_sig(x: ) -> Number {
+        \\  return 1
+        \\}
+        \\export fn second() -> Number {
+        \\  const c: Number = "wrong"
+        \\  return c
+        \\}
+    ;
+    var diags = diag_mod.Bag{};
+    defer diags.deinit(allocator);
+    var parsed = try parser.parseRecovering(allocator, src, &diags);
+    defer parsed.deinit();
+    try std.testing.expect(diags.items.items.len >= 2);
+    var found_first = false;
+    var found_second = false;
+    for (parsed.program.decls) |d| {
+        if (d.kind == .fn_decl) {
+            if (std.mem.eql(u8, d.kind.fn_decl.name, "first")) found_first = true;
+            if (std.mem.eql(u8, d.kind.fn_decl.name, "second")) found_second = true;
+        }
+    }
+    try std.testing.expect(found_first);
+    try std.testing.expect(found_second);
+
+    const lower_res = lower_mod.lower(allocator, "recover.vex", src, parsed.program, &diags);
+    try std.testing.expectError(error.TypeError, lower_res);
+    const formatted = try diags.formatAll(allocator, "recover.vex", src);
+    defer allocator.free(formatted);
+    try std.testing.expect(std.mem.indexOf(u8, formatted, "type mismatch") != null);
 }
 
 test {

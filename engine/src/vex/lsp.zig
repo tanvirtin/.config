@@ -71,6 +71,7 @@ fn symbolKind(decl: ast.Decl) u8 {
         .view_decl => 5,
         .store_decl => 2,
         .extern_decl => 2,
+        .invalid => 0,
     };
 }
 
@@ -106,6 +107,7 @@ fn writeType(writer: *std.Io.Writer, module: *const ir.Module, id: ir.TypeId) st
         .error_ty => try writer.writeAll("Error"),
         .never => try writer.writeAll("Never"),
         .none_lit => try writer.writeAll("none"),
+        .invalid => try writer.writeAll("<invalid>"),
         .struct_ty => |idx| try writer.writeAll(module.structs[idx].name),
         .enum_ty => |idx| try writer.writeAll(module.enums[idx].name),
         .opaque_ty => |idx| try writer.writeAll(module.opaques[idx].name),
@@ -433,7 +435,7 @@ const Server = struct {
             if (eql(source, formatted)) return self.reply(req, &[_]Edit{});
             return self.reply(req, &[_]Edit{.{ .range = .{ .start = .{}, .end = position(source, source.len) }, .newText = formatted }});
         }
-        var parsed = parser.parse(a, source, &diagnostics) catch return self.reply(req, null);
+        var parsed = parser.parseRecovering(a, source, &diagnostics) catch return self.reply(req, null);
         defer parsed.deinit();
         if (eql(method, "textDocument/documentSymbol")) {
             var symbols: std.ArrayListUnmanaged(Symbol) = .empty;

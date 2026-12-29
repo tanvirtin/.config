@@ -132,6 +132,7 @@ pub fn lowerStmt(self: *LowerCtx, s: ast.Stmt, out: *std.ArrayListUnmanaged(ir.S
             const lowered = try self.lowerExpr(e, null);
             try out.append(self.arena, .{ .line = line, .kind = .{ .expr_stmt = lowered } });
         },
+        .invalid => {},
     }
 }
 

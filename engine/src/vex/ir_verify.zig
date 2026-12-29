@@ -164,7 +164,7 @@ fn verifyExprTop(mod: *const ir.Module, expr: *const ir.Expr) VerifyError!void {
 pub fn verify(mod: *const ir.Module) VerifyError!void {
     for (mod.types) |t| {
         switch (t) {
-            .number, .bool_ty, .text, .void_ty, .error_ty, .never, .none_lit => {},
+            .number, .bool_ty, .text, .void_ty, .error_ty, .never, .none_lit, .invalid => {},
             .optional => |inner| try checkTypeId(mod, inner),
             .list => |elem| try checkTypeId(mod, elem),
             .map => |m| {
@@ -268,7 +268,7 @@ pub fn verify(mod: *const ir.Module) VerifyError!void {
 fn minimalModule(funcs: []const ir.Function) ir.Module {
     return .{
         .filename = "test.vex",
-        .types = &.{ .number, .bool_ty, .text, .void_ty, .error_ty, .never, .none_lit },
+        .types = &.{ .number, .bool_ty, .text, .void_ty, .error_ty, .never, .none_lit, .invalid },
         .structs = &.{},
         .enums = &.{},
         .opaques = &.{},

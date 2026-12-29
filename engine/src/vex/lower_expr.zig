@@ -264,6 +264,7 @@ pub fn lowerExpr(self: *LowerCtx, expr: *const ast.Expr, expected: ?TypeId) Lowe
         .match_expr => |me| return self.lowerMatchExpr(me.scrutinee, me.arms, expected, expr.span, line),
         .closure => |cl| return self.lowerClosure(cl.params, cl.ret, cl.body, line),
         .svg_elem => |se| return self.lowerSvgElement(se, expr.span, line),
+        .invalid => return self.makeExpr(line, types_mod.ty_invalid, .none_lit),
     }
 }
 
@@ -341,11 +342,13 @@ pub fn lowerUnary(self: *LowerCtx, op: ast.UnaryOp, operand: *ast.Expr, sp: Span
     switch (op) {
         .neg => {
             const e = try self.lowerExpr(operand, types_mod.ty_number);
+            if (e.ty == types_mod.ty_invalid) return e;
             if (e.ty != types_mod.ty_number) return self.fail(operand.span, "unary '-' requires Number");
             return self.makeExpr(line, types_mod.ty_number, .{ .unary = .{ .op = .neg, .operand = e } });
         },
         .not => {
             const e = try self.lowerExpr(operand, types_mod.ty_bool);
+            if (e.ty == types_mod.ty_invalid) return e;
             if (e.ty != types_mod.ty_bool) return self.fail(operand.span, "unary '!' / 'not' requires Bool");
             return self.makeExpr(line, types_mod.ty_bool, .{ .unary = .{ .op = .not, .operand = e } });
         },
@@ -707,6 +710,7 @@ pub fn lowerField(self: *LowerCtx, obj_ast: *ast.Expr, field: []const u8, sp: Sp
     }
 
     const obj_ir = try self.lowerExpr(obj_ast, null);
+    if (obj_ir.ty == types_mod.ty_invalid) return self.makeExpr(line, types_mod.ty_invalid, .none_lit);
     switch (self.types.get(obj_ir.ty)) {
         .struct_ty => |sidx| {
             const sdef = &self.types.structs.items[sidx];
@@ -738,6 +742,7 @@ pub fn lowerField(self: *LowerCtx, obj_ast: *ast.Expr, field: []const u8, sp: Sp
 
 pub fn lowerIndex(self: *LowerCtx, obj_ast: *ast.Expr, idx_ast: *ast.Expr, sp: Span, line: u32) LowerError!*const ir.Expr {
     const obj_ir = try self.lowerExpr(obj_ast, null);
+    if (obj_ir.ty == types_mod.ty_invalid) return self.makeExpr(line, types_mod.ty_invalid, .none_lit);
     switch (self.types.get(obj_ir.ty)) {
         .list => |elem_ty| {
             const idx_ir = try self.lowerExpr(idx_ast, types_mod.ty_number);
