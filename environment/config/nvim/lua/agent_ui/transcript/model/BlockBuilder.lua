@@ -132,7 +132,7 @@ function BlockBuilder.group_label(run)
 end
 
 function BlockBuilder._render_block(view_name, model)
-  local plan, err = vex.render_view('transcript_blocks', view_name, model)
+  local plan, err = vex.render_view('agent_ui.transcript.blocks', view_name, model)
   if err then error(err) end
 
   return plan.lines

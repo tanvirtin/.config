@@ -95,7 +95,7 @@ function ask._build_elicitation_model(state, request)
 end
 
 function ask._render_card(model)
-  local plan, err = vex.render_view('ask_card', 'AskCard', { card = model })
+  local plan, err = vex.render_view('agent_ui.transcript.ask_card', 'AskCard', { card = model })
   if err then error(err) end
 
   return vex.build_chunks(plan)

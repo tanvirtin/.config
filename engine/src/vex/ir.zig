@@ -19,6 +19,7 @@ pub const Module = struct {
     enums: []const types_mod.EnumDef,
     opaques: []const types_mod.OpaqueDef,
     externs: []const ExternModule,
+    bindings: []const Binding = &.{},
     stores: []const StoreInfo,
     views: []const ViewInfo,
     consts: []const ConstInit,
@@ -81,7 +82,13 @@ pub const ExternKind = enum {
     c_ffi,
 };
 
+pub const Binding = struct {
+    target: []const u8,
+    symbol: []const u8,
+};
+
 pub const ExternFn = struct {
+    direct: bool = false,
     name: []const u8,
     symbol: []const u8,
     param_types: []const TypeId,
@@ -102,6 +109,14 @@ pub const ExternModule = struct {
     target: []const u8,
     functions: []const ExternFn,
     events: []const ExternEvent,
+
+    pub fn needsResolver(self: ExternModule) bool {
+        if (self.events.len != 0) return true;
+        for (self.functions) |function| {
+            if (!function.direct) return true;
+        }
+        return false;
+    }
 };
 
 pub const EditorEventKind = enum {
@@ -327,6 +342,7 @@ pub const Stmt = struct {
             else_stmts: []const Stmt,
         },
         while_stmt: struct {
+            close_from_local: ?u32,
             cond: *const Expr,
             body: []const Stmt,
         },
@@ -335,21 +351,22 @@ pub const Stmt = struct {
             start: *const Expr,
             end_val: *const Expr,
             inclusive: bool,
-            captures_loop_var: bool,
+            close_from_local: ?u32,
             body: []const Stmt,
         },
         for_list: struct {
             idx_local: ?u32,
             item_local: u32,
+            locals_end: u32,
             list: *const Expr,
-            captures_loop_var: bool,
+            close_from_local: ?u32,
             body: []const Stmt,
         },
         for_map: struct {
             key_local: u32,
             val_local: u32,
             map: *const Expr,
-            captures_loop_var: bool,
+            close_from_local: ?u32,
             body: []const Stmt,
         },
         break_stmt: struct {
@@ -419,6 +436,7 @@ pub const Expr = struct {
             args: []const *const Expr,
             ret_count: u8,
             check_boundary: bool,
+            binding: ?u8 = null,
         },
         store_get: struct {
             store_name: []const u8,

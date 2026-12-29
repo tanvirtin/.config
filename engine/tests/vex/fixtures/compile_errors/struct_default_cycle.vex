@@ -1,0 +1,12 @@
+struct A {
+  b: B? = B {}
+}
+
+struct B {
+  a: A? = A {}
+}
+
+export fn main() -> Number {
+  return 0
+}
+// error: 2:11: error: cyclic default value in struct 'A'

@@ -1,0 +1,51 @@
+export struct AugroupOptions {
+  clear: Bool = true
+}
+
+export struct AutocmdEvent {
+  buf: Number
+}
+
+export struct AutocmdOptions {
+  group: Text
+  pattern: List<Text>? = none
+  callback: fn(AutocmdEvent)? = none
+  command: Text? = none
+}
+
+export struct SignOptions {
+  text: Text
+  texthl: Text
+}
+
+export struct KeymapOptions {
+  buffer: Number? = none
+  desc: Text? = none
+  silent: Bool = true
+}
+
+export extern "vim.api" {
+  fn nvim_create_augroup(name: Text, options: AugroupOptions) -> Number
+  fn nvim_create_autocmd(events: List<Text>, options: AutocmdOptions) -> Number
+  fn nvim_get_current_buf() -> Number
+  fn nvim_buf_is_valid(buf: Number) -> Bool
+  fn nvim_buf_is_loaded(buf: Number) -> Bool
+  fn nvim_buf_get_name(buf: Number) -> Text
+  fn nvim_buf_set_lines(buf: Number, start: Number, stop: Number, strict: Bool, lines: List<Text>)
+}
+
+export extern "vim.fn" {
+  fn sign_define(name: Text, options: SignOptions) -> Number
+}
+
+export extern "vim.hl" {
+  fn hl_op()
+}
+
+export extern "vim.uv" {
+  fn now_ms() -> Number = "now"
+}
+
+export extern "vim.keymap" {
+  fn set_keymap(mode: Text, lhs: Text, callback: fn(), options: KeymapOptions) = "set"
+}

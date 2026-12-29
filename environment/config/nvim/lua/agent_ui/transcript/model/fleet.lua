@@ -130,7 +130,7 @@ function fleet._render_summary(members)
     }
   end
 
-  local plan, err = vex.render_view('fleet_summary', 'FleetSummary', {
+  local plan, err = vex.render_view('agent_ui.transcript.fleet_summary', 'FleetSummary', {
     title = 'fleet',
     members = rows,
   })

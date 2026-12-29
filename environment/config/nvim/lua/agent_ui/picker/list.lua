@@ -295,7 +295,7 @@ function list:_draw_list()
   local window = element:get_window()
   local width = window and window:get_width() or 70
   local built = self:_build_list_model(width)
-  local mod, err = vex.get_module('picker_list')
+  local mod, err = vex.get_module('agent_ui.picker.list')
   if err then error(err) end
 
   local plan = mod.build_picker_list(built.model.empty, built.model.items)

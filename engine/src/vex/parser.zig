@@ -41,6 +41,7 @@ pub fn parse(
     return .{
         .arena = arena,
         .program = program,
+        .tokens = tokens,
     };
 }
 
@@ -48,7 +49,7 @@ const Parser = struct {
     gpa: std.mem.Allocator,
     arena: std.mem.Allocator,
     source: []const u8,
-    tokens: []const Token,
+    tokens: []Token,
     pos: usize = 0,
     diags: *diag_mod.Bag,
     allow_struct_lit: bool = true,
@@ -111,6 +112,13 @@ const Parser = struct {
         return self.expect(.ident, context);
     }
 
+    fn expectFieldName(self: *Parser) ParseError!Token {
+        return switch (self.current().kind) {
+            .kw_event, .kw_key, .kw_state, .kw_panel, .kw_popup, .kw_view, .kw_timer, .kw_port, .kw_statusline => self.advance(),
+            else => self.expectIdent("field name"),
+        };
+    }
+
     fn failAt(self: *Parser, sp: Span, msg: []const u8) ParseError {
         try self.diags.addError(self.gpa, sp, msg);
         return error.SyntaxError;
@@ -143,6 +151,7 @@ const Parser = struct {
         while (true) {
             const k = self.current().kind;
             if (k == .dot or k == .dot_dot or k == .slash or k == .ident or k == .minus) {
+                self.tokens[self.pos].role = .path;
                 const tok = self.advance();
                 path_end = tok.span.end;
                 // Stop if next token has whitespace before it (not contiguous path)
@@ -264,7 +273,7 @@ const Parser = struct {
         while (true) {
             self.skipSeparators();
             if (self.current().kind == .r_brace) break;
-            const fname = try self.expectIdent("field name");
+            const fname = try self.expectFieldName();
             _ = try self.expect(.colon, "':'");
             const ftype = try self.parseType();
             var default_val: ?*ast.Expr = null;
@@ -845,15 +854,18 @@ const Parser = struct {
             const name_tok = try self.expectIdent("type name");
             const name = self.textOf(name_tok);
             if (std.mem.eql(u8, name, "List") and self.current().kind == .lt) {
+                self.tokens[self.pos].role = .type_open;
                 _ = self.advance();
                 const elem = try self.arena.create(ast.TypeExpr);
                 elem.* = try self.parseType();
                 const gt = try self.expect(.gt, "'>'");
+                self.tokens[self.pos - 1].role = .type_close;
                 base = .{
                     .span = start.join(gt.span),
                     .kind = .{ .list = elem },
                 };
             } else if (std.mem.eql(u8, name, "Map") and self.current().kind == .lt) {
+                self.tokens[self.pos].role = .type_open;
                 _ = self.advance();
                 const k = try self.arena.create(ast.TypeExpr);
                 k.* = try self.parseType();
@@ -861,6 +873,7 @@ const Parser = struct {
                 const v = try self.arena.create(ast.TypeExpr);
                 v.* = try self.parseType();
                 const gt = try self.expect(.gt, "'>'");
+                self.tokens[self.pos - 1].role = .type_close;
                 base = .{
                     .span = start.join(gt.span),
                     .kind = .{ .map = .{ .key = k, .val = v } },
@@ -1254,6 +1267,7 @@ const Parser = struct {
             else => null,
         };
         if (op) |uop| {
+            if (self.current().kind == .minus or self.current().kind == .bang) self.tokens[self.pos].role = .prefix;
             const tok = self.advance();
             const operand = try self.parseUnary();
             const node = try self.arena.create(ast.Expr);
@@ -1275,6 +1289,10 @@ const Parser = struct {
                 self.skipNewlines();
             }
             switch (self.current().kind) {
+                .l_paren, .dot, .l_bracket => self.tokens[self.pos].role = .postfix,
+                else => {},
+            }
+            switch (self.current().kind) {
                 .l_paren => {
                     const args = try self.parseArgList();
                     const end_sp = self.tokens[self.pos - 1].span;
@@ -1287,7 +1305,7 @@ const Parser = struct {
                 },
                 .dot => {
                     _ = self.advance();
-                    const field_tok = try self.expectIdent("field name");
+                    const field_tok = try self.expectFieldName();
                     const node = try self.arena.create(ast.Expr);
                     node.* = .{
                         .span = expr.span.join(field_tok.span),
@@ -1525,7 +1543,7 @@ const Parser = struct {
         while (true) {
             self.skipNewlines();
             if (self.current().kind == .r_brace) break;
-            const fname = try self.expectIdent("field name");
+            const fname = try self.expectFieldName();
             var val: *ast.Expr = undefined;
             if (self.current().kind == .colon) {
                 _ = self.advance();
@@ -1806,6 +1824,14 @@ const Parser = struct {
     }
 
     fn parseSvgNode(self: *Parser) ParseError!*ast.Expr {
+        const first = self.pos;
+        const node = try self.parseSvgElement();
+        self.tokens[first].role = .svg_open;
+        self.tokens[self.pos - 1].role = .svg_close;
+        return node;
+    }
+
+    fn parseSvgElement(self: *Parser) ParseError!*ast.Expr {
         const open_lt = try self.expect(.lt, "'<'");
         if (self.current().kind == .gt) {
             _ = self.advance();

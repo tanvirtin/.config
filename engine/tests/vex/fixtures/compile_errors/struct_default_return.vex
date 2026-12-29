@@ -1,0 +1,8 @@
+struct BadReturn {
+  x: Number = { return 1 }
+}
+
+export fn main() -> Number {
+  return 0
+}
+// error: 2:17: error: 'return' is not allowed inside a struct default expression

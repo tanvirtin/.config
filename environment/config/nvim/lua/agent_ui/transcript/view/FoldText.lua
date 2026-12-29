@@ -114,7 +114,7 @@ function FoldText:_fleet(first)
 end
 
 function FoldText._render_line(model)
-  local plan, err = vex.render_view('transcript_blocks', 'FoldLine', model)
+  local plan, err = vex.render_view('agent_ui.transcript.blocks', 'FoldLine', model)
   if err then error(err) end
 
   return vex.build_chunks(plan)[1]

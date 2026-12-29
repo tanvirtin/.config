@@ -35,11 +35,11 @@ fn isTitleCase(name: []const u8) bool {
 
 fn isForbiddenImport(from: Layer, to: Layer) bool {
     return switch (from) {
-        .lib, .platform => to == .schemalang or to == .vex or to == .core or to == .commands,
-        .schemalang => to == .vex or to == .core or to == .commands,
-        .vex => to == .core or to == .commands,
-        .core => to == .commands,
-        .commands, .root, .tests => false,
+        .foundation => to != .foundation,
+        .schemalang, .vex, .raster => to != from and to != .foundation,
+        .core => to != .foundation and to != .schemalang and to != .core,
+        .tin, .commands => to == .vex or to == .raster or to == .tests or to == .root,
+        .root, .tests => false,
     };
 }
 
@@ -54,7 +54,7 @@ fn vexRing(path: []const u8) ?u8 {
     if (std.mem.eql(u8, path, "src/vex/types.zig") or
         std.mem.eql(u8, path, "src/vex/ir.zig") or
         std.mem.eql(u8, path, "src/vex/checker.zig") or
-        std.mem.eql(u8, path, "src/vex/lower.zig") or
+        std.mem.startsWith(u8, path, "src/vex/lower") or
         std.mem.eql(u8, path, "src/vex/optimizer.zig")) return 2;
     if (std.mem.startsWith(u8, path, "src/vex/backend/")) return 3;
     if (std.mem.eql(u8, path, "src/vex/compiler.zig")) return 4;
@@ -139,9 +139,14 @@ test "architecture: layer boundaries keep imports acyclic and directional" {
 
             const arg_tok = tree.nodeMainToken(params[0]);
             const spec = project.stripQuotes(tree.tokenSlice(arg_tok)) orelse continue;
-            if (!std.mem.endsWith(u8, spec, ".zig")) continue;
-
-            const resolved = try project.resolveRelativePath(allocator, file.path, spec);
+            const resolved = if (std.mem.endsWith(u8, spec, ".zig"))
+                try project.resolveRelativePath(allocator, file.path, spec)
+            else if (std.mem.eql(u8, spec, "yaml"))
+                try allocator.dupe(u8, "src/foundation/lib/yaml.zig")
+            else if (std.mem.eql(u8, spec, "std") or std.mem.eql(u8, spec, "builtin"))
+                continue
+            else
+                try std.fmt.allocPrint(allocator, "src/{s}/root.zig", .{spec});
             defer allocator.free(resolved);
 
             const target_layer = project.classifyLayer(resolved);
@@ -272,7 +277,7 @@ test "architecture: no ambient or global allocators outside entry points and tes
 
     for (proj.files) |*file| {
         if (!file.isProdSrc()) continue;
-        if (std.mem.eql(u8, file.path, "src/main.zig")) continue;
+        if (std.mem.eql(u8, file.path, "src/tin/main.zig")) continue;
         const tree = &file.tree;
 
         for (0..project.nodeCount(tree)) |raw_idx| {
@@ -590,5 +595,66 @@ test "architecture: naming follows Zig style (snake_case files, camelCase functi
         }
     }
 
+    try c.verify(&.{});
+}
+
+test "architecture: bound Vex compiler files and freeze embedded Lua bridges" {
+    var proj = try Project.scan(std.testing.allocator, std.testing.io);
+    defer proj.deinit();
+    var c = Collector.init(std.testing.allocator);
+    defer c.deinit();
+    const legacy = std.StaticStringMap(void).initComptime(.{
+        .{"set_opt_str"},
+        .{"set_opt_bool"},
+        .{"set_opt_num"},
+        .{"set_opt_list"},
+        .{"append_opt"},
+        .{"set_o_str"},
+        .{"set_o_bool"},
+        .{"set_o_num"},
+        .{"set_g_str"},
+        .{"set_g_bool"},
+        .{"set_g_num"},
+        .{"cmd"},
+        .{"jit_opt_start"},
+        .{"fail"},
+        .{"lazy_mod"},
+        .{"try_lint"},
+        .{"start_live_reload"},
+        .{"setup_shutdown"},
+        .{"setup_vex"},
+        .{"open_composer"},
+        .{"buf_is_listed"},
+        .{"buf_get_option"},
+        .{"sync_buf_keymap"},
+        .{"str_trim"},
+        .{"str_sub"},
+        .{"str_find_plain"},
+        .{"str_match"},
+        .{"is_string"},
+        .{"resolve_ease"},
+    });
+    for (proj.files) |file| {
+        if (file.layer != .vex) continue;
+        const runtime = std.mem.endsWith(u8, file.path, "/backend/runtime.zig");
+        const limit: usize = if (runtime) 2755 else if (std.mem.endsWith(u8, file.path, "/parser.zig")) 2261 else if (std.mem.endsWith(u8, file.path, "/ljbc.zig")) 1829 else 1400;
+        const lines = std.mem.countScalar(u8, file.source, '\n');
+        if (lines > limit) try c.reportFmt(file.path, 1, "{d} lines exceeds the {d} line budget", .{ lines, limit }, null);
+        if (!runtime) continue;
+        var it = std.mem.tokenizeScalar(u8, file.source, '\n');
+        var bridge = false;
+        var lua: usize = 0;
+        while (it.next()) |raw| {
+            const line = std.mem.trim(u8, raw, " \t");
+            if (std.mem.startsWith(u8, line, "\\\\")) lua += 1;
+            if (std.mem.eql(u8, line, "const nvim_bridge = .{")) bridge = true;
+            if (std.mem.eql(u8, line, "};")) bridge = false;
+            if (bridge and line.len > 0 and line[0] == '.') {
+                const key = std.mem.sliceTo(line[1..], ' ');
+                if (!legacy.has(key)) try c.reportFmt(file.path, 1, "new nvim bridge {s} belongs in editor/hosts/nvim", .{key}, null);
+            }
+        }
+        if (lua > 2286) try c.reportFmt(file.path, 1, "embedded Lua grew to {d} lines", .{lua}, null);
+    }
     try c.verify(&.{});
 }

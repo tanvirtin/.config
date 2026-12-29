@@ -47,7 +47,7 @@ function List:_build_model()
 end
 
 function List:_build_plan()
-  local mod, err = vex.get_module('location_list')
+  local mod, err = vex.get_module('surfaces.location_list')
   if err then error(err) end
 
   return mod.build_location_list(self:_build_model())

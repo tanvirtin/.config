@@ -80,7 +80,7 @@ end
 
 function plan_summary.render(entries)
   local built = plan_summary.build_model(entries)
-  local plan, err = vex.render_view('plan_panel', 'PlanPanel', { model = built.model })
+  local plan, err = vex.render_view('agent_ui.transcript.plan_panel', 'PlanPanel', { model = built.model })
   if err then error(err) end
 
   return {

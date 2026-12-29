@@ -1,0 +1,13 @@
+struct WinOpts {
+  width: Number = 40
+  border: Text? = none
+  title: Text? = none
+  zindex: Number? = none
+}
+
+export fn main() -> Number {
+  const opts = WinOpts { border: none }
+  return opts.width
+}
+// bytecode: TNEW KSHORT TSETS !KPRI
+// expect: 40

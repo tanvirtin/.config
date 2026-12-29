@@ -1,0 +1,55 @@
+const DEFAULT_WIDTH: Number = 60
+
+struct Inner {
+  pad: Number = 2
+  label: Text? = none
+}
+
+const DEFAULT_INNER: Inner = Inner {}
+
+struct Node {
+  value: Number = 1
+  next: Node? = Node { next: none }
+}
+
+struct Opts {
+  required: Text
+  width: Number = DEFAULT_WIDTH
+  silent: Bool = true
+  border: Text? = "rounded"
+  title: Text? = none
+  tags: List<Text> = []
+  inner: Inner = Inner {}
+  transform: fn(Number) -> Number = fn(x: Number) -> Number { return x + 1 }
+}
+
+export fn main() -> List<Number> {
+  let a = Opts { required: "a" }
+  let b = Opts { required: "b", border: none, silent: false }
+  a.tags.push("x")
+  const same_a = a == Opts { required: "a", width: 60, silent: true, border: "rounded", title: none, tags: a.tags, inner: a.inner, transform: a.transform }
+  const b_no_border = if let _ = b.border { 0 } else { 1 }
+  const a_no_title = if let _ = a.title { 0 } else { 1 }
+  const t_fn = a.transform
+  const node = Node {}
+  const next_val = if let nxt = node.next {
+    if let _ = nxt.next { 99 } else { nxt.value }
+  } else {
+    0
+  }
+  return [
+    a.width,
+    a.inner.pad,
+    DEFAULT_INNER.pad,
+    a.tags.len,
+    b.tags.len,
+    if same_a { 1 } else { 0 },
+    b_no_border,
+    a_no_title,
+    if b.silent { 1 } else { 0 },
+    t_fn(41),
+    node.value,
+    next_val,
+  ]
+}
+// expect: [60, 2, 2, 1, 0, 1, 1, 1, 0, 42, 1, 1]

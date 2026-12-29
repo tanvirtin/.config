@@ -1,6 +1,6 @@
 const std = @import("std");
 const yaml = @import("yaml");
-const output = @import("../lib/output.zig");
+const output = @import("foundation").output;
 
 pub const Severity = enum {
     err,

@@ -235,7 +235,7 @@ function Canvas:_build_plan(lines, tick)
   self._lines = lines
 
   local rendered = markup.render(lines, tick, Canvas.PAD, self:_embed())
-  local plan, err = vex.render_view('surface_canvas', 'CanvasView', {
+  local plan, err = vex.render_view('surfaces.canvas', 'CanvasView', {
     rows = Canvas._build_rows(rendered.lines, rendered.highlights),
   })
   if err then error(err) end

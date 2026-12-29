@@ -1,0 +1,109 @@
+use ../../std/primitives { TextSpan, RowHit, InteractivePlan }
+
+export struct LineRow {
+  line: Text
+}
+
+export struct TonedRow {
+  id: Text?
+  line: Text
+  hl: Text
+}
+
+export struct GrantRow {
+  tool: Text
+  line: Text
+}
+
+export struct PermissionsProjection {
+  mode_line: Text
+  policy_line: Text?
+  waiting_heading: Text
+  waiting: List<TonedRow>
+  grants_heading: Text
+  grants: List<GrantRow>
+  no_grants: Bool
+  rules_heading: Text
+  rules: List<TonedRow>
+  supported: Bool
+  problems: List<LineRow>
+  decisions_heading: Text
+  decisions: List<TonedRow>
+  footer: Text
+}
+
+fn make_span(row: Number, text: Text, hl: Text) -> TextSpan? {
+  let n = byte_len(text)
+  if n == 0 or byte_len(hl) == 0 {
+    return none
+  }
+  return TextSpan { line: row, col_start: 0, col_end: n, hl: hl }
+}
+
+export fn build_permissions(model: PermissionsProjection) -> InteractivePlan {
+  let lines: List<Text> = []
+  let spans: List<TextSpan> = []
+  let hits: List<RowHit> = []
+
+  lines.push(model.mode_line)
+  if let s = make_span(lines.len, model.mode_line, "UiAccent") { spans.push(s) }
+  if let policy = model.policy_line {
+    lines.push(policy)
+    if let s = make_span(lines.len, policy, "UiMuted") { spans.push(s) }
+  }
+
+  lines.push("")
+  lines.push(model.waiting_heading)
+  if let s = make_span(lines.len, model.waiting_heading, "UiTitle") { spans.push(s) }
+  for item in model.waiting {
+    lines.push(item.line)
+    if let s = make_span(lines.len, item.line, item.hl) { spans.push(s) }
+  }
+
+  lines.push("")
+  lines.push(model.grants_heading)
+  if let s = make_span(lines.len, model.grants_heading, "UiTitle") { spans.push(s) }
+  for grant in model.grants {
+    lines.push(grant.line)
+    hits.push(RowHit { row: lines.len - 1, trigger: "act", action: "act_grant", value: grant.tool, index: 0 })
+  }
+  if model.no_grants {
+    const empty_grants = "  none: \"always\" answers the agent keeps are saved below"
+    lines.push(empty_grants)
+    if let s = make_span(lines.len, empty_grants, "UiMuted") { spans.push(s) }
+  }
+
+  lines.push("")
+  lines.push(model.rules_heading)
+  if let s = make_span(lines.len, model.rules_heading, "UiTitle") { spans.push(s) }
+  for rule in model.rules {
+    lines.push(rule.line)
+    if let s = make_span(lines.len, rule.line, rule.hl) { spans.push(s) }
+    if let rid = rule.id {
+      hits.push(RowHit { row: lines.len - 1, trigger: "act", action: "act_rule", value: rid, index: 0 })
+    }
+  }
+  if !model.supported {
+    const unsup = "  this agent does not say where it saves its rules"
+    lines.push(unsup)
+    if let s = make_span(lines.len, unsup, "UiMuted") { spans.push(s) }
+  }
+  for problem in model.problems {
+    lines.push(problem.line)
+    if let s = make_span(lines.len, problem.line, "UiWarn") { spans.push(s) }
+  }
+
+  lines.push("")
+  lines.push(model.decisions_heading)
+  if let s = make_span(lines.len, model.decisions_heading, "UiTitle") { spans.push(s) }
+  for decision in model.decisions {
+    lines.push(decision.line)
+    if let s = make_span(lines.len, decision.line, decision.hl) { spans.push(s) }
+  }
+
+  lines.push("")
+  lines.push(model.footer)
+  if let s = make_span(lines.len, model.footer, "UiMuted") { spans.push(s) }
+
+  return InteractivePlan { lines: lines, spans: spans, hits: hits }
+}

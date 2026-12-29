@@ -6,8 +6,9 @@ const max_walk_depth: usize = 16;
 
 pub const Layer = enum {
     root,
-    lib,
-    platform,
+    foundation,
+    raster,
+    tin,
     schemalang,
     vex,
     core,
@@ -47,7 +48,7 @@ pub const SourceFile = struct {
 
     pub fn isProdSrc(self: *const SourceFile) bool {
         return self.layer != .tests and !std.mem.endsWith(u8, self.path, "_test.zig") and
-            !std.mem.eql(u8, self.path, "src/expression_suite_main.zig");
+            !std.mem.eql(u8, self.path, "src/schemalang/expression_suite_main.zig");
     }
 };
 
@@ -151,12 +152,13 @@ fn walkDir(
 }
 
 pub fn classifyLayer(path: []const u8) Layer {
-    if (std.mem.startsWith(u8, path, "src/lib/")) return .lib;
-    if (std.mem.startsWith(u8, path, "src/platform/")) return .platform;
+    if (std.mem.startsWith(u8, path, "src/foundation/")) return .foundation;
+    if (std.mem.startsWith(u8, path, "src/raster/")) return .raster;
     if (std.mem.startsWith(u8, path, "src/schemalang/")) return .schemalang;
     if (std.mem.startsWith(u8, path, "src/vex/")) return .vex;
-    if (std.mem.startsWith(u8, path, "src/core/")) return .core;
-    if (std.mem.startsWith(u8, path, "src/commands/")) return .commands;
+    if (std.mem.startsWith(u8, path, "src/tin/core/")) return .core;
+    if (std.mem.startsWith(u8, path, "src/tin/commands/")) return .commands;
+    if (std.mem.startsWith(u8, path, "src/tin/")) return .tin;
     if (std.mem.startsWith(u8, path, "tests/")) return .tests;
     return .root;
 }

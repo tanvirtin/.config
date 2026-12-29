@@ -1,0 +1,30 @@
+use ../../std/primitives { Card }
+
+export struct PlanStep {
+  prefix: Text
+  prefix_hl: Text
+  content: Text
+  completed: Bool
+}
+
+export struct PlanPanelModel {
+  title: Text
+  steps: List<PlanStep>
+}
+
+export view PlanPanel(model: PlanPanelModel) {
+  <svg>
+    <Card title={model.title}>
+      for step in model.steps {
+        <text>
+          <tspan fill={step.prefix_hl}>{step.prefix}</tspan>
+          if step.completed {
+            <tspan fill="UiMuted">{step.content}</tspan>
+          } else {
+            <tspan>{step.content}</tspan>
+          }
+        </text>
+      }
+    </Card>
+  </svg>
+}

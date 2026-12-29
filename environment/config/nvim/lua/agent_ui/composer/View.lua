@@ -836,7 +836,7 @@ function ComposerView:mount(insert, source, selection)
 
   if view then view:watch() end
 
-  local cw, cw_err = vex.get_module('composer_window')
+  local cw, cw_err = vex.get_module('agent_ui.composer.window')
   if cw_err then error(cw_err) end
 
   local pane_spec =

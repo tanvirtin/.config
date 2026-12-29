@@ -11,8 +11,8 @@ action entry. Keep those implementation choices visible when writing tests.
 From `engine/`, after `zig build`, run the same fixtures in separate processes.
 
 ```sh
-nvim --headless -u NONE -i NONE -l tests/vex_differential.lua "$PWD/zig-out/bin/vex"
-nvim --headless -u NONE -i NONE --cmd 'lua jit.off()' -l tests/vex_differential.lua "$PWD/zig-out/bin/vex"
+nvim --headless -u NONE -i NONE -l tests/vex/vex_differential.lua "$PWD/zig-out/bin/vex"
+nvim --headless -u NONE -i NONE --cmd 'lua jit.off()' -l tests/vex/vex_differential.lua "$PWD/zig-out/bin/vex"
 ```
 
 At `45b7fb2` the default run passed 15 scenarios. Interpreter mode passed

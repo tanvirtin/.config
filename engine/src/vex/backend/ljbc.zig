@@ -212,6 +212,14 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
         try runtime.initialize(mod, mod_slot);
     }
 
+    for (mod.bindings) |binding| {
+        const slot = try root_emit.slots.alloc();
+        var parts = std.mem.splitScalar(u8, binding.target, '.');
+        _ = try root.emitAd(a, .gget, slot, try root.addStrConst(a, parts.first()), 1);
+        while (parts.next()) |segment| try root_emit.loadBindingField(slot, segment);
+        try root_emit.loadBindingField(slot, binding.symbol);
+    }
+
     // Compile all top-level functions (excluding store & view internals) and bind into `_M.<name>`
     // before evaluating `mod.consts` so const tables/maps can reference module functions.
     var is_special_fn = try a.alloc(bool, mod.functions.len);
@@ -232,7 +240,7 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
 
     for (mod.functions) |*f| {
         if (!f.is_top_level or is_special_fn[f.id]) continue;
-        const child = try compileFunction(a, mod, f, null, null);
+        const child = try compileFunction(a, mod, f, null);
         const pidx = try root.addChildConst(a, child);
         const mark = root_emit.slots.mark();
         const tmp = try root_emit.slots.alloc();
@@ -291,7 +299,7 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
             const k_name = try root.addStrConst(a, "name");
             _ = try root.emitAbc(a, .tsets, nr, entry, @intCast(k_name), dv.line);
             const fr = try root_emit.slots.alloc();
-            const df_child = try compileFunction(a, mod, &mod.functions[dv.func_id], null, null);
+            const df_child = try compileFunction(a, mod, &mod.functions[dv.func_id], null);
             const pidx = try root.addChildConst(a, df_child);
             _ = try root.emitAd(a, .fnew, fr, pidx, dv.line);
             const k_fn = try root.addStrConst(a, "fn");
@@ -307,7 +315,7 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
             const entry = try root_emit.slots.alloc();
             _ = try root.emitAd(a, .tnew, entry, fmt.tnewSize(0, 2), 1);
             const fr = try root_emit.slots.alloc();
-            const hf_child = try compileFunction(a, mod, &mod.functions[hd.func_id], null, null);
+            const hf_child = try compileFunction(a, mod, &mod.functions[hd.func_id], null);
             const pidx = try root.addChildConst(a, hf_child);
             _ = try root.emitAd(a, .fnew, fr, pidx, 1);
             const k_fn = try root.addStrConst(a, "fn");
@@ -381,7 +389,7 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
         for (st.actions) |ac| {
             const amark = root_emit.slots.mark();
             const fr = try root_emit.slots.alloc();
-            const af_child = try compileFunction(a, mod, &mod.functions[ac.func_id], null, null);
+            const af_child = try compileFunction(a, mod, &mod.functions[ac.func_id], null);
             const pidx = try root.addChildConst(a, af_child);
             _ = try root.emitAd(a, .fnew, fr, pidx, 1);
             const ak = try root.addStrConst(a, ac.name);
@@ -416,18 +424,18 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
         _ = try root.emitAbc(a, .tsets, nr, cbase + 3, @intCast(try root.addStrConst(a, "host_kind")), 1);
 
         // render fn
-        const rchild = try compileFunction(a, mod, &mod.functions[vw.render_func_id], null, null);
+        const rchild = try compileFunction(a, mod, &mod.functions[vw.render_func_id], null);
         const rpidx = try root.addChildConst(a, rchild);
         _ = try root.emitAd(a, .fnew, nr, rpidx, 1);
         _ = try root.emitAbc(a, .tsets, nr, cbase + 3, @intCast(try root.addStrConst(a, "render")), 1);
 
         if (vw.direct) |direct| {
             for (direct.handlers) |*hf| {
-                const hproto = try compileFunction(a, mod, hf, null, null);
+                const hproto = try compileFunction(a, mod, hf, null);
                 _ = try root.emitAd(a, .fnew, nr, try root.addChildConst(a, hproto), 1);
                 _ = try root.emitAbc(a, .tsets, nr, mod_slot, @intCast(try root.addStrConst(a, hf.name)), 1);
             }
-            const fn_proto = try compileFunction(a, mod, &direct.function, null, null);
+            const fn_proto = try compileFunction(a, mod, &direct.function, null);
             _ = try root.emitAd(a, .fnew, nr, try root.addChildConst(a, fn_proto), 1);
             _ = try root.emitAbc(a, .tsets, nr, cbase + 3, @intCast(try root.addStrConst(a, "direct")), 1);
             var colors = RuntimeLinker{ .a = a, .root = root, .slots = &root_emit.slots };
@@ -492,17 +500,17 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
             _ = try root.emitAd(a, .kpri, nr, if (td.is_every) fmt.pri_true else fmt.pri_false, 1);
             _ = try root.emitAbc(a, .tsets, nr, entry, @intCast(try root.addStrConst(a, "is_every")), 1);
 
-            const dc = try compileFunction(a, mod, &mod.functions[td.delay_func_id], null, null);
+            const dc = try compileFunction(a, mod, &mod.functions[td.delay_func_id], null);
             _ = try root.emitAd(a, .fnew, nr, try root.addChildConst(a, dc), 1);
             _ = try root.emitAbc(a, .tsets, nr, entry, @intCast(try root.addStrConst(a, "delay_fn")), 1);
 
             if (td.when_func_id) |wf| {
-                const wc = try compileFunction(a, mod, &mod.functions[wf], null, null);
+                const wc = try compileFunction(a, mod, &mod.functions[wf], null);
                 _ = try root.emitAd(a, .fnew, nr, try root.addChildConst(a, wc), 1);
                 _ = try root.emitAbc(a, .tsets, nr, entry, @intCast(try root.addStrConst(a, "when_fn")), 1);
             }
 
-            const ac = try compileFunction(a, mod, &mod.functions[td.action_func_id], null, null);
+            const ac = try compileFunction(a, mod, &mod.functions[td.action_func_id], null);
             _ = try root.emitAd(a, .fnew, nr, try root.addChildConst(a, ac), 1);
             _ = try root.emitAbc(a, .tsets, nr, entry, @intCast(try root.addStrConst(a, "action_fn")), 1);
 
@@ -538,9 +546,9 @@ fn compileFunction(
     a: std.mem.Allocator,
     mod: *const ir.Module,
     f: *const ir.Function,
-    parent_local_slots: ?[]const u8,
-    parent_mod_uv: ?u16,
+    parent: ?*FnEmitter,
 ) EmitError!*Proto {
+    const parent_mod_uv = if (parent) |emitter| emitter.mod_uv else null;
     const pt = try a.create(Proto);
     pt.* = .{
         .numparams = f.param_count,
@@ -572,7 +580,7 @@ fn compileFunction(
 
     for (f.upvalues) |uv| {
         if (uv.is_local) {
-            const pslot = parent_local_slots.?[uv.index];
+            const pslot = parent.?.local_slots[uv.index];
             try pt.upvalues.append(a, .{
                 .slot = pslot,
                 .is_local = true,
@@ -609,6 +617,7 @@ fn compileFunction(
         .mod_slot = null,
         .mod_uv = mod_uv,
         .uv_offset = uv_offset,
+        .parent = parent,
         .has_captured_local = funcCapturesAnyLocal(f),
     };
 
@@ -652,12 +661,49 @@ const FnEmitter = struct {
     mod_slot: ?u8,
     mod_uv: ?u16,
     uv_offset: u16,
+    parent: ?*FnEmitter = null,
+    captured_bindings: std.AutoHashMapUnmanaged(u8, u16) = .empty,
     has_captured_local: bool = true,
     loops: std.ArrayListUnmanaged(LoopCtx) = .empty,
+
+    fn loadBindingField(self: *FnEmitter, slot: u8, name: []const u8) EmitError!void {
+        const key = try self.proto.addStrConst(self.a, name);
+        if (key <= 255) {
+            _ = try self.proto.emitAbc(self.a, .tgets, slot, slot, @intCast(key), 1);
+        } else {
+            const tmp = try self.slots.alloc();
+            defer self.slots.restore(tmp);
+            _ = try self.proto.emitAd(self.a, .kstr, tmp, key, 1);
+            _ = try self.proto.emitAbc(self.a, .tgetv, slot, slot, tmp, 1);
+        }
+    }
+
+    fn captureBinding(self: *FnEmitter, index: u8) EmitError!u16 {
+        if (self.captured_bindings.get(index)) |existing| return existing;
+        if (self.proto.upvalues.items.len >= 60) return error.FrameOverflow;
+        const local = self.parent == null or self.parent.?.mod_slot != null;
+        const slot = if (local) @as(u16, index) + 1 else try self.parent.?.captureBinding(index);
+        const id: u16 = @intCast(self.proto.upvalues.items.len);
+        try self.proto.upvalues.append(self.a, .{
+            .slot = slot,
+            .is_local = local,
+            .is_immutable = true,
+            .name = self.mod.bindings[index].symbol,
+        });
+        try self.captured_bindings.put(self.a, index, id);
+        return id;
+    }
 
     fn emitCloseAllUpvals(self: *FnEmitter, line: u32) EmitError!void {
         if (self.has_captured_local and self.local_slots.len > 0) {
             _ = try self.proto.emitAj(self.a, .uclo, 0, 0, line);
+        }
+    }
+
+    fn emitLoopBody(self: *FnEmitter, body: []const ir.Stmt, close_from_local: ?u32, line: u32) EmitError!void {
+        for (body) |stmt| try self.emitStmt(stmt);
+        if (close_from_local) |lid| {
+            _ = try self.proto.emitAj(self.a, .uclo, self.local_slots[lid], 0, line);
         }
     }
 
@@ -827,7 +873,7 @@ const FnEmitter = struct {
                 const jmp_exit = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
                 self.slots.restore(mark);
 
-                for (ws.body) |bs| try self.emitStmt(bs);
+                try self.emitLoopBody(ws.body, ws.close_from_local, line);
 
                 const lctx = self.loops.pop().?;
                 for (lctx.continue_jumps.items) |cj| self.proto.patchJump(cj, start_pc);
@@ -858,15 +904,10 @@ const FnEmitter = struct {
                 const idx_slot = self.local_slots[fr.idx_local];
                 _ = try self.proto.emitAd(self.a, .mov, idx_slot, base + 3, line);
 
-                for (fr.body) |bs| try self.emitStmt(bs);
+                try self.emitLoopBody(fr.body, fr.close_from_local, line);
 
                 const lctx = self.loops.pop().?;
-                const cont_target = self.proto.curPc();
-                for (lctx.continue_jumps.items) |cj| self.proto.patchJump(cj, cont_target);
-
-                if (fr.captures_loop_var) {
-                    _ = try self.proto.emitAj(self.a, .uclo, idx_slot, 0, line);
-                }
+                for (lctx.continue_jumps.items) |cj| self.proto.patchJumpHere(cj);
                 const forl_pc = self.proto.curPc();
                 const back_off: i32 = @as(i32, @intCast(fori_pc)) - @as(i32, @intCast(forl_pc));
                 _ = try self.proto.emitAj(self.a, .forl, base, back_off, line);
@@ -889,25 +930,18 @@ const FnEmitter = struct {
                 const item_slot = self.local_slots[fl.item_local];
                 _ = try self.proto.emitAbc(self.a, .tgetv, item_slot, lst_slot, base + 3, line);
 
-                var uclo_slot = item_slot;
                 if (fl.idx_local) |il| {
                     const idx_slot = self.local_slots[il];
                     const one = try self.slots.alloc();
                     _ = try self.proto.emitAd(self.a, .kshort, one, 1, line);
                     _ = try self.proto.emitAbc(self.a, .subvv, idx_slot, base + 3, one, line);
                     self.slots.restore(base + 4);
-                    uclo_slot = @min(idx_slot, item_slot);
                 }
 
-                for (fl.body) |bs| try self.emitStmt(bs);
+                try self.emitLoopBody(fl.body, fl.close_from_local, line);
 
                 const lctx = self.loops.pop().?;
-                const cont_target = self.proto.curPc();
-                for (lctx.continue_jumps.items) |cj| self.proto.patchJump(cj, cont_target);
-
-                if (fl.captures_loop_var) {
-                    _ = try self.proto.emitAj(self.a, .uclo, uclo_slot, 0, line);
-                }
+                for (lctx.continue_jumps.items) |cj| self.proto.patchJumpHere(cj);
                 const forl_pc = self.proto.curPc();
                 const back_off: i32 = @as(i32, @intCast(fori_pc)) - @as(i32, @intCast(forl_pc));
                 _ = try self.proto.emitAj(self.a, .forl, base, back_off, line);
@@ -942,15 +976,10 @@ const FnEmitter = struct {
                 _ = try self.proto.emitAd(self.a, .iseqp, k_slot, fmt.pri_nil, line);
                 const jmp_exit = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
 
-                for (fm.body) |bs| try self.emitStmt(bs);
+                try self.emitLoopBody(fm.body, fm.close_from_local, line);
 
                 const lctx = self.loops.pop().?;
-                const cont_target = self.proto.curPc();
-                for (lctx.continue_jumps.items) |cj| self.proto.patchJump(cj, cont_target);
-
-                if (fm.captures_loop_var) {
-                    _ = try self.proto.emitAj(self.a, .uclo, @min(k_slot, v_slot), 0, line);
-                }
+                for (lctx.continue_jumps.items) |cj| self.proto.patchJumpHere(cj);
                 const back_pc = self.proto.curPc();
                 const back_off: i32 = @as(i32, @intCast(start_pc)) - @as(i32, @intCast(back_pc)) - 1;
                 _ = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), back_off, line);
@@ -1312,7 +1341,7 @@ const FnEmitter = struct {
             },
             .closure => |fid| {
                 const f = &self.mod.functions[fid];
-                const child = try compileFunction(self.a, self.mod, f, self.local_slots, self.mod_uv);
+                const child = try compileFunction(self.a, self.mod, f, self);
                 const pidx = try self.proto.addChildConst(self.a, child);
                 _ = try self.proto.emitAd(self.a, .fnew, dst, pidx, line);
             },
@@ -1739,6 +1768,19 @@ const FnEmitter = struct {
                 return base;
             },
             .extern_call => |ec| {
+                if (ec.binding) |index| {
+                    const base = try self.slots.allocCallFrame(@intCast(ec.args.len), ret_c);
+                    if (self.mod_slot != null) {
+                        _ = try self.proto.emitAd(self.a, .mov, base, index + 1, line);
+                    } else {
+                        _ = try self.proto.emitAd(self.a, .uget, base, try self.captureBinding(index), line);
+                    }
+                    for (ec.args, 0..) |arg, i| {
+                        try self.emitExprInto(arg, base + SlotPool.fr2_call_header + @as(u8, @intCast(i)));
+                    }
+                    _ = try self.proto.emitAbc(self.a, .call, base, ret_c + 1, @intCast(ec.args.len + 1), line);
+                    return base;
+                }
                 // _M.__rt.extern_call(id, fn_idx, check, loc, args...)
                 const base = try self.slots.allocCallFrame(@intCast(ec.args.len + 4), ret_c);
                 const rt_r = try self.slots.alloc();

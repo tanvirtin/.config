@@ -84,7 +84,7 @@ grammar = {
                 seq(str_tok("as"), sym("identifier")),
             )),
         ),
-        "module_path": token(pat(r"(\./|\.\./)?[A-Za-z_][A-Za-z0-9_/-]*(\.vex)?")),
+        "module_path": token(pat(r"(\./|(\.\./)+)?[A-Za-z_][A-Za-z0-9_/-]*(\.vex)?")),
         "const_declaration": seq(
             optional(str_tok("export")),
             str_tok("const"),

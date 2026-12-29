@@ -16,12 +16,14 @@ pub const Diagnostic = struct {
 
 pub const Bag = struct {
     items: std.ArrayListUnmanaged(Diagnostic) = .empty,
+    failed_import: ?[]const u8 = null,
 
     pub fn deinit(self: *Bag, allocator: std.mem.Allocator) void {
         for (self.items.items) |d| {
             allocator.free(d.message);
         }
         self.items.deinit(allocator);
+        if (self.failed_import) |path| allocator.free(path);
     }
 
     pub fn hasErrors(self: *const Bag) bool {

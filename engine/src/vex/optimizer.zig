@@ -620,9 +620,9 @@ fn updateForListCaptures(a: std.mem.Allocator, captured: []const bool, stmts: []
                 ns.kind.if_stmt.else_stmts = try updateForListCaptures(a, captured, ifs.else_stmts);
             },
             .for_list => |fl| {
-                const item_cap = fl.item_local < captured.len and captured[fl.item_local];
-                const idx_cap = if (fl.idx_local) |il| (il < captured.len and captured[il]) else false;
-                ns.kind.for_list.captures_loop_var = item_cap or idx_cap;
+                const start = fl.idx_local orelse fl.item_local;
+                const offset = std.mem.indexOfScalar(bool, captured[start..fl.locals_end], true);
+                ns.kind.for_list.close_from_local = if (offset) |delta| start + @as(u32, @intCast(delta)) else null;
                 ns.kind.for_list.body = try updateForListCaptures(a, captured, fl.body);
             },
             else => {},

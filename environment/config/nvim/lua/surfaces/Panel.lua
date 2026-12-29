@@ -33,7 +33,7 @@ function Panel:_build_plan()
     end
   end
 
-  local plan, err = vex.render_view('surface_panel', 'PanelView', {
+  local plan, err = vex.render_view('surfaces.panel', 'PanelView', {
     title = self.title,
     body_lines = rows,
   })

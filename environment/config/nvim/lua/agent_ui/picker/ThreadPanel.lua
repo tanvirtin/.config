@@ -86,7 +86,7 @@ function ThreadPanel.markdown(session, now)
     }
   end
 
-  local mod, err = vex.get_module('thread_panel')
+  local mod, err = vex.get_module('agent_ui.picker.thread_panel')
   if err then error(err) end
 
   local plan = mod.build_thread_panel(ThreadPanel.EMPTY, thread_models)

@@ -19,7 +19,7 @@ function chips.render(selection)
 
   if #items == 0 then return {} end
 
-  local mod, err = vex.get_module('composer_bar')
+  local mod, err = vex.get_module('agent_ui.composer.bar')
   if err then error(err) end
 
   return vex.build_chunks(mod.build_chip_bar(items))[1]

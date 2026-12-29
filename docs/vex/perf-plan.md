@@ -43,7 +43,7 @@ checks across both emitters and both `JIT on` / `JIT off` modes).
 
 ## 0. Measurement Harness & Profiling Baseline (Before Next Perf Commit)
 
-Add `engine/tests/vex_bench.lua` (5 runs on the same Neovim + LuaJIT build,
+Add `engine/tests/vex/vex_bench.lua` (5 runs on the same Neovim + LuaJIT build,
 reporting **median / p95**, KB allocated via `collectgarbage("count")`, and
 `jit.v` compiled trace / abort counts):
 

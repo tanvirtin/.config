@@ -98,7 +98,7 @@ end
 
 function PlanPanel:_mount(window, built)
   self.plotted = self:_plot(window, built)
-  local plan, plan_err = vex.render_view('plan_panel', 'PlanPanel', { model = built.model })
+  local plan, plan_err = vex.render_view('agent_ui.transcript.plan_panel', 'PlanPanel', { model = built.model })
   if plan_err then error(plan_err) end
 
   local handle, err = vex.mount_plan(plan, {
@@ -231,7 +231,7 @@ function PlanPanel:update(history, window)
     end
 
     if not object.deep_equal(self.model, built.model) then
-      local plan, plan_err = vex.render_view('plan_panel', 'PlanPanel', { model = built.model })
+      local plan, plan_err = vex.render_view('agent_ui.transcript.plan_panel', 'PlanPanel', { model = built.model })
       if plan_err then error(plan_err) end
       self.handle:update(plan)
       self.model = built.model

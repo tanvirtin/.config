@@ -5,21 +5,29 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
 
     const yaml_mod = b.createModule(.{
-        .root_source_file = b.path("src/lib/yaml.zig"),
+        .root_source_file = b.path("src/foundation/lib/yaml.zig"),
     });
+
+    const foundation = b.createModule(.{ .root_source_file = b.path("src/foundation/root.zig"), .target = target, .optimize = optimize });
+    foundation.addImport("yaml", yaml_mod);
+    const schemalang = b.createModule(.{ .root_source_file = b.path("src/schemalang/root.zig"), .target = target, .optimize = optimize });
+    schemalang.addImport("foundation", foundation);
+    schemalang.addImport("yaml", yaml_mod);
 
     const exe = b.addExecutable(.{
         .name = "tin",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
+            .root_source_file = b.path("src/tin/main.zig"),
             .target = target,
             .optimize = optimize,
         }),
     });
     exe.root_module.addImport("yaml", yaml_mod);
+    exe.root_module.addImport("foundation", foundation);
+    exe.root_module.addImport("schemalang", schemalang);
     exe.root_module.addAnonymousImport("installer", .{ .root_source_file = b.path("../install.sh") });
     b.installArtifact(exe);
-    const install_tin_step = b.step("install-tin", "Install only Tin to the selected prefix");
+    const install_tin_step = b.step("install-tin", "Install Tin and the editor compiler to the selected prefix");
     install_tin_step.dependOn(&b.addInstallArtifact(exe, .{}).step);
 
     const run_cmd = b.addRunArtifact(exe);
@@ -29,7 +37,7 @@ pub fn build(b: *std.Build) void {
     const test_yaml_exe = b.addExecutable(.{
         .name = "test_yaml_one",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("tests/test_yaml_one.zig"),
+            .root_source_file = b.path("tests/yaml/test_yaml_one.zig"),
             .target = target,
             .optimize = optimize,
         }),
@@ -39,7 +47,7 @@ pub fn build(b: *std.Build) void {
     const yaml_suite_exe = b.addExecutable(.{
         .name = "test_yaml_suite",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("tests/test_yaml_suite.zig"),
+            .root_source_file = b.path("tests/yaml/test_yaml_suite.zig"),
             .target = target,
             .optimize = optimize,
         }),
@@ -48,7 +56,7 @@ pub fn build(b: *std.Build) void {
     const yaml_fixture_exe = b.addExecutable(.{
         .name = "test_yaml_fixture",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("tests/test_yaml_fixture.zig"),
+            .root_source_file = b.path("tests/yaml/test_yaml_fixture.zig"),
             .target = target,
             .optimize = optimize,
         }),
@@ -60,7 +68,7 @@ pub fn build(b: *std.Build) void {
 
     const yaml_suite_regression = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path("tests/test_yaml_suite_test.zig"),
+            .root_source_file = b.path("tests/yaml/test_yaml_suite_test.zig"),
             .target = target,
             .optimize = optimize,
         }),
@@ -72,31 +80,34 @@ pub fn build(b: *std.Build) void {
 
     const unit_test = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
+            .root_source_file = b.path("src/tin/main.zig"),
             .target = target,
             .optimize = optimize,
         }),
     });
     unit_test.root_module.addImport("yaml", yaml_mod);
+    unit_test.root_module.addImport("foundation", foundation);
+    unit_test.root_module.addImport("schemalang", schemalang);
     unit_test.root_module.addAnonymousImport("installer", .{ .root_source_file = b.path("../install.sh") });
 
     const expression_suite_exe = b.addExecutable(.{
         .name = "expression_suite",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/expression_suite_main.zig"),
+            .root_source_file = b.path("src/schemalang/expression_suite_main.zig"),
             .target = target,
             .optimize = optimize,
         }),
     });
     expression_suite_exe.root_module.addImport("yaml", yaml_mod);
+    expression_suite_exe.root_module.addImport("foundation", foundation);
 
     const unit_run = b.addRunArtifact(unit_test);
 
-    const integration_run = b.addSystemCommand(&.{"./tests/test.sh"});
+    const integration_run = b.addSystemCommand(&.{"./tests/tin/test.sh"});
     integration_run.addArtifactArg(exe);
 
     const expression_run = b.addRunArtifact(expression_suite_exe);
-    expression_run.addFileArg(b.path("tests/expression_suite.yml"));
+    expression_run.addFileArg(b.path("tests/schemalang/expression_suite.yml"));
 
     const architecture_test = b.addTest(.{
         .root_module = b.createModule(.{
@@ -113,16 +124,17 @@ pub fn build(b: *std.Build) void {
     const vex_exe = b.addExecutable(.{
         .name = "vex",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/vex_main.zig"),
+            .root_source_file = b.path("src/vex/main.zig"),
             .target = target,
             .optimize = optimize,
         }),
     });
     b.installArtifact(vex_exe);
+    install_tin_step.dependOn(&b.addInstallArtifact(vex_exe, .{}).step);
 
     const tui_frame_test = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/lib/tui.zig"),
+            .root_source_file = b.path("src/foundation/lib/tui.zig"),
             .target = target,
             .optimize = optimize,
         }),
@@ -133,16 +145,17 @@ pub fn build(b: *std.Build) void {
         .linkage = .dynamic,
         .name = "tin_raster",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/raster_ffi.zig"),
+            .root_source_file = b.path("src/raster/ffi.zig"),
             .target = target,
             .optimize = if (optimize == .debug) .fast else optimize,
         }),
     });
+    raster_lib.root_module.addImport("foundation", foundation);
     b.installArtifact(raster_lib);
 
     const raster_bitmap_test = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/lib/raster/bitmap.zig"),
+            .root_source_file = b.path("src/foundation/lib/raster/bitmap.zig"),
             .target = target,
             .optimize = optimize,
         }),
@@ -151,7 +164,7 @@ pub fn build(b: *std.Build) void {
 
     const raster_paint_test = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/lib/raster/paint.zig"),
+            .root_source_file = b.path("src/foundation/lib/raster/paint.zig"),
             .target = target,
             .optimize = optimize,
         }),
@@ -170,7 +183,7 @@ pub fn build(b: *std.Build) void {
     vex_step.dependOn(&vex_unit_run.step);
     const fixtures = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path("tests/vex_conformance.zig"),
+            .root_source_file = b.path("tests/vex/vex_conformance.zig"),
             .target = target,
             .optimize = optimize,
         }),
@@ -185,24 +198,31 @@ pub fn build(b: *std.Build) void {
     fixture_run.setCwd(b.path("."));
     fixture_run.has_side_effects = true;
     vex_step.dependOn(&fixture_run.step);
+
+    const boot = b.addSystemCommand(&.{ "nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l" });
+    boot.addFileArg(b.path("tests/vex/vex_boot.lua"));
+    boot.addArtifactArg(vex_exe);
+    boot.addDirectoryArg(b.path("../environment/config/nvim"));
+    boot.addDirectoryArg(b.path("../editor"));
+    vex_step.dependOn(&boot.step);
     for ([_][]const u8{ "on", "off" }) |mode| {
         const differential = b.addSystemCommand(&.{ "nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l" });
-        differential.addFileArg(b.path("tests/vex_differential.lua"));
+        differential.addFileArg(b.path("tests/vex/vex_differential.lua"));
         differential.addArtifactArg(vex_exe);
         differential.addArg(mode);
         vex_step.dependOn(&differential.step);
 
         const lifecycle = b.addSystemCommand(&.{ "nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l" });
-        lifecycle.addFileArg(b.path("tests/vex_hosts.lua"));
+        lifecycle.addFileArg(b.path("tests/vex/vex_hosts.lua"));
         lifecycle.addArtifactArg(vex_exe);
-        lifecycle.addDirectoryArg(b.path("tests/vex_hosts"));
+        lifecycle.addDirectoryArg(b.path("tests/vex/vex_hosts"));
         lifecycle.addArg(mode);
         vex_step.dependOn(&lifecycle.step);
     }
 
     const yaml_unit_test = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/lib/yaml.zig"),
+            .root_source_file = b.path("src/foundation/lib/yaml.zig"),
             .target = target,
             .optimize = optimize,
         }),
@@ -222,6 +242,11 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&yaml_unit_run.step);
 
     const unit_step = b.step("test-unit", "Run unit tests only");
+    for ([_]*std.Build.Module{ foundation, schemalang }) |module| {
+        const run = b.addRunArtifact(b.addTest(.{ .root_module = module }));
+        unit_step.dependOn(&run.step);
+        test_step.dependOn(&run.step);
+    }
     unit_step.dependOn(&unit_run.step);
     unit_step.dependOn(&vex_unit_run.step);
     unit_step.dependOn(&tui_frame_run.step);

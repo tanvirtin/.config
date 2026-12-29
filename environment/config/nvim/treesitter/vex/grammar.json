@@ -221,7 +221,7 @@
       "type": "TOKEN",
       "content": {
         "type": "PATTERN",
-        "value": "(\\./|\\.\\./)?[A-Za-z_][A-Za-z0-9_/-]*(\\.vex)?"
+        "value": "(\\./|(\\.\\./)+)?[A-Za-z_][A-Za-z0-9_/-]*(\\.vex)?"
       }
     },
     "const_declaration": {

@@ -1,0 +1,35 @@
+use ./init { features }
+use ./nvim
+
+extern "nvim" {
+  fn try_lint()
+  fn start_live_reload()
+  fn setup_vex()
+  fn setup_shutdown()
+}
+
+export fn __init() {
+  nvim_create_augroup("YankHighlight", AugroupOptions {})
+  nvim_create_autocmd(["TextYankPost"], AutocmdOptions {
+    group: "YankHighlight",
+    callback: fn(_args: AutocmdEvent) { hl_op() },
+  })
+
+  if features.lint_on_save {
+    nvim_create_augroup("Linting", AugroupOptions {})
+    nvim_create_autocmd(["BufWritePost", "BufReadPost", "InsertLeave"], AutocmdOptions {
+      group: "Linting",
+      callback: fn(_args: AutocmdEvent) { try_lint() },
+    })
+  }
+
+  nvim_create_augroup("AutoReload", AugroupOptions {})
+  nvim_create_autocmd(["FocusGained", "BufEnter", "CursorHold", "CursorHoldI"], AutocmdOptions {
+    group: "AutoReload",
+    command: "checktime",
+  })
+
+  start_live_reload()
+  setup_vex()
+  setup_shutdown()
+}

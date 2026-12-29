@@ -97,8 +97,8 @@ jobs:
       - name: Run installer regression suite
         run: |
           export HOME="$SMOKE_HOME"
-          bash "$HOME/.tin/engine/tests/installer.sh"
-          sh "$HOME/.tin/engine/tests/lock.sh" "$HOME/.tin/bin/tin"
+          bash "$HOME/.tin/engine/tests/tin/installer.sh"
+          sh "$HOME/.tin/engine/tests/tin/lock.sh" "$HOME/.tin/bin/tin"
 
       - name: Verify installer flags
         run: |
@@ -185,7 +185,7 @@ jobs:
           for recipe in "$HOME/.tin"/environment/recipes/*.yml; do
             "$HOME/.tin/bin/tin" validate recipe "$recipe"
           done
-          sh "$HOME/.tin/engine/tests/workstation.sh"
+          sh "$HOME/.tin/engine/tests/tin/workstation.sh"
 
           test -L "$HOME/.zshrc"
           test -L "$HOME/.config/nvim"

@@ -67,7 +67,7 @@ end
 
 function InfoLens.compose(hover, refs)
   local model = InfoLens.build_model(hover, refs)
-  local mod, err = vex.get_module('info_lens')
+  local mod, err = vex.get_module('surfaces.info_lens')
   if err then error(err) end
 
   local plan = mod.build_info_lens(model)

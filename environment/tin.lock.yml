@@ -21,12 +21,12 @@ inputs:
   - path: "config/.zshrc"
     origin: repo
     sha256: "f9db0ac2fbfe16288bf367aac5472673774697cacfaf7053876db854d92f5ddb"
+  - path: "config/nvim/init.lua"
+    origin: repo
+    sha256: "4c19fd80b84503b4c1483beb9a5bf0ffdd4f8cd72b3d9cad8f8268a96e168ff3"
   - path: "config/nvim/lazy-lock.json"
     origin: repo
     sha256: "f5dc2e89cbc3b034e9d922dc54e3a8c90bab2fe6954dbd2cd52e635d10a8a9ed"
-  - path: "config/nvim/lua/config/init.lua"
-    origin: repo
-    sha256: "012900ee3c2aae0e7bd5ddb35a2876fb9db4b903f30e618459916e7e561b6037"
   - path: "config/nvim/lua/config/lazy.lua"
     origin: repo
     sha256: "04c67c980b5553727f447c3ab28d0f02a48e5c0e6570ee0a2970879e83edf5a3"

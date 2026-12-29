@@ -66,7 +66,7 @@ function Picker.footer(hints)
     }
   end
 
-  local mod, err = vex.get_module('hint_bar')
+  local mod, err = vex.get_module('agent_ui.ui.hint_bar')
   if err then error(err) end
 
   return vex.build_chunks(mod.build_hint_bar(entries, '  ', true))[1]
@@ -153,7 +153,7 @@ function Picker:_render_results()
   list_pane:clear_extmark_texts()
 
   local model = self:_build_results_model()
-  local mod, err = vex.get_module('search_results')
+  local mod, err = vex.get_module('surfaces.search_results')
   if err then error(err) end
 
   local plan = mod.build_search_results(model.rows, model.empty_text, model.more_text)
@@ -543,7 +543,7 @@ function Picker:open()
   self._items = self._opts.items or {}
   self._entries = object.map(Picker._format_entry, self._items)
 
-  local layout_mod, layout_err = vex.get_module('search_picker_layout')
+  local layout_mod, layout_err = vex.get_module('surfaces.search_picker_layout')
   if layout_err then error(layout_err) end
 
   local handle, err = vex.mount_panes(

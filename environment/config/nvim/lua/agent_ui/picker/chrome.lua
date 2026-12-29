@@ -93,7 +93,7 @@ function chrome:_draw_tabs()
 
   if not title:is_valid() then return end
 
-  local plan, err = vex.render_view('picker_tabs', 'PickerTabs', {
+  local plan, err = vex.render_view('agent_ui.picker.tabs', 'PickerTabs', {
     sessions_label = 'Sessions ' .. #self._live,
     sessions_hl = self._mode == 'sessions' and 'UiAccent' or 'UiMuted',
     agents_label = 'New session ' .. #client.agents(),
@@ -224,7 +224,7 @@ function chrome:_draw_footer()
     }
   end
 
-  local mod, err = vex.get_module('hint_bar')
+  local mod, err = vex.get_module('agent_ui.ui.hint_bar')
   if err then error(err) end
 
   chrome._paint_plan(footer, mod.build_hint_bar(entries, string.rep(' ', chrome.HINT_GAP), false))

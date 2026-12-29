@@ -1,7 +1,7 @@
 # Vex rendering baseline
 
 From `engine/`, run `zig build` and
-`nvim -u NONE -i NONE --headless -l tests/vex_bench.lua zig-out/bin/vex`.
+`nvim -u NONE -i NONE --headless -l tests/vex/vex_bench.lua zig-out/bin/vex`.
 Append `--strict-jit` to fail on any NYI trace abort. That gate is currently
 red. The normal run reports all aborts. Counters use the LuaJIT trace event
 hook used by jit.v and cover the measured interval, including warmup and

@@ -14,7 +14,7 @@ function loading.lines(_, now)
     lead[#lead + 1] = chunk
   end
 
-  local plan, err = vex.render_view('status_line', 'TailStatus', {
+  local plan, err = vex.render_view('agent_ui.transcript.status_line', 'TailStatus', {
     lead_spans = vex.build_spans(lead),
     tail_text = glyph.SEPARATOR .. 'the agent is replaying this session',
   })

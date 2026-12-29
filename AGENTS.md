@@ -7,6 +7,7 @@ This repository is the `tin` environment control plane and Neovim native agent w
 - `bootstrap.sh` — one-command workstation bootstrap (`git clone ... ~/.tin && ~/.tin/bootstrap.sh`; pass `--with-native` to install optional local `llama-cpp` + Qwen4 + LaunchAgent).
 - `install.sh` — installs the `tin` CLI and runtime files only (no workstation side effects).
 - `engine/` — Zig 0.17 `tin` CLI (`link`, `fonts`, `recipe`, `install`, `artifact`, `validate`, `heal`).
+- `editor/` — Vex sources, Neovim bindings and views. Build with `make -C environment/config/nvim vex`.
 - `environment/config/nvim/` — Neovim config, `lua/agent/` native LLM runtime + ACP server, `lua/agent_ui/` multi-agent UI & orchestration, `lua/nvim_mcp/` editor MCP tools, `lua/architecture/` static architectural checks.
 - `environment/recipes/` — declarative tool installers (`neovim`, `libgit2`, `libghostty-vt`, `antigravity-cli`, `llama-cpp`, `zsh`, `starship`, `git`, `gh`, `ripgrep`).
 - `environment/bin/llama-local` — raw-file-first loopback `llama-server` launcher and model manager (`fetch`, `import`, `list`, `verify`, offline `-m` launch from `~/models/*.gguf` with `.sha256` sidecars, `--alias`, `--fit on`, `--flash-attn on`, `q8_0` KV cache, Qwen sampling defaults, auto-sized context: 128K on 48 GB+ Macs, 64K on 24 GB+, 16K below).
@@ -40,5 +41,5 @@ This repository is the `tin` environment control plane and Neovim native agent w
 - Follow `environment/config/AGENTS.md` and the `tin-engineering` / `zig` skills:
   - No explanatory prose comments in Lua; only annotations (`---@`) and directives.
   - Action-verb function names, no free-standing module/class helpers, define-before-call, shortest-first requires in `agent_ui/`.
-  - Keep `tinrc.yml` at repo root neutral (no personal identity or `install:`/`recipes:` — enforced by `engine/src/commands/init.zig`).
+  - Keep `tinrc.yml` at repo root neutral (no personal identity or `install:`/`recipes:` — enforced by `engine/src/tin/commands/init.zig`).
   - Never add AI co-author trailers (`Co-Authored-By:`) or "Generated with" footers to commits or PRs.

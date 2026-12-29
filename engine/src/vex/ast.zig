@@ -6,6 +6,7 @@ pub const Span = span_mod.Span;
 pub const ParsedAst = struct {
     arena: std.heap.ArenaAllocator,
     program: Program,
+    tokens: []const @import("token.zig").Token,
 
     pub fn deinit(self: *ParsedAst) void {
         self.arena.deinit();

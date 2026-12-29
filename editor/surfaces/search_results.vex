@@ -1,0 +1,71 @@
+use ../std/primitives { StyledSpan, TextSpan, TextPlan }
+
+export struct SearchIcon {
+  glyph: Text
+  hl: Text
+}
+
+export struct SearchResultRow {
+  icon: SearchIcon?
+  label_segments: List<StyledSpan>
+  description: Text?
+}
+
+export fn build_search_results(rows: List<SearchResultRow>, empty_text: Text?, more_text: Text?) -> TextPlan {
+  let lines: List<Text> = []
+  let spans: List<TextSpan> = []
+
+  if let placeholder = empty_text {
+    let line = format(" %s", placeholder)
+    lines.push(line)
+    let pl = byte_len(placeholder)
+    if pl > 0 {
+      spans.push(TextSpan { line: 1, col_start: 1, col_end: 1 + pl, hl: "UiMuted" })
+    }
+    return TextPlan { lines: lines, spans: spans }
+  }
+
+  for row in rows {
+    let row_nr = lines.len + 1
+    let text = " "
+    let col = 1
+    if let ic = row.icon {
+      let il = byte_len(ic.glyph)
+      text = format("%s%s ", text, ic.glyph)
+      if il > 0 {
+        spans.push(TextSpan { line: row_nr, col_start: col, col_end: col + il, hl: ic.hl })
+      }
+      col += il + 1
+    }
+    for seg in row.label_segments {
+      let sl = byte_len(seg.text)
+      text = format("%s%s", text, seg.text)
+      if let hl = seg.hl {
+        if sl > 0 {
+          spans.push(TextSpan { line: row_nr, col_start: col, col_end: col + sl, hl: hl })
+        }
+      }
+      col += sl
+    }
+    if let desc = row.description {
+      let dl = byte_len(desc)
+      text = format("%s  %s", text, desc)
+      col += 2
+      if dl > 0 {
+        spans.push(TextSpan { line: row_nr, col_start: col, col_end: col + dl, hl: "UiMuted" })
+      }
+    }
+    lines.push(text)
+  }
+
+  if let more = more_text {
+    let line = format(" %s", more)
+    lines.push(line)
+    let ml = byte_len(more)
+    if ml > 0 {
+      spans.push(TextSpan { line: lines.len, col_start: 1, col_end: 1 + ml, hl: "UiMuted" })
+    }
+  }
+
+  return TextPlan { lines: lines, spans: spans }
+}

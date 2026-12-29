@@ -120,6 +120,20 @@ const LuaEmitter = struct {
             try self.w.writeAll("end)()\n");
         }
 
+        for (self.mod.bindings, 0..) |binding, index| {
+            try self.w.print("local _v_bind{d} = vim", .{index});
+            var parts = std.mem.splitScalar(u8, binding.target, '.');
+            _ = parts.first();
+            while (parts.next()) |segment| {
+                try self.w.writeByte('[');
+                try writeLuaString(self.w, segment);
+                try self.w.writeByte(']');
+            }
+            try self.w.writeByte('[');
+            try writeLuaString(self.w, binding.symbol);
+            try self.w.writeAll("]\n");
+        }
+
         const is_special_fn = try self.allocator.alloc(bool, self.mod.functions.len);
         defer self.allocator.free(is_special_fn);
         @memset(is_special_fn, false);
@@ -1087,6 +1101,15 @@ const LuaEmitter = struct {
                 var arg_regs: [32]u32 = undefined;
                 for (ec.args, 0..) |a, i| arg_regs[i] = try self.emitExpr(a);
                 try self.writeIndent();
+                if (ec.binding) |index| {
+                    try self.w.print("local _t{d} = _v_bind{d}(", .{ r1, index });
+                    for (arg_regs[0..ec.args.len], 0..) |reg, i| {
+                        if (i > 0) try self.w.writeAll(", ");
+                        try self.w.print("_t{d}", .{reg});
+                    }
+                    try self.w.writeAll(")\n");
+                    return;
+                }
                 if (r2) |b| {
                     try self.w.print("local _t{d}, _t{d} = _M.__rt.extern_call({d}, {d}, {s}, ", .{
                         r1,

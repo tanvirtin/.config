@@ -82,6 +82,7 @@ lint:
 	fi
 
 format:
+	"$(VEX_BIN)" fmt --root "$(VEX_ROOT)"
 	@if [ -n "$(STYLUA)" ]; then \
 		$(STYLUA) --config-path stylua.toml lua/; \
 	else \
@@ -89,6 +90,7 @@ format:
 	fi
 
 format-check:
+	"$(VEX_BIN)" fmt --check --root "$(VEX_ROOT)"
 	@if [ -n "$(STYLUA)" ]; then \
 		$(STYLUA) --check --config-path stylua.toml lua/; \
 	else \
@@ -101,17 +103,23 @@ fix-requires:
 VEX_BIN ?= ../../../engine/zig-out/bin/vex
 VEX_TS_DIR := treesitter/vex
 VEX_PARSER_OUT ?= $(HOME)/.local/share/nvim/site/parser/vex.so
-VEX_DIST_OUT ?= dist/vex.ljbc
+VEX_ROOT ?= ../../../editor
+VEX_DIST_OUT ?= $(VEX_ROOT)/dist/vex.ljbc
 
 vex:
 	@mkdir -p "$$(dirname "$(VEX_DIST_OUT)")"
-	"$(VEX_BIN)" --bundle --root vex --emit ljbc -o "$(VEX_DIST_OUT)" $$(find vex -name '*.vex' | sort)
+	"$(VEX_BIN)" --bundle --root "$(VEX_ROOT)" --emit ljbc -o "$(VEX_DIST_OUT)" $$(find "$(VEX_ROOT)" -name '*.vex' | sort)
+
+.PHONY: bench-startup
+bench-startup: vex
+	python3 bench/startup.py $(STARTUP_ARGS)
 
 vex-parser:
 	@mkdir -p "$$(dirname "$(VEX_PARSER_OUT)")"
 	cc -shared -fPIC -O2 -I "$(VEX_TS_DIR)/src" "$(VEX_TS_DIR)/src/parser.c" -o "$(VEX_PARSER_OUT)"
 
 check: lint format-check
+	"$(VEX_BIN)" check --root "$(VEX_ROOT)"
 
 install-deps:
 	luarocks --lua-version=$(LUA_VERSION) install vusted

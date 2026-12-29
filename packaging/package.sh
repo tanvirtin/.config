@@ -76,10 +76,10 @@ trap 'rm -rf "$WORK"' EXIT INT TERM
 
 FILES="$WORK/tracked-files"
 git -C "$SOURCE_ROOT" -c core.quotePath=false ls-files -- \
-    engine/src/schemas environment tinrc.yml >"$FILES"
-[ -s "$FILES" ] || die "no git-tracked runtime files under engine/src/schemas, environment, tinrc.yml"
+    engine/src/schemalang/schemas environment editor tinrc.yml >"$FILES"
+[ -s "$FILES" ] || die "no git-tracked runtime files under engine/src/schemalang/schemas, environment, editor, tinrc.yml"
 
-if git -C "$SOURCE_ROOT" ls-files -s -- engine/src/schemas environment tinrc.yml | grep -q '^120000 '; then
+if git -C "$SOURCE_ROOT" ls-files -s -- engine/src/schemalang/schemas environment editor tinrc.yml | grep -q '^120000 '; then
     die "refusing to package tracked symlinks in the runtime tree"
 fi
 
@@ -90,12 +90,13 @@ fi
 ROOT="$WORK/$ARTIFACT"
 mkdir -p "$ROOT/bin"
 cp "$BINARY" "$ROOT/bin/tin"
-chmod 755 "$ROOT/bin/tin"
+cp "$(dirname "$BINARY")/vex" "$ROOT/bin/vex"
+chmod 755 "$ROOT/bin/tin" "$ROOT/bin/vex"
 printf '%s\n' "$REVISION" >"$ROOT/.tin-revision"
 
 if [ -n "$HEAD_REV" ]; then
     git -C "$SOURCE_ROOT" archive --format=tar "$REVISION" -- \
-        engine/src/schemas environment tinrc.yml >"$WORK/runtime.tar"
+        engine/src/schemalang/schemas environment editor tinrc.yml >"$WORK/runtime.tar"
     tar -xf "$WORK/runtime.tar" -C "$ROOT"
 else
     while IFS= read -r rel; do
@@ -107,7 +108,7 @@ else
 fi
 
 [ -f "$ROOT/tinrc.yml" ] || die "tracked tinrc.yml is missing from the source checkout"
-[ -f "$ROOT/engine/src/schemas/skill.yaml" ] || die "tracked engine/src/schemas/skill.yaml is missing"
+[ -f "$ROOT/engine/src/schemalang/schemas/skill.yaml" ] || die "tracked engine/src/schemalang/schemas/skill.yaml is missing"
 
 ARCHIVE="$OUTPUT_DIR/$ARTIFACT.tar.gz"
 SIDECAR="$OUTPUT_DIR/$ARTIFACT.tar.gz.sha256"

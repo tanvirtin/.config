@@ -38,7 +38,7 @@ function help.markdown(bindings)
     }
   end
 
-  local mod, err = vex.get_module('help_table')
+  local mod, err = vex.get_module('agent_ui.transcript.help_table')
   if err then error(err) end
 
   return mod.render_markdown(items)

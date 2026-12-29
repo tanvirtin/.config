@@ -1,0 +1,86 @@
+use ../std/primitives { format_count, StatusBadge }
+
+enum Decision: Text { allow, ask, deny }
+
+struct Rule {
+  id: Text
+  tool: Text
+  pattern: Text
+  decision: Decision
+}
+
+fn decision_color(d: Decision) -> Text {
+  match d {
+    .allow => "#9ece6a",
+    .ask => "#e0af68",
+    .deny => "#f7768e",
+  }
+}
+
+fn next_decision(d: Decision) -> Decision {
+  match d {
+    .allow => .ask,
+    .ask => .deny,
+    .deny => .allow,
+  }
+}
+
+export store PermissionsStore {
+  state rules: List<Rule> = []
+
+  derive allow_count: Number = {
+    let n = 0
+    for r in rules {
+      if r.decision == .allow { n += 1 }
+    }
+    n
+  }
+
+  fn load(items: List<Rule>) {
+    rules = items
+  }
+
+  fn cycle(idx: Number) {
+    let list = rules
+    let r = list[idx]
+    r.decision = next_decision(r.decision)
+    rules = list
+  }
+}
+
+export popup PermissionsPopup(key: "<leader>ap", command: "VexPermissions", width: 72, height: 14, border: "rounded") {
+  state query: Text = ""
+
+  derive visible: List<Rule> = {
+    let out: List<Rule> = []
+    for r in PermissionsStore.rules {
+      if byte_len(query) > 0 and !contains(lower(r.tool), lower(query)) and !contains(lower(r.pattern), lower(query)) {
+        continue
+      }
+      out.push(r)
+    }
+    out
+  }
+
+  <svg>
+    <defs>
+      <circle id="dot" cx="8" cy="8" r="5" />
+    </defs>
+    <input
+      value={query}
+      debounce={80}
+      placeholder="Filter permissions..."
+      prompt="> "
+      on:change={query = value}
+    />
+    <text fill="#7aa2f7" font-weight="bold">
+      Permissions — {format_count(visible.len, "rule", "rules")} ({PermissionsStore.allow_count} allow)
+    </text>
+    for i, r in visible key r.id {
+      <g direction="row" on:activate={PermissionsStore.cycle(i)}>
+        <StatusBadge label={format("%-5s", r.decision)} color={decision_color(r.decision)} />
+        <text fill="#c0caf5">{r.tool}  {r.pattern}</text>
+      </g>
+    }
+  </svg>
+}

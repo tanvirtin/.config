@@ -1,5 +1,5 @@
 const std = @import("std");
-const runtime = @import("../../../lib/runtime.zig");
+const runtime = @import("foundation").runtime;
 const ast = @import("ast.zig");
 const env_mod = @import("env.zig");
 const value_mod = @import("value.zig");

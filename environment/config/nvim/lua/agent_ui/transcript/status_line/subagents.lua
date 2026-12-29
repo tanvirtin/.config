@@ -14,7 +14,7 @@ function subagents.lines(state, now)
     count = count + 1
   end
 
-  local plan, err = vex.render_view('status_line', 'TailStatus', {
+  local plan, err = vex.render_view('agent_ui.transcript.status_line', 'TailStatus', {
     lead_spans = vex.build_spans(theme.working(now, nil, 'work', state.owner)),
     tail_text = ' ' .. theme.plural(count, 'subagent') .. ' still working',
   })

@@ -25,7 +25,7 @@ function header.build(session, chips, answering, anchored)
 
   local queued = #(session.queue or {})
   local show_waiting = not answering and #asks.asks_of(session) > 0
-  local mod, err = vex.get_module('composer_bar')
+  local mod, err = vex.get_module('agent_ui.composer.bar')
   if err then error(err) end
 
   local plan = mod.build_composer_bar(

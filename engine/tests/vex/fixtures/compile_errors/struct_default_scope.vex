@@ -1,0 +1,10 @@
+struct BadScope {
+  x: Number = local_x
+}
+
+export fn main() -> Number {
+  const local_x = 10
+  const s = BadScope {}
+  return s.x + local_x
+}
+// error: 2:15: error: undefined identifier 'local_x'

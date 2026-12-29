@@ -1,5 +1,5 @@
 const std = @import("std");
-const runtime = @import("../lib/runtime.zig");
+const runtime = @import("foundation").runtime;
 const yaml = @import("yaml");
 const bootstrap = @import("bootstrap.zig");
 const compile = @import("compile_core.zig");
@@ -12,7 +12,7 @@ const Resolver = validate_mod.Resolver;
 const SublangRegistry = sublang.SublangRegistry;
 const Diagnostic = @import("diagnostic.zig").Diagnostic;
 
-const output = @import("../lib/output.zig");
+const output = @import("foundation").output;
 const diag = @import("diagnostic.zig");
 
 pub const Engine = struct {
@@ -22,7 +22,7 @@ pub const Engine = struct {
     sublangs: SublangRegistry,
 
     pub fn init(allocator: std.mem.Allocator) !Engine {
-        return initWithSchemasDir(allocator, "src/schemas");
+        return initWithSchemasDir(allocator, "src/schemalang/schemas");
     }
 
     pub fn initWithSchemasDir(allocator: std.mem.Allocator, schemas_dir: []const u8) !Engine {
@@ -125,7 +125,7 @@ test "schema allocations are freed when the engine is deinited" {
     var engine = try Engine.init(allocator);
     defer engine.deinit();
 
-    const content = try std.Io.Dir.cwd().readFileAlloc(runtime.io(), "src/schemas/skill.yaml", allocator, .limited(1024 * 1024));
+    const content = try std.Io.Dir.cwd().readFileAlloc(runtime.io(), "src/schemalang/schemas/skill.yaml", allocator, .limited(1024 * 1024));
     defer allocator.free(content);
 
     const schema = try engine.loadSchema(content);

@@ -151,6 +151,16 @@ function event.augroup(name)
   return group
 end
 
+function event.run_after_startup(callback)
+  if vim.v.vim_did_enter == 1 then
+    callback()
+    return
+  end
+
+  ensure_augroup()
+  vim.api.nvim_create_autocmd('VimEnter', { group = event.group, once = true, callback = callback })
+end
+
 function event.has_command(name)
   return vim.api.nvim_get_commands({})[name] ~= nil
 end

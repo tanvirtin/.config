@@ -253,7 +253,9 @@ stage_package() {
 
     [ -s "$root/bin/tin" ] || die "package missing or empty bin/tin"
     [ -f "$root/.tin-revision" ] || die "package missing .tin-revision"
-    [ -d "$root/engine/src/schemas" ] || die "package missing engine/src/schemas/"
+    [ -d "$root/engine/src/schemalang/schemas" ] || die "package missing engine/src/schemalang/schemas/"
+    [ -s "$root/bin/vex" ] || die "package missing bin/vex"
+    [ -d "$root/editor" ] || die "package missing editor/"
     [ -d "$root/environment" ] || die "package missing environment/"
     [ -f "$root/tinrc.yml" ] || die "package missing tinrc.yml"
 
@@ -280,7 +282,7 @@ stage_package() {
     done <"$WORK/special.txt"
 
     mv "$root" "$STAGE"
-    chmod +x "$STAGE/bin/tin"
+    chmod +x "$STAGE/bin/tin" "$STAGE/bin/vex"
 }
 
 acquire_binary() {
@@ -343,13 +345,19 @@ stage_source() {
     if [ ! -s "$src/engine/zig-out/bin/tin" ]; then
         die "source build did not produce a non-empty engine/zig-out/bin/tin"
     fi
-    [ -d "$src/engine/src/schemas" ] || die "source tree missing engine/src/schemas"
+    [ -d "$src/engine/src/schemalang/schemas" ] || die "source tree missing engine/src/schemalang/schemas"
     [ -d "$src/environment" ] || die "source tree missing environment/"
     [ -f "$src/tinrc.yml" ] || die "source tree missing tinrc.yml"
-    mkdir -p "$STAGE/bin" "$STAGE/engine/src"
+    mkdir -p "$STAGE/bin" "$STAGE/engine/src/schemalang"
+    cp "$src/engine/zig-out/bin/vex" "$STAGE/bin/vex"
     cp "$src/engine/zig-out/bin/tin" "$STAGE/bin/tin"
-    chmod +x "$STAGE/bin/tin"
-    cp -R "$src/engine/src/schemas" "$STAGE/engine/src/schemas"
+    chmod +x "$STAGE/bin/tin" "$STAGE/bin/vex"
+    cp -R "$src/engine/src/schemalang/schemas" "$STAGE/engine/src/schemalang/schemas"
+    mkdir -p "$STAGE/editor"
+    for dir in "$src/editor"/*; do
+        [ "$dir" = "$src/editor/dist" ] && continue
+        cp -R "$dir" "$STAGE/editor/"
+    done
     cp -R "$src/environment" "$STAGE/environment"
     cp "$src/tinrc.yml" "$STAGE/tinrc.yml"
     printf '%s\n' "$commit" >"$STAGE/.tin-revision"
@@ -380,7 +388,7 @@ prepare_source() {
     fi
 }
 
-MEMBER_LIST=".tin-revision tinrc.yml environment engine/src/schemas bin/tin"
+MEMBER_LIST=".tin-revision tinrc.yml environment editor engine/src/schemalang/schemas bin/tin bin/vex"
 PHASE="backup"
 
 restore() {

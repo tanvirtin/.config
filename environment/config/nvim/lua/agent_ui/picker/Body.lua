@@ -29,7 +29,7 @@ function SessionPickerBody:unmount()
 end
 
 function SessionPickerBody:open(on_destroy)
-  local layout_mod, layout_err = vex.get_module('session_picker_layout')
+  local layout_mod, layout_err = vex.get_module('agent_ui.picker.layout')
   if layout_err then error(layout_err) end
 
   local handle, err = vex.mount_panes(

@@ -15,7 +15,7 @@ end
 
 function queue.held.lines()
   local icon = theme.WAITING_ICON
-  local plan, err = vex.render_view('status_line', 'HeldStatus', {
+  local plan, err = vex.render_view('agent_ui.transcript.status_line', 'HeldStatus', {
     icon = icon[1],
     icon_hl = icon[2] or 'UiWarn',
   })

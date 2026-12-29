@@ -7,6 +7,7 @@ const ir = @import("ir.zig");
 const lower_mod = @import("lower.zig");
 const ljbc = @import("backend/ljbc.zig");
 const nvim = @import("backend/nvim.zig");
+const runtime = @import("backend/runtime.zig");
 
 const max_source_bytes: usize = 4 * 1024 * 1024;
 const max_import_depth: usize = 32;
@@ -25,6 +26,26 @@ pub const CompileResult = struct {
     }
 };
 
+fn parseSource(allocator: std.mem.Allocator, source: []const u8, diags: *diag_mod.Bag) !ast.ParsedAst {
+    var parsed = try parser.parse(allocator, source, diags);
+    errdefer parsed.deinit();
+    for (parsed.program.decls) |decl| {
+        if (decl.kind != .extern_decl) continue;
+        const ext = decl.kind.extern_decl;
+        if (ext.kind != .lua or !std.mem.eql(u8, ext.target, "nvim")) continue;
+        for (ext.members) |member| {
+            if (member.kind != .fn_decl) continue;
+            const function = member.kind.fn_decl;
+            const symbol = function.symbol orelse function.name;
+            if (!runtime.hasNvimSymbol(symbol)) {
+                try diags.addErrorFmt(allocator, member.span, "unknown Neovim bridge function '{s}'", .{symbol});
+                return error.ImportError;
+            }
+        }
+    }
+    return parsed;
+}
+
 pub fn compileSource(
     allocator: std.mem.Allocator,
     filename: []const u8,
@@ -32,7 +53,7 @@ pub fn compileSource(
     target: EmitTarget,
     diags: *diag_mod.Bag,
 ) !CompileResult {
-    var parsed = try parser.parse(allocator, source, diags);
+    var parsed = try parseSource(allocator, source, diags);
     defer parsed.deinit();
 
     var compiled = try lower_mod.lower(allocator, filename, source, parsed.program, diags);
@@ -64,6 +85,7 @@ const ImportLoader = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
     diags: *diag_mod.Bag,
+    documents: ?*const Documents = null,
     loaded: std.ArrayListUnmanaged(LoadedFile) = .empty,
     visiting: std.ArrayListUnmanaged([]const u8) = .empty,
     visited: std.StringHashMapUnmanaged(void) = .empty,
@@ -100,14 +122,21 @@ const ImportLoader = struct {
             return "";
         }
 
-        const source = std.Io.Dir.cwd().readFileAlloc(self.io, norm, self.allocator, .limited(max_source_bytes)) catch |err| {
+        const open = if (self.documents) |documents| documents.get(norm) else null;
+        const source = if (open) |text| try self.allocator.dupe(u8, text) else std.Io.Dir.cwd().readFileAlloc(self.io, norm, self.allocator, .limited(max_source_bytes)) catch |err| {
             try self.diags.addErrorFmt(self.allocator, .empty, "cannot read '{s}': {s}", .{ norm, @errorName(err) });
             return error.ImportError;
         };
         var owns_source = true;
         errdefer if (owns_source) self.allocator.free(source);
 
-        var parsed = try parser.parse(self.allocator, source, self.diags);
+        var parsed = parseSource(self.allocator, source, self.diags) catch |err| {
+            if (!is_entry and self.diags.failed_import == null) {
+                self.diags.failed_import = norm;
+                owns_norm = false;
+            }
+            return err;
+        };
         var owns_parsed = true;
         errdefer if (owns_parsed) parsed.deinit();
 
@@ -178,7 +207,7 @@ const ImportLoader = struct {
     }
 };
 
-fn declSymbolName(d: ast.Decl) ?[]const u8 {
+pub fn declSymbolName(d: ast.Decl) ?[]const u8 {
     return switch (d.kind) {
         .const_decl => |c| c.name,
         .struct_decl => |s| s.name,
@@ -203,6 +232,40 @@ fn moduleExportsSymbol(decls: []const ast.Decl, name: []const u8) bool {
     return false;
 }
 
+fn lowerFile(loader: *ImportLoader, path: []const u8) !ir.CompiledIr {
+    const source = try loader.loadGraph(path, true, 0);
+    const merged = ast.Program{ .uses = &.{}, .decls = loader.merged_decls.items };
+    return lower_mod.lower(loader.allocator, path, source, merged, loader.diags);
+}
+
+pub fn checkFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8, diags: *diag_mod.Bag) !void {
+    return checkDocument(allocator, io, path, diags, null);
+}
+
+pub const Documents = std.StringHashMapUnmanaged([]const u8);
+
+pub fn checkDocument(allocator: std.mem.Allocator, io: std.Io, path: []const u8, diags: *diag_mod.Bag, documents: ?*const Documents) !void {
+    var analysis = try analyzeDocument(allocator, io, path, diags, documents);
+    defer analysis.deinit();
+}
+
+pub const Analysis = struct {
+    loader: ImportLoader,
+    compiled: ir.CompiledIr,
+
+    pub fn deinit(self: *Analysis) void {
+        self.compiled.deinit();
+        self.loader.deinit();
+    }
+};
+
+pub fn analyzeDocument(allocator: std.mem.Allocator, io: std.Io, path: []const u8, diags: *diag_mod.Bag, documents: ?*const Documents) !Analysis {
+    var loader = ImportLoader{ .allocator = allocator, .io = io, .diags = diags, .documents = documents };
+    errdefer loader.deinit();
+    const compiled = try lowerFile(&loader, path);
+    return .{ .loader = loader, .compiled = compiled };
+}
+
 pub fn compileFile(
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -217,12 +280,7 @@ pub fn compileFile(
     };
     defer loader.deinit();
 
-    const entry_src = try loader.loadGraph(entry_path, true, 0);
-    const merged = ast.Program{
-        .uses = &.{},
-        .decls = loader.merged_decls.items,
-    };
-    var compiled = try lower_mod.lower(allocator, entry_path, entry_src, merged, diags);
+    var compiled = try lowerFile(&loader, entry_path);
     defer compiled.deinit();
 
     const bytes = switch (target) {
@@ -312,13 +370,8 @@ pub fn compileBundleWithRoot(
         });
         const loader = &loaders.items[loaders.items.len - 1];
 
-        const entry_src = try loader.loadGraph(p, true, 0);
-        const merged = ast.Program{
-            .uses = &.{},
-            .decls = loader.merged_decls.items,
-        };
-        const ci = try lower_mod.lower(allocator, p, entry_src, merged, diags);
-        try compiled_list.append(allocator, ci);
+        try compiled_list.ensureUnusedCapacity(allocator, 1);
+        compiled_list.appendAssumeCapacity(try lowerFile(loader, p));
 
         const stem = try deriveBundleModuleName(allocator, p, root_dir);
         errdefer allocator.free(stem);

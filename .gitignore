@@ -4,7 +4,7 @@
 # Zig build output
 zig-out/
 .zig-cache/
-environment/config/nvim/dist/
+editor/dist/
 
 # Local install and runtime state
 /.config

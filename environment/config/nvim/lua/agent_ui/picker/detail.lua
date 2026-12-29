@@ -109,7 +109,7 @@ end
 
 function detail:_detail_of(row)
   local model = self:_build_detail_model(row)
-  local mod, err = vex.get_module('picker_detail')
+  local mod, err = vex.get_module('agent_ui.picker.detail')
   if err then error(err) end
 
   local plan = mod.build_picker_detail(model.title, model.paragraphs, model.fields, model.warning, model.empty_text)

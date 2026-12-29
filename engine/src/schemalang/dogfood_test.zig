@@ -1,10 +1,10 @@
 const std = @import("std");
-const runtime = @import("../lib/runtime.zig");
+const runtime = @import("foundation").runtime;
 const yaml = @import("yaml");
 const Engine = @import("engine.zig").Engine;
 const validate_mod = @import("core.zig");
 
-const schemas_dir = "src/schemas";
+const schemas_dir = "src/schemalang/schemas";
 const recipes_dir = "../environment/recipes";
 
 fn collectFiles(

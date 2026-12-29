@@ -1,4 +1,8 @@
+local vex = require('ui.vex')
+local compiler = vex.find_binary()
+
 return {
+  vex = compiler and { cmd = { compiler, 'lsp' }, filetypes = { 'vex' } } or nil,
   ts_ls = {
     settings = {
       completion = {

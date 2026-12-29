@@ -36,7 +36,7 @@ function winbar._render_chunks(chunks)
 end
 
 function winbar._render_view(view_name, props)
-  local plan, err = vex.render_view('transcript_winbar', view_name, props)
+  local plan, err = vex.render_view('agent_ui.transcript.winbar', view_name, props)
   if err then error(err) end
 
   return winbar._render_chunks(vex.build_chunks(plan)[1])

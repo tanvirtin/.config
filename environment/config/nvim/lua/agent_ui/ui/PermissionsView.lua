@@ -186,7 +186,7 @@ function PermissionsView._project_model(model)
 end
 
 function PermissionsView._build_plan(projection)
-  local mod, err = vex.get_module('permissions_view')
+  local mod, err = vex.get_module('agent_ui.ui.permissions')
   if err then error(err) end
 
   return mod.build_permissions(projection)

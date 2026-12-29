@@ -139,7 +139,7 @@ function Stack:_build_toast(item)
   end
 
   local count = item.count or 0
-  local plan, err = vex.render_view('notifier_toast', 'NotifierToast', {
+  local plan, err = vex.render_view('ui.notifier.toast', 'NotifierToast', {
     icon = icon,
     head = head,
     count = count > 1 and count or nil,

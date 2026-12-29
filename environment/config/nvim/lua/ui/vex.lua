@@ -3,7 +3,7 @@ local lazy = require('core.lazy')
 local event = require('core.event')
 local fs = require('core.system.fs')
 local process = require('core.system.process')
-local notifier = lazy('ui.notifier')
+local console = lazy('core.console')
 
 local vex = {}
 
@@ -15,15 +15,15 @@ vex._loader_installed = false
 vex._loading = false
 
 function vex.resolve_root()
-  local runtime_hit = fs.runtime_file('vex/primitives.vex')
-  if runtime_hit and runtime_hit ~= '' then return fs.dirname(fs.dirname(runtime_hit)) end
-
-  local self_path = debug.getinfo(1, 'S').source:sub(2)
-  return fs.dirname(fs.dirname(fs.dirname(self_path)))
+  local path = fs.realpath(debug.getinfo(1, 'S').source:sub(2))
+  if not path then return fs.expand('~/.tin/editor') end
+  local config = fs.dirname(fs.dirname(fs.dirname(path)))
+  local repo = fs.dirname(fs.dirname(fs.dirname(config)))
+  return fs.joinpath(repo, 'editor')
 end
 
 function vex.resolve_vex_dir()
-  return fs.joinpath(vex.resolve_root(), 'vex')
+  return vex.resolve_root()
 end
 
 function vex.resolve_bundle_path()
@@ -35,11 +35,12 @@ function vex.find_binary(opts)
   if opts.bin and fs.exists(opts.bin) then return opts.bin end
 
   local root = vex.resolve_root()
-  local repo_root = fs.dirname(fs.dirname(fs.dirname(root)))
+  local repo_root = fs.dirname(root)
   local cwd = fs.cwd()
   local candidates = {
-    fs.joinpath(cwd, 'engine', 'zig-out', 'bin', 'vex'),
     fs.joinpath(repo_root, 'engine', 'zig-out', 'bin', 'vex'),
+    fs.joinpath(repo_root, 'bin', 'vex'),
+    fs.joinpath(cwd, 'engine', 'zig-out', 'bin', 'vex'),
     fs.expand('~/.tin/engine/zig-out/bin/vex'),
   }
 
@@ -117,10 +118,12 @@ function vex._load_bundle_uncached(opts)
   local sources = vex.list_sources(opts.vex_dir)
   local bin = vex.find_binary(opts)
 
+  vex._last_build_error = nil
   if opts.rebuild or vex.is_bundle_stale(bundle_path, sources, bin) then
     local built, build_err = vex.build_bundle(opts)
     if not built then
       if not fs.exists(bundle_path) then return nil, build_err end
+      vex._last_build_error = build_err
     end
   end
 
@@ -135,6 +138,11 @@ function vex._load_bundle_uncached(opts)
 
   if type(loaded.__vex_hosts) ~= 'table' then return nil, 'Vex host manifest missing, rebuild the bundle' end
   vex._bundle = loaded
+  if vex._last_build_error then
+    event.run_after_startup(function()
+      if vex._last_build_error then console.notify('Using previous Vex bundle: ' .. vex._last_build_error, 'warn') end
+    end)
+  end
   return loaded
 end
 
@@ -150,25 +158,34 @@ function vex.load_bundle(opts)
   return loaded, err
 end
 
+function vex._resolve_loader(modname, opts)
+  if vex._loading then return nil end
+
+  local bundle, err = vex.load_bundle(opts)
+  if not bundle then return '\n\t' .. tostring(err) end
+
+  local name = modname == 'config' and 'hosts.nvim' or modname:gsub('^config%.', 'hosts.nvim.')
+  local mod = bundle[name]
+  if mod == nil then return nil end
+
+  return function()
+    if type(mod) == 'table' and type(mod.__init) == 'function' then mod.__init() end
+    return mod
+  end
+end
+
 function vex.install_loader(opts)
   if vex._loader_installed then return true end
   vex._loader_installed = true
 
-  table.insert(package.loaders, 1, function(modname)
-    if vex._loading then return nil end
-
-    local bundle = vex.load_bundle(opts)
-    if not bundle then return nil end
-
-    local mod = bundle[modname]
-    if mod == nil then return nil end
-
-    return function()
-      if type(mod) == 'table' and type(mod.__init) == 'function' then mod.__init() end
-      return mod
+  table.insert(package.loaders, 1, function(name)
+    if name == 'config' or name:match('^config%.') or name:match('^ui%.') or name:match('^agent_ui%.types%.') then
+      return vex._resolve_loader(name, opts)
     end
   end)
-
+  table.insert(package.loaders, function(name)
+    return vex._resolve_loader(name, opts)
+  end)
   return true
 end
 
@@ -212,13 +229,13 @@ function vex.build_highlights(plan)
 end
 
 function vex.mount_plan(plan, opts)
-  local mod, err = vex.get_module('host')
+  local mod, err = vex.get_module('std.host')
   if not mod then return nil, err end
   return mod.mount_plan(plan, opts or {})
 end
 
 function vex.mount_panes(win_spec, tree, opts)
-  local mod, err = vex.get_module('host')
+  local mod, err = vex.get_module('std.host')
   if not mod then return nil, err end
   return mod.mount_panes(win_spec, tree, opts or {})
 end
@@ -376,7 +393,7 @@ function vex._ensure_watcher()
   vex._watch_group = event.augroup('vex.bundle.watch')
   vex._watch_group.on('BufWritePost', function()
     local _, err = vex.reload()
-    if err then notifier.warn('Vex reload failed: ' .. tostring(err)) end
+    if err then console.warn('Vex reload failed: ' .. tostring(err)) end
   end, { pattern = '*.vex' })
 
   return vex._watch_group

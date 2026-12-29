@@ -1,0 +1,221 @@
+const std = @import("std");
+const formatter = @import("fmt.zig");
+const compiler = @import("compiler.zig");
+const diag_mod = @import("diagnostic.zig");
+
+const max_source_bytes: usize = 4 * 1024 * 1024;
+
+pub fn main(init: std.process.Init) !void {
+    const allocator = init.gpa;
+    const io = init.io;
+
+    var args_it = try init.minimal.args.iterateAllocator(allocator);
+    defer args_it.deinit();
+
+    _ = args_it.next(); // program name
+
+    var target: compiler.EmitTarget = .ljbc;
+    var out_path: ?[]const u8 = null;
+    var root_dir: ?[]const u8 = null;
+    var inputs: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer inputs.deinit(allocator);
+    var formatting = false;
+    var check_only = false;
+    var bundle_mode = false;
+    var json = false;
+    var first = true;
+
+    while (args_it.next()) |arg| {
+        const command = first;
+        first = false;
+        if (command and std.mem.eql(u8, arg, "lsp")) return @import("lsp.zig").run(allocator, io);
+        if (command and std.mem.eql(u8, arg, "fmt")) {
+            formatting = true;
+        } else if (command and std.mem.eql(u8, arg, "check")) {
+            check_only = true;
+        } else if (check_only and std.mem.eql(u8, arg, "--json")) {
+            json = true;
+        } else if (std.mem.eql(u8, arg, "--emit")) {
+            const val = args_it.next() orelse {
+                try writeErr(io, "vex: --emit requires 'ljbc' or 'nvim'\n");
+                std.process.exit(2);
+            };
+            if (std.mem.eql(u8, val, "ljbc")) {
+                target = .ljbc;
+            } else if (std.mem.eql(u8, val, "nvim")) {
+                target = .nvim;
+            } else {
+                try writeErr(io, "vex: unsupported --emit target (expected 'ljbc' or 'nvim')\n");
+                std.process.exit(2);
+            }
+        } else if (std.mem.eql(u8, arg, "-o") or std.mem.eql(u8, arg, "--output")) {
+            out_path = args_it.next() orelse {
+                try writeErr(io, "vex: -o requires an output path\n");
+                std.process.exit(2);
+            };
+        } else if (std.mem.eql(u8, arg, "--root")) {
+            root_dir = args_it.next() orelse {
+                try writeErr(io, "vex: --root requires a directory path\n");
+                std.process.exit(2);
+            };
+        } else if (std.mem.eql(u8, arg, "--check")) {
+            check_only = true;
+        } else if (std.mem.eql(u8, arg, "--bundle")) {
+            bundle_mode = true;
+        } else if (!std.mem.startsWith(u8, arg, "-")) {
+            try inputs.append(allocator, arg);
+        } else {
+            try writeErr(io, "vex: unknown option\n");
+            std.process.exit(2);
+        }
+    }
+
+    var discovered = std.ArrayListUnmanaged([]const u8).empty;
+    defer {
+        for (discovered.items) |path| allocator.free(path);
+        discovered.deinit(allocator);
+    }
+    if ((check_only or formatting) and inputs.items.len == 0 and root_dir != null) {
+        const root = root_dir.?;
+        var dir = try std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true });
+        defer dir.close(io);
+        var walker = try dir.walk(allocator);
+        defer walker.deinit();
+        while (try walker.next(io)) |entry| {
+            if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".vex")) continue;
+            try discovered.ensureUnusedCapacity(allocator, 1);
+            discovered.appendAssumeCapacity(try std.fs.path.join(allocator, &.{ root, entry.path }));
+        }
+        std.mem.sort([]const u8, discovered.items, {}, lessThanPath);
+        try inputs.appendSlice(allocator, discovered.items);
+    }
+
+    if (inputs.items.len == 0) {
+        try writeErr(io, "usage: vex lsp\n       vex fmt [--check] (--root dir | <file.vex>...)\n       vex check [--json] (--root dir | <file.vex>...)\n       vex [--bundle] [--root dir] [--emit ljbc|nvim] [--check] [-o out] <file.vex>...\n");
+        std.process.exit(2);
+    }
+
+    if (formatting) {
+        if (json or bundle_mode or out_path != null) {
+            try writeErr(io, "vex fmt accepts --check, --root and source paths\n");
+            std.process.exit(2);
+        }
+        if (!try formatFiles(allocator, io, inputs.items, check_only)) std.process.exit(1);
+        return;
+    }
+    if (check_only and !bundle_mode) {
+        if (!try checkFiles(allocator, io, inputs.items, json)) std.process.exit(1);
+        return;
+    }
+
+    var diags = diag_mod.Bag{};
+    defer diags.deinit(allocator);
+
+    var failed_path: []const u8 = inputs.items[0];
+    var res = (if (bundle_mode)
+        compiler.compileBundleWithRoot(allocator, io, inputs.items, root_dir, target, &diags, &failed_path)
+    else
+        compiler.compileFile(allocator, io, inputs.items[0], target, &diags)) catch {
+        failed_path = diags.failed_import orelse failed_path;
+        const src = std.Io.Dir.cwd().readFileAlloc(io, failed_path, allocator, .limited(max_source_bytes)) catch "";
+        defer if (src.len > 0) allocator.free(src);
+        const formatted = try diags.formatAll(allocator, failed_path, src);
+        defer allocator.free(formatted);
+        try writeErr(io, formatted);
+        std.process.exit(1);
+    };
+    defer res.deinit();
+
+    if (check_only) return;
+
+    if (out_path) |op| {
+        try replaceFile(io, op, res.output);
+    } else {
+        try std.Io.File.stdout().writeStreamingAll(io, res.output);
+    }
+}
+
+fn replaceFile(io: std.Io, path: []const u8, bytes: []const u8) !void {
+    var output = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
+    defer output.deinit(io);
+    try output.file.writeStreamingAll(io, bytes);
+    try output.replace(io);
+}
+
+fn formatFiles(allocator: std.mem.Allocator, io: std.Io, paths: []const []const u8, check: bool) !bool {
+    var valid = true;
+    for (paths) |path| {
+        const source = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(max_source_bytes));
+        defer allocator.free(source);
+        var diagnostics = diag_mod.Bag{};
+        defer diagnostics.deinit(allocator);
+        const formatted = formatter.format(allocator, source, &diagnostics) catch |err| {
+            if (!diagnostics.hasErrors()) return err;
+            const message = try diagnostics.formatAll(allocator, path, source);
+            defer allocator.free(message);
+            try writeErr(io, message);
+            valid = false;
+            continue;
+        };
+        defer allocator.free(formatted);
+        if (std.mem.eql(u8, source, formatted)) continue;
+        if (check) {
+            valid = false;
+        } else {
+            try replaceFile(io, path, formatted);
+        }
+        try writeErr(io, path);
+        try writeErr(io, "\n");
+    }
+    return valid;
+}
+
+fn lessThanPath(_: void, lhs: []const u8, rhs: []const u8) bool {
+    return std.mem.lessThan(u8, lhs, rhs);
+}
+
+fn checkFiles(allocator: std.mem.Allocator, io: std.Io, paths: []const []const u8, json: bool) !bool {
+    var valid = true;
+    var output: std.Io.Writer.Allocating = .init(allocator);
+    defer output.deinit();
+    const writer = &output.writer;
+    if (json) try writer.writeByte('[');
+    for (paths) |path| {
+        var diagnostics = diag_mod.Bag{};
+        defer diagnostics.deinit(allocator);
+        compiler.checkFile(allocator, io, path, &diagnostics) catch |err| {
+            if (!diagnostics.hasErrors()) return err;
+        };
+        if (!diagnostics.hasErrors()) continue;
+        valid = false;
+        const filename = diagnostics.failed_import orelse path;
+        const source = std.Io.Dir.cwd().readFileAlloc(io, filename, allocator, .limited(max_source_bytes)) catch "";
+        defer allocator.free(source);
+        if (!json) {
+            const message = try diagnostics.formatAll(allocator, filename, source);
+            defer allocator.free(message);
+            try writeErr(io, message);
+            continue;
+        }
+        for (diagnostics.items.items) |item| {
+            if (output.written().len > 1) try writer.writeByte(',');
+            const loc = @import("span.zig").locate(source, item.span.start);
+            try std.json.Stringify.value(.{
+                .path = filename,
+                .line = loc.line,
+                .col = loc.col,
+                .severity = "error",
+                .message = item.message,
+            }, .{}, writer);
+        }
+    }
+    if (json) {
+        try writer.writeAll("]\n");
+        try std.Io.File.stdout().writeStreamingAll(io, output.written());
+    }
+    return valid;
+}
+
+fn writeErr(io: std.Io, msg: []const u8) !void {
+    try std.Io.File.stderr().writeStreamingAll(io, msg);
+}

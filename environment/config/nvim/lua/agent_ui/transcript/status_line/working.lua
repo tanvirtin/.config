@@ -52,7 +52,7 @@ function working.lines(state, now)
   if request then
     local waiting_chunks =
       working._fade_chunks({ { 'waiting for you: ', theme.breath('Warn', now, 'UiWarn') } }, since, now)
-    plan, err = vex.render_view('status_line', 'WaitingStatus', {
+    plan, err = vex.render_view('agent_ui.transcript.status_line', 'WaitingStatus', {
       lead_spans = vex.build_spans(theme.working(now, state.started, 'wait', state.owner)),
       mid_spans = vex.build_spans(waiting_chunks),
       prompt_text = compact.line(request.title or request.tool or 'a tool', settings:get('request_preview')),
@@ -63,7 +63,7 @@ function working.lines(state, now)
     local mid_chunks = mood == 'work'
         and working._fade_chunks(theme.shimmer('working', 'Accent', now, 'UiMuted'), since, now)
       or {}
-    plan, err = vex.render_view('status_line', 'WorkingStatus', {
+    plan, err = vex.render_view('agent_ui.transcript.status_line', 'WorkingStatus', {
       lead_spans = vex.build_spans(theme.working(now, state.started, mood, state.owner)),
       has_mid_space = mood == 'work',
       mid_spans = vex.build_spans(mid_chunks),

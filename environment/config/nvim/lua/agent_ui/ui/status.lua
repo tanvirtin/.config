@@ -58,7 +58,7 @@ function status.text(list)
       or (icon .. counts.waiting .. ' waiting')
   end
 
-  local mod, err = vex.get_module('agent_status')
+  local mod, err = vex.get_module('agent_ui.ui.status')
   if err then error(err) end
 
   return mod.format_summary(
@@ -83,7 +83,7 @@ function status.current_text()
 
   if not session then return '' end
 
-  local mod, err = vex.get_module('agent_status')
+  local mod, err = vex.get_module('agent_ui.ui.status')
   if err then error(err) end
 
   return mod.format_current(
