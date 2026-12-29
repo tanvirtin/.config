@@ -111,7 +111,7 @@ function bench.run(target)
     workload.Stream.replace(rows)
     local panel = workload.LogPanel.open()
     local initial = vim.api.nvim_buf_line_count(panel.buf)
-    assert(initial == 5000 or initial == 5001)
+    assert(initial == 5000)
     return {
       invoke = function(i)
         workload.Stream.append('extra ' .. i)

@@ -28,3 +28,28 @@ Append time covers the action, rollback snapshot, SVG projection, buffer
 patch and extmark operations in a mounted panel. It excludes terminal
 presentation. The baseline leaves an extra blank line after the last row.
 Both action workloads mutate one field with eight dependent derives.
+
+## Host manifests and viewport painting
+
+The same command on ea34f9f (manifest) and the viewport implementation gave
+the following median / p95 times in microseconds. The bytecode bundle grew
+from 37,216 to 39,185 bytes. Both runs reported zero nested runtime loads.
+
+| Scenario | Before | After |
+| --- | ---: | ---: |
+| Bytecode load and initialize | 24.04 / 42.21 | 24.13 / 69.46 |
+| Bytecode statusline | 9.72 / 10.53 | 9.29 / 10.46 |
+| Bytecode popup | 127.25 / 130.81 | 132.81 / 134.73 |
+| Bytecode append | 4453.78 / 4481.47 | 1580.27 / 1601.71 |
+| Lua append | 4554.50 / 4624.05 | 1726.71 / 1743.46 |
+| Bytecode simple action | 0.426 / 0.468 | 0.395 / 0.403 |
+| Bytecode fallible action | 0.434 / 0.446 | 0.414 / 0.432 |
+
+The 5,000-row workload now requires exactly 5,000 initial buffer lines.
+Median heap growth per bytecode append fell from 4,324 to 3,766 KiB.
+The timing measures synchronous updates. The viewport provider defers
+painting until redraw, which this benchmark excludes. The separate host
+test forces a redraw at row 4,500 and checks the number of decorated rows,
+preserved extmark IDs, byte ranges, threshold transitions and provider teardown.
+Projection, prefix scanning and rollback snapshots still scale with input
+length. NYI aborts remain on the hot paths (119 during bytecode append).

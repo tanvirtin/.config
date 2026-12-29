@@ -1,0 +1,14 @@
+export store Paint {
+  state rows: List<Text> = []
+  state accent: Bool = false
+  fn replace(input: List<Text>) { rows = input }
+  fn toggle() { accent = !accent }
+}
+
+export panel PaintPanel {
+  <svg>
+    for line in Paint.rows key line {
+      <text fill={if Paint.accent and line == "b" { "ErrorMsg" } else { "Title" }}>{line}</text>
+    }
+  </svg>
+}

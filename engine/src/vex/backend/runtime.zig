@@ -883,35 +883,126 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\  return table.concat(out)
         \\end
         \\
-        \\local function _patch_buffer(buf, ns, prev_lines, plan)
-        \\  local next_lines = plan.lines
-        \\  if #next_lines == 0 then next_lines = { "" } end
-        \\  local n_prev = prev_lines and #prev_lines or 0
-        \\  local n_next = #next_lines
-        \\  local pre = 0
-        \\  while pre < n_prev and pre < n_next and prev_lines[pre + 1] == next_lines[pre + 1] do
-        \\    pre = pre + 1
+        \\local function _first_span(spans, row)
+        \\  local lo, hi = 1, #spans + 1
+        \\  while lo < hi do
+        \\    local mid = math.floor((lo + hi) / 2)
+        \\    if spans[mid].line <= row then lo = mid + 1 else hi = mid end
         \\  end
-        \\  local suf = 0
-        \\  while suf < (n_prev - pre) and suf < (n_next - pre) and prev_lines[n_prev - suf] == next_lines[n_next - suf] do
-        \\    suf = suf + 1
-        \\  end
-        \\  if prev_lines == nil or pre + suf < n_prev or pre + suf < n_next then
-        \\    local mid = {}
-        \\    for i = pre + 1, n_next - suf do mid[#mid + 1] = next_lines[i] end
-        \\    vim.bo[buf].modifiable = true
-        \\    vim.api.nvim_buf_set_lines(buf, pre, n_prev - suf, false, mid)
-        \\    vim.bo[buf].modifiable = false
-        \\  end
-        \\  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-        \\  for i = 1, #plan.spans do
-        \\    local sp = plan.spans[i]
-        \\    pcall(vim.api.nvim_buf_set_extmark, buf, ns, sp.line - 1, sp.col_start, {
-        \\      end_col = sp.col_end,
-        \\      hl_group = sp.hl,
+        \\  return lo
+        \\end
+        \\
+        \\local function _paint(buf, ns, spans, first, last, ephemeral)
+        \\  for i = _first_span(spans, first), #spans do
+        \\    local sp = spans[i]
+        \\    if sp.line > last then break end
+        \\    vim.api.nvim_buf_set_extmark(buf, ns, sp.line - 1, sp.col_start, {
+        \\      end_col = sp.col_end, hl_group = sp.hl, ephemeral = ephemeral,
         \\    })
         \\  end
-        \\  return next_lines
+        \\end
+        \\
+        \\local function _set_viewport(handle, enable)
+        \\  if not enable then
+        \\    local registry = handle.viewport
+        \\    if not registry then return end
+        \\    handle.viewport = nil
+        \\    registry.buffers[handle.buf] = nil
+        \\    if not next(registry.buffers) then
+        \\      vim.api.nvim_set_decoration_provider(registry.ns, {})
+        \\      _G.__VEX_VIEWPORTS = nil
+        \\    end
+        \\    return
+        \\  end
+        \\  local registry = _G.__VEX_VIEWPORTS
+        \\  if not registry then
+        \\    registry = { ns = vim.api.nvim_create_namespace("VexViewport"), buffers = {} }
+        \\    local opts = {
+        \\      on_win = function(_, _, buf) return registry.buffers[buf] ~= nil end,
+        \\      on_range = function(_, _, buf, first, _, last, col)
+        \\        local current = registry.buffers[buf]
+        \\        if current then
+        \\          _paint(buf, registry.ns, current.plan.spans, first, last + (col > 0 and 1 or 0), true)
+        \\        end
+        \\      end,
+        \\    }
+        \\    if not pcall(vim.api.nvim_set_decoration_provider, registry.ns, opts) then
+        \\      opts.on_range = nil
+        \\      opts.on_line = function(_, _, buf, row)
+        \\        local current = registry.buffers[buf]
+        \\        if current then _paint(buf, registry.ns, current.plan.spans, row, row + 1, true) end
+        \\      end
+        \\      vim.api.nvim_set_decoration_provider(registry.ns, opts)
+        \\    end
+        \\    _G.__VEX_VIEWPORTS = registry
+        \\  end
+        \\  registry.buffers[handle.buf] = handle
+        \\  handle.viewport = registry
+        \\end
+        \\
+        \\local function _refresh_styles(buf, ns, old, new, from, to, count)
+        \\  if count == 0 then return end
+        \\  local i, j = _first_span(old, from), _first_span(new, to)
+        \\  for delta = 0, count - 1 do
+        \\    local changed = false
+        \\    while true do
+        \\      local a, b = old[i], new[j]
+        \\      local left = a and a.line == from + delta + 1
+        \\      local right = b and b.line == to + delta + 1
+        \\      if not left and not right then break end
+        \\      if not left or not right or a.hl ~= b.hl or a.col_start ~= b.col_start or a.col_end ~= b.col_end then
+        \\        changed = true
+        \\      end
+        \\      if left then i = i + 1 end
+        \\      if right then j = j + 1 end
+        \\    end
+        \\    if changed then
+        \\      local row = to + delta
+        \\      vim.api.nvim_buf_clear_namespace(buf, ns, row, row + 1)
+        \\      _paint(buf, ns, new, row, row + 1, false)
+        \\    end
+        \\  end
+        \\end
+        \\
+        \\local function _patch_buffer(handle, ns, plan, panel)
+        \\  local buf, previous = handle.buf, handle.plan
+        \\  local old = previous and previous.lines or {}
+        \\  local lines = plan.lines
+        \\  if #lines == 0 then lines = { "" } end
+        \\  if previous and #old == 0 then old = { "" } end
+        \\  local pre, suf = 0, 0
+        \\  while pre < #old and pre < #lines and old[pre + 1] == lines[pre + 1] do pre = pre + 1 end
+        \\  while suf < #old - pre and suf < #lines - pre and old[#old - suf] == lines[#lines - suf] do suf = suf + 1 end
+        \\  local old_end, new_end = #old - suf, #lines - suf
+        \\  local viewport = panel and #lines > 200
+        \\  local switched = viewport ~= (handle.viewport ~= nil)
+        \\  if previous and not handle.viewport then
+        \\    if viewport then
+        \\      vim.api.nvim_buf_clear_namespace(buf, ns, 0, #old)
+        \\    elseif pre < old_end then
+        \\      vim.api.nvim_buf_clear_namespace(buf, ns, pre, old_end)
+        \\    end
+        \\  end
+        \\  if not previous or pre < old_end or pre < new_end then
+        \\    local mid = {}
+        \\    for i = pre + 1, new_end do mid[#mid + 1] = lines[i] end
+        \\    vim.bo[buf].modifiable = true
+        \\    vim.api.nvim_buf_set_lines(buf, pre, previous and old_end or -1, false, mid)
+        \\    vim.bo[buf].modifiable = false
+        \\  end
+        \\  handle.plan = plan
+        \\  if switched then _set_viewport(handle, viewport) end
+        \\  if viewport or switched then
+        \\    if vim.api.nvim__redraw then vim.api.nvim__redraw({ buf = buf, valid = false, flush = false }) end
+        \\  end
+        \\  if viewport then return end
+        \\  if switched or not previous then
+        \\    _paint(buf, ns, plan.spans, 0, #lines, false)
+        \\  else
+        \\    if pre < new_end then _paint(buf, ns, plan.spans, pre, new_end, false) end
+        \\    _refresh_styles(buf, ns, previous.spans, plan.spans, 0, 0, pre)
+        \\    _refresh_styles(buf, ns, previous.spans, plan.spans, old_end, new_end, suf)
+        \\  end
         \\end
         \\
         \\function _RT.create_view(mod_tbl, spec)
@@ -1076,7 +1167,6 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\        input_win = nil,
         \\        mounted = true,
         \\        plan = nil,
-        \\        prev_lines = nil,
         \\        unsubs = {},
         \\        timers = {},
         \\        debounce_timer = nil,
@@ -1197,8 +1287,7 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\        end
         \\        local tree = spec.render(st, props or {})
         \\        local plan = _RT.project_svg(tree)
-        \\        handle.plan = plan
-        \\        handle.prev_lines = _patch_buffer(buf, ns, handle.prev_lines, plan)
+        \\        _patch_buffer(handle, ns, plan, spec.host_kind == "panel")
         \\        handle.render_count = handle.render_count + 1
         \\        sync_input(plan)
         \\        sync_timers()
@@ -1213,6 +1302,7 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\      function handle.close()
         \\        if not handle.mounted then return end
         \\        handle.mounted = false
+        \\        _set_viewport(handle, false)
         \\        if handle.debounce_timer then
         \\          pcall(handle.debounce_timer.stop, handle.debounce_timer)
         \\          pcall(handle.debounce_timer.close, handle.debounce_timer)
