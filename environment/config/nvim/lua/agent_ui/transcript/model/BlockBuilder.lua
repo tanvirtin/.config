@@ -1,4 +1,4 @@
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local compact = require('compact')
 local Object = require('core.Object')
 local fences = require('core.fences')
@@ -132,12 +132,10 @@ function BlockBuilder.group_label(run)
 end
 
 function BlockBuilder._render_block(view_name, model)
-  local projected, err = pact.render('transcript_blocks', view_name, {
-    props = model,
-  })
+  local plan, err = vex.render_view('transcript_blocks', view_name, model)
   if err then error(err) end
 
-  return projected.plan.lines
+  return plan.lines
 end
 
 function BlockBuilder.make_group(run)

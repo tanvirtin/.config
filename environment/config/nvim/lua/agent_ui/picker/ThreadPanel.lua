@@ -1,7 +1,7 @@
 local lazy = require('core.lazy')
 
+local vex = require('ui.vex')
 local text = lazy('core.text')
-local pact = require('ui.pact')
 local Timer = lazy('core.Timer')
 local surfaces = lazy('surfaces')
 local str = lazy('core.utils.str')
@@ -67,58 +67,35 @@ end
 function ThreadPanel.markdown(session, now)
   local found = threads.of(session)
   local thread_models = {}
-  local target_by_key = {}
 
-  for thread_index, thread in ipairs(found) do
+  for _, thread in ipairs(found) do
     local count = #thread.messages
-    local thread_id = tostring(thread_index) .. ':' .. tostring(thread.peer)
     local message_models = {}
 
-    for msg_index, message in ipairs(thread.messages) do
-      local msg_id = tostring(msg_index)
-      local body_lines = {}
-      for line_index, line in ipairs(str.split(message.text, '\n', { plain = true })) do
-        body_lines[#body_lines + 1] = { id = tostring(line_index), line = line }
-      end
-
-      target_by_key[thread_id .. '/' .. msg_id] = message.to
+    for _, message in ipairs(thread.messages) do
       message_models[#message_models + 1] = {
-        id = msg_id,
         heading = string.format('**%s → %s** · %s', message.from, message.to, format.ago(now - message.at)),
         target = tostring(message.to),
-        body_lines = body_lines,
+        body_lines = str.split(message.text, '\n', { plain = true }),
       }
     end
 
     thread_models[#thread_models + 1] = {
-      id = thread_id,
-      has_leading_gap = thread_index > 1,
       heading = string.format('## with %s · %d %s', thread.peer, count, count == 1 and 'message' or 'messages'),
       messages = message_models,
     }
   end
 
-  local projected, err = pact.render('thread_panel', 'ThreadPanel', {
-    initial_ports = {
-      panel = {
-        model = {
-          id = tostring(session.key),
-          empty = #found == 0,
-          empty_text = ThreadPanel.EMPTY,
-          threads = thread_models,
-        },
-      },
-    },
-  })
+  local mod, err = vex.get_module('thread_panel')
   if err then error(err) end
 
+  local plan = mod.build_thread_panel(ThreadPanel.EMPTY, thread_models)
   local targets = {}
-  for _, hit in ipairs(projected.plan.hits) do
-    local target = target_by_key[hit.key]
-    if target then targets[hit.row_start + 1] = target end
+  for _, hit in ipairs(plan.hits) do
+    targets[hit.line_nr] = hit.target
   end
 
-  return { lines = projected.plan.lines, targets = targets }
+  return { lines = plan.lines, targets = targets }
 end
 
 function ThreadPanel:constructor(opts)

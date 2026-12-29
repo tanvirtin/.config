@@ -1,4 +1,4 @@
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local lazy = require('core.lazy')
 local list = lazy('core.utils.list')
 local glyph = require('ui.design.glyph')
@@ -114,12 +114,10 @@ function FoldText:_fleet(first)
 end
 
 function FoldText._render_line(model)
-  local projected, err = pact.render('transcript_blocks', 'FoldLine', {
-    props = model,
-  })
+  local plan, err = vex.render_view('transcript_blocks', 'FoldLine', model)
   if err then error(err) end
 
-  return pact.build_chunks(projected.plan)[1]
+  return vex.build_chunks(plan)[1]
 end
 
 function FoldText:text(first, last)

@@ -1,7 +1,7 @@
 local lazy = require('core.lazy')
 
+local vex = require('ui.vex')
 local text = lazy('core.text')
-local pact = require('ui.pact')
 local asks = lazy('agent_ui.asks')
 local theme = lazy('agent_ui.transcript.theme')
 local session_types = lazy('agent_ui.types.session')
@@ -16,9 +16,8 @@ end
 function header.build(session, chips, answering, anchored)
   local mode = not anchored and session:mode() or nil
   local chip_items = {}
-  for index, chip in ipairs(chips or {}) do
+  for _, chip in ipairs(chips or {}) do
     chip_items[#chip_items + 1] = {
-      id = tostring(index),
       text = tostring(chip[1] or ''),
       hl = chip[2] or 'UiChip',
     }
@@ -26,29 +25,22 @@ function header.build(session, chips, answering, anchored)
 
   local queued = #(session.queue or {})
   local show_waiting = not answering and #asks.asks_of(session) > 0
-  local projected, err = pact.render('composer_bar', 'ComposerBar', {
-    initial_ports = {
-      bar = {
-        model = {
-          id = tostring(session.key or 'composer'),
-          session_label = not anchored and (' ' .. session.key .. ' ' .. session_types.label(session) .. ' ') or nil,
-          mode_label = mode and (theme.MODE_FORMAT:format(mode.name or mode.id) .. ' ') or nil,
-          chips = chip_items,
-          queue_label = queued > 0 and string.format('%s%d queued ', theme.QUEUE_ICON[1], queued) or nil,
-          has_external = session.external == true,
-          answering_label = answering and (theme.WAITING_ICON[1] .. 'answering: ' .. answering .. ' ') or nil,
-          waiting_label = show_waiting and (theme.WAITING_ICON[1] .. 'answer in the transcript ') or nil,
-          has_spacer = false,
-          hints = {},
-        },
-      },
-    },
-  })
+  local mod, err = vex.get_module('composer_bar')
   if err then error(err) end
 
-  if projected.plan.lines[1] == '' then return {} end
+  local plan = mod.build_composer_bar(
+    not anchored and (' ' .. session.key .. ' ' .. session_types.label(session) .. ' ') or nil,
+    mode and (theme.MODE_FORMAT:format(mode.name or mode.id) .. ' ') or nil,
+    chip_items,
+    queued > 0 and string.format('%s%d queued ', theme.QUEUE_ICON[1], queued) or nil,
+    session.external == true,
+    answering and (theme.WAITING_ICON[1] .. 'answering: ' .. answering .. ' ') or nil,
+    show_waiting and (theme.WAITING_ICON[1] .. 'answer in the transcript ') or nil
+  )
 
-  return pact.build_chunks(projected.plan)[1]
+  if plan.lines[1] == '' then return {} end
+
+  return vex.build_chunks(plan)[1]
 end
 
 function header.encode(chunk)

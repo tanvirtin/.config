@@ -2,11 +2,7 @@ export view FoldLine(kind: Text, rails: Text, more_glyph: Text, summary: Text) {
   <svg>
     <text>
       <tspan fill="UiMuted">{rails}</tspan>
-      when kind == "fleet" {
-        <tspan fill="UiMuted">{summary}</tspan>
-      } else {
-        <tspan fill="UiMuted">{format("%s %s", more_glyph, summary)}</tspan>
-      }
+      <tspan fill="UiMuted">{if kind == "fleet" { summary } else { format("%s %s", more_glyph, summary) }}</tspan>
     </text>
   </svg>
 }
@@ -25,7 +21,7 @@ export view GroupHeader(label: Text) {
 
 export view CollapsedBanner(count: Number, separator: Text, activate_key: Text) {
   <svg>
-    when count == 1 {
+    if count == 1 {
       <text>{format("1 earlier turn%s%s to show", separator, activate_key)}</text>
     } else {
       <text>{format("%d earlier turns%s%s to show", count, separator, activate_key)}</text>

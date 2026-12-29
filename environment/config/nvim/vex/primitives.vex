@@ -1,3 +1,20 @@
+export struct StyledSpan {
+  text: Text
+  hl: Text?
+}
+
+export struct TextSpan {
+  line: Number
+  col_start: Number
+  col_end: Number
+  hl: Text
+}
+
+export struct TextPlan {
+  lines: List<Text>
+  spans: List<TextSpan>
+}
+
 export fn format_count(n: Number, singular: Text, plural: Text) -> Text {
   if n == 1 {
     return format("1 %s", singular)

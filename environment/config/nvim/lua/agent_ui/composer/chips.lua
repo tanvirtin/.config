@@ -1,4 +1,4 @@
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local text = require('core.text')
 local surfaces = require('surfaces')
 
@@ -11,7 +11,6 @@ function chips.render(selection)
     local label, value = entry.label, entry.text
     if value then
       items[#items + 1] = {
-        id = tostring(i),
         text = ' ' .. text.truncate(label, 36) .. ' ',
         hl = 'UiChip',
       }
@@ -20,12 +19,10 @@ function chips.render(selection)
 
   if #items == 0 then return {} end
 
-  local projected, err = pact.render('composer_bar', 'ChipBar', {
-    initial_ports = { bar = { model = { id = 'composer-chips', chips = items } } },
-  })
+  local mod, err = vex.get_module('composer_bar')
   if err then error(err) end
 
-  return pact.build_chunks(projected.plan)[1]
+  return vex.build_chunks(mod.build_chip_bar(items))[1]
 end
 
 function chips.open(selection, on_toggle)

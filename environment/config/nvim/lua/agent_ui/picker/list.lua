@@ -1,9 +1,9 @@
 local lazy = require('core.lazy')
 
 local hl = lazy('ui.hl')
+local vex = require('ui.vex')
 local text = lazy('core.text')
 local clock = lazy('ui.clock')
-local pact = require('ui.pact')
 local Timer = lazy('core.Timer')
 local motion = lazy('ui.motion')
 local glyph = lazy('ui.design.glyph')
@@ -295,29 +295,26 @@ function list:_draw_list()
   local window = element:get_window()
   local width = window and window:get_width() or 70
   local built = self:_build_list_model(width)
-  local projected, err = pact.render('picker_list', 'PickerList', {
-    initial_ports = { list_port = { model = built.model } },
-  })
+  local mod, err = vex.get_module('picker_list')
   if err then error(err) end
 
-  local lines = projected.plan.lines
-  local highlights = pact.build_extmarks(projected.plan)
+  local plan = mod.build_picker_list(built.model.empty, built.model.items)
+  local lines = plan.lines
+  local highlights = vex.build_extmarks(plan)
   local line_of, row_of, marks = {}, {}, {}
 
-  for _, hit in ipairs(projected.plan.hits) do
-    local index = tonumber(hit.key)
-    if index then
-      local row_zero = hit.row_start
-      line_of[index], row_of[row_zero + 1] = row_zero + 1, index
-      local meta = built.row_meta[index]
-      if meta and meta.indicator then
-        marks[#marks + 1] = {
-          row = row_zero,
-          col = meta.lead,
-          kind = meta.indicator[1],
-          role = meta.indicator[2],
-        }
-      end
+  for _, hit in ipairs(plan.hits) do
+    local index = hit.row_index
+    local row_zero = hit.line_nr - 1
+    line_of[index], row_of[hit.line_nr] = hit.line_nr, index
+    local meta = built.row_meta[index]
+    if meta and meta.indicator then
+      marks[#marks + 1] = {
+        row = row_zero,
+        col = meta.lead,
+        kind = meta.indicator[1],
+        role = meta.indicator[2],
+      }
     end
   end
 

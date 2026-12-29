@@ -1,0 +1,49 @@
+export struct MailMessage {
+  heading: Text
+  target: Text
+  body_lines: List<Text>
+}
+
+export struct MailThread {
+  heading: Text
+  messages: List<MailMessage>
+}
+
+export struct ThreadHit {
+  line_nr: Number
+  target: Text
+}
+
+export struct ThreadPlan {
+  lines: List<Text>
+  hits: List<ThreadHit>
+}
+
+export fn build_thread_panel(empty_text: Text, threads: List<MailThread>) -> ThreadPlan {
+  let lines: List<Text> = []
+  let hits: List<ThreadHit> = []
+
+  if threads.len == 0 {
+    lines.push(empty_text)
+    return ThreadPlan { lines: lines, hits: hits }
+  }
+
+  for ti, thread in threads {
+    if ti > 0 {
+      lines.push("")
+    }
+    lines.push(thread.heading)
+    for msg in thread.messages {
+      lines.push("")
+      let start_line = lines.len + 1
+      hits.push(ThreadHit { line_nr: start_line, target: msg.target })
+      lines.push(msg.heading)
+      lines.push("")
+      for body in msg.body_lines {
+        lines.push(body)
+      }
+    }
+  }
+
+  return ThreadPlan { lines: lines, hits: hits }
+}

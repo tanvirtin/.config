@@ -153,16 +153,16 @@ function Picker:_render_results()
   list_pane:clear_extmark_highlights()
   list_pane:clear_extmark_texts()
 
-  local projected, err = pact.render('search_results', 'SearchResults', {
-    initial_ports = { results = { model = self:_build_results_model() } },
-  })
+  local model = self:_build_results_model()
+  local mod, err = vex.get_module('search_results')
   if err then error(err) end
 
-  local lines = projected.plan.lines
+  local plan = mod.build_search_results(model.rows, model.empty_text, model.more_text)
+  local lines = plan.lines
 
   list_pane:set_lines(lines)
 
-  for _, mark in ipairs(pact.build_extmarks(projected.plan)) do
+  for _, mark in ipairs(vex.build_extmarks(plan)) do
     list_pane:place_extmark_highlight(mark)
   end
 

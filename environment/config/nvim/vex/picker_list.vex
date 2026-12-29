@@ -1,0 +1,104 @@
+use ./primitives { StyledSpan, TextSpan }
+
+export struct PickerListItem {
+  row_index: Number
+  section_heading: Text?
+  column_heading: Text?
+  tree: Text?
+  icon: Text
+  icon_hl: Text
+  label_segments: List<StyledSpan>
+  gap: Text?
+  tail_segments: List<StyledSpan>
+}
+
+export struct PickerRowHit {
+  row_index: Number
+  line_nr: Number
+}
+
+export struct PickerListPlan {
+  lines: List<Text>
+  spans: List<TextSpan>
+  hits: List<PickerRowHit>
+}
+
+export fn build_picker_list(empty: Bool, items: List<PickerListItem>) -> PickerListPlan {
+  let lines: List<Text> = []
+  let spans: List<TextSpan> = []
+  let hits: List<PickerRowHit> = []
+
+  if empty {
+    lines.push("  no matches")
+    spans.push(TextSpan { line: 1, col_start: 2, col_end: 12, hl: "UiMuted" })
+    return PickerListPlan { lines: lines, spans: spans, hits: hits }
+  }
+
+  for item in items {
+    if let heading = item.section_heading {
+      let line = format(" %s", heading)
+      lines.push(line)
+      let hl_len = byte_len(heading)
+      if hl_len > 0 {
+        spans.push(TextSpan { line: lines.len, col_start: 1, col_end: 1 + hl_len, hl: "UiMuted" })
+      }
+    }
+    if let columns = item.column_heading {
+      let line = format(" %s", columns)
+      lines.push(line)
+      let cl = byte_len(columns)
+      if cl > 0 {
+        spans.push(TextSpan { line: lines.len, col_start: 1, col_end: 1 + cl, hl: "UiMuted" })
+      }
+    }
+
+    let row_nr = lines.len + 1
+    let text = " "
+    let col = 1
+    if let tr = item.tree {
+      let tl = byte_len(tr)
+      text = format("%s%s", text, tr)
+      if tl > 0 {
+        spans.push(TextSpan { line: row_nr, col_start: col, col_end: col + tl, hl: "UiMuted" })
+        col += tl
+      }
+    }
+    let il = byte_len(item.icon)
+    text = format("%s%s ", text, item.icon)
+    if il > 0 {
+      spans.push(TextSpan { line: row_nr, col_start: col, col_end: col + il, hl: item.icon_hl })
+    }
+    col += il + 1
+
+    for seg in item.label_segments {
+      let sl = byte_len(seg.text)
+      text = format("%s%s", text, seg.text)
+      if let hl = seg.hl {
+        if sl > 0 {
+          spans.push(TextSpan { line: row_nr, col_start: col, col_end: col + sl, hl: hl })
+        }
+      }
+      col += sl
+    }
+    if let g = item.gap {
+      let gl = byte_len(g)
+      text = format("%s%s", text, g)
+      col += gl
+    }
+    for seg in item.tail_segments {
+      let sl = byte_len(seg.text)
+      text = format("%s%s", text, seg.text)
+      if let hl = seg.hl {
+        if sl > 0 {
+          spans.push(TextSpan { line: row_nr, col_start: col, col_end: col + sl, hl: hl })
+        }
+      }
+      col += sl
+    }
+
+    lines.push(text)
+    hits.push(PickerRowHit { row_index: item.row_index, line_nr: row_nr })
+  }
+
+  return PickerListPlan { lines: lines, spans: spans, hits: hits }
+}

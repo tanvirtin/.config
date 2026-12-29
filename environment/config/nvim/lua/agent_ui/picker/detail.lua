@@ -1,7 +1,7 @@
 local lazy = require('core.lazy')
 
+local vex = require('ui.vex')
 local text = lazy('core.text')
-local pact = require('ui.pact')
 local client = lazy('agent_ui.client')
 local format = require('agent_ui.picker.format')
 local keymaps = lazy('agent_ui.settings.keymaps')
@@ -33,7 +33,6 @@ function detail._append_field(fields, label, value, tone)
   if value == nil or value == '' then return end
 
   fields[#fields + 1] = {
-    id = tostring(#fields + 1) .. ':' .. label,
     label = label,
     value = tostring(value),
     tone = tone,
@@ -76,8 +75,8 @@ function detail:_build_detail_model(row)
   elseif row and row.action == 'agent' then
     model.title = ' ' .. row.agent
 
-    for index, line in ipairs(detail._wrap_text(row.spec.description or '', math.max(20, self:_preview_columns() - 2))) do
-      model.paragraphs[#model.paragraphs + 1] = { id = tostring(index), line = ' ' .. line }
+    for _, line in ipairs(detail._wrap_text(row.spec.description or '', math.max(20, self:_preview_columns() - 2))) do
+      model.paragraphs[#model.paragraphs + 1] = ' ' .. line
     end
 
     detail._append_field(model.fields, 'command', row.spec.command)
@@ -92,14 +91,14 @@ function detail:_build_detail_model(row)
   elseif row and row.action == 'new' then
     model.title = ' New session'
     model.paragraphs = {
-      { id = '1', line = ' Start a conversation on any of the agents you have.' },
-      { id = '2', line = ' Press <CR> to see them, then <CR> again to start.' },
+      ' Start a conversation on any of the agents you have.',
+      ' Press <CR> to see them, then <CR> again to start.',
     }
   elseif row and row.action == 'back' then
     model.title = ' Sessions'
     model.paragraphs = {
-      { id = '1', line = ' Switch between the sessions you have open.' },
-      { id = '2', line = ' Each one is a transcript buffer; pick it to switch to it.' },
+      ' Switch between the sessions you have open.',
+      ' Each one is a transcript buffer; pick it to switch to it.',
     }
   else
     model.empty_text = ' Nothing selected'
@@ -109,14 +108,15 @@ function detail:_build_detail_model(row)
 end
 
 function detail:_detail_of(row)
-  local projected, err = pact.render('picker_detail', 'PickerDetail', {
-    initial_ports = { detail = { model = self:_build_detail_model(row) } },
-  })
+  local model = self:_build_detail_model(row)
+  local mod, err = vex.get_module('picker_detail')
   if err then error(err) end
 
+  local plan = mod.build_picker_detail(model.title, model.paragraphs, model.fields, model.warning, model.empty_text)
+
   return {
-    lines = projected.plan.lines,
-    highlights = pact.build_extmarks(projected.plan),
+    lines = plan.lines,
+    highlights = vex.build_extmarks(plan),
   }
 end
 
