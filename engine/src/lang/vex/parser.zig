@@ -445,7 +445,15 @@ pub const Parser = struct {
 
     fn parseFnDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
         _ = try self.expect(.kw_fn, "'fn'");
-        const name_tok = try self.expectIdent("function name");
+        const first = try self.expectIdent("function name");
+        var receiver: ?[]const u8 = null;
+        var name_tok = first;
+        if (self.current().kind == .dot) {
+            self.tokens[self.pos].role = .postfix;
+            _ = self.advance();
+            receiver = self.textOf(first);
+            name_tok = try self.expectFieldName();
+        }
         const params = try self.parseParamList();
         const ret = try self.parseOptionalReturnSig();
         self.skipNewlines();
@@ -454,6 +462,7 @@ pub const Parser = struct {
             .span = start.join(body.span),
             .is_exported = is_exported,
             .kind = .{ .fn_decl = .{
+                .receiver = receiver,
                 .name = self.textOf(name_tok),
                 .params = params,
                 .ret = ret,
@@ -497,7 +506,15 @@ pub const Parser = struct {
                 },
                 .kw_fn => {
                     _ = self.advance();
-                    const fname = try self.expectIdent("extern function name");
+                    const first = try self.expectIdent("extern function name");
+                    var receiver: ?[]const u8 = null;
+                    var fname = first;
+                    if (self.current().kind == .dot) {
+                        self.tokens[self.pos].role = .postfix;
+                        _ = self.advance();
+                        receiver = self.textOf(first);
+                        fname = try self.expectFieldName();
+                    }
                     const params = try self.parseParamList();
                     const ret = try self.parseOptionalReturnSig();
                     var symbol: ?[]const u8 = null;
@@ -511,6 +528,7 @@ pub const Parser = struct {
                     try members.append(self.arena, .{
                         .span = mstart.join(end_sp),
                         .kind = .{ .fn_decl = .{
+                            .receiver = receiver,
                             .name = self.textOf(fname),
                             .symbol = symbol,
                             .params = params,
@@ -877,11 +895,30 @@ pub const Parser = struct {
     }
 
     pub fn parseOptionalReturnSig(self: *Parser) ParseError!ast.ReturnSig {
+        return self.parseOptionalReturnSigMode(false);
+    }
+
+    pub fn parseOptionalReturnSigInType(self: *Parser) ParseError!ast.ReturnSig {
+        return self.parseOptionalReturnSigMode(true);
+    }
+
+    fn isCommaErrorReturn(self: *const Parser) bool {
+        if (self.current().kind != .comma) return false;
+        var idx = self.pos + 1;
+        while (idx < self.tokens.len and self.tokens[idx].kind == .newline) : (idx += 1) {}
+        if (idx + 1 >= self.tokens.len) return false;
+        const err_tok = self.tokens[idx];
+        return err_tok.kind == .ident and
+            std.mem.eql(u8, self.textOf(err_tok), "Error") and
+            self.tokens[idx + 1].kind == .question;
+    }
+
+    fn parseOptionalReturnSigMode(self: *Parser, in_type: bool) ParseError!ast.ReturnSig {
         if (self.current().kind != .arrow) return .void_ret;
         _ = self.advance();
         self.skipNewlines();
         const first = try self.parseType();
-        if (self.current().kind == .comma) {
+        if (self.current().kind == .comma and (!in_type or self.isCommaErrorReturn())) {
             _ = self.advance();
             self.skipNewlines();
             const err_ty = try self.parseType();

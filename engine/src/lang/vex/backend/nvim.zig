@@ -790,6 +790,7 @@ const LuaEmitter = struct {
                 const ret_c: u8 = switch (te.call.kind) {
                     .call => |c| c.ret_count,
                     .extern_call => |ec| ec.ret_count,
+                    .extern_method_call => |em| em.ret_count,
                     .store_action_call => |sc| sc.ret_count,
                     else => 2,
                 };
@@ -815,7 +816,7 @@ const LuaEmitter = struct {
                 try self.writeIndent();
                 try self.w.writeAll("end\n");
             },
-            .call, .extern_call, .store_action_call => {
+            .call, .extern_call, .extern_method_call, .store_action_call => {
                 try self.emitCallAssign(e, dst, null, e.line);
             },
             .store_get => |sg| {
@@ -1130,6 +1131,21 @@ const LuaEmitter = struct {
                 for (0..ec.args.len) |i| try self.w.print(", _t{d}", .{arg_regs[i]});
                 try self.w.writeAll(")\n");
             },
+            .extern_method_call => |em| {
+                const recv_r = try self.emitExpr(em.receiver);
+                var arg_regs: [32]u32 = undefined;
+                for (em.args, 0..) |a, i| arg_regs[i] = try self.emitExpr(a);
+                try self.writeIndent();
+                if (r2) |b| {
+                    try self.w.print("local _t{d}, _t{d} = _t{d}[", .{ r1, b, recv_r });
+                } else {
+                    try self.w.print("local _t{d} = _t{d}[", .{ r1, recv_r });
+                }
+                try writeLuaString(self.w, em.symbol);
+                try self.w.print("](_t{d}", .{recv_r});
+                for (0..em.args.len) |i| try self.w.print(", _t{d}", .{arg_regs[i]});
+                try self.w.writeAll(")\n");
+            },
             else => unreachable,
         }
     }
@@ -1188,6 +1204,11 @@ fn exprContainsClosure(e: *const ir.Expr, target_id: u32) bool {
         },
         .extern_call => |ec| blk: {
             for (ec.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
+            break :blk false;
+        },
+        .extern_method_call => |em| blk: {
+            if (exprContainsClosure(em.receiver, target_id)) break :blk true;
+            for (em.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
             break :blk false;
         },
         .store_action_call => |sc| blk: {

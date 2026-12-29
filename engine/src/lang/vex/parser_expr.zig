@@ -40,7 +40,7 @@ pub fn parseType(self: *Parser) ParseError!ast.TypeExpr {
         }
         const rp = try self.expect(.r_paren, "')'");
         const ret_ptr = try self.arena.create(ast.ReturnSig);
-        ret_ptr.* = try self.parseOptionalReturnSig();
+        ret_ptr.* = try self.parseOptionalReturnSigInType();
         base = .{
             .span = start.join(rp.span),
             .kind = .{ .fn_type = .{

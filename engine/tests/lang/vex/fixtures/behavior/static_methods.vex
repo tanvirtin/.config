@@ -1,0 +1,54 @@
+struct Counter {
+  n: Number
+}
+
+struct Tag {
+  text: Text
+}
+
+fn Counter.value(self: Counter) -> Number {
+  return self.n
+}
+
+fn Counter.add(self: Counter, delta: Number) -> Counter {
+  return Counter { n: self.n + delta }
+}
+
+fn Counter.label(self: Counter) -> Text {
+  return format("c=%d", self.n)
+}
+
+fn Counter.check(self: Counter, limit: Number) -> Number, Error? {
+  if self.n > limit {
+    return none, Error("too big")
+  }
+  return self.n * 2, none
+}
+
+fn Tag.label(self: Tag) -> Text {
+  return format("t=%s", self.text)
+}
+
+fn run_try(c: Counter, limit: Number) -> Number, Error? {
+  const doubled = try c.check(limit)
+  return doubled + 1, none
+}
+
+export fn main() -> List<Number> {
+  const base = Counter { n: 3 }
+  const chained = base.add(5).add(7)
+  const v1 = chained.value()
+  const v2 = Counter.value(base)
+  const tag = Tag { text: "ok" }
+  const ok_labels = if chained.label() == "c=15" and tag.label() == "t=ok" { 1 } else { 0 }
+  const ok_v, ok_err = chained.check(20)
+  const v3 = if ok_err == none { ok_v } else { -1 }
+  const _, fail_err = chained.check(10)
+  const v4 = if fail_err != none { 1 } else { 0 }
+  const try_v, try_err = run_try(base, 10)
+  const v5 = if try_err == none { try_v } else { -1 }
+  const _, try_fail = run_try(chained, 10)
+  const v6 = if try_fail != none { 1 } else { 0 }
+  return [v1, v2, ok_labels, v3, v4, v5, v6]
+}
+// expect: [15, 3, 1, 30, 1, 7, 1]

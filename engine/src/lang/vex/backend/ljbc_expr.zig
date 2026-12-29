@@ -65,6 +65,7 @@ pub fn emitExprInto(self: *FnEmitter, e: *const ir.Expr, dst: u8) EmitError!void
             const ret_c: u8 = switch (te.call.kind) {
                 .call => |c| c.ret_count,
                 .extern_call => |ec| ec.ret_count,
+                .extern_method_call => |em| em.ret_count,
                 .store_action_call => |sc| sc.ret_count,
                 else => 2,
             };
@@ -95,7 +96,7 @@ pub fn emitExprInto(self: *FnEmitter, e: *const ir.Expr, dst: u8) EmitError!void
             }
             self.slots.restore(mark);
         },
-        .call, .extern_call, .store_action_call => {
+        .call, .extern_call, .extern_method_call, .store_action_call => {
             const mark = self.slots.mark();
             const base = try emitCallExpr(self, e, 1, line);
             _ = try self.proto.emitAd(self.a, .mov, dst, base, line);
@@ -795,6 +796,26 @@ pub fn emitCallExpr(self: *FnEmitter, e: *const ir.Expr, ret_c: u8, line: u32) E
                 try emitExprInto(self, arg, base + 6 + @as(u8, @intCast(i)));
             }
             _ = try self.proto.emitAbc(self.a, .call, base, ret_c + 1, @intCast(ec.args.len + 5), line);
+            return base;
+        },
+        .extern_method_call => |em| {
+            const base = try self.slots.allocCallFrame(@intCast(em.args.len + 1), ret_c);
+            const recv_slot = base + SlotPool.fr2_call_header;
+            try emitExprInto(self, em.receiver, recv_slot);
+            const k = try self.proto.addStrConst(self.a, em.symbol);
+            if (k <= 255) {
+                _ = try self.proto.emitAbc(self.a, .tgets, base, recv_slot, @intCast(k), line);
+            } else {
+                const kmark = self.slots.mark();
+                const kr = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .kstr, kr, k, line);
+                _ = try self.proto.emitAbc(self.a, .tgetv, base, recv_slot, kr, line);
+                self.slots.restore(kmark);
+            }
+            for (em.args, 0..) |arg, i| {
+                try emitExprInto(self, arg, recv_slot + 1 + @as(u8, @intCast(i)));
+            }
+            _ = try self.proto.emitAbc(self.a, .call, base, ret_c + 1, @intCast(em.args.len + 2), line);
             return base;
         },
         else => unreachable,

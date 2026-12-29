@@ -175,6 +175,10 @@ fn walkExprInner(ctx: anytype, expr: ExprPtr) WalkError(@TypeOf(ctx))!void {
         .extern_call => |ec| {
             for (ec.args) |arg| try walkExprInner(ctx, arg);
         },
+        .extern_method_call => |em| {
+            try walkExprInner(ctx, em.receiver);
+            for (em.args) |arg| try walkExprInner(ctx, arg);
+        },
         .store_action_call => |sc| {
             for (sc.args) |arg| try walkExprInner(ctx, arg);
         },
@@ -434,6 +438,20 @@ pub fn rewriteExpr(a: std.mem.Allocator, ctx: anytype, expr: ExprPtr) RewriteErr
                     .ret_count = ec.ret_count,
                     .check_boundary = ec.check_boundary,
                     .binding = ec.binding,
+                } } };
+                rebuilt = ne;
+            }
+        },
+        .extern_method_call => |em| {
+            const recv = try rewriteExpr(a, ctx, em.receiver);
+            const args = try rewriteExprSlice(a, ctx, em.args);
+            if (recv != em.receiver or args.ptr != em.args.ptr) {
+                const ne = try a.create(ir.Expr);
+                ne.* = .{ .line = expr.line, .ty = expr.ty, .kind = .{ .extern_method_call = .{
+                    .receiver = recv,
+                    .symbol = em.symbol,
+                    .args = args,
+                    .ret_count = em.ret_count,
                 } } };
                 rebuilt = ne;
             }

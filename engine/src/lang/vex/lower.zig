@@ -322,6 +322,30 @@ const DefaultFieldKey = struct {
     field_idx: u32,
 };
 
+pub const MethodKey = struct {
+    receiver_ty: TypeId,
+    name: []const u8,
+};
+
+const MethodKeyContext = struct {
+    pub fn hash(_: MethodKeyContext, k: MethodKey) u64 {
+        var h = std.hash.Wyhash.init(0);
+        h.update(std.mem.asBytes(&k.receiver_ty));
+        h.update(k.name);
+        return h.final();
+    }
+
+    pub fn eql(_: MethodKeyContext, a: MethodKey, b: MethodKey) bool {
+        return a.receiver_ty == b.receiver_ty and std.mem.eql(u8, a.name, b.name);
+    }
+};
+
+pub const ExternMethodMeta = struct {
+    symbol: []const u8,
+    params: []const TypeId,
+    ret: types_mod.ReturnKind,
+};
+
 pub const LowerCtx = struct {
     gpa: std.mem.Allocator,
     arena: std.mem.Allocator,
@@ -334,7 +358,9 @@ pub const LowerCtx = struct {
     enum_map: std.StringHashMapUnmanaged(EnumMeta) = .empty,
     opaque_map: std.StringHashMapUnmanaged(TypeId) = .empty,
     fn_map: std.StringHashMapUnmanaged(FnMeta) = .empty,
+    method_map: std.HashMapUnmanaged(MethodKey, []const u8, MethodKeyContext, 80) = .empty,
     extern_fn_map: std.StringHashMapUnmanaged(ExternFnMeta) = .empty,
+    extern_method_map: std.HashMapUnmanaged(MethodKey, ExternMethodMeta, MethodKeyContext, 80) = .empty,
     extern_event_map: std.StringHashMapUnmanaged(ExternEventMeta) = .empty,
     store_map: std.StringHashMapUnmanaged(StoreMeta) = .empty,
     view_map: std.StringHashMapUnmanaged(ViewMeta) = .empty,
@@ -579,9 +605,6 @@ pub const LowerCtx = struct {
         for (program.decls) |d| {
             switch (d.kind) {
                 .fn_decl => |fd| {
-                    if (self.fn_map.contains(fd.name) or self.const_map.contains(fd.name)) {
-                        return self.failFmt(d.span, "duplicate top-level symbol '{s}'", .{fd.name});
-                    }
                     var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
                     for (fd.params) |p| {
                         try ptypes.append(self.arena, try self.resolveType(p.type_expr));
@@ -594,7 +617,31 @@ pub const LowerCtx = struct {
                     } });
                     const fid = self.next_func_id;
                     self.next_func_id += 1;
-                    try self.fn_map.put(self.arena, fd.name, .{
+
+                    var symbol_name = fd.name;
+                    if (fd.receiver) |recv_name| {
+                        const recv_ty = self.resolveReceiverType(recv_name) orelse {
+                            return self.failFmt(d.span, "method receiver '{s}' must be a struct or opaque type", .{recv_name});
+                        };
+                        if (params_slice.len == 0 or params_slice[0] != recv_ty) {
+                            return self.failFmt(d.span, "first parameter of method '{s}.{s}' must have type '{s}'", .{ recv_name, fd.name, recv_name });
+                        }
+                        if (self.types.get(recv_ty) == .struct_ty) {
+                            const sdef = &self.types.structs.items[self.types.get(recv_ty).struct_ty];
+                            if (sdef.findField(fd.name) != null) {
+                                return self.failFmt(d.span, "method '{s}.{s}' conflicts with struct field", .{ recv_name, fd.name });
+                            }
+                        }
+                        const mkey = MethodKey{ .receiver_ty = recv_ty, .name = fd.name };
+                        if (self.method_map.contains(mkey) or self.extern_method_map.contains(mkey)) {
+                            return self.failFmt(d.span, "duplicate method '{s}.{s}'", .{ recv_name, fd.name });
+                        }
+                        symbol_name = try std.fmt.allocPrint(self.arena, "{s}${s}", .{ recv_name, fd.name });
+                        try self.method_map.put(self.arena, mkey, symbol_name);
+                    } else if (self.fn_map.contains(fd.name) or self.const_map.contains(fd.name)) {
+                        return self.failFmt(d.span, "duplicate top-level symbol '{s}'", .{fd.name});
+                    }
+                    try self.fn_map.put(self.arena, symbol_name, .{
                         .func_id = fid,
                         .type_id = fn_tid,
                         .params = params_slice,
@@ -602,7 +649,7 @@ pub const LowerCtx = struct {
                         .decl = fd,
                         .is_exported = d.is_exported,
                     });
-                    try self.fn_order.append(self.arena, fd.name);
+                    try self.fn_order.append(self.arena, symbol_name);
                 },
                 .const_decl => |cd| {
                     if (self.fn_map.contains(cd.name) or self.const_map.contains(cd.name)) {
@@ -636,15 +683,33 @@ pub const LowerCtx = struct {
                         switch (m.kind) {
                             .opaque_type => {},
                             .fn_decl => |fd| {
-                                if (self.fn_map.contains(fd.name) or self.extern_fn_map.contains(fd.name)) {
-                                    return self.failFmt(m.span, "duplicate function '{s}'", .{fd.name});
-                                }
                                 var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
                                 for (fd.params) |p| {
                                     try ptypes.append(self.arena, try self.resolveType(p.type_expr));
                                 }
                                 const pslice = try ptypes.toOwnedSlice(self.arena);
                                 const ret = try self.resolveReturnSig(fd.ret);
+                                if (fd.receiver) |recv_name| {
+                                    const recv_ty = self.resolveReceiverType(recv_name) orelse {
+                                        return self.failFmt(m.span, "extern method receiver '{s}' must be a struct or opaque type", .{recv_name});
+                                    };
+                                    if (pslice.len == 0 or pslice[0] != recv_ty) {
+                                        return self.failFmt(m.span, "first parameter of extern method '{s}.{s}' must have type '{s}'", .{ recv_name, fd.name, recv_name });
+                                    }
+                                    const mkey = MethodKey{ .receiver_ty = recv_ty, .name = fd.name };
+                                    if (self.extern_method_map.contains(mkey) or self.method_map.contains(mkey)) {
+                                        return self.failFmt(m.span, "duplicate method '{s}.{s}'", .{ recv_name, fd.name });
+                                    }
+                                    try self.extern_method_map.put(self.arena, mkey, .{
+                                        .symbol = fd.symbol orelse fd.name,
+                                        .params = pslice,
+                                        .ret = ret,
+                                    });
+                                    continue;
+                                }
+                                if (self.fn_map.contains(fd.name) or self.extern_fn_map.contains(fd.name)) {
+                                    return self.failFmt(m.span, "duplicate function '{s}'", .{fd.name});
+                                }
                                 const fn_idx: u32 = @intCast(efns.items.len);
                                 const direct = is_vim and !ex.checked and ret != .fallible;
                                 try efns.append(self.arena, .{
@@ -883,7 +948,7 @@ pub const LowerCtx = struct {
             const fm = self.fn_map.get(fname).?;
             const ir_fn = try self.lowerFn(
                 fm.func_id,
-                fm.decl.name,
+                fname,
                 fm.decl.params,
                 fm.params,
                 fm.ret,
@@ -930,6 +995,161 @@ pub const LowerCtx = struct {
     pub const lowerViewHelperBlock = store_pass.lowerViewHelperBlock;
     pub const lowerStore = store_pass.lowerStore;
     pub const topoVisitDerive = store_pass.topoVisitDerive;
+
+    pub fn resolveReceiverType(self: *const LowerCtx, name: []const u8) ?TypeId {
+        if (self.struct_map.get(name)) |sm| return sm.type_id;
+        if (self.opaque_map.get(name)) |ot| return ot;
+        return null;
+    }
+
+    pub fn lookupMethodReturnKind(self: *const LowerCtx, recv_ty: TypeId, method_name: []const u8) ?types_mod.ReturnKind {
+        const mkey = MethodKey{ .receiver_ty = recv_ty, .name = method_name };
+        if (self.extern_method_map.get(mkey)) |em| return em.ret;
+        if (self.method_map.get(mkey)) |mangled| {
+            if (self.fn_map.get(mangled)) |fm| return fm.ret;
+        }
+        return null;
+    }
+
+    pub fn inferExprTypeQuick(self: *LowerCtx, expr: *const ast.Expr) ?TypeId {
+        return switch (expr.kind) {
+            .ident => |name| blk: {
+                if (self.cur_fn) |fb| {
+                    if (fb.lookupLocal(name)) |v| break :blk v.ty;
+                    var cur = fb.parent;
+                    while (cur) |p| : (cur = p.parent) {
+                        if (p.lookupLocal(name)) |v| break :blk v.ty;
+                    }
+                }
+                if (self.cur_store) |sm| {
+                    if (sm.findState(name)) |st| break :blk st.ty;
+                    if (sm.findDerive(name)) |dv| break :blk dv.ty;
+                }
+                if (self.cur_view) |vm| {
+                    if (vm.findState(name)) |st| break :blk st.ty;
+                    if (vm.findParam(name)) |pr| break :blk pr.ty;
+                }
+                if (self.const_map.get(name)) |cm| break :blk cm.ty;
+                break :blk null;
+            },
+            .field => |f| blk: {
+                if (f.object.kind == .ident) {
+                    if (self.store_map.getPtr(f.object.kind.ident)) |sm| {
+                        if (sm.findState(f.name)) |st| break :blk st.ty;
+                        if (sm.findDerive(f.name)) |dv| break :blk dv.ty;
+                    }
+                }
+                const ot = self.inferExprTypeQuick(f.object) orelse break :blk null;
+                if (self.types.get(ot) == .struct_ty) {
+                    const sdef = &self.types.structs.items[self.types.get(ot).struct_ty];
+                    if (sdef.findField(f.name)) |fi| break :blk sdef.fields[fi].ty;
+                }
+                break :blk null;
+            },
+            .call => blk: {
+                const rk = (self.checkCallReturnKind(expr) catch null) orelse break :blk null;
+                break :blk switch (rk) {
+                    .single => |t| t,
+                    else => null,
+                };
+            },
+            else => null,
+        };
+    }
+
+    pub fn lowerMethodOnReceiver(
+        self: *LowerCtx,
+        recv_ir: *const ir.Expr,
+        method_name: []const u8,
+        args: []const ast.Arg,
+        ret_count: u8,
+        sp: Span,
+        line: u32,
+    ) LowerError!?*const ir.Expr {
+        return self.lowerMethodDispatch(recv_ir.ty, recv_ir, method_name, args, ret_count, sp, line);
+    }
+
+    pub fn lowerTypeMethodCall(
+        self: *LowerCtx,
+        recv_ty: TypeId,
+        type_name: []const u8,
+        method_name: []const u8,
+        args: []const ast.Arg,
+        ret_count: u8,
+        sp: Span,
+        line: u32,
+    ) LowerError!*const ir.Expr {
+        return (try self.lowerMethodDispatch(recv_ty, null, method_name, args, ret_count, sp, line)) orelse
+            self.failFmt(sp, "unknown method '{s}' on type '{s}'", .{ method_name, type_name });
+    }
+
+    fn lowerMethodDispatch(
+        self: *LowerCtx,
+        recv_ty: TypeId,
+        pre_recv: ?*const ir.Expr,
+        method_name: []const u8,
+        args: []const ast.Arg,
+        ret_count: u8,
+        sp: Span,
+        line: u32,
+    ) LowerError!?*const ir.Expr {
+        const mkey = MethodKey{ .receiver_ty = recv_ty, .name = method_name };
+        const is_extern = self.extern_method_map.contains(mkey);
+        const params: []const TypeId = if (self.extern_method_map.get(mkey)) |em|
+            em.params
+        else if (self.method_map.get(mkey)) |mangled|
+            self.fn_map.get(mangled).?.params
+        else
+            return null;
+        const ret: types_mod.ReturnKind = if (self.extern_method_map.get(mkey)) |em|
+            em.ret
+        else
+            self.fn_map.get(self.method_map.get(mkey).?).?.ret;
+
+        const expected_args = if (pre_recv != null) params.len - 1 else params.len;
+        if (args.len != expected_args) {
+            return self.failFmt(sp, "method '{s}' expects {d} argument(s), got {d}", .{ method_name, expected_args, args.len });
+        }
+        const recv_ir: *const ir.Expr = if (pre_recv) |r| r else blk: {
+            const r = try self.lowerExpr(args[0].value, recv_ty);
+            if (!self.types.canAssign(recv_ty, r.ty)) return self.fail(args[0].span, "method receiver type mismatch");
+            break :blk r;
+        };
+        const rest_args = if (pre_recv != null) args else args[1..];
+        var args_ir: std.ArrayListUnmanaged(*const ir.Expr) = .empty;
+        if (!is_extern) try args_ir.append(self.arena, recv_ir);
+        for (rest_args, params[1..]) |arg, pty| {
+            const ae = try self.lowerExpr(arg.value, pty);
+            if (!self.types.canAssign(pty, ae.ty)) return self.fail(arg.span, "argument type mismatch");
+            try args_ir.append(self.arena, ae);
+        }
+        const out_ty = try self.returnOutputType(ret);
+        if (self.extern_method_map.get(mkey)) |em| {
+            return try self.makeExpr(line, out_ty, .{ .extern_method_call = .{
+                .receiver = recv_ir,
+                .symbol = em.symbol,
+                .args = try args_ir.toOwnedSlice(self.arena),
+                .ret_count = ret_count,
+            } });
+        }
+        const mangled = self.method_map.get(mkey).?;
+        const fm = self.fn_map.get(mangled).?;
+        if (self.cur_fn) |fb| fb.uses_module = true;
+        const callee_ir = try self.makeExpr(line, fm.type_id, .{ .module_get = mangled });
+        return try self.makeExpr(line, out_ty, .{ .call = .{
+            .callee = callee_ir,
+            .args = try args_ir.toOwnedSlice(self.arena),
+            .ret_count = ret_count,
+        } });
+    }
+
+    pub fn returnOutputType(self: *LowerCtx, ret: types_mod.ReturnKind) LowerError!TypeId {
+        return switch (ret) {
+            .void_ret => types_mod.ty_void,
+            .single => |t| t,
+            .fallible => |maybe_t| maybe_t orelse try self.types.makeOptional(self.arena, types_mod.ty_error),
+        };
+    }
 
     pub fn resolveType(self: *LowerCtx, te: ast.TypeExpr) LowerError!TypeId {
         return switch (te.kind) {

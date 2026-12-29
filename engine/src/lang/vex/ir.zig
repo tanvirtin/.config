@@ -438,6 +438,12 @@ pub const Expr = struct {
             check_boundary: bool,
             binding: ?u8 = null,
         },
+        extern_method_call: struct {
+            receiver: *const Expr,
+            symbol: []const u8,
+            args: []const *const Expr,
+            ret_count: u8,
+        },
         store_get: struct {
             store_name: []const u8,
             field: []const u8,

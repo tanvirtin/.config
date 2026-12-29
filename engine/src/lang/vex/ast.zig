@@ -122,6 +122,7 @@ pub const ExternMember = struct {
     pub const Kind = union(enum) {
         opaque_type: []const u8,
         fn_decl: struct {
+            receiver: ?[]const u8 = null,
             name: []const u8,
             symbol: ?[]const u8,
             params: []const Param,
@@ -230,6 +231,7 @@ pub const ReturnSig = union(enum) {
 };
 
 pub const FnDecl = struct {
+    receiver: ?[]const u8 = null,
     name: []const u8,
     params: []const Param,
     ret: ReturnSig,

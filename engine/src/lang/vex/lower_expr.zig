@@ -30,10 +30,19 @@ pub fn checkCallReturnKind(self: *LowerCtx, expr: *const ast.Expr) LowerError!?t
                 if (self.types.get(v.ty) == .fn_ty) return self.types.get(v.ty).fn_ty.ret;
             }
         }
-    } else if (call.callee.kind == .field and call.callee.kind.field.object.kind == .ident) {
-        const qname = call.callee.kind.field.object.kind.ident;
-        if (self.store_map.getPtr(qname)) |sm| {
-            if (sm.findAction(call.callee.kind.field.name)) |ac| return ac.ret;
+    } else if (call.callee.kind == .field) {
+        const fld = call.callee.kind.field;
+        if (fld.object.kind == .ident) {
+            const qname = fld.object.kind.ident;
+            if (self.store_map.getPtr(qname)) |sm| {
+                if (sm.findAction(fld.name)) |ac| return ac.ret;
+            }
+            if (self.resolveReceiverType(qname)) |rty| {
+                if (self.lookupMethodReturnKind(rty, fld.name)) |rk| return rk;
+            }
+        }
+        if (self.inferExprTypeQuick(fld.object)) |rty| {
+            if (self.lookupMethodReturnKind(rty, fld.name)) |rk| return rk;
         }
     }
     return null;
@@ -89,38 +98,58 @@ pub fn lowerCallRaw(self: *LowerCtx, expr: *const ast.Expr, ret_count: u8) Lower
         }
     }
 
-    // Qualified store action call: `MyStore.action(...)`
-    if (call.callee.kind == .field and call.callee.kind.field.object.kind == .ident) {
-        const qname = call.callee.kind.field.object.kind.ident;
-        if (self.store_map.getPtr(qname)) |sm| {
-            const aname = call.callee.kind.field.name;
-            const ac = sm.findAction(aname) orelse return self.failFmt(call.callee.span, "unknown action '{s}' on store '{s}'", .{ aname, qname });
-            if (self.in_derive) return self.failFmt(expr.span, "cannot call store action '{s}.{s}' inside 'derive'", .{ qname, aname });
-            return self.lowerStoreActionCall(sm.name, ac, call.args, ret_count, expr.span, line);
+    // Qualified store action, type-qualified method, or receiver method call
+    if (call.callee.kind == .field) {
+        const fld = call.callee.kind.field;
+        if (fld.object.kind == .ident) {
+            const qname = fld.object.kind.ident;
+            if (self.store_map.getPtr(qname)) |sm| {
+                const aname = fld.name;
+                const ac = sm.findAction(aname) orelse return self.failFmt(call.callee.span, "unknown action '{s}' on store '{s}'", .{ aname, qname });
+                if (self.in_derive) return self.failFmt(expr.span, "cannot call store action '{s}.{s}' inside 'derive'", .{ qname, aname });
+                return self.lowerStoreActionCall(sm.name, ac, call.args, ret_count, expr.span, line);
+            }
+            if (self.resolveReceiverType(qname)) |rty| {
+                return self.lowerTypeMethodCall(rty, qname, fld.name, call.args, ret_count, expr.span, line);
+            }
         }
+        const recv_ir = try self.lowerExpr(fld.object, null);
+        if (try self.lowerMethodOnReceiver(recv_ir, fld.name, call.args, ret_count, expr.span, line)) |mc| {
+            return mc;
+        }
+        const callee_ir = try lowerFieldOnObj(self, recv_ir, fld.name, call.callee.span, line);
+        return lowerCalleeCall(self, callee_ir, call.callee.span, call.args, ret_count, expr.span, line);
     }
 
     const callee_ir = try self.lowerExpr(call.callee, null);
+    return lowerCalleeCall(self, callee_ir, call.callee.span, call.args, ret_count, expr.span, line);
+}
+
+fn lowerCalleeCall(
+    self: *LowerCtx,
+    callee_ir: *const ir.Expr,
+    callee_span: Span,
+    args: []const ast.Arg,
+    ret_count: u8,
+    sp: Span,
+    line: u32,
+) LowerError!*const ir.Expr {
     const fty = switch (self.types.get(callee_ir.ty)) {
         .fn_ty => |ft| ft,
-        else => return self.fail(call.callee.span, "value is not callable"),
+        else => return self.fail(callee_span, "value is not callable"),
     };
-    if (call.args.len != fty.params.len) {
-        return self.failFmt(expr.span, "expected {d} argument(s), got {d}", .{ fty.params.len, call.args.len });
+    if (args.len != fty.params.len) {
+        return self.failFmt(sp, "expected {d} argument(s), got {d}", .{ fty.params.len, args.len });
     }
     var args_ir: std.ArrayListUnmanaged(*const ir.Expr) = .empty;
-    for (call.args, fty.params) |arg, pty| {
+    for (args, fty.params) |arg, pty| {
         const ae = try self.lowerExpr(arg.value, pty);
         if (!self.types.canAssign(pty, ae.ty)) {
             return self.fail(arg.span, "argument type mismatch");
         }
         try args_ir.append(self.arena, ae);
     }
-    const out_ty: TypeId = switch (fty.ret) {
-        .void_ret => types_mod.ty_void,
-        .single => |t| t,
-        .fallible => |maybe_t| maybe_t orelse try self.types.makeOptional(self.arena, types_mod.ty_error),
-    };
+    const out_ty = try self.returnOutputType(fty.ret);
     return self.makeExpr(line, out_ty, .{ .call = .{
         .callee = callee_ir,
         .args = try args_ir.toOwnedSlice(self.arena),
@@ -501,7 +530,7 @@ pub fn lowerCall(
         if (self.enum_map.get(type_name)) |em| {
             return self.buildEnumVariant(em.idx, em.type_id, mname, args, call_expr.span, line);
         }
-        if (self.store_map.contains(type_name)) {
+        if (self.store_map.contains(type_name) or self.resolveReceiverType(type_name) != null) {
             return self.lowerCallRaw(call_expr, 1);
         }
         if (std.mem.eql(u8, type_name, "editor")) {
@@ -601,7 +630,13 @@ pub fn lowerCall(
                 }
                 return self.failFmt(callee.span, "unknown method '{s}' on List", .{fld.name});
             },
-            else => {},
+            else => {
+                if (try self.lowerMethodOnReceiver(obj_ir, fld.name, args, 1, call_expr.span, line)) |mc| {
+                    return mc;
+                }
+                const callee_ir = try lowerFieldOnObj(self, obj_ir, fld.name, callee.span, line);
+                return lowerCalleeCall(self, callee_ir, callee.span, args, 1, call_expr.span, line);
+            },
         }
     }
 
@@ -710,6 +745,10 @@ pub fn lowerField(self: *LowerCtx, obj_ast: *ast.Expr, field: []const u8, sp: Sp
     }
 
     const obj_ir = try self.lowerExpr(obj_ast, null);
+    return lowerFieldOnObj(self, obj_ir, field, sp, line);
+}
+
+fn lowerFieldOnObj(self: *LowerCtx, obj_ir: *const ir.Expr, field: []const u8, sp: Span, line: u32) LowerError!*const ir.Expr {
     if (obj_ir.ty == types_mod.ty_invalid) return self.makeExpr(line, types_mod.ty_invalid, .none_lit);
     switch (self.types.get(obj_ir.ty)) {
         .struct_ty => |sidx| {

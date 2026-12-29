@@ -127,6 +127,7 @@ const Checker = struct {
     opaques: std.AutoHashMapUnmanaged(SymId, TypeId) = .empty,
     stores: std.AutoHashMapUnmanaged(SymId, StoreMeta) = .empty,
     globals: std.AutoHashMapUnmanaged(SymId, SymbolMeta) = .empty,
+    methods: std.AutoHashMapUnmanaged(u64, SymbolMeta) = .empty,
 
     scopes: std.ArrayListUnmanaged(Scope) = .empty,
     cur_store: ?SymId = null,
@@ -138,6 +139,48 @@ const Checker = struct {
     ty_editor_cursor: TypeId = types.ty_invalid,
     ty_editor_diag_list: TypeId = types.ty_invalid,
     ty_children: TypeId = types.ty_invalid,
+
+    fn methodKey(ty: TypeId, sym: SymId) u64 {
+        return (@as(u64, ty) << 32) | @as(u64, @backingInt(sym));
+    }
+
+    fn registerFnSym(
+        self: *Checker,
+        unit: SourceUnit,
+        receiver: ?[]const u8,
+        name: []const u8,
+        params: []const ast.Param,
+        ret: ast.ReturnSig,
+        label: []const u8,
+    ) !void {
+        const sym = try self.intern(name);
+        var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
+        for (params) |p| try ptypes.append(self.arena, try self.resolveTypeExpr(p.type_expr));
+        const rk = try self.resolveReturnSig(ret);
+        const fn_ty = try self.type_table.intern(self.arena, .{ .fn_ty = .{
+            .params = try ptypes.toOwnedSlice(self.arena),
+            .ret = rk,
+        } });
+        const meta = SymbolMeta{
+            .ty = fn_ty,
+            .ret_ty = returnValType(rk),
+            .def = .{ .path = unit.path, .span = nameSpanIn(unit.source, name), .label = label },
+        };
+        if (receiver) |recv| {
+            if (try self.resolveReceiverTy(recv)) |rty| {
+                try self.methods.put(self.arena, methodKey(rty, sym), meta);
+            }
+        } else {
+            try self.globals.put(self.arena, sym, meta);
+        }
+    }
+
+    fn resolveReceiverTy(self: *Checker, name: []const u8) !?TypeId {
+        const sym = try self.intern(name);
+        if (self.structs.get(sym)) |sm| return sm.ty;
+        if (self.opaques.get(sym)) |ot| return ot;
+        return null;
+    }
 
     fn intern(self: *Checker, text: []const u8) !SymId {
         return self.pool.intern(text);
@@ -504,23 +547,7 @@ const Checker = struct {
                     try self.enum_by_idx.put(self.arena, em.idx, em.*);
                 },
                 .fn_decl => |fd| {
-                    const sym = try self.intern(fd.name);
-                    var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
-                    for (fd.params) |p| try ptypes.append(self.arena, try self.resolveTypeExpr(p.type_expr));
-                    const rk = try self.resolveReturnSig(fd.ret);
-                    const fn_ty = try self.type_table.intern(self.arena, .{ .fn_ty = .{
-                        .params = try ptypes.toOwnedSlice(self.arena),
-                        .ret = rk,
-                    } });
-                    try self.globals.put(self.arena, sym, .{
-                        .ty = fn_ty,
-                        .ret_ty = returnValType(rk),
-                        .def = .{
-                            .path = unit.path,
-                            .span = nameSpanIn(unit.source, fd.name),
-                            .label = try self.declSignature(unit.source, decl),
-                        },
-                    });
+                    try self.registerFnSym(unit, fd.receiver, fd.name, fd.params, fd.ret, try self.declSignature(unit.source, decl));
                 },
                 .const_decl => |cd| {
                     const sym = try self.intern(cd.name);
@@ -542,23 +569,7 @@ const Checker = struct {
                     for (ex.members) |m| {
                         if (m.kind == .fn_decl) {
                             const fd = m.kind.fn_decl;
-                            const sym = try self.intern(fd.name);
-                            var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
-                            for (fd.params) |p| try ptypes.append(self.arena, try self.resolveTypeExpr(p.type_expr));
-                            const rk = try self.resolveReturnSig(fd.ret);
-                            const fn_ty = try self.type_table.intern(self.arena, .{ .fn_ty = .{
-                                .params = try ptypes.toOwnedSlice(self.arena),
-                                .ret = rk,
-                            } });
-                            try self.globals.put(self.arena, sym, .{
-                                .ty = fn_ty,
-                                .ret_ty = returnValType(rk),
-                                .def = .{
-                                    .path = unit.path,
-                                    .span = nameSpanIn(unit.source, fd.name),
-                                    .label = m.span.slice(unit.source),
-                                },
-                            });
+                            try self.registerFnSym(unit, fd.receiver, fd.name, fd.params, fd.ret, m.span.slice(unit.source));
                         }
                     }
                 },
@@ -1105,13 +1116,30 @@ const Checker = struct {
                         }
                         return em.ty;
                     }
+                    if (self.structs.get(qsym)) |sm| {
+                        try self.recordHit(f.object.span, sm.def);
+                        if (self.methods.get(methodKey(sm.ty, try self.intern(f.name)))) |mm| {
+                            try self.recordHit(field_span, mm.def);
+                            return mm.ty;
+                        }
+                    }
+                    if (self.opaques.get(qsym)) |ot| {
+                        if (self.methods.get(methodKey(ot, try self.intern(f.name)))) |mm| {
+                            try self.recordHit(field_span, mm.def);
+                            return mm.ty;
+                        }
+                    }
                 }
                 const obj_ty = try self.checkExpr(f.object);
                 if (obj_ty >= self.type_table.types.items.len) return types.ty_invalid;
+                const fsym = try self.intern(f.name);
+                if (self.methods.get(methodKey(obj_ty, fsym))) |mm| {
+                    try self.recordHit(field_span, mm.def);
+                    return mm.ty;
+                }
                 switch (self.type_table.get(obj_ty)) {
                     .struct_ty => |sidx| {
                         if (self.struct_by_idx.get(sidx)) |sm| {
-                            const fsym = try self.intern(f.name);
                             for (sm.fields) |fm| {
                                 if (fm.sym == fsym) {
                                     try self.recordHit(field_span, fm.def);

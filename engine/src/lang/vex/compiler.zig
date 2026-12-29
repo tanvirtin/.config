@@ -98,6 +98,11 @@ const LoadedFile = struct {
     }
 };
 
+const SeenMethod = struct {
+    receiver: []const u8,
+    name: []const u8,
+};
+
 const ImportLoader = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -109,6 +114,7 @@ const ImportLoader = struct {
     visited: std.StringHashMapUnmanaged(void) = .empty,
     merged_decls: std.ArrayListUnmanaged(ast.Decl) = .empty,
     seen_names: std.StringHashMapUnmanaged(void) = .empty,
+    seen_methods: std.ArrayListUnmanaged(SeenMethod) = .empty,
 
     fn deinit(self: *ImportLoader) void {
         for (self.loaded.items) |*lf| lf.deinit(self.allocator);
@@ -117,6 +123,14 @@ const ImportLoader = struct {
         self.visited.deinit(self.allocator);
         self.merged_decls.deinit(self.allocator);
         self.seen_names.deinit(self.allocator);
+        self.seen_methods.deinit(self.allocator);
+    }
+
+    fn hasSeenMethod(self: *const ImportLoader, receiver: []const u8, name: []const u8) bool {
+        for (self.seen_methods.items) |m| {
+            if (std.mem.eql(u8, m.receiver, receiver) and std.mem.eql(u8, m.name, name)) return true;
+        }
+        return false;
     }
 
     fn loadGraph(self: *ImportLoader, raw_path: []const u8, is_entry: bool, depth: usize) anyerror![]const u8 {
@@ -207,7 +221,11 @@ const ImportLoader = struct {
         for (decls) |d| {
             var copy = d;
             if (!is_entry) copy.is_exported = false;
-            if (declSymbolName(d)) |sname| {
+            if (d.kind == .fn_decl and d.kind.fn_decl.receiver != null) {
+                const fd = d.kind.fn_decl;
+                if (!is_entry and self.hasSeenMethod(fd.receiver.?, fd.name)) continue;
+                try self.seen_methods.append(self.allocator, .{ .receiver = fd.receiver.?, .name = fd.name });
+            } else if (declSymbolName(d)) |sname| {
                 if (!is_entry and self.seen_names.contains(sname)) continue;
                 try self.seen_names.put(self.allocator, sname, {});
             }
@@ -230,7 +248,7 @@ pub fn declSymbolName(d: ast.Decl) ?[]const u8 {
         .const_decl => |c| c.name,
         .struct_decl => |s| s.name,
         .enum_decl => |e| e.name,
-        .fn_decl => |f| f.name,
+        .fn_decl => |f| if (f.receiver != null) null else f.name,
         .store_decl => |s| s.name,
         .view_decl => |v| v.name,
         .extern_decl, .invalid => null,
