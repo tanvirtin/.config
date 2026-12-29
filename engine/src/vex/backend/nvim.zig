@@ -24,7 +24,7 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) ![
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
     const w = &out.writer;
-    try w.writeAll("local _BUNDLE = {}\n");
+    try w.writeAll("local _hosts = {}\nlocal _BUNDLE = { __vex_hosts = _hosts }\n");
     if (try rt_mod.buildBundleFactory(allocator, entries)) |factory| {
         defer allocator.free(factory);
         try w.writeAll("local _newModule = (function()\n");
@@ -44,6 +44,14 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) ![
             try w.writeAll(")");
         } else try w.writeAll("{}");
         try w.writeAll(")\n");
+        for (ent.module.views) |view| {
+            if (!view.is_exported or view.host_kind == .view) continue;
+            try w.writeAll("_hosts[#_hosts+1] = _BUNDLE[");
+            try writeLuaString(w, ent.name);
+            try w.writeAll("][");
+            try writeLuaString(w, view.name);
+            try w.writeAll("]\n");
+        }
     }
     try w.writeAll("return _BUNDLE\n");
     return out.toOwnedSlice();

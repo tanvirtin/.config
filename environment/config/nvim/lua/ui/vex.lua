@@ -130,6 +130,7 @@ function vex.load_bundle(opts)
   local ok, loaded = pcall(chunk)
   if not ok then return nil, 'failed to execute vex bundle: ' .. tostring(loaded) end
 
+  if type(loaded.__vex_hosts) ~= 'table' then return nil, 'Vex host manifest missing, rebuild the bundle' end
   vex._bundle = loaded
   return loaded
 end
@@ -153,11 +154,19 @@ function vex.stop_statusline()
 end
 
 function vex.activate_statusline(opts)
-  local mod, err = vex.get_module('statusline', opts)
-  if not mod or not mod.EditorStatusline then return nil, err or 'EditorStatusline missing' end
+  local bundle, err = vex.load_bundle(opts)
+  if not bundle then return nil, err end
+  local selected
+  for _, host in ipairs(bundle.__vex_hosts) do
+    if host.host_kind == 'statusline' then
+      if selected then return nil, 'Multiple exported Vex statuslines' end
+      selected = host
+    end
+  end
+  if not selected then return nil, 'No exported Vex statusline' end
 
   vex.stop_statusline()
-  local ok, handle = pcall(mod.EditorStatusline.activate)
+  local ok, handle = pcall(selected.activate)
   if not ok then return nil, tostring(handle) end
 
   vex._statusline_handle = handle
@@ -180,19 +189,15 @@ function vex.activate_plugins(opts)
   vex.stop_plugins()
 
   local activated = {}
-  local hosts = {
-    { mod = bundle.diagnostics, name = 'DiagnosticsPopup' },
-    { mod = bundle.permissions, name = 'PermissionsPopup' },
-  }
-
-  for _, entry in ipairs(hosts) do
-    local host = entry.mod and entry.mod[entry.name]
-    if host and type(host.activate) == 'function' then
+  for _, host in ipairs(bundle.__vex_hosts) do
+    if host.host_kind == 'popup' or host.host_kind == 'panel' then
       local ok, handle = pcall(host.activate)
-      if ok and handle then
-        vex._active_plugins[#vex._active_plugins + 1] = handle
-        activated[#activated + 1] = entry.name
+      if not ok or not handle then
+        vex.stop_plugins()
+        return nil, 'Failed to activate ' .. host.name .. ': ' .. tostring(handle)
       end
+      vex._active_plugins[#vex._active_plugins + 1] = handle
+      activated[#activated + 1] = host.name
     end
   end
 
@@ -214,8 +219,14 @@ function vex.reload(opts)
   local bundle, err = vex.load_bundle(merged)
   if not bundle then return nil, err end
 
-  if had_plugins then vex.activate_plugins() end
-  if was_statusline then vex.activate_statusline() end
+  if had_plugins then
+    local _, plugin_err = vex.activate_plugins()
+    if plugin_err then return nil, plugin_err end
+  end
+  if was_statusline then
+    local _, status_err = vex.activate_statusline()
+    if status_err then return nil, status_err end
+  end
 
   return bundle
 end

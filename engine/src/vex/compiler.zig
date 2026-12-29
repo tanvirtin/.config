@@ -276,6 +276,10 @@ pub fn compileBundle(
 
         const base = std.fs.path.basename(p);
         const stem = if (std.mem.endsWith(u8, base, ".vex")) base[0 .. base.len - 4] else base;
+        if (std.mem.eql(u8, stem, "__vex_hosts")) {
+            try diags.addError(allocator, .empty, "bundle module name '__vex_hosts' is reserved");
+            return error.ImportError;
+        }
         for (names.items, 0..) |existing, idx| {
             if (std.mem.eql(u8, existing, stem)) {
                 try diags.addErrorFmt(allocator, .empty, "duplicate bundle module '{s}' from '{s}' and '{s}'", .{ stem, paths[idx], p });

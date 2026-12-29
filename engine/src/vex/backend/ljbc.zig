@@ -44,6 +44,10 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) Em
 
     var runtime = RuntimeLinker{ .a = a, .root = bundle_root, .slots = &pool };
 
+    const hosts = try pool.alloc();
+    _ = try bundle_root.emitAd(a, .tnew, hosts, 0, 1);
+    try runtime.setString(out_tbl, try bundle_root.addStrConst(a, "__vex_hosts"), hosts);
+    var host_count: usize = 0;
     for (entries) |ent| {
         const inject = rt_mod.needsRuntime(ent.module);
         const mod_proto = try compileModuleProto(a, ent.module, inject);
@@ -60,6 +64,17 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) Em
         }
         _ = try bundle_root.emitAbc(a, .call, cbase, 2, if (inject) 2 else 1, 1);
         try runtime.setString(out_tbl, k, cbase);
+        for (ent.module.views) |view| {
+            if (!view.is_exported or view.host_kind == .view) continue;
+            host_count += 1;
+            const tmp = try pool.alloc();
+            defer pool.restore(tmp);
+            _ = try bundle_root.emitAd(a, .kstr, tmp, try bundle_root.addStrConst(a, view.name), 1);
+            _ = try bundle_root.emitAbc(a, .tgetv, tmp, cbase, tmp, 1);
+            const key = try pool.alloc();
+            _ = try bundle_root.emitAd(a, .knum, key, try bundle_root.addNumConst(a, @floatFromInt(host_count)), 1);
+            _ = try bundle_root.emitAbc(a, .tsetv, tmp, hosts, key, 1);
+        }
         pool.restore(mark);
     }
 
