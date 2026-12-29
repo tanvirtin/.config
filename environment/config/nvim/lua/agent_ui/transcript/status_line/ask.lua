@@ -95,10 +95,10 @@ function ask._build_elicitation_model(state, request)
 end
 
 function ask._render_card(model)
-  local mod, err = vex.get_module('ask_card')
+  local plan, err = vex.render_view('ask_card', 'AskCard', { card = model })
   if err then error(err) end
 
-  return vex.build_chunks(mod.build_ask_card(model))
+  return vex.build_chunks(plan)
 end
 
 function ask.applies(state)

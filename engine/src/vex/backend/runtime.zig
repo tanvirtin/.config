@@ -816,8 +816,8 @@ fn writeViews(w: *std.Io.Writer) !void {
     try w.writeAll(
         \\local _hl_cache = {}
         \\local function _ensure_hl(fill, weight)
-        \\  if not fill and weight ~= "bold" then return nil end
-        \\  if fill and fill:sub(1, 1) ~= "#" and weight ~= "bold" then return fill end
+        \\  if (not fill or fill == "") and weight ~= "bold" then return nil end
+        \\  if fill and fill ~= "" and fill:sub(1, 1) ~= "#" and weight ~= "bold" then return fill end
         \\  local key = (fill or "") .. "|" .. (weight or "")
         \\  local name = _hl_cache[key]
         \\  if name then return name end

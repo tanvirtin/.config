@@ -1,4 +1,4 @@
-use ./primitives { TextSpan, TextPlan }
+use ./primitives { KeyHint }
 
 export struct ContextRing {
   glyph: Text
@@ -27,23 +27,24 @@ export struct WinbarStatusData {
   cost_text: Text?
 }
 
-fn make_span(col: Number, seg: Text, hl: Text) -> TextSpan? {
-  let n = byte_len(seg)
-  if n == 0 {
-    return none
-  }
-  return TextSpan { line: 1, col_start: col, col_end: col + n, hl: hl }
+export view ContextReadout(ctx: WinbarContextData) {
+  <>
+    if let ring = ctx.ring {
+      <tspan fill={ctx.group}>{"  "}</tspan>
+      <tspan fill={ring.hl}>{ring.glyph}</tspan>
+      <tspan fill={ctx.group}>{format(" %d%%", ctx.percent)}</tspan>
+    } else {
+      <tspan fill={ctx.group}>{format("  ctx %d%%", ctx.percent)}</tspan>
+    }
+  </>
 }
 
 export view WinbarHints(write_key: Text, sessions_key: Text, help_key: Text) {
   <svg>
     <text>
-      <tspan fill="UiAccent">{write_key}</tspan>
-      <tspan fill="UiMuted">{"write to this session   "}</tspan>
-      <tspan fill="UiAccent">{sessions_key}</tspan>
-      <tspan fill="UiMuted">{"sessions   "}</tspan>
-      <tspan fill="UiAccent">{help_key}</tspan>
-      <tspan fill="UiMuted">{"keys"}</tspan>
+      <KeyHint lhs={write_key} label="write to this session   " />
+      <KeyHint lhs={sessions_key} label="sessions   " />
+      <KeyHint lhs={help_key} label="keys" />
     </text>
   </svg>
 }
@@ -57,115 +58,56 @@ export view WinbarSticky(head: Text, body: Text) {
   </svg>
 }
 
-export fn build_context(ctx: WinbarContextData) -> TextPlan {
-  let spans: List<TextSpan> = []
-  let text = ""
-  let col = 0
-  if let ring = ctx.ring {
-    let pct = format(" %d%%", ctx.percent)
-    text = format("  %s%s", ring.glyph, pct)
-    if let s = make_span(col, "  ", ctx.group) { spans.push(s) }
-    col += 2
-    if let s = make_span(col, ring.glyph, ring.hl) { spans.push(s) }
-    col += byte_len(ring.glyph)
-    if let s = make_span(col, pct, ctx.group) { spans.push(s) }
-  } else {
-    text = format("  ctx %d%%", ctx.percent)
-    if let s = make_span(col, text, ctx.group) { spans.push(s) }
-  }
-  return TextPlan { lines: [text], spans: spans }
+export view WinbarContext(ctx: WinbarContextData) {
+  <svg>
+    <text>
+      <ContextReadout ctx={ctx} />
+    </text>
+  </svg>
 }
 
-export fn build_status(status: WinbarStatusData) -> TextPlan {
-  let spans: List<TextSpan> = []
-  let text = ""
-  let col = 0
-
-  if let prefix = status.target_prefix {
-    text = format("%s%s", text, prefix)
-    if let s = make_span(col, prefix, "UiAccent") { spans.push(s) }
-    col += byte_len(prefix)
-  }
-  if status.external {
-    const ext = "⇄ external  "
-    text = format("%s%s", text, ext)
-    if let s = make_span(col, ext, "UiWarn") { spans.push(s) }
-    col += byte_len(ext)
-  }
-  if status.state_kind == "running" {
-    text = format("%s%srunning", text, status.state_icon)
-    if let s = make_span(col, status.state_icon, status.state_icon_hl) { spans.push(s) }
-    col += byte_len(status.state_icon)
-    if let s = make_span(col, "running", "UiAccent") { spans.push(s) }
-    col += 7
-  } else if status.state_kind == "closed" {
-    let seg = format("%sclosed", status.state_icon)
-    text = format("%s%s", text, seg)
-    if let s = make_span(col, seg, status.state_icon_hl) { spans.push(s) }
-    col += byte_len(seg)
-  } else {
-    let seg = format("%sidle", status.state_icon)
-    text = format("%s%s", text, seg)
-    if let s = make_span(col, seg, status.state_icon_hl) { spans.push(s) }
-    col += byte_len(seg)
-  }
-  if let agents = status.agents_text {
-    text = format("%s%s", text, agents)
-    if let s = make_span(col, agents, "UiAccent") { spans.push(s) }
-    col += byte_len(agents)
-  }
-  if status.waiting {
-    const w = "  waiting for you"
-    text = format("%s%s", text, w)
-    if let s = make_span(col, w, "UiWarn") { spans.push(s) }
-    col += byte_len(w)
-  }
-  if let turns = status.turns_text {
-    let seg = format("  %s", turns)
-    text = format("%s%s", text, seg)
-    if let s = make_span(col, seg, "UiMuted") { spans.push(s) }
-    col += byte_len(seg)
-  }
-  if status.auto_edits {
-    const ae = "  edits unasked"
-    text = format("%s%s", text, ae)
-    if let s = make_span(col, ae, "UiMuted") { spans.push(s) }
-    col += byte_len(ae)
-  }
-  if let mode = status.mode_text {
-    let seg = format("  %s", mode)
-    text = format("%s%s", text, seg)
-    if let s = make_span(col, seg, "UiAccent") { spans.push(s) }
-    col += byte_len(seg)
-  }
-  if let model_name = status.model_text {
-    let seg = format("  %s", model_name)
-    text = format("%s%s", text, seg)
-    if let s = make_span(col, seg, "UiMuted") { spans.push(s) }
-    col += byte_len(seg)
-  }
-  if let ctx = status.context {
-    if let ring = ctx.ring {
-      let pct = format(" %d%%", ctx.percent)
-      text = format("%s  %s%s", text, ring.glyph, pct)
-      if let s = make_span(col, "  ", ctx.group) { spans.push(s) }
-      col += 2
-      if let s = make_span(col, ring.glyph, ring.hl) { spans.push(s) }
-      col += byte_len(ring.glyph)
-      if let s = make_span(col, pct, ctx.group) { spans.push(s) }
-      col += byte_len(pct)
-    } else {
-      let seg = format("  ctx %d%%", ctx.percent)
-      text = format("%s%s", text, seg)
-      if let s = make_span(col, seg, ctx.group) { spans.push(s) }
-      col += byte_len(seg)
-    }
-  }
-  if let cost = status.cost_text {
-    text = format("%s%s", text, cost)
-    if let s = make_span(col, cost, "UiMuted") { spans.push(s) }
-    col += byte_len(cost)
-  }
-  text = format("%s ", text)
-  return TextPlan { lines: [text], spans: spans }
+export view WinbarStatus(status: WinbarStatusData) {
+  <svg>
+    <text>
+      if let prefix = status.target_prefix {
+        <tspan fill="UiAccent">{prefix}</tspan>
+      }
+      if status.external {
+        <tspan fill="UiWarn">{"⇄ external  "}</tspan>
+      }
+      if status.state_kind == "running" {
+        <tspan fill={status.state_icon_hl}>{status.state_icon}</tspan>
+        <tspan fill="UiAccent">{"running"}</tspan>
+      } else if status.state_kind == "closed" {
+        <tspan fill={status.state_icon_hl}>{format("%sclosed", status.state_icon)}</tspan>
+      } else {
+        <tspan fill={status.state_icon_hl}>{format("%sidle", status.state_icon)}</tspan>
+      }
+      if let agents = status.agents_text {
+        <tspan fill="UiAccent">{agents}</tspan>
+      }
+      if status.waiting {
+        <tspan fill="UiWarn">{"  waiting for you"}</tspan>
+      }
+      if let turns = status.turns_text {
+        <tspan fill="UiMuted">{format("  %s", turns)}</tspan>
+      }
+      if status.auto_edits {
+        <tspan fill="UiMuted">{"  edits unasked"}</tspan>
+      }
+      if let mode = status.mode_text {
+        <tspan fill="UiAccent">{format("  %s", mode)}</tspan>
+      }
+      if let model_name = status.model_text {
+        <tspan fill="UiMuted">{format("  %s", model_name)}</tspan>
+      }
+      if let ctx = status.context {
+        <ContextReadout ctx={ctx} />
+      }
+      if let cost = status.cost_text {
+        <tspan fill="UiMuted">{cost}</tspan>
+      }
+      <tspan>{" "}</tspan>
+    </text>
+  </svg>
 }

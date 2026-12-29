@@ -6,6 +6,7 @@
   (store_declaration)
   (view_declaration)
   (match_expression)
+  (svg_fragment)
   (svg_element)
   (svg_text_element)
   (list_literal)
@@ -16,6 +17,7 @@
   "}"
   "]"
   ")"
+  "</>"
   (svg_close_tag)
   (svg_text_close_tag)
 ] @indent.end
@@ -24,6 +26,7 @@
   "}"
   "]"
   ")"
+  "</>"
   (svg_close_tag)
   (svg_text_close_tag)
 ] @indent.branch

@@ -80,10 +80,9 @@ end
 
 function plan_summary.render(entries)
   local built = plan_summary.build_model(entries)
-  local mod, err = vex.get_module('plan_panel')
+  local plan, err = vex.render_view('plan_panel', 'PlanPanel', { model = built.model })
   if err then error(err) end
 
-  local plan = mod.build_plan_panel(built.model)
   return {
     lines = plan.lines,
     highlights = vex.build_highlights(plan),

@@ -1,12 +1,9 @@
-use ./primitives { TextSpan, TextPlan }
-
-export fn build_panel(title: Text, body_lines: List<Text>) -> TextPlan {
-  let lines: List<Text> = []
-  let spans: List<TextSpan> = []
-  lines.push(format("# %s", title))
-  lines.push("")
-  for row in body_lines {
-    lines.push(row)
-  }
-  return TextPlan { lines: lines, spans: spans }
+export view PanelView(title: Text, body_lines: List<Text>) {
+  <svg>
+    <text>{format("# %s", title)}</text>
+    <text />
+    for row in body_lines {
+      <text>{row}</text>
+    }
+  </svg>
 }

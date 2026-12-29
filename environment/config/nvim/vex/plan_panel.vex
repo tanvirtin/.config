@@ -1,4 +1,4 @@
-use ./primitives { TextSpan, TextPlan }
+use ./primitives { Card }
 
 export struct PlanStep {
   prefix: Text
@@ -12,29 +12,19 @@ export struct PlanPanelModel {
   steps: List<PlanStep>
 }
 
-export fn build_plan_panel(model: PlanPanelModel) -> TextPlan {
-  let lines: List<Text> = []
-  let spans: List<TextSpan> = []
-
-  lines.push(model.title)
-  let tlen = byte_len(model.title)
-  if tlen > 0 {
-    spans.push(TextSpan { line: 1, col_start: 0, col_end: tlen, hl: "UiTitle" })
-  }
-
-  for step in model.steps {
-    let row = lines.len + 1
-    let line = format("%s%s", step.prefix, step.content)
-    lines.push(line)
-    let plen = byte_len(step.prefix)
-    if plen > 0 and byte_len(step.prefix_hl) > 0 {
-      spans.push(TextSpan { line: row, col_start: 0, col_end: plen, hl: step.prefix_hl })
-    }
-    let clen = byte_len(step.content)
-    if step.completed and clen > 0 {
-      spans.push(TextSpan { line: row, col_start: plen, col_end: plen + clen, hl: "UiMuted" })
-    }
-  }
-
-  return TextPlan { lines: lines, spans: spans }
+export view PlanPanel(model: PlanPanelModel) {
+  <svg>
+    <Card title={model.title}>
+      for step in model.steps {
+        <text>
+          <tspan fill={step.prefix_hl}>{step.prefix}</tspan>
+          if step.completed {
+            <tspan fill="UiMuted">{step.content}</tspan>
+          } else {
+            <tspan>{step.content}</tspan>
+          }
+        </text>
+      }
+    </Card>
+  </svg>
 }

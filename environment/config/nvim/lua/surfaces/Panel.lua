@@ -33,10 +33,13 @@ function Panel:_build_plan()
     end
   end
 
-  local mod, err = vex.get_module('surface_panel')
+  local plan, err = vex.render_view('surface_panel', 'PanelView', {
+    title = self.title,
+    body_lines = rows,
+  })
   if err then error(err) end
 
-  return mod.build_panel(self.title, rows)
+  return plan
 end
 
 function Panel:_render()

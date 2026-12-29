@@ -48,33 +48,31 @@ function working.lines(state, now)
   local mood = request and 'wait' or state.failed and 'fail' or 'work'
   local since = working._track_mood(state, mood == 'wait' and 'wait' or 'work', now)
   local interrupt_key = keymaps:get('transcript').interrupt
-  local mod, err = vex.get_module('status_line')
-  if err then error(err) end
-
-  local plan
+  local plan, err
   if request then
     local waiting_chunks =
       working._fade_chunks({ { 'waiting for you: ', theme.breath('Warn', now, 'UiWarn') } }, since, now)
-    plan = mod.build_waiting(
-      vex.build_spans(theme.working(now, state.started, 'wait', state.owner)),
-      vex.build_spans(waiting_chunks),
-      compact.line(request.title or request.tool or 'a tool', settings:get('request_preview')),
-      interrupt_key
-    )
+    plan, err = vex.render_view('status_line', 'WaitingStatus', {
+      lead_spans = vex.build_spans(theme.working(now, state.started, 'wait', state.owner)),
+      mid_spans = vex.build_spans(waiting_chunks),
+      prompt_text = compact.line(request.title or request.tool or 'a tool', settings:get('request_preview')),
+      interrupt_key = interrupt_key,
+    })
   else
     local elapsed = state.started and now and theme.duration(now - state.started)
     local mid_chunks = mood == 'work'
         and working._fade_chunks(theme.shimmer('working', 'Accent', now, 'UiMuted'), since, now)
       or {}
-    plan = mod.build_working(
-      vex.build_spans(theme.working(now, state.started, mood, state.owner)),
-      mood == 'work',
-      vex.build_spans(mid_chunks),
-      elapsed and (glyph.SEPARATOR .. elapsed) or nil,
-      glyph.SEPARATOR,
-      interrupt_key
-    )
+    plan, err = vex.render_view('status_line', 'WorkingStatus', {
+      lead_spans = vex.build_spans(theme.working(now, state.started, mood, state.owner)),
+      has_mid_space = mood == 'work',
+      mid_spans = vex.build_spans(mid_chunks),
+      elapsed_text = elapsed and (glyph.SEPARATOR .. elapsed) or nil,
+      separator = glyph.SEPARATOR,
+      interrupt_key = interrupt_key,
+    })
   end
+  if err then error(err) end
 
   return vex.build_chunks(plan)
 end

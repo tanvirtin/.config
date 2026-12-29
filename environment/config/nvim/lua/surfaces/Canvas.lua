@@ -235,10 +235,12 @@ function Canvas:_build_plan(lines, tick)
   self._lines = lines
 
   local rendered = markup.render(lines, tick, Canvas.PAD, self:_embed())
-  local mod, err = vex.get_module('surface_canvas')
+  local plan, err = vex.render_view('surface_canvas', 'CanvasView', {
+    rows = Canvas._build_rows(rendered.lines, rendered.highlights),
+  })
   if err then error(err) end
 
-  return mod.build_canvas(Canvas._build_rows(rendered.lines, rendered.highlights))
+  return plan
 end
 
 function Canvas:_paint(lines, tick)

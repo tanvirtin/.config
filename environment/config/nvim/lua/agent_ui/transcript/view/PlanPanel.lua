@@ -98,10 +98,9 @@ end
 
 function PlanPanel:_mount(window, built)
   self.plotted = self:_plot(window, built)
-  local mod, mod_err = vex.get_module('plan_panel')
-  if mod_err then error(mod_err) end
+  local plan, plan_err = vex.render_view('plan_panel', 'PlanPanel', { model = built.model })
+  if plan_err then error(plan_err) end
 
-  local plan = mod.build_plan_panel(built.model)
   local handle, err = vex.mount_plan(plan, {
     window = object.extend({
       mode = 'popup',
@@ -232,9 +231,9 @@ function PlanPanel:update(history, window)
     end
 
     if not object.deep_equal(self.model, built.model) then
-      local mod, mod_err = vex.get_module('plan_panel')
-      if mod_err then error(mod_err) end
-      self.handle:update(mod.build_plan_panel(built.model))
+      local plan, plan_err = vex.render_view('plan_panel', 'PlanPanel', { model = built.model })
+      if plan_err then error(plan_err) end
+      self.handle:update(plan)
       self.model = built.model
       self.summary = built
       self.flash_marks = {}

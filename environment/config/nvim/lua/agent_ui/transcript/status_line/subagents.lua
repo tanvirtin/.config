@@ -14,15 +14,13 @@ function subagents.lines(state, now)
     count = count + 1
   end
 
-  local mod, err = vex.get_module('status_line')
+  local plan, err = vex.render_view('status_line', 'TailStatus', {
+    lead_spans = vex.build_spans(theme.working(now, nil, 'work', state.owner)),
+    tail_text = ' ' .. theme.plural(count, 'subagent') .. ' still working',
+  })
   if err then error(err) end
 
-  return vex.build_chunks(
-    mod.build_tail(
-      vex.build_spans(theme.working(now, nil, 'work', state.owner)),
-      ' ' .. theme.plural(count, 'subagent') .. ' still working'
-    )
-  )
+  return vex.build_chunks(plan)
 end
 
 return subagents

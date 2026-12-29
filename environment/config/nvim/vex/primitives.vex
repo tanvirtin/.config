@@ -37,9 +37,31 @@ export fn format_count(n: Number, singular: Text, plural: Text) -> Text {
 }
 
 export view KeyHint(lhs: Text, label: Text) {
-  <g direction="row">
-    <text fill="#7aa2f7" font-weight="bold">{lhs}</text>
-    <text fill="#a9b1d6">{label}</text>
+  <>
+    <tspan fill="UiAccent">{lhs}</tspan>
+    <tspan fill="UiMuted">{label}</tspan>
+  </>
+}
+
+export view StyledSpans(spans: List<StyledSpan>) {
+  <>
+    for sp in spans {
+      <tspan fill={sp.hl}>{sp.text}</tspan>
+    }
+  </>
+}
+
+export view IndentedRow(content: Text, tone: Text) {
+  <text>
+    <tspan>{"   "}</tspan>
+    <tspan fill={tone}>{content}</tspan>
+  </text>
+}
+
+export view Card(title: Text, children: Children) {
+  <g>
+    <text fill="UiTitle">{title}</text>
+    {children}
   </g>
 }
 

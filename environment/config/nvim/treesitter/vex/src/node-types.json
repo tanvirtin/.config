@@ -80,6 +80,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -184,6 +188,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -284,6 +292,10 @@
         },
         {
           "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
           "named": true
         },
         {
@@ -406,6 +418,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -514,6 +530,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -618,6 +638,10 @@
         },
         {
           "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
           "named": true
         },
         {
@@ -740,6 +764,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -859,6 +887,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -974,6 +1006,10 @@
         },
         {
           "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
           "named": true
         },
         {
@@ -1106,6 +1142,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -1220,6 +1260,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -1324,6 +1368,10 @@
         },
         {
           "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
           "named": true
         },
         {
@@ -1460,6 +1508,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -1556,6 +1608,10 @@
         },
         {
           "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
           "named": true
         },
         {
@@ -1658,6 +1714,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -1754,6 +1814,10 @@
         },
         {
           "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
           "named": true
         },
         {
@@ -1856,6 +1920,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -1952,6 +2020,10 @@
         },
         {
           "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
           "named": true
         },
         {
@@ -2058,6 +2130,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -2154,6 +2230,10 @@
         },
         {
           "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
           "named": true
         },
         {
@@ -2290,6 +2370,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -2389,6 +2473,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -2485,6 +2573,10 @@
         },
         {
           "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
           "named": true
         },
         {
@@ -2662,6 +2754,10 @@
         },
         {
           "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
           "named": true
         },
         {
@@ -2843,6 +2939,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -2942,6 +3042,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -3038,6 +3142,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_interpolation",
           "named": true
         },
@@ -3077,6 +3185,49 @@
       "types": [
         {
           "type": "block",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "svg_fragment",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "for_statement",
+          "named": true
+        },
+        {
+          "type": "if_expression",
+          "named": true
+        },
+        {
+          "type": "match_expression",
+          "named": true
+        },
+        {
+          "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
+          "type": "svg_interpolation",
+          "named": true
+        },
+        {
+          "type": "svg_self_closing",
+          "named": true
+        },
+        {
+          "type": "svg_text_element",
           "named": true
         }
       ]
@@ -3163,6 +3314,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -3231,6 +3386,10 @@
         {
           "type": "svg_open",
           "named": true
+        },
+        {
+          "type": "svg_text_open",
+          "named": true
         }
       ]
     }
@@ -3268,6 +3427,26 @@
       "multiple": true,
       "required": true,
       "types": [
+        {
+          "type": "for_statement",
+          "named": true
+        },
+        {
+          "type": "if_expression",
+          "named": true
+        },
+        {
+          "type": "match_expression",
+          "named": true
+        },
+        {
+          "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
+          "named": true
+        },
         {
           "type": "svg_interpolation",
           "named": true
@@ -3404,6 +3583,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -3508,6 +3691,10 @@
           "named": true
         },
         {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
           "type": "svg_self_closing",
           "named": true
         },
@@ -3597,6 +3784,10 @@
         },
         {
           "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
           "named": true
         },
         {
@@ -3692,6 +3883,10 @@
         },
         {
           "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
           "named": true
         },
         {
@@ -3806,7 +4001,15 @@
     "named": false
   },
   {
+    "type": "</>",
+    "named": false
+  },
+  {
     "type": "<=",
+    "named": false
+  },
+  {
+    "type": "<>",
     "named": false
   },
   {

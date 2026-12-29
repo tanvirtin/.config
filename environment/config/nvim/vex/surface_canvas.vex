@@ -1,29 +1,15 @@
-use ./primitives { StyledSpan, TextSpan, TextPlan }
+use ./primitives { StyledSpan, StyledSpans }
 
 export struct CanvasRow {
   spans: List<StyledSpan>
 }
 
-export fn build_canvas(rows: List<CanvasRow>) -> TextPlan {
-  let lines: List<Text> = []
-  let spans: List<TextSpan> = []
-
-  for row in rows {
-    let r = lines.len + 1
-    let text = ""
-    let col = 0
-    for sp in row.spans {
-      let n = byte_len(sp.text)
-      text = format("%s%s", text, sp.text)
-      if let hl = sp.hl {
-        if n > 0 {
-          spans.push(TextSpan { line: r, col_start: col, col_end: col + n, hl: hl })
-        }
-      }
-      col += n
+export view CanvasView(rows: List<CanvasRow>) {
+  <svg>
+    for row in rows {
+      <text>
+        <StyledSpans spans={row.spans} />
+      </text>
     }
-    lines.push(text)
-  }
-
-  return TextPlan { lines: lines, spans: spans }
+  </svg>
 }

@@ -537,6 +537,19 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
             ,
             .needle = "duplicate store member",
         },
+        .{
+            .src =
+            \\export view Leaf(label: Text) {
+            \\  <text>{label}</text>
+            \\}
+            \\export view BadCaller() {
+            \\  <svg>
+            \\    <Leaf label="x"><text>extra</text></Leaf>
+            \\  </svg>
+            \\}
+            ,
+            .needle = "does not accept children",
+        },
     };
 
     for (bad_cases) |tc| {

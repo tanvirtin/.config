@@ -1807,6 +1807,22 @@ const Parser = struct {
 
     fn parseSvgNode(self: *Parser) ParseError!*ast.Expr {
         const open_lt = try self.expect(.lt, "'<'");
+        if (self.current().kind == .gt) {
+            _ = self.advance();
+            const children = try self.parseSvgContainerChildren();
+            _ = try self.expect(.lt_slash, "'</'");
+            const close_gt = try self.expect(.gt, "'>'");
+            const node = try self.arena.create(ast.Expr);
+            node.* = .{
+                .span = open_lt.span.join(close_gt.span),
+                .kind = .{ .svg_elem = .{
+                    .tag = "fragment",
+                    .attrs = &.{},
+                    .children = children,
+                } },
+            };
+            return node;
+        }
         const tag = try self.parseSvgTagName();
         var attrs: std.ArrayListUnmanaged(ast.SvgAttr) = .empty;
 
@@ -1911,7 +1927,19 @@ const Parser = struct {
 
         while (cursor < self.source.len) {
             const text_start = cursor;
+            var ctrl_pos: ?u32 = null;
             while (cursor < self.source.len and self.source[cursor] != '<' and self.source[cursor] != '{') {
+                if (self.source[cursor] == '\n') {
+                    var look = cursor + 1;
+                    while (look < self.source.len and (self.source[look] == ' ' or self.source[look] == '\t' or self.source[look] == '\r')) {
+                        look += 1;
+                    }
+                    if (look < self.source.len and isSvgTextControlStart(self.source, look)) {
+                        cursor = look;
+                        ctrl_pos = look;
+                        break;
+                    }
+                }
                 cursor += 1;
             }
             if (cursor > text_start) {
@@ -1931,6 +1959,18 @@ const Parser = struct {
 
             // Advance token stream to match `cursor`
             self.syncTokenPosToOffset(cursor);
+
+            if (ctrl_pos != null) {
+                const ctrl_child = switch (self.current().kind) {
+                    .kw_if => try self.parseSvgIf(),
+                    .kw_for => try self.parseSvgFor(),
+                    .kw_match => try self.parseSvgMatch(),
+                    else => return self.failAt(self.current().span, "expected control flow in SVG text"),
+                };
+                try children.append(self.arena, ctrl_child);
+                cursor = ctrl_child.span.end;
+                continue;
+            }
 
             if (self.source[cursor] == '{') {
                 const lb = try self.expect(.l_brace, "'{'");
@@ -2137,6 +2177,27 @@ const Parser = struct {
         };
     }
 };
+
+fn isSvgTextControlStart(source: []const u8, pos: u32) bool {
+    const rest = source[pos..];
+    const kw_len: usize = if (std.mem.startsWith(u8, rest, "if ") or std.mem.startsWith(u8, rest, "if\t"))
+        2
+    else if (std.mem.startsWith(u8, rest, "for ") or std.mem.startsWith(u8, rest, "for\t"))
+        3
+    else if (std.mem.startsWith(u8, rest, "match ") or std.mem.startsWith(u8, rest, "match\t"))
+        5
+    else
+        return false;
+
+    var i: usize = kw_len;
+    while (i < rest.len and (rest[i] == ' ' or rest[i] == '\t')) : (i += 1) {}
+    if (i >= rest.len or rest[i] == '{' or rest[i] == '\n') return false;
+    while (i < rest.len and rest[i] != '\n') : (i += 1) {
+        if (rest[i] == '{') return true;
+        if (rest[i] == '<') return false;
+    }
+    return false;
+}
 
 fn isWhitespaceOnlyNewline(s: []const u8) bool {
     var has_nl = false;

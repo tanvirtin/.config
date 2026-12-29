@@ -14,12 +14,13 @@ function loading.lines(_, now)
     lead[#lead + 1] = chunk
   end
 
-  local mod, err = vex.get_module('status_line')
+  local plan, err = vex.render_view('status_line', 'TailStatus', {
+    lead_spans = vex.build_spans(lead),
+    tail_text = glyph.SEPARATOR .. 'the agent is replaying this session',
+  })
   if err then error(err) end
 
-  return vex.build_chunks(
-    mod.build_tail(vex.build_spans(lead), glyph.SEPARATOR .. 'the agent is replaying this session')
-  )
+  return vex.build_chunks(plan)
 end
 
 return loading

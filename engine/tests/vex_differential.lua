@@ -1048,6 +1048,81 @@ export statusline CrossChunkBar {
   end
 end
 
+-- 14. JSX-style SVG composition: `children: Children`, `<>...</>` fragments, and inline control flow in `<text>`
+run_case('jsx_svg_children_fragments_and_text_control_flow', [[
+export struct SpanItem {
+  text: Text
+  hl: Text?
+}
+
+export view KeyHint(lhs: Text, label: Text) {
+  <>
+    <tspan fill="UiAccent">{lhs}</tspan>
+    <tspan fill="UiMuted">{label}</tspan>
+  </>
+}
+
+export view Card(title: Text, children: Children) {
+  <g>
+    <text fill="UiTitle">{title}</text>
+    {children}
+  </g>
+}
+
+export view Composed(title: Text, badge: Text?, spans: List<SpanItem>) {
+  <svg>
+    <Card title={title}>
+      <text>
+        if let b = badge {
+          <tspan fill="UiWarn">{format("[%s] ", b)}</tspan>
+        }
+        for sp in spans {
+          <tspan fill={sp.hl}>{sp.text}</tspan>
+        }
+      </text>
+      <text>
+        <KeyHint lhs="d" label=" revoke   " />
+        <KeyHint lhs="q" label=" close" />
+      </text>
+    </Card>
+  </svg>
+}
+]], function(bc, lua)
+  local props = {
+    title = 'Permissions',
+    badge = 'WARN',
+    spans = {
+      { text = 'allow ', hl = 'UiAccent' },
+      { text = 'git', hl = nil },
+    },
+  }
+  local pb = bc.Composed.project(props)
+  local pl = lua.Composed.project(props)
+  assert_same('composed lines', pb.lines, pl.lines, {
+    'Permissions',
+    '[WARN] allow git',
+    'd revoke   q close',
+  })
+  assert_same('composed spans', pb.spans, pl.spans, {
+    { line = 1, col_start = 0, col_end = 11, hl = 'UiTitle' },
+    { line = 2, col_start = 0, col_end = 7, hl = 'UiWarn' },
+    { line = 2, col_start = 7, col_end = 13, hl = 'UiAccent' },
+    { line = 3, col_start = 0, col_end = 1, hl = 'UiAccent' },
+    { line = 3, col_start = 1, col_end = 11, hl = 'UiMuted' },
+    { line = 3, col_start = 11, col_end = 12, hl = 'UiAccent' },
+    { line = 3, col_start = 12, col_end = 18, hl = 'UiMuted' },
+  })
+
+  local props2 = { title = 'Empty', badge = nil, spans = {} }
+  local pb2 = bc.Composed.project(props2)
+  local pl2 = lua.Composed.project(props2)
+  assert_same('composed none badge lines', pb2.lines, pl2.lines, {
+    'Empty',
+    '',
+    'd revoke   q close',
+  })
+end)
+
 vim.fn.delete(tmp_dir, 'rf')
 io.stdout:write(string.format('Vex differential suite (JIT %s): %d passed, %d failed\n', mode, passed, failed))
 if failed > 0 then

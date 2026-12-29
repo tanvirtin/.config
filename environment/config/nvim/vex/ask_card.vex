@@ -1,4 +1,4 @@
-use ./primitives { TextSpan, TextPlan }
+use ./primitives { KeyHint, IndentedRow }
 
 export struct AskChoice {
   id: Text?
@@ -30,143 +30,83 @@ export struct AskCardData {
   choices: List<AskChoice>
 }
 
-fn make_span(row: Number, col: Number, seg: Text, hl: Text) -> TextSpan? {
-  let n = byte_len(seg)
-  if n == 0 {
-    return none
-  }
-  return TextSpan { line: row, col_start: col, col_end: col + n, hl: hl }
-}
-
-export fn build_ask_card(card: AskCardData) -> TextPlan {
-  let lines: List<Text> = []
-  let spans: List<TextSpan> = []
-
-  if card.kind == "permission" {
-    let text = ""
-    let col = 0
-    text = format("%s%s", text, card.icon)
-    if let s = make_span(1, col, card.icon, card.icon_hl) { spans.push(s) }
-    col += byte_len(card.icon)
-    if let asker = card.asker {
-      text = format("%s%s", text, asker)
-      if let s = make_span(1, col, asker, "UiAccent") { spans.push(s) }
-      col += byte_len(asker)
+export view AskCard(card: AskCardData) {
+  <svg>
+    if card.kind == "permission" {
+      <text>
+        <tspan fill={card.icon_hl}>{card.icon}</tspan>
+        if let asker = card.asker {
+          <tspan fill="UiAccent">{asker}</tspan>
+        }
+        <tspan fill="UiWarn">{"Allow "}</tspan>
+        <tspan fill="UiPromptBar">{card.prompt_text}</tspan>
+        <tspan fill="UiWarn">{"?"}</tspan>
+        if let more = card.more_text {
+          <tspan fill="UiMuted">{more}</tspan>
+        }
+      </text>
+      for choice in card.choices {
+        <text>
+          <tspan>{"   "}</tspan>
+          <tspan fill="UiAccent">{choice.key_label}</tspan>
+          <tspan>{choice.label_text}</tspan>
+        </text>
+      }
+      <text>
+        <tspan>{"   "}</tspan>
+        <KeyHint lhs={card.interrupt_key} label=" interrupt" />
+      </text>
+    } else {
+      <text>
+        <tspan fill={card.icon_hl}>{card.icon}</tspan>
+        if let asker = card.asker {
+          <tspan fill="UiAccent">{asker}</tspan>
+        }
+        <tspan fill="UiPromptBar">{card.prompt_text}</tspan>
+        if let step = card.step {
+          <tspan fill="UiMuted">{step.text}</tspan>
+          <tspan fill="UiAccent">{step.bar}</tspan>
+        }
+        if let more = card.more_text {
+          <tspan fill="UiMuted">{more}</tspan>
+        }
+      </text>
+      if let label = card.label_text {
+        <IndentedRow content={label} tone="UiWarn" />
+      }
+      if let url = card.url_text {
+        <IndentedRow content={url} tone="UiPath" />
+      }
+      if let writing = card.writing_text {
+        <text>
+          <tspan>{"   "}</tspan>
+          <tspan fill="UiMuted">{"write "}</tspan>
+          <tspan fill="UiPromptBar">{writing}</tspan>
+          <tspan fill="UiMuted">{" in the composer, or close it to go back"}</tspan>
+        </text>
+      }
+      for choice in card.choices {
+        <text>
+          <tspan>{"   "}</tspan>
+          <tspan fill="UiAccent">{choice.key_label}</tspan>
+          <tspan>{" "}</tspan>
+          if let check = choice.check_text {
+            <tspan fill="UiAccent">{check}</tspan>
+          }
+          <tspan>{choice.label_text}</tspan>
+          if let desc = choice.description_text {
+            <tspan fill="UiMuted">{desc}</tspan>
+          }
+        </text>
+      }
+      if let err_text = card.error_text {
+        <IndentedRow content={err_text} tone="UiWarn" />
+      }
+      <text>
+        <tspan>{"   "}</tspan>
+        <KeyHint lhs={card.decline_key} label=" decline   " />
+        <KeyHint lhs={card.interrupt_key} label=" interrupt" />
+      </text>
     }
-    text = format("%sAllow %s?", text, card.prompt_text)
-    if let s = make_span(1, col, "Allow ", "UiWarn") { spans.push(s) }
-    col += 6
-    if let s = make_span(1, col, card.prompt_text, "UiPromptBar") { spans.push(s) }
-    col += byte_len(card.prompt_text)
-    if let s = make_span(1, col, "?", "UiWarn") { spans.push(s) }
-    col += 1
-    if let more = card.more_text {
-      text = format("%s%s", text, more)
-      if let s = make_span(1, col, more, "UiMuted") { spans.push(s) }
-    }
-    lines.push(text)
-
-    for choice in card.choices {
-      let crow = lines.len + 1
-      lines.push(format("   %s%s", choice.key_label, choice.label_text))
-      if let s = make_span(crow, 3, choice.key_label, "UiAccent") { spans.push(s) }
-    }
-
-    let frow = lines.len + 1
-    const tail = " interrupt"
-    lines.push(format("   %s%s", card.interrupt_key, tail))
-    if let s = make_span(frow, 3, card.interrupt_key, "UiAccent") { spans.push(s) }
-    let fcol = 3 + byte_len(card.interrupt_key)
-    if let s = make_span(frow, fcol, tail, "UiMuted") { spans.push(s) }
-    return TextPlan { lines: lines, spans: spans }
-  }
-
-  let text = ""
-  let col = 0
-  text = format("%s%s", text, card.icon)
-  if let s = make_span(1, col, card.icon, card.icon_hl) { spans.push(s) }
-  col += byte_len(card.icon)
-  if let asker = card.asker {
-    text = format("%s%s", text, asker)
-    if let s = make_span(1, col, asker, "UiAccent") { spans.push(s) }
-    col += byte_len(asker)
-  }
-  text = format("%s%s", text, card.prompt_text)
-  if let s = make_span(1, col, card.prompt_text, "UiPromptBar") { spans.push(s) }
-  col += byte_len(card.prompt_text)
-  if let step = card.step {
-    text = format("%s%s%s", text, step.text, step.bar)
-    if let s = make_span(1, col, step.text, "UiMuted") { spans.push(s) }
-    col += byte_len(step.text)
-    if let s = make_span(1, col, step.bar, "UiAccent") { spans.push(s) }
-    col += byte_len(step.bar)
-  }
-  if let more = card.more_text {
-    text = format("%s%s", text, more)
-    if let s = make_span(1, col, more, "UiMuted") { spans.push(s) }
-  }
-  lines.push(text)
-
-  if let label = card.label_text {
-    let r = lines.len + 1
-    lines.push(format("   %s", label))
-    if let s = make_span(r, 3, label, "UiWarn") { spans.push(s) }
-  }
-  if let url = card.url_text {
-    let r = lines.len + 1
-    lines.push(format("   %s", url))
-    if let s = make_span(r, 3, url, "UiPath") { spans.push(s) }
-  }
-  if let writing = card.writing_text {
-    let wrow = lines.len + 1
-    const wpre = "write "
-    const wsuf = " in the composer, or close it to go back"
-    lines.push(format("   %s%s%s", wpre, writing, wsuf))
-    let wcol = 3
-    if let s = make_span(wrow, wcol, wpre, "UiMuted") { spans.push(s) }
-    wcol += byte_len(wpre)
-    if let s = make_span(wrow, wcol, writing, "UiPromptBar") { spans.push(s) }
-    wcol += byte_len(writing)
-    if let s = make_span(wrow, wcol, wsuf, "UiMuted") { spans.push(s) }
-  }
-
-  for choice in card.choices {
-    let crow = lines.len + 1
-    let ctext = format("   %s ", choice.key_label)
-    if let s = make_span(crow, 3, choice.key_label, "UiAccent") { spans.push(s) }
-    let ccol = 3 + byte_len(choice.key_label) + 1
-    if let check = choice.check_text {
-      ctext = format("%s%s", ctext, check)
-      if let s = make_span(crow, ccol, check, "UiAccent") { spans.push(s) }
-      ccol += byte_len(check)
-    }
-    ctext = format("%s%s", ctext, choice.label_text)
-    ccol += byte_len(choice.label_text)
-    if let desc = choice.description_text {
-      ctext = format("%s%s", ctext, desc)
-      if let s = make_span(crow, ccol, desc, "UiMuted") { spans.push(s) }
-    }
-    lines.push(ctext)
-  }
-
-  if let err_text = card.error_text {
-    let r = lines.len + 1
-    lines.push(format("   %s", err_text))
-    if let s = make_span(r, 3, err_text, "UiWarn") { spans.push(s) }
-  }
-
-  let frow = lines.len + 1
-  const dec_tail = " decline   "
-  const int_tail = " interrupt"
-  lines.push(format("   %s%s%s%s", card.decline_key, dec_tail, card.interrupt_key, int_tail))
-  let fcol = 3
-  if let s = make_span(frow, fcol, card.decline_key, "UiAccent") { spans.push(s) }
-  fcol += byte_len(card.decline_key)
-  if let s = make_span(frow, fcol, dec_tail, "UiMuted") { spans.push(s) }
-  fcol += byte_len(dec_tail)
-  if let s = make_span(frow, fcol, card.interrupt_key, "UiAccent") { spans.push(s) }
-  fcol += byte_len(card.interrupt_key)
-  if let s = make_span(frow, fcol, int_tail, "UiMuted") { spans.push(s) }
-
-  return TextPlan { lines: lines, spans: spans }
+  </svg>
 }

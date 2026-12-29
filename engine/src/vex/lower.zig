@@ -437,10 +437,11 @@ const LowerCtx = struct {
         try self.struct_map.put(self.arena, "EditorDiagnostic", .{ .idx = ed_idx, .type_id = ty_ed, .decl = .{ .name = "EditorDiagnostic", .fields = &.{} } });
         self.ty_editor_diag_list = try self.types.makeList(self.arena, ty_ed);
 
-        // Internal opaque type for SVG nodes
+        // Built-in opaque type for SVG nodes & JSX children slots
         const svg_idx: u32 = @intCast(self.types.opaques.items.len);
-        try self.types.opaques.append(self.arena, .{ .name = "$SvgNode" });
+        try self.types.opaques.append(self.arena, .{ .name = "Children" });
         self.ty_svg_node = try self.types.intern(self.arena, .{ .opaque_ty = svg_idx });
+        try self.opaque_map.put(self.arena, "Children", self.ty_svg_node);
     }
 
     fn lowerProgram(self: *LowerCtx, filename: []const u8, program: ast.Program) LowerError!ir.Module {
@@ -2706,9 +2707,20 @@ const LowerCtx = struct {
     }
 
     fn lowerSvgElement(self: *LowerCtx, se: ast.SvgElement, sp: Span, line: u32) LowerError!*const ir.Expr {
-        // Composable user-defined view component: `<RuleRow rule={r} />`
+        // Composable user-defined view component: `<RuleRow rule={r} />` or `<Card title="Hi">...</Card>`
         if (self.view_map.getPtr(se.tag)) |target_vm| {
             if (self.cur_fn) |fb| fb.uses_module = true;
+            var accepts_children = false;
+            for (target_vm.decl.params) |p| {
+                if (std.mem.eql(u8, p.name, "children")) {
+                    accepts_children = true;
+                    break;
+                }
+            }
+            if (se.children.len > 0 and !accepts_children) {
+                return self.failFmt(sp, "component '<{s}>' does not accept children (declare a 'children: Children' parameter)", .{se.tag});
+            }
+
             var props: std.ArrayListUnmanaged(ir.FieldVal) = .empty;
             for (target_vm.decl.params, target_vm.param_types) |p, pty| {
                 var supplied: ?ast.SvgAttr = null;
@@ -2723,7 +2735,9 @@ const LowerCtx = struct {
                     .bool_true => try self.makeExpr(line, types_mod.ty_bool, .{ .bool_lit = true }),
                     .expr => |ex| try self.lowerExpr(ex, pty),
                     .handler => |blk| try self.lowerSvgHandlerClosure(blk, null, line),
-                } else if (p.default) |def|
+                } else if (std.mem.eql(u8, p.name, "children"))
+                    try self.lowerSvgChildrenFragment(se.children, line)
+                else if (p.default) |def|
                     try self.lowerExpr(def, pty)
                 else
                     return self.failFmt(sp, "missing required prop '{s}' on <{s}>", .{ p.name, se.tag });
@@ -2801,6 +2815,33 @@ const LowerCtx = struct {
         } });
     }
 
+    fn lowerSvgChildrenFragment(self: *LowerCtx, children: []const ast.SvgChild, line: u32) LowerError!*const ir.Expr {
+        const fb = self.cur_fn.?;
+        const ch_lid = try fb.allocLocal(self.arena, "$ch", false);
+        const list_ty = try self.types.makeList(self.arena, self.ty_svg_node);
+        const empty_list = try self.makeExpr(line, list_ty, .{ .list_lit = &.{} });
+        var stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
+        try stmts.append(self.arena, .{ .line = line, .kind = .{ .let_local = .{ .local_id = ch_lid, .value = empty_list } } });
+        const ch_ref = try self.makeExpr(line, list_ty, .{ .local = ch_lid });
+
+        for (children) |ch| {
+            try self.lowerSvgChild(ch, ch_ref, &stmts);
+        }
+
+        const tag_e = try self.makeExpr(line, types_mod.ty_text, .{ .string = "fragment" });
+        const attrs_e = try self.makeExpr(line, self.ty_svg_node, .{ .struct_lit = &.{} });
+        const fields = try self.arena.dupe(ir.FieldVal, &.{
+            .{ .name = "tag", .value = tag_e },
+            .{ .name = "attrs", .value = attrs_e },
+            .{ .name = "children", .value = ch_ref },
+        });
+        const node_lit = try self.makeExpr(line, self.ty_svg_node, .{ .struct_lit = fields });
+        return self.makeExpr(line, self.ty_svg_node, .{ .block_expr = .{
+            .stmts = try stmts.toOwnedSlice(self.arena),
+            .result = node_lit,
+        } });
+    }
+
     fn lowerSvgHandlerClosure(self: *LowerCtx, blk: ast.Block, param_name: ?[]const u8, line: u32) LowerError!*const ir.Expr {
         const fid = self.next_func_id;
         self.next_func_id += 1;
@@ -2845,7 +2886,8 @@ const LowerCtx = struct {
             },
             .expr => |ex| {
                 const e = try self.lowerExpr(ex, null);
-                const val = if (e.ty == types_mod.ty_text or e.ty == self.ty_svg_node)
+                const is_opt_svg = if (self.types.unwrapOptional(e.ty)) |inner| inner == self.ty_svg_node else false;
+                const val = if (e.ty == types_mod.ty_text or e.ty == self.ty_svg_node or is_opt_svg)
                     e
                 else
                     try self.makeExpr(line, types_mod.ty_text, .{ .builtin_call = .{
