@@ -2,6 +2,8 @@ vim.env.NVIM_LOG_FILE = '/dev/null'
 
 if vim.async == nil or vim.hl.hl_op == nil or vim.api.nvim_win_resize == nil then error('tin neovim is outdated') end
 
+require('ui.vex').install_loader()
+
 require('config.jit')
 require('config.options')
 require('ui.notifier').setup()

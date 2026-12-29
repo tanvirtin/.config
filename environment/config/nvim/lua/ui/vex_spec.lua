@@ -40,4 +40,17 @@ describe('ui.vex:', function()
     assert.is_table(reloaded)
     assert.are.equal(2, #vex._active_plugins)
   end)
+
+  it('resolves hierarchical .vex modules via package.loaders without Lua files on disk', function()
+    vex.install_loader()
+    package.loaded['config.jit'] = nil
+    package.loaded['config.diagnostics'] = nil
+    package.loaded['config.options'] = nil
+
+    assert.is_table(require('config.jit'))
+    assert.is_table(require('config.diagnostics'))
+    assert.is_table(require('config.options'))
+    assert.are.equal(',', vim.g.mapleader)
+    assert.are.equal(2, vim.o.tabstop)
+  end)
 end)

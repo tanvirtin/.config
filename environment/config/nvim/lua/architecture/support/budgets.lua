@@ -29,7 +29,7 @@ return {
   },
   VIM_ACCESSES = {
     ['init.lua'] = 4,
-    ['lua/config'] = 27,
+    ['lua/config'] = 16,
     ['lua/features'] = 29,
     ['lua/nvim_mcp'] = 39,
     ['lua/plugins'] = 27,

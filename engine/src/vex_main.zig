@@ -15,6 +15,7 @@ pub fn main(init: std.process.Init) !void {
 
     var target: compiler.EmitTarget = .ljbc;
     var out_path: ?[]const u8 = null;
+    var root_dir: ?[]const u8 = null;
     var inputs: std.ArrayListUnmanaged([]const u8) = .empty;
     defer inputs.deinit(allocator);
     var check_only = false;
@@ -39,6 +40,11 @@ pub fn main(init: std.process.Init) !void {
                 try writeErr(io, "vex: -o requires an output path\n");
                 std.process.exit(2);
             };
+        } else if (std.mem.eql(u8, arg, "--root")) {
+            root_dir = args_it.next() orelse {
+                try writeErr(io, "vex: --root requires a directory path\n");
+                std.process.exit(2);
+            };
         } else if (std.mem.eql(u8, arg, "--check")) {
             check_only = true;
         } else if (std.mem.eql(u8, arg, "--bundle")) {
@@ -52,21 +58,21 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (inputs.items.len == 0) {
-        try writeErr(io, "usage: vex [--bundle] [--emit ljbc|nvim] [--check] [-o out] <file.vex>...\n");
+        try writeErr(io, "usage: vex [--bundle] [--root dir] [--emit ljbc|nvim] [--check] [-o out] <file.vex>...\n");
         std.process.exit(2);
     }
 
     var diags = diag_mod.Bag{};
     defer diags.deinit(allocator);
 
+    var failed_path: []const u8 = inputs.items[0];
     var res = (if (bundle_mode)
-        compiler.compileBundle(allocator, io, inputs.items, target, &diags)
+        compiler.compileBundleWithRoot(allocator, io, inputs.items, root_dir, target, &diags, &failed_path)
     else
         compiler.compileFile(allocator, io, inputs.items[0], target, &diags)) catch {
-        const primary = inputs.items[0];
-        const src = std.Io.Dir.cwd().readFileAlloc(io, primary, allocator, .limited(max_source_bytes)) catch "";
+        const src = std.Io.Dir.cwd().readFileAlloc(io, failed_path, allocator, .limited(max_source_bytes)) catch "";
         defer if (src.len > 0) allocator.free(src);
-        const formatted = try diags.formatAll(allocator, primary, src);
+        const formatted = try diags.formatAll(allocator, failed_path, src);
         defer allocator.free(formatted);
         try writeErr(io, formatted);
         std.process.exit(1);

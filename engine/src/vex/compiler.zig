@@ -235,12 +235,57 @@ pub fn compileFile(
     };
 }
 
+fn deriveBundleModuleName(
+    allocator: std.mem.Allocator,
+    path: []const u8,
+    root_dir: ?[]const u8,
+) ![]u8 {
+    if (root_dir) |rd| {
+        const norm_root = try std.fs.path.resolvePosix(allocator, &.{rd});
+        defer allocator.free(norm_root);
+        const norm_path = try std.fs.path.resolvePosix(allocator, &.{path});
+        defer allocator.free(norm_path);
+
+        var rel: []const u8 = norm_path;
+        if (!std.mem.eql(u8, norm_root, ".") and std.mem.startsWith(u8, norm_path, norm_root)) {
+            if (norm_path.len > norm_root.len and norm_path[norm_root.len] == '/') {
+                rel = norm_path[norm_root.len + 1 ..];
+            } else if (std.mem.endsWith(u8, norm_root, "/")) {
+                rel = norm_path[norm_root.len..];
+            }
+        }
+        if (std.mem.endsWith(u8, rel, ".vex")) rel = rel[0 .. rel.len - 4];
+        if (std.mem.endsWith(u8, rel, "/init")) rel = rel[0 .. rel.len - 5];
+        const out = try allocator.dupe(u8, rel);
+        for (out) |*ch| {
+            if (ch.* == '/') ch.* = '.';
+        }
+        return out;
+    }
+
+    const base = std.fs.path.basename(path);
+    const stem = if (std.mem.endsWith(u8, base, ".vex")) base[0 .. base.len - 4] else base;
+    return allocator.dupe(u8, stem);
+}
+
 pub fn compileBundle(
     allocator: std.mem.Allocator,
     io: std.Io,
     paths: []const []const u8,
     target: EmitTarget,
     diags: *diag_mod.Bag,
+) !CompileResult {
+    return compileBundleWithRoot(allocator, io, paths, null, target, diags, null);
+}
+
+pub fn compileBundleWithRoot(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    paths: []const []const u8,
+    root_dir: ?[]const u8,
+    target: EmitTarget,
+    diags: *diag_mod.Bag,
+    failed_path_out: ?*[]const u8,
 ) !CompileResult {
     var loaders: std.ArrayListUnmanaged(ImportLoader) = .empty;
     defer {
@@ -259,6 +304,7 @@ pub fn compileBundle(
     }
 
     for (paths) |p| {
+        if (failed_path_out) |out_ptr| out_ptr.* = p;
         try loaders.append(allocator, .{
             .allocator = allocator,
             .io = io,
@@ -274,8 +320,8 @@ pub fn compileBundle(
         const ci = try lower_mod.lower(allocator, p, entry_src, merged, diags);
         try compiled_list.append(allocator, ci);
 
-        const base = std.fs.path.basename(p);
-        const stem = if (std.mem.endsWith(u8, base, ".vex")) base[0 .. base.len - 4] else base;
+        const stem = try deriveBundleModuleName(allocator, p, root_dir);
+        errdefer allocator.free(stem);
         if (std.mem.eql(u8, stem, "__vex_hosts")) {
             try diags.addError(allocator, .empty, "bundle module name '__vex_hosts' is reserved");
             return error.ImportError;
@@ -286,7 +332,7 @@ pub fn compileBundle(
                 return error.ImportError;
             }
         }
-        try names.append(allocator, try allocator.dupe(u8, stem));
+        try names.append(allocator, stem);
     }
 
     const bytes = switch (target) {
@@ -315,6 +361,18 @@ pub fn compileBundle(
 
 test "vex: compiles core language to valid LuaJIT 2.1 FR2 header and Lua oracle" {
     const allocator = std.testing.allocator;
+    const flat = try deriveBundleModuleName(allocator, "vex/primitives.vex", "vex");
+    defer allocator.free(flat);
+    try std.testing.expectEqualStrings("primitives", flat);
+
+    const nested = try deriveBundleModuleName(allocator, "vex/config/options.vex", "vex");
+    defer allocator.free(nested);
+    try std.testing.expectEqualStrings("config.options", nested);
+
+    const init_mod = try deriveBundleModuleName(allocator, "vex/ui/notifier/init.vex", "vex");
+    defer allocator.free(init_mod);
+    try std.testing.expectEqualStrings("ui.notifier", init_mod);
+
     const src =
         \\enum Decision: Text { allow, ask, deny }
         \\enum TurnState {

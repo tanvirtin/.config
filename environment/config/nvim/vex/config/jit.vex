@@ -1,0 +1,7 @@
+extern "nvim" {
+  fn jit_opt_start(a: Text, b: Text, c: Text)
+}
+
+export fn __init() {
+  jit_opt_start("maxtrace=8000", "maxmcode=16384", "sizemcode=256")
+}

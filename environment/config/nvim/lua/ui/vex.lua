@@ -11,6 +11,7 @@ vex._bundle = nil
 vex._active_plugins = {}
 vex._statusline_handle = nil
 vex._watch_group = nil
+vex._loader_installed = false
 
 function vex.resolve_root()
   local runtime_hit = fs.runtime_file('vex/primitives.vex')
@@ -52,7 +53,8 @@ function vex.find_binary(opts)
 end
 
 function vex.list_sources(dir)
-  local files = fs.glob(fs.joinpath(dir or vex.resolve_vex_dir(), '*.vex'))
+  local root = dir or vex.resolve_vex_dir()
+  local files = fs.glob(fs.joinpath(root, '**', '*.vex'))
   table.sort(files)
   return files
 end
@@ -79,13 +81,14 @@ function vex.build_bundle(opts)
   local bin, bin_err = vex.find_binary(opts)
   if not bin then return nil, bin_err end
 
-  local sources = vex.list_sources(opts.vex_dir)
+  local vex_dir = opts.vex_dir or vex.resolve_vex_dir()
+  local sources = vex.list_sources(vex_dir)
   if #sources == 0 then return nil, 'no .vex source files found' end
 
   local out_path = opts.bundle_path or vex.resolve_bundle_path()
   fs.make_dir(fs.dirname(out_path))
 
-  local cmd = { bin, '--bundle', '--emit', 'ljbc', '-o', out_path }
+  local cmd = { bin, '--bundle', '--root', vex_dir, '--emit', 'ljbc', '-o', out_path }
   for _, src in ipairs(sources) do
     cmd[#cmd + 1] = src
   end
@@ -135,6 +138,26 @@ function vex.load_bundle(opts)
   if type(loaded.__vex_hosts) ~= 'table' then return nil, 'Vex host manifest missing, rebuild the bundle' end
   vex._bundle = loaded
   return loaded
+end
+
+function vex.install_loader(opts)
+  if vex._loader_installed then return true end
+  vex._loader_installed = true
+
+  table.insert(package.loaders, 1, function(modname)
+    local bundle = vex.load_bundle(opts)
+    if not bundle then return nil end
+
+    local mod = bundle[modname]
+    if mod == nil then return nil end
+
+    return function()
+      if type(mod) == 'table' and type(mod.__init) == 'function' then mod.__init() end
+      return mod
+    end
+  end)
+
+  return true
 end
 
 function vex.get_module(name, opts)

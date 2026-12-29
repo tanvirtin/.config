@@ -119,7 +119,7 @@ if not ind_query then
   fail('failed to load queries/vex/indents.scm')
 end
 
-local files = vim.fn.glob(vex_dir .. '/*.vex', false, true)
+local files = vim.fn.glob(vex_dir .. '/**/*.vex', false, true)
 table.sort(files)
 if #files == 0 then
   fail('no .vex files found in ' .. vex_dir)

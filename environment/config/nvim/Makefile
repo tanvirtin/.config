@@ -119,7 +119,7 @@ VEX_DIST_OUT ?= dist/vex.ljbc
 
 vex:
 	@mkdir -p "$$(dirname "$(VEX_DIST_OUT)")"
-	"$(VEX_BIN)" --bundle --emit ljbc -o "$(VEX_DIST_OUT)" vex/*.vex
+	"$(VEX_BIN)" --bundle --root vex --emit ljbc -o "$(VEX_DIST_OUT)" $$(find vex -name '*.vex' | sort)
 
 vex-parser:
 	@mkdir -p "$$(dirname "$(VEX_PARSER_OUT)")"

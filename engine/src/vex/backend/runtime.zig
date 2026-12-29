@@ -445,6 +445,30 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\  end
         \\end
         \\
+        \\function _RT._nvim_bridge()
+        \\  if _RT._nvim_mod ~= nil then return _RT._nvim_mod end
+        \\  local set_opt = function(name, val) vim.opt[name] = val end
+        \\  local set_o = function(name, val) vim.o[name] = val end
+        \\  local set_g = function(name, val) vim.g[name] = val end
+        \\  _RT._nvim_mod = {
+        \\    set_opt_str = set_opt,
+        \\    set_opt_bool = set_opt,
+        \\    set_opt_num = set_opt,
+        \\    set_opt_list = set_opt,
+        \\    append_opt = function(name, val) vim.opt[name]:append(val) end,
+        \\    set_o_str = set_o,
+        \\    set_o_bool = set_o,
+        \\    set_o_num = set_o,
+        \\    set_g_str = set_g,
+        \\    set_g_bool = set_g,
+        \\    set_g_num = set_g,
+        \\    cmd = function(s) vim.cmd(s) end,
+        \\    jit_opt_start = function(a, b, c) if jit and jit.opt then jit.opt.start(a, b, c) end end,
+        \\    sign_define = function(name, text, texthl) vim.fn.sign_define(name, { text = text, texthl = texthl }) end,
+        \\  }
+        \\  return _RT._nvim_mod
+        \\end
+        \\
         \\function _RT.load_extern(id)
         \\  local mod = _ext_cache[id]
         \\  if mod ~= nil then return mod end
@@ -453,6 +477,15 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\    local ffi = require("ffi")
         \\    pcall(ffi.cdef, spec.cdef)
         \\    mod = (spec.target == "" or spec.target == "C") and ffi.C or ffi.load(spec.target)
+        \\  elseif spec.target == "nvim" then
+        \\    mod = _RT._nvim_bridge()
+        \\  elseif spec.target:sub(1, 4) == "vim." or spec.target:sub(1, 4) == "jit." then
+        \\    local cur = _G
+        \\    for seg in spec.target:gmatch("[^.]+") do
+        \\      if type(cur) ~= "table" then cur = nil; break end
+        \\      cur = cur[seg]
+        \\    end
+        \\    mod = cur or {}
         \\  else
         \\    mod = require(spec.target)
         \\  end

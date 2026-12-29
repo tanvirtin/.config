@@ -1,0 +1,10 @@
+extern "nvim" {
+  fn sign_define(name: Text, text: Text, texthl: Text)
+}
+
+export fn __init() {
+  sign_define("DiagnosticSignError", " ", "DiagnosticSignError")
+  sign_define("DiagnosticSignWarn", " ", "DiagnosticSignWarn")
+  sign_define("DiagnosticSignInfo", " ", "DiagnosticSignInfo")
+  sign_define("DiagnosticSignHint", "", "DiagnosticSignHint")
+}
