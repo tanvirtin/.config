@@ -50,7 +50,7 @@ fn vexRing(path: []const u8) ?u8 {
         std.mem.eql(u8, path, "src/vex/token.zig")) return 0;
     if (std.mem.eql(u8, path, "src/vex/lexer.zig") or
         std.mem.eql(u8, path, "src/vex/ast.zig") or
-        std.mem.eql(u8, path, "src/vex/parser.zig")) return 1;
+        std.mem.startsWith(u8, path, "src/vex/parser")) return 1;
     if (std.mem.eql(u8, path, "src/vex/types.zig") or
         std.mem.eql(u8, path, "src/vex/ir.zig") or
         std.mem.eql(u8, path, "src/vex/ir_walk.zig") or
@@ -639,7 +639,7 @@ test "architecture: bound Vex compiler files and freeze embedded Lua bridges" {
     for (proj.files) |file| {
         if (file.layer != .vex) continue;
         const runtime = std.mem.endsWith(u8, file.path, "/backend/runtime.zig");
-        const limit: usize = if (runtime) 2755 else if (std.mem.endsWith(u8, file.path, "/parser.zig")) 2261 else if (std.mem.endsWith(u8, file.path, "/ljbc.zig")) 1829 else 1400;
+        const limit: usize = if (runtime) 2685 else 1400;
         const lines = std.mem.countScalar(u8, file.source, '\n');
         if (lines > limit) try c.reportFmt(file.path, 1, "{d} lines exceeds the {d} line budget", .{ lines, limit }, null);
         if (!runtime) continue;

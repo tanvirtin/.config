@@ -634,4 +634,5 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
 test {
     _ = ir_verify;
     _ = @import("ir_walk.zig");
+    _ = @import("backend/ljbc_host.zig");
 }
