@@ -1,4 +1,4 @@
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local text = require('core.text')
 local compact = require('compact')
 local theme = require('agent_ui.transcript.theme')
@@ -51,7 +51,6 @@ function plan_summary.build_model(entries)
     local content = compact.line(entry.content or '', plan_summary.MAX_WIDTH - text.width(prefix) - 1)
 
     steps[#steps + 1] = {
-      id = tostring(i),
       prefix = prefix,
       prefix_hl = mark[2],
       content = content,
@@ -70,7 +69,6 @@ function plan_summary.build_model(entries)
 
   return {
     model = {
-      id = 'plan-panel',
       title = title,
       steps = steps,
     },
@@ -82,18 +80,13 @@ end
 
 function plan_summary.render(entries)
   local built = plan_summary.build_model(entries)
-  local projected, err = pact.render('plan_panel', 'PlanPanel', {
-    initial_ports = {
-      panel = {
-        model = built.model,
-      },
-    },
-  })
+  local mod, err = vex.get_module('plan_panel')
   if err then error(err) end
 
+  local plan = mod.build_plan_panel(built.model)
   return {
-    lines = projected.plan.lines,
-    highlights = pact.build_highlights(projected.plan),
+    lines = plan.lines,
+    highlights = vex.build_highlights(plan),
     width = built.width,
     bar = built.bar,
   }

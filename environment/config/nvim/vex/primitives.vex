@@ -15,6 +15,20 @@ export struct TextPlan {
   spans: List<TextSpan>
 }
 
+export struct RowHit {
+  row: Number
+  trigger: Text
+  action: Text
+  value: Text
+  index: Number
+}
+
+export struct InteractivePlan {
+  lines: List<Text>
+  spans: List<TextSpan>
+  hits: List<RowHit>
+}
+
 export fn format_count(n: Number, singular: Text, plural: Text) -> Text {
   if n == 1 {
     return format("1 %s", singular)

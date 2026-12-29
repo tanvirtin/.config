@@ -4,7 +4,7 @@ local Window = require('core.editor.Window')
 local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local list = require('core.utils.list')
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local compact = require('compact')
 local schema = require('core.schema')
 
@@ -32,7 +32,6 @@ function List:_build_model()
     if show_header then current = key end
 
     entries[#entries + 1] = {
-      id = tostring(index),
       item_index = index,
       show_header = show_header,
       header = show_header and compact.path(item.path) or '',
@@ -42,21 +41,26 @@ function List:_build_model()
   end
 
   return {
-    id = tostring(self.id or 'list'),
     heading = string.format('%s (%d)', self.title, #self._items),
     entries = entries,
   }
+end
+
+function List:_build_plan()
+  local mod, err = vex.get_module('location_list')
+  if err then error(err) end
+
+  return mod.build_location_list(self:_build_model())
 end
 
 function List:_build_rows(plan)
   local rows, lnums = {}, {}
 
   for _, hit in ipairs(plan.hits) do
-    local index = tonumber(hit.key)
-    if index and self._items[index] then
-      local lnum = hit.row_start + 1
-      rows[lnum] = self._items[index]
-      lnums[index] = lnum
+    if hit.trigger == 'open' and self._items[hit.index] then
+      local lnum = hit.row + 1
+      rows[lnum] = self._items[hit.index]
+      lnums[hit.index] = lnum
     end
   end
 
@@ -71,25 +75,12 @@ function List:_open(item, how)
 end
 
 function List:render()
-  local projected, err = pact.render('location_list', 'LocationList', {
-    initial_ports = { list_port = { model = self:_build_model() } },
-    on_intent = function(envelope)
-      if envelope.intent == 'open_item' then
-        local item = self._items[envelope.args[1]]
-        if item then self:_open(item, envelope.args[2] or 'edit') end
-      elseif envelope.intent == 'close' then
-        self:close()
-      end
-    end,
-  })
-  if err then error(err) end
-
-  local plan = projected.plan
+  local plan = self:_build_plan()
   local indexed = self:_build_rows(plan)
 
   return {
     lines = plan.lines,
-    highlights = pact.build_highlights(plan),
+    highlights = vex.build_highlights(plan),
     rows = indexed.rows,
     lnums = indexed.lnums,
   }
@@ -97,9 +88,10 @@ end
 
 function List:_refresh()
   if self._handle and self._handle:is_valid() then
-    self._handle.ports.list_port:push('model', self:_build_model())
-    self:_build_rows(self._handle.plan)
-    return self._handle.plan.lines
+    local plan = self:_build_plan()
+    self._handle:update(plan)
+    self:_build_rows(plan)
+    return plan.lines
   end
 
   return self:render().lines
@@ -120,16 +112,28 @@ end
 function List:open()
   self._origin = Window.get_current().win_id
 
-  local handle, err = pact.mount('location_list', 'LocationList', {
-    initial_ports = { list_port = { model = self:_build_model() } },
-    window = self._height and { height = self._height } or nil,
-    on_intent = function(envelope)
-      if envelope.intent == 'open_item' then
-        local item = self._items[envelope.args[1]]
-        if item then self:_open(item, envelope.args[2] or 'edit') end
-      elseif envelope.intent == 'close' then
-        self:close()
-      end
+  local handle, err = vex.mount_plan(self:_build_plan(), {
+    filetype = 'surface_list',
+    window = {
+      mode = 'split',
+      max_height = 15,
+      height = self._height,
+    },
+    keys = {
+      { lhs = '<CR>', desc = 'Open', event = 'open' },
+      { lhs = '<2-LeftMouse>', desc = 'Open', event = 'open' },
+      { lhs = '<C-v>', desc = 'Open in a vertical split', event = 'open_vsplit' },
+      {
+        lhs = 'q',
+        desc = 'Close',
+        fn = function()
+          self:close()
+        end,
+      },
+    },
+    on_hit = function(hit)
+      local item = self._items[hit.index]
+      if item then self:_open(item, hit.action or 'edit') end
     end,
     on_close = function()
       self:close()

@@ -1,6 +1,6 @@
 local lazy = require('core.lazy')
 
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local Object = lazy('core.Object')
 
 local SessionPickerBody = Object:extend()
@@ -29,16 +29,24 @@ function SessionPickerBody:unmount()
 end
 
 function SessionPickerBody:open(on_destroy)
-  local handle, err = pact.mount('session_picker_layout', 'SessionPickerLayout', {
-    props = {
+  local layout_mod, layout_err = vex.get_module('session_picker_layout')
+  if layout_err then error(layout_err) end
+
+  local handle, err = vex.mount_panes(
+    {
+      mode = 'popup',
+      anchor = 'center',
       width = self.picker:width(),
       height = self.picker:height(),
     },
-    before_destroy = function()
-      self:unmount()
-    end,
-    on_close = on_destroy,
-  })
+    layout_mod.build_tree(),
+    {
+      before_destroy = function()
+        self:unmount()
+      end,
+      on_close = on_destroy,
+    }
+  )
   if err then error(err) end
 
   self._handle = handle

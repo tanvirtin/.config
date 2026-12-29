@@ -1,4 +1,4 @@
-.PHONY: look sim smoke test architecture test-filter test-file bench bench-picker bench-composer bench-check quality quality-composer quality-lifecycle quality-stream coverage lint format format-check fix-requires check ci install-deps clean pact pact-parser vex vex-parser
+.PHONY: look sim smoke test architecture test-filter test-file bench bench-picker bench-composer bench-check quality quality-composer quality-lifecycle quality-stream coverage lint format format-check fix-requires check ci install-deps clean vex vex-parser
 
 LUA_VERSION ?= 5.1
 
@@ -97,20 +97,6 @@ format-check:
 
 fix-requires:
 	nvim -l scripts/sort_requires.lua
-
-PACT_BIN ?= ../../../engine/zig-out/bin/pact
-PACT_TS_DIR := treesitter/pact
-PACT_PARSER_OUT ?= $(HOME)/.local/share/nvim/site/parser/pact.so
-
-pact:
-	@for src in pact/*.pact; do \
-		[ -f "$$src" ] || continue; \
-		"$(PACT_BIN)" "$$src" > /dev/null; \
-	done
-
-pact-parser:
-	@mkdir -p "$$(dirname "$(PACT_PARSER_OUT)")"
-	cc -shared -fPIC -O2 -I "$(PACT_TS_DIR)/src" "$(PACT_TS_DIR)/src/parser.c" "$(PACT_TS_DIR)/src/scanner.c" -o "$(PACT_PARSER_OUT)"
 
 VEX_BIN ?= ../../../engine/zig-out/bin/vex
 VEX_TS_DIR := treesitter/vex

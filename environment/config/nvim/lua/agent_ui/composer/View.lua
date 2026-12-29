@@ -1,7 +1,7 @@
 local lazy = require('core.lazy')
 
 local Lens = lazy('ui.Lens')
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local Timer = lazy('core.Timer')
 local event = lazy('core.event')
 local motion = lazy('ui.motion')
@@ -836,18 +836,20 @@ function ComposerView:mount(insert, source, selection)
 
   if view then view:watch() end
 
-  local handle, err = pact.mount('composer_window', 'ComposerWindow', {
-    props = {
-      inline = place ~= nil,
-      winbar = ComposerView.WINBAR,
-      filetype = ComposerView.FILETYPE,
-      anchor_win = anchor and anchor.win_id or -1,
-      height = height,
+  local cw, cw_err = vex.get_module('composer_window')
+  if cw_err then error(cw_err) end
+
+  local pane_spec =
+    cw.build_pane(place ~= nil, ComposerView.WINBAR, ComposerView.FILETYPE, anchor and anchor.win_id or -1, height)
+  local handle, err = vex.mount_panes(
+    { mode = place ~= nil and 'floating' or 'split', auto_dismiss = false },
+    pane_spec,
+    {
       win_plot = win_plot,
-      surface = not place and { elevation = 'raised', fill = 'UiComposer', focus = 'UiAccent' } or nil,
-    },
-    auto_dismiss = false,
-  })
+      surface = not place and { elevation = 'raised', fill = 'UiComposer', focus = 'UiAccent' } or false,
+      auto_dismiss = false,
+    }
+  )
   if err then error(err) end
 
   local element = handle:get_pane('composer')

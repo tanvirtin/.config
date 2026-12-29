@@ -4,7 +4,7 @@ local Window = require('core.editor.Window')
 local console = require('core.console')
 local text = require('core.text')
 local Surface = require('surfaces.Surface')
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local markup = require('ui.markup')
 local catalog = require('ui.pixel.catalog')
 local compact = require('compact')
@@ -231,22 +231,20 @@ function Canvas._build_rows(shown, highlights)
   return rows
 end
 
-function Canvas:_build_model(lines, tick)
+function Canvas:_build_plan(lines, tick)
   self._lines = lines
 
   local rendered = markup.render(lines, tick, Canvas.PAD, self:_embed())
+  local mod, err = vex.get_module('surface_canvas')
+  if err then error(err) end
 
-  return {
-    id = tostring(self.id or 'canvas'),
-    rows = Canvas._build_rows(rendered.lines, rendered.highlights),
-    ttl_ms = self._ttl_ms or 0,
-  }
+  return mod.build_canvas(Canvas._build_rows(rendered.lines, rendered.highlights))
 end
 
 function Canvas:_paint(lines, tick)
   if not (self._handle and self._handle:is_valid()) then return end
 
-  self._handle.ports.canvas:push('model', self:_build_model(lines, tick))
+  self._handle:update(self:_build_plan(lines, tick))
 end
 
 function Canvas:_release_all()
@@ -310,16 +308,33 @@ function Canvas:_show()
 
   local first = self:_frame(0, 0)
   local size = self:_size(first)
-  local handle, err = pact.mount('surface_canvas', 'CanvasView', {
-    initial_ports = { canvas = { model = self:_build_model(first, 0) } },
+  local handle, err = vex.mount_plan(self:_build_plan(first, 0), {
     window = {
+      mode = 'popup',
+      border = 'rounded',
+      focus = false,
+      cursorline = false,
       title = self.title,
       width = size.width,
       height = size.height,
     },
-    on_intent = function(envelope)
-      if envelope.intent == 'close' then self:close() end
-    end,
+    ttl_ms = self._ttl_ms or 0,
+    keys = {
+      {
+        lhs = 'q',
+        desc = 'Close',
+        fn = function()
+          self:close()
+        end,
+      },
+      {
+        lhs = '<Esc>',
+        desc = 'Close',
+        fn = function()
+          self:close()
+        end,
+      },
+    },
     on_close = function()
       self:close()
     end,

@@ -1,0 +1,46 @@
+use ./primitives { TextSpan, RowHit, InteractivePlan }
+
+export struct LocationEntry {
+  item_index: Number
+  show_header: Bool
+  header: Text
+  where: Text
+  body: Text
+}
+
+export struct LocationListModel {
+  heading: Text
+  entries: List<LocationEntry>
+}
+
+export fn build_location_list(model: LocationListModel) -> InteractivePlan {
+  let lines: List<Text> = []
+  let spans: List<TextSpan> = []
+  let hits: List<RowHit> = []
+
+  lines.push(model.heading)
+  let hlen = byte_len(model.heading)
+  if hlen > 0 {
+    spans.push(TextSpan { line: 1, col_start: 0, col_end: hlen, hl: "UiTitle" })
+  }
+
+  for entry in model.entries {
+    if entry.show_header {
+      lines.push(entry.header)
+      let elen = byte_len(entry.header)
+      if elen > 0 {
+        spans.push(TextSpan { line: lines.len, col_start: 0, col_end: elen, hl: "UiPath" })
+      }
+    }
+    let row_nr = lines.len + 1
+    lines.push(format("%s%s", entry.where, entry.body))
+    let wlen = byte_len(entry.where)
+    if wlen > 0 {
+      spans.push(TextSpan { line: row_nr, col_start: 0, col_end: wlen, hl: "UiLineNr" })
+    }
+    hits.push(RowHit { row: row_nr - 1, trigger: "open", action: "edit", value: "", index: entry.item_index })
+    hits.push(RowHit { row: row_nr - 1, trigger: "open_vsplit", action: "vsplit", value: "", index: entry.item_index })
+  }
+
+  return InteractivePlan { lines: lines, spans: spans, hits: hits }
+}

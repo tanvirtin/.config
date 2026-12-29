@@ -1,0 +1,63 @@
+export struct PickerPane {
+  kind: Text
+  id: Text
+  height: Number?
+  flex: Number?
+  zindex: Number
+  focusable: Bool
+  editable: Bool?
+  modifiable: Bool?
+  cursorline: Bool
+  number: Bool
+  relativenumber: Bool
+  wrap: Bool
+  winhl: Text
+  border: List<Text>
+}
+
+export struct SearchPickerTree {
+  kind: Text
+  direction: Text
+  children: List<PickerPane>
+}
+
+export fn build_tree() -> SearchPickerTree {
+  return SearchPickerTree {
+    kind: "flex",
+    direction: "column",
+    children: [
+      PickerPane {
+        kind: "pane",
+        id: "input",
+        height: 1,
+        flex: none,
+        zindex: 51,
+        focusable: true,
+        editable: true,
+        modifiable: none,
+        cursorline: false,
+        number: false,
+        relativenumber: false,
+        wrap: false,
+        winhl: "Normal:UiNormal,FloatBorder:UiBorder",
+        border: ["", "", "", "│", "", "", "", "│"],
+      },
+      PickerPane {
+        kind: "pane",
+        id: "list",
+        height: none,
+        flex: 1,
+        zindex: 50,
+        focusable: false,
+        editable: none,
+        modifiable: false,
+        cursorline: true,
+        number: false,
+        relativenumber: false,
+        wrap: false,
+        winhl: "Normal:UiNormal,FloatBorder:UiBorder,CursorLine:UiSelected",
+        border: ["├", "─", "┤", "│", "╯", "─", "╰", "│"],
+      },
+    ],
+  }
+}

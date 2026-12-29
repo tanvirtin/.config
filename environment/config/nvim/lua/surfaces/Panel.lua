@@ -3,7 +3,7 @@ local str = require('core.utils.str')
 local Window = require('core.editor.Window')
 local Surface = require('surfaces.Surface')
 local Renderer = require('ui.markdown.Renderer')
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local compact = require('compact')
 local schema = require('core.schema')
 
@@ -24,20 +24,19 @@ function Panel:constructor(opts)
   return instance
 end
 
-function Panel:_build_model()
+function Panel:_build_plan()
   local rows = {}
 
   for _, raw in ipairs(self._lines) do
     for _, piece in ipairs(str.split(tostring(raw or ''), '\n', { plain = true })) do
-      rows[#rows + 1] = { id = tostring(#rows + 1), line = piece }
+      rows[#rows + 1] = piece
     end
   end
 
-  return {
-    id = tostring(self.id or 'panel'),
-    title = self.title,
-    lines = rows,
-  }
+  local mod, err = vex.get_module('surface_panel')
+  if err then error(err) end
+
+  return mod.build_panel(self.title, rows)
 end
 
 function Panel:_render()
@@ -47,18 +46,37 @@ function Panel:_render()
 end
 
 function Panel:open()
-  local model = self:_build_model()
-  local total = #model.lines + 2
-  local handle, err = pact.mount('surface_panel', 'PanelView', {
+  local plan = self:_build_plan()
+  local total = #plan.lines
+  local handle, err = vex.mount_plan(plan, {
     filetype = self._filetype,
-    initial_ports = { panel = { model = model } },
     window = {
+      mode = 'popup',
+      border = 'rounded',
+      wrap = true,
+      cursorline = false,
+      conceallevel = 2,
+      concealcursor = 'nc',
+      linebreak = true,
       width = self._width,
       height = self._height or math.min(total + 2, math.floor(Window.screen_height() * 0.7)),
     },
-    on_intent = function(envelope)
-      if envelope.intent == 'close' then self:close() end
-    end,
+    keys = {
+      {
+        lhs = 'q',
+        desc = 'Close',
+        fn = function()
+          self:close()
+        end,
+      },
+      {
+        lhs = '<Esc>',
+        desc = 'Close',
+        fn = function()
+          self:close()
+        end,
+      },
+    },
     on_close = function()
       self:close()
     end,
@@ -80,7 +98,7 @@ function Panel:set_markdown(lines)
 
   if not (self._handle and self._handle:is_valid()) then return self end
 
-  self._handle.ports.panel:push('model', self:_build_model())
+  self._handle:update(self:_build_plan())
   self:_render()
 
   return self

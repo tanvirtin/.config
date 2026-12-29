@@ -1,0 +1,12 @@
+use ./primitives { TextSpan, TextPlan }
+
+export fn build_panel(title: Text, body_lines: List<Text>) -> TextPlan {
+  let lines: List<Text> = []
+  let spans: List<TextSpan> = []
+  lines.push(format("# %s", title))
+  lines.push("")
+  for row in body_lines {
+    lines.push(row)
+  }
+  return TextPlan { lines: lines, spans: spans }
+}

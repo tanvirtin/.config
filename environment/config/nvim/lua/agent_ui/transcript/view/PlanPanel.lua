@@ -2,7 +2,7 @@ local lazy = require('core.lazy')
 
 local hl = lazy('ui.hl')
 local tone = lazy('ui.tone')
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local Timer = lazy('core.Timer')
 local motion = lazy('ui.motion')
 local Object = lazy('core.Object')
@@ -98,9 +98,23 @@ end
 
 function PlanPanel:_mount(window, built)
   self.plotted = self:_plot(window, built)
-  local handle, err = pact.mount('plan_panel', 'PlanPanel', {
-    initial_ports = { panel = { model = built.model } },
-    window = self.plotted,
+  local mod, mod_err = vex.get_module('plan_panel')
+  if mod_err then error(mod_err) end
+
+  local plan = mod.build_plan_panel(built.model)
+  local handle, err = vex.mount_plan(plan, {
+    window = object.extend({
+      mode = 'popup',
+      relative = 'win',
+      anchor = 'NE',
+      style = 'minimal',
+      border = 'rounded',
+      focusable = false,
+      enter = false,
+      zindex = PlanPanel.ZINDEX,
+      wrap = false,
+      winhl = 'Normal:UiNormal,FloatBorder:UiMuted',
+    }, self.plotted),
   })
   if err then error(err) end
 
@@ -218,7 +232,9 @@ function PlanPanel:update(history, window)
     end
 
     if not object.deep_equal(self.model, built.model) then
-      self.handle.ports.panel:push('model', built.model)
+      local mod, mod_err = vex.get_module('plan_panel')
+      if mod_err then error(mod_err) end
+      self.handle:update(mod.build_plan_panel(built.model))
       self.model = built.model
       self.summary = built
       self.flash_marks = {}

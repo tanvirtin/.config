@@ -43,9 +43,11 @@ describe('ui.vex:', function()
 
   it('resolves hierarchical .vex modules via package.loaders without Lua files on disk', function()
     vex.install_loader()
+    vex._bundle = nil
     package.loaded['config.jit'] = nil
     package.loaded['config.diagnostics'] = nil
     package.loaded['config.options'] = nil
+    package.loaded['vim.fs'] = nil
 
     assert.is_table(require('config.jit'))
     assert.is_table(require('config.diagnostics'))

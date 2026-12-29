@@ -1,7 +1,7 @@
 local lazy = require('core.lazy')
 
+local vex = require('ui.vex')
 local text = lazy('core.text')
-local pact = require('ui.pact')
 local Timer = lazy('core.Timer')
 local fs = lazy('core.system.fs')
 local compact = require('compact')
@@ -160,7 +160,6 @@ function PermissionsView._project_model(model)
 
   return {
     projection = {
-      id = 'permissions',
       mode_line = 'Mode: ' .. (model.mode or 'the agent has none'),
       policy_line = model.policy and ('Policy: ' .. model.policy) or nil,
       waiting_heading = string.format('Waiting for you (%d)', #model.waiting),
@@ -175,31 +174,32 @@ function PermissionsView._project_model(model)
       decisions_heading = string.format('Decisions (%d)', #model.decisions),
       decisions = decisions,
       footer = PermissionsView.footer(),
-      key_act = own.act,
-      key_refresh = own.refresh,
-      key_mode = transcript_keys.cycle_mode,
-      key_close = own.close,
+    },
+    keys = {
+      act = own.act,
+      refresh = own.refresh,
+      mode = transcript_keys.cycle_mode,
+      close = own.close,
     },
     rules_by_id = rules_by_id,
   }
 end
 
-function PermissionsView.render(model, handlers)
-  local built = PermissionsView._project_model(model)
-  local projected, err = pact.render('permissions_view', 'PermissionsView', {
-    initial_ports = { perms = { model = built.projection } },
-    on_intent = handlers and function(envelope)
-      local fn = handlers[envelope.intent]
-      if fn then fn(envelope) end
-    end or nil,
-  })
+function PermissionsView._build_plan(projection)
+  local mod, err = vex.get_module('permissions_view')
   if err then error(err) end
 
+  return mod.build_permissions(projection)
+end
+
+function PermissionsView.render(model)
+  local built = PermissionsView._project_model(model)
+  local plan = PermissionsView._build_plan(built.projection)
+
   return {
-    lines = projected.plan.lines,
-    highlights = pact.build_highlights(projected.plan),
-    plan = projected.plan,
-    channel = projected.ports.perms,
+    lines = plan.lines,
+    highlights = vex.build_highlights(plan),
+    plan = plan,
     rules_by_id = built.rules_by_id,
   }
 end
@@ -210,20 +210,16 @@ end
 
 function PermissionsView:refresh()
   local built = PermissionsView._project_model(PermissionsView.model(self.session))
+  local plan = PermissionsView._build_plan(built.projection)
 
   self._rules_by_id = built.rules_by_id
 
   if self._handle and self._handle:is_valid() then
-    self._handle.ports.perms:push('model', built.projection)
-    return self._handle.plan.lines
+    self._handle:update(plan)
+    return plan.lines
   end
 
-  local projected, err = pact.render('permissions_view', 'PermissionsView', {
-    initial_ports = { perms = { model = built.projection } },
-  })
-  if err then error(err) end
-
-  return projected.plan.lines
+  return plan.lines
 end
 
 function PermissionsView:delete(rule, confirmed)
@@ -263,24 +259,58 @@ end
 
 function PermissionsView:open()
   local built = PermissionsView._project_model(PermissionsView.model(self.session))
+  local plan = PermissionsView._build_plan(built.projection)
+  local keys = built.keys
 
   self._rules_by_id = built.rules_by_id
 
-  local handle, err = pact.mount('permissions_view', 'PermissionsView', {
-    initial_ports = { perms = { model = built.projection } },
-    window = { title = self.title },
-    on_intent = function(envelope)
-      if envelope.intent == 'act_grant' then
-        self:revoke(envelope.args[1])
-      elseif envelope.intent == 'act_rule' then
-        local rule = self._rules_by_id[envelope.args[1]]
+  local handle, err = vex.mount_plan(plan, {
+    filetype = 'agent_ui_permissions',
+    window = {
+      mode = 'popup',
+      title = self.title,
+      border = 'rounded',
+      width = '70vw',
+      max_height = 30,
+      wrap = false,
+    },
+    keys = {
+      { lhs = keys.act, desc = 'Revoke the grant, or delete the saved rule, under the cursor', event = 'act' },
+      {
+        lhs = keys.refresh,
+        desc = 'Refresh',
+        fn = function()
+          self:refresh()
+        end,
+      },
+      {
+        lhs = keys.mode,
+        desc = 'Next session mode',
+        fn = function()
+          self.session:cycle_mode()
+        end,
+      },
+      {
+        lhs = keys.close,
+        desc = 'Close',
+        fn = function()
+          self:close()
+        end,
+      },
+      {
+        lhs = '<Esc>',
+        desc = 'Close',
+        fn = function()
+          self:close()
+        end,
+      },
+    },
+    on_hit = function(hit)
+      if hit.action == 'act_grant' then
+        self:revoke(hit.value)
+      elseif hit.action == 'act_rule' then
+        local rule = self._rules_by_id[hit.value]
         if rule then self:delete(rule) end
-      elseif envelope.intent == 'refresh' then
-        self:refresh()
-      elseif envelope.intent == 'cycle_mode' then
-        self.session:cycle_mode()
-      elseif envelope.intent == 'close' then
-        self:close()
       end
     end,
     on_close = function()

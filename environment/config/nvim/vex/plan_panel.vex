@@ -1,0 +1,40 @@
+use ./primitives { TextSpan, TextPlan }
+
+export struct PlanStep {
+  prefix: Text
+  prefix_hl: Text
+  content: Text
+  completed: Bool
+}
+
+export struct PlanPanelModel {
+  title: Text
+  steps: List<PlanStep>
+}
+
+export fn build_plan_panel(model: PlanPanelModel) -> TextPlan {
+  let lines: List<Text> = []
+  let spans: List<TextSpan> = []
+
+  lines.push(model.title)
+  let tlen = byte_len(model.title)
+  if tlen > 0 {
+    spans.push(TextSpan { line: 1, col_start: 0, col_end: tlen, hl: "UiTitle" })
+  }
+
+  for step in model.steps {
+    let row = lines.len + 1
+    let line = format("%s%s", step.prefix, step.content)
+    lines.push(line)
+    let plen = byte_len(step.prefix)
+    if plen > 0 and byte_len(step.prefix_hl) > 0 {
+      spans.push(TextSpan { line: row, col_start: 0, col_end: plen, hl: step.prefix_hl })
+    }
+    let clen = byte_len(step.content)
+    if step.completed and clen > 0 {
+      spans.push(TextSpan { line: row, col_start: plen, col_end: plen + clen, hl: "UiMuted" })
+    }
+  }
+
+  return TextPlan { lines: lines, spans: spans }
+}

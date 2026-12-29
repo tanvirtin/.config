@@ -10,7 +10,8 @@ local compact = require('compact')
 local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local Renderer = require('ui.markdown.Renderer')
-local pact = require('ui.pact')
+local vex = require('ui.vex')
+local object = require('core.utils.object')
 
 local InfoLens = Surface:extend()
 
@@ -42,20 +43,18 @@ end
 function InfoLens.build_model(hover, refs)
   local hover_lines = {}
   for index = 1, math.min(#hover, InfoLens.MAX_HOVER) do
-    hover_lines[#hover_lines + 1] = { id = tostring(index), line = tostring(hover[index] or '') }
+    hover_lines[#hover_lines + 1] = tostring(hover[index] or '')
   end
 
   local ref_rows = {}
   for index = 1, math.min(#refs, InfoLens.MAX_REFS) do
     ref_rows[#ref_rows + 1] = {
-      id = tostring(index),
       ref_index = index,
       line = string.format('- %s:%d', fs.display(refs[index].path), refs[index].line),
     }
   end
 
   return {
-    id = 'info-lens',
     has_hover = #hover > 0,
     hover_lines = hover_lines,
     hover_truncated = #hover > InfoLens.MAX_HOVER,
@@ -68,18 +67,16 @@ end
 
 function InfoLens.compose(hover, refs)
   local model = InfoLens.build_model(hover, refs)
-  local projected, err = pact.render('info_lens', 'InfoLens', {
-    initial_ports = { info = { model = model } },
-  })
+  local mod, err = vex.get_module('info_lens')
   if err then error(err) end
 
+  local plan = mod.build_info_lens(model)
   local targets = {}
-  for _, hit in ipairs(projected.plan.hits) do
-    local index = tonumber(hit.key)
-    if index and refs[index] then targets[hit.row_start + 1] = refs[index] end
+  for _, hit in ipairs(plan.hits) do
+    if hit.index and refs[hit.index] then targets[hit.row + 1] = refs[hit.index] end
   end
 
-  return { lines = projected.plan.lines, targets = targets, model = model }
+  return { lines = plan.lines, targets = targets, model = model, plan = plan }
 end
 
 function InfoLens._extract_hover(results)
@@ -173,15 +170,38 @@ function InfoLens:open()
 
   lens:reserve(height)
 
-  local handle, err = pact.mount('info_lens', 'InfoLens', {
-    initial_ports = { info = { model = self._model } },
-    window = lens:plot(height),
-    on_intent = function(envelope)
-      if envelope.intent == 'open_ref' then
-        self:_open_ref(envelope.args[1])
-      elseif envelope.intent == 'close' then
-        self:close()
-      end
+  local handle, err = vex.mount_plan(self._composed.plan, {
+    window = object.extend({
+      mode = 'popup',
+      wrap = true,
+      linebreak = true,
+      conceallevel = 2,
+      concealcursor = 'nc',
+      number = false,
+      relativenumber = false,
+      signcolumn = 'no',
+      cursorline = false,
+      winhl = 'Normal:UiComposer,EndOfBuffer:UiComposer',
+    }, lens:plot(height)),
+    keys = {
+      {
+        lhs = 'q',
+        desc = 'Close',
+        fn = function()
+          self:close()
+        end,
+      },
+      {
+        lhs = '<Esc>',
+        desc = 'Close',
+        fn = function()
+          self:close()
+        end,
+      },
+      { lhs = '<CR>', desc = 'Open the reference under the cursor', event = 'open' },
+    },
+    on_hit = function(hit)
+      if hit.action == 'open_ref' then self:_open_ref(hit.index) end
     end,
     on_close = function()
       self:close()

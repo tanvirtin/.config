@@ -35,10 +35,9 @@ fn isTitleCase(name: []const u8) bool {
 
 fn isForbiddenImport(from: Layer, to: Layer) bool {
     return switch (from) {
-        .lib, .platform => to == .schemalang or to == .pact or to == .vex or to == .core or to == .commands,
-        .schemalang => to == .pact or to == .vex or to == .core or to == .commands,
-        .pact => to == .vex or to == .core or to == .commands,
-        .vex => to == .pact or to == .core or to == .commands,
+        .lib, .platform => to == .schemalang or to == .vex or to == .core or to == .commands,
+        .schemalang => to == .vex or to == .core or to == .commands,
+        .vex => to == .core or to == .commands,
         .core => to == .commands,
         .commands, .root, .tests => false,
     };
@@ -65,30 +64,6 @@ fn vexRing(path: []const u8) ?u8 {
 fn isForbiddenVexImport(from_path: []const u8, to_path: []const u8) bool {
     const from_ring = vexRing(from_path) orelse return false;
     const to_ring = vexRing(to_path) orelse return false;
-    if (to_ring > from_ring) return true;
-    if (from_ring == 3 and to_ring == 1) return true;
-    return false;
-}
-
-fn pactRing(path: []const u8) ?u8 {
-    if (!std.mem.startsWith(u8, path, "src/pact/")) return null;
-    if (std.mem.eql(u8, path, "src/pact/span.zig") or
-        std.mem.eql(u8, path, "src/pact/diagnostic.zig") or
-        std.mem.eql(u8, path, "src/pact/token.zig")) return 0;
-    if (std.mem.eql(u8, path, "src/pact/lexer.zig") or
-        std.mem.eql(u8, path, "src/pact/ast.zig") or
-        std.mem.eql(u8, path, "src/pact/parser.zig")) return 1;
-    if (std.mem.eql(u8, path, "src/pact/ir.zig") or
-        std.mem.eql(u8, path, "src/pact/lower.zig") or
-        std.mem.eql(u8, path, "src/pact/optimizer.zig")) return 2;
-    if (std.mem.startsWith(u8, path, "src/pact/backend/")) return 3;
-    if (std.mem.eql(u8, path, "src/pact/compiler.zig")) return 4;
-    return 4;
-}
-
-fn isForbiddenPactImport(from_path: []const u8, to_path: []const u8) bool {
-    const from_ring = pactRing(from_path) orelse return false;
-    const to_ring = pactRing(to_path) orelse return false;
     if (to_ring > from_ring) return true;
     if (from_ring == 3 and to_ring == 1) return true;
     return false;
@@ -176,15 +151,6 @@ test "architecture: layer boundaries keep imports acyclic and directional" {
                     file.lineOf(builtin_tok),
                     "layer '{s}' must not import '{s}' ({s})",
                     .{ @tagName(file.layer), @tagName(target_layer), resolved },
-                    null,
-                );
-            }
-            if (isForbiddenPactImport(file.path, resolved)) {
-                try c.reportFmt(
-                    file.path,
-                    file.lineOf(builtin_tok),
-                    "pact onion violation: '{s}' must not import '{s}'",
-                    .{ file.path, resolved },
                     null,
                 );
             }

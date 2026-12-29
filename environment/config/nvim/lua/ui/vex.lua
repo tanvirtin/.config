@@ -12,6 +12,7 @@ vex._active_plugins = {}
 vex._statusline_handle = nil
 vex._watch_group = nil
 vex._loader_installed = false
+vex._loading = false
 
 function vex.resolve_root()
   local runtime_hit = fs.runtime_file('vex/primitives.vex')
@@ -111,10 +112,7 @@ function vex._read_bytes(path)
   return data
 end
 
-function vex.load_bundle(opts)
-  opts = opts or {}
-  if vex._bundle and not opts.force then return vex._bundle end
-
+function vex._load_bundle_uncached(opts)
   local bundle_path = opts.bundle_path or vex.resolve_bundle_path()
   local sources = vex.list_sources(opts.vex_dir)
   local bin = vex.find_binary(opts)
@@ -140,11 +138,25 @@ function vex.load_bundle(opts)
   return loaded
 end
 
+function vex.load_bundle(opts)
+  opts = opts or {}
+  if vex._bundle and not opts.force then return vex._bundle end
+  if vex._loading then return nil, 'vex bundle load already in progress' end
+
+  vex._loading = true
+  local ok, loaded, err = pcall(vex._load_bundle_uncached, opts)
+  vex._loading = false
+  if not ok then error(loaded, 0) end
+  return loaded, err
+end
+
 function vex.install_loader(opts)
   if vex._loader_installed then return true end
   vex._loader_installed = true
 
   table.insert(package.loaders, 1, function(modname)
+    if vex._loading then return nil end
+
     local bundle = vex.load_bundle(opts)
     if not bundle then return nil end
 
@@ -180,6 +192,35 @@ function vex.render_view(module_name, view_name, props, opts)
   end
 
   return view.project(props)
+end
+
+function vex.build_highlights(plan)
+  local out = {}
+  local spans = plan and plan.spans or {}
+  for i = 1, #spans do
+    local sp = spans[i]
+    if sp.hl and sp.hl ~= '' then
+      out[#out + 1] = {
+        row = sp.line - 1,
+        from = sp.col_start,
+        to = sp.col_end,
+        hl = sp.hl,
+      }
+    end
+  end
+  return out
+end
+
+function vex.mount_plan(plan, opts)
+  local mod, err = vex.get_module('host')
+  if not mod then return nil, err end
+  return mod.mount_plan(plan, opts or {})
+end
+
+function vex.mount_panes(win_spec, tree, opts)
+  local mod, err = vex.get_module('host')
+  if not mod then return nil, err end
+  return mod.mount_panes(win_spec, tree, opts or {})
 end
 
 function vex.build_extmarks(plan)

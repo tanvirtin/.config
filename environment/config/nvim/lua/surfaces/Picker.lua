@@ -11,7 +11,6 @@ local SearchFilter = require('core.SearchFilter')
 local Surface = require('surfaces.Surface')
 local surfaces = lazy('surfaces')
 local list = require('core.utils.list')
-local pact = require('ui.pact')
 local vex = require('ui.vex')
 local compact = require('compact')
 local sources = require('sources')
@@ -544,18 +543,26 @@ function Picker:open()
   self._items = self._opts.items or {}
   self._entries = object.map(Picker._format_entry, self._items)
 
-  local handle, err = pact.mount('search_picker_layout', 'SearchPickerLayout', {
-    props = {
+  local layout_mod, layout_err = vex.get_module('search_picker_layout')
+  if layout_err then error(layout_err) end
+
+  local handle, err = vex.mount_panes(
+    {
+      mode = 'popup',
+      anchor = 'top_center',
       width = self._opts.width or '60vw',
       height = 1 + (self._opts.max_height or 20),
     },
-    before_destroy = function()
-      self:_unmount_search()
-    end,
-    on_close = function()
-      self:close()
-    end,
-  })
+    layout_mod.build_tree(),
+    {
+      before_destroy = function()
+        self:_unmount_search()
+      end,
+      on_close = function()
+        self:close()
+      end,
+    }
+  )
   if err then error(err) end
 
   local input_pane = handle.panes.input

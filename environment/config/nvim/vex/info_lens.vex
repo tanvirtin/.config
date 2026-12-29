@@ -1,0 +1,56 @@
+use ./primitives { TextSpan, RowHit, InteractivePlan }
+
+export struct ReferenceRow {
+  ref_index: Number
+  line: Text
+}
+
+export struct InfoLensModel {
+  has_hover: Bool
+  hover_lines: List<Text>
+  hover_truncated: Bool
+  has_refs: Bool
+  refs_heading: Text
+  refs: List<ReferenceRow>
+  more_refs_text: Text?
+}
+
+export fn build_info_lens(model: InfoLensModel) -> InteractivePlan {
+  let lines: List<Text> = []
+  let spans: List<TextSpan> = []
+  let hits: List<RowHit> = []
+
+  if model.has_hover {
+    for line in model.hover_lines {
+      lines.push(line)
+    }
+    if model.hover_truncated {
+      lines.push("…")
+    }
+  } else {
+    lines.push("*No hover information*")
+  }
+
+  lines.push("")
+
+  if model.has_refs {
+    lines.push(model.refs_heading)
+    for item in model.refs {
+      lines.push(item.line)
+      hits.push(RowHit {
+        row: lines.len - 1,
+        trigger: "open",
+        action: "open_ref",
+        value: "",
+        index: item.ref_index,
+      })
+    }
+    if let more = model.more_refs_text {
+      lines.push(more)
+    }
+  } else {
+    lines.push("*Not used anywhere else*")
+  }
+
+  return InteractivePlan { lines: lines, spans: spans, hits: hits }
+}

@@ -110,16 +110,6 @@ pub fn build(b: *std.Build) void {
     const architecture_step = b.step("architecture", "Run Zig AST architecture rules");
     architecture_step.dependOn(&architecture_run.step);
 
-    const pact_exe = b.addExecutable(.{
-        .name = "pact",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/pact_main.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    b.installArtifact(pact_exe);
-
     const vex_exe = b.addExecutable(.{
         .name = "vex",
         .root_module = b.createModule(.{
@@ -129,47 +119,6 @@ pub fn build(b: *std.Build) void {
         }),
     });
     b.installArtifact(vex_exe);
-
-    const tui_mod = b.createModule(.{
-        .root_source_file = b.path("src/lib/tui.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-
-    const gen_agent_feed = b.addRunArtifact(pact_exe);
-    gen_agent_feed.addArgs(&.{ "--emit", "zig", "-o" });
-    const agent_feed_zig = gen_agent_feed.addOutputFileArg("agent_feed_gen.zig");
-    gen_agent_feed.addFileArg(b.path("../environment/config/nvim/pact/agent_feed.pact"));
-
-    const agent_feed_mod = b.createModule(.{
-        .root_source_file = agent_feed_zig,
-        .target = target,
-        .optimize = optimize,
-    });
-    agent_feed_mod.addImport("pact_tui", tui_mod);
-
-    const pact_tui_exe = b.addExecutable(.{
-        .name = "pact-tui",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/pact_tui_main.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    pact_tui_exe.root_module.addImport("pact_tui", tui_mod);
-    pact_tui_exe.root_module.addImport("agent_feed", agent_feed_mod);
-    b.installArtifact(pact_tui_exe);
-
-    const pact_tui_test = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/pact_tui_main.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    pact_tui_test.root_module.addImport("pact_tui", tui_mod);
-    pact_tui_test.root_module.addImport("agent_feed", agent_feed_mod);
-    const pact_tui_test_run = b.addRunArtifact(pact_tui_test);
 
     const tui_frame_test = b.addTest(.{
         .root_module = b.createModule(.{
@@ -208,15 +157,6 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const raster_paint_run = b.addRunArtifact(raster_paint_test);
-
-    const pact_unit_test = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/pact/compiler.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    const pact_unit_run = b.addRunArtifact(pact_unit_test);
 
     const vex_unit_test = b.addTest(.{
         .root_module = b.createModule(.{
@@ -269,15 +209,13 @@ pub fn build(b: *std.Build) void {
     });
     const yaml_unit_run = b.addRunArtifact(yaml_unit_test);
 
-    const test_step = b.step("test", "Run the local suite: unit, integration, expressions, architecture, pact, and yaml");
+    const test_step = b.step("test", "Run the local suite: unit, integration, expressions, architecture, vex, and yaml");
     test_step.dependOn(&unit_run.step);
     test_step.dependOn(&integration_run.step);
     test_step.dependOn(&expression_run.step);
     test_step.dependOn(&b.addRunArtifact(yaml_suite_regression).step);
     test_step.dependOn(&architecture_run.step);
-    test_step.dependOn(&pact_unit_run.step);
     test_step.dependOn(&vex_unit_run.step);
-    test_step.dependOn(&pact_tui_test_run.step);
     test_step.dependOn(&tui_frame_run.step);
     test_step.dependOn(&raster_bitmap_run.step);
     test_step.dependOn(&raster_paint_run.step);
@@ -285,9 +223,7 @@ pub fn build(b: *std.Build) void {
 
     const unit_step = b.step("test-unit", "Run unit tests only");
     unit_step.dependOn(&unit_run.step);
-    unit_step.dependOn(&pact_unit_run.step);
     unit_step.dependOn(&vex_unit_run.step);
-    unit_step.dependOn(&pact_tui_test_run.step);
     unit_step.dependOn(&tui_frame_run.step);
     unit_step.dependOn(&raster_bitmap_run.step);
     unit_step.dependOn(&raster_paint_run.step);

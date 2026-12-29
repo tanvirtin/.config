@@ -1,0 +1,15 @@
+extern "vex_host" {
+  opaque Handle
+  opaque Spec
+  opaque Opts
+  fn host_mount_plan(plan: Spec, opts: Opts) -> Handle = "mount_plan"
+  fn host_mount_panes(win_spec: Spec, tree: Spec, opts: Opts) -> Handle = "mount_panes"
+}
+
+export fn mount_plan(plan: Spec, opts: Opts) -> Handle {
+  return host_mount_plan(plan, opts)
+}
+
+export fn mount_panes(win_spec: Spec, tree: Spec, opts: Opts) -> Handle {
+  return host_mount_panes(win_spec, tree, opts)
+}
