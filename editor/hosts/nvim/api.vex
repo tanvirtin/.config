@@ -1,0 +1,194 @@
+export struct BufHandle {
+  id: Number
+}
+
+export struct WinHandle {
+  id: Number
+}
+
+export struct WinConfig {
+  relative: Text = "editor"
+  row: Number = 1
+  col: Number = 1
+  width: Number = 24
+  height: Number = 3
+  style: Text = "minimal"
+  border: Text? = none
+  focusable: Bool = false
+}
+
+export struct BufDeleteOpts {
+  force: Bool = true
+}
+
+export struct ExtmarkOpts {
+  end_col: Number? = none
+  hl_group: Text? = none
+}
+
+export struct AugroupOpts {
+  clear: Bool = true
+}
+
+export struct AutocmdEvent {
+  buf: Number
+}
+
+export struct AutocmdOpts {
+  group: Number
+  pattern: List<Text>? = none
+  callback: fn(AutocmdEvent)? = none
+}
+
+export struct KeymapOpts {
+  buffer: Number? = none
+  desc: Text? = none
+  silent: Bool = true
+}
+
+export extern "vim.api" {
+  fn nvim_create_buf(listed: Bool, scratch: Bool) -> Number
+  fn nvim_buf_is_valid(buf: Number) -> Bool
+  fn nvim_buf_set_lines(buf: Number, start: Number, stop: Number, strict: Bool, lines: List<Text>)
+  fn nvim_buf_get_lines(buf: Number, start: Number, stop: Number, strict: Bool) -> List<Text>
+  fn nvim_buf_delete(buf: Number, opts: BufDeleteOpts)
+  fn nvim_open_win(buf: Number, enter: Bool, config: WinConfig) -> Number
+  fn nvim_win_is_valid(win: Number) -> Bool
+  fn nvim_win_close(win: Number, force: Bool)
+  fn nvim_feedkeys(keys: Text, mode: Text, escape_ks: Bool)
+  fn nvim_create_namespace(name: Text) -> Number
+  fn nvim_buf_set_extmark(buf: Number, ns: Number, line: Number, col: Number, opts: ExtmarkOpts) -> Number
+  fn nvim_create_augroup(name: Text, opts: AugroupOpts) -> Number
+  fn nvim_del_augroup_by_id(id: Number)
+  fn nvim_create_autocmd(events: List<Text>, opts: AutocmdOpts) -> Number
+}
+
+export extern "vim.keymap" {
+  fn set_keymap(mode: Text, lhs: Text, callback: fn(), opts: KeymapOpts) = "set"
+  fn del_keymap(mode: Text, lhs: Text, opts: KeymapOpts) = "del"
+}
+
+export extern "vim.uv" {
+  opaque UvTimer
+  fn new_timer() -> UvTimer
+  fn UvTimer.start(self: UvTimer, timeout: Number, repeat: Number, cb: fn())
+  fn UvTimer.stop(self: UvTimer)
+  fn UvTimer.close(self: UvTimer)
+  fn UvTimer.is_closing(self: UvTimer) -> Bool
+}
+
+export extern "vim" {
+  fn schedule(cb: fn())
+  fn in_fast_event() -> Bool
+  fn wait(ms: Number, cond: fn() -> Bool, interval: Number) -> Bool
+}
+
+export fn BufHandle.is_valid(self: BufHandle) -> Bool {
+  return nvim_buf_is_valid(self.id)
+}
+
+export fn BufHandle.set_lines(self: BufHandle, lines: List<Text>) {
+  nvim_buf_set_lines(self.id, 0, -1, false, lines)
+}
+
+export fn BufHandle.get_lines(self: BufHandle) -> List<Text> {
+  return nvim_buf_get_lines(self.id, 0, -1, false)
+}
+
+export fn BufHandle.set_extmark(self: BufHandle, ns: Number, line: Number, col: Number, end_col: Number, hl: Text) -> Number {
+  return nvim_buf_set_extmark(self.id, ns, line, col, ExtmarkOpts {
+    end_col: end_col,
+    hl_group: hl,
+  })
+}
+
+export fn BufHandle.delete(self: BufHandle) {
+  try nvim_buf_delete(self.id, BufDeleteOpts {}) catch {}
+}
+
+export fn WinHandle.is_valid(self: WinHandle) -> Bool {
+  return nvim_win_is_valid(self.id)
+}
+
+export fn WinHandle.close(self: WinHandle) {
+  try nvim_win_close(self.id, true) catch {}
+}
+
+export fn UvTimer.safe_close(self: UvTimer) {
+  try self.stop() catch {}
+  if !self.is_closing() {
+    try self.close() catch {}
+  }
+}
+
+export fn run_floating_prototype() -> List<Number> {
+  const buf = BufHandle { id: nvim_create_buf(false, true) }
+  const win = WinHandle {
+    id: nvim_open_win(buf.id, true, WinConfig {
+      width: 28,
+      height: 2,
+      focusable: true,
+    }),
+  }
+
+  buf.set_lines(["vex m3 prototype", "zero runtime bridge"])
+  const lines = buf.get_lines()
+  const lines_ok = if lines.len == 2 and lines[0] == "vex m3 prototype" { 1 } else { 0 }
+  const ns = nvim_create_namespace("vex_m3_proto")
+  const mark_id = buf.set_extmark(ns, 0, 0, 3, "Title")
+
+  let key_hits: Number = 0
+  let closed_hits: Number = 0
+  let timer_hits: Number = 0
+  let scheduled_hits: Number = 0
+  const bump: Number = 10
+
+  const lhs = "gV"
+  set_keymap("n", lhs, fn() {
+    key_hits = key_hits + bump
+  }, KeymapOpts { buffer: buf.id, desc: "vex m3 proto" })
+  nvim_feedkeys(lhs, "x", false)
+
+  const group = nvim_create_augroup("VexM3ProtoGroup", AugroupOpts {})
+  const _ = nvim_create_autocmd(["WinClosed"], AutocmdOpts {
+    group: group,
+    pattern: [format("%d", win.id)],
+    callback: fn(ev: AutocmdEvent) {
+      if ev.buf >= 0 {
+        closed_hits = closed_hits + 1
+      }
+    },
+  })
+
+  const t = new_timer()
+  t.start(1, 0, fn() {
+    timer_hits = timer_hits + 1
+    schedule(fn() {
+      scheduled_hits = scheduled_hits + 1
+    })
+  })
+  const waited = wait(250, fn() -> Bool {
+    return timer_hits >= 1 and scheduled_hits >= 1
+  }, 1)
+  t.safe_close()
+
+  const valid_before = if win.is_valid() and buf.is_valid() { 1 } else { 0 }
+  try del_keymap("n", lhs, KeymapOpts { buffer: buf.id }) catch {}
+  win.close()
+  win.close()
+  buf.delete()
+  try nvim_del_augroup_by_id(group) catch {}
+
+  const cleaned_after = if !win.is_valid() and !buf.is_valid() and t.is_closing() { 1 } else { 0 }
+  return [
+    valid_before,
+    lines_ok,
+    if mark_id > 0 { 1 } else { 0 },
+    key_hits,
+    if waited { 1 } else { 0 },
+    timer_hits,
+    scheduled_hits,
+    closed_hits,
+    cleaned_after,
+  ]
+}

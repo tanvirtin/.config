@@ -127,7 +127,10 @@ grammar = {
         "fn_declaration": seq(
             optional(str_tok("export")),
             str_tok("fn"),
-            field("name", sym("identifier")),
+            choice(
+                seq(sym("type_identifier"), str_tok("."), field("name", sym("identifier"))),
+                field("name", choice(sym("identifier"), sym("type_identifier"))),
+            ),
             str_tok("("),
             sep_by(sym("parameter"), str_tok(",")),
             str_tok(")"),
@@ -159,7 +162,10 @@ grammar = {
             seq(str_tok("opaque"), sym("type_identifier")),
             seq(
                 str_tok("fn"),
-                sym("identifier"),
+                choice(
+                    seq(sym("type_identifier"), str_tok("."), sym("identifier")),
+                    choice(sym("identifier"), sym("type_identifier")),
+                ),
                 optional(sym("string")),
                 str_tok("("),
                 sep_by(sym("parameter"), str_tok(",")),
@@ -242,13 +248,17 @@ grammar = {
             str_tok(":"),
             sym("_expression"),
         ),
+        "fn_type_return": prec_right(1, seq(
+            str_tok("->"),
+            sym("_type"),
+        )),
         "_type": prec_right(1, seq(
             choice(
                 seq(
                     sym("type_identifier"),
                     optional(seq(str_tok("<"), sep_by1(sym("_type"), str_tok(",")), str_tok(">"))),
                 ),
-                seq(str_tok("fn"), str_tok("("), sep_by(sym("_type"), str_tok(",")), str_tok(")"), optional(sym("return_type"))),
+                seq(str_tok("fn"), str_tok("("), sep_by(sym("_type"), str_tok(",")), str_tok(")"), optional(sym("fn_type_return"))),
             ),
             optional(str_tok("?")),
         )),
@@ -308,6 +318,7 @@ grammar = {
             sym("if_expression"),
             sym("match_expression"),
             sym("closure_expression"),
+            sym("try_catch_expression"),
             sym("unary_expression"),
             sym("binary_expression"),
             sym("call_expression"),
@@ -372,6 +383,13 @@ grammar = {
             optional(sym("return_type")),
             choice(sym("block"), seq(str_tok("=>"), sym("_expression"))),
         ),
+        "try_catch_expression": prec_right(9, seq(
+            str_tok("try"),
+            sym("_expression"),
+            str_tok("catch"),
+            optional(sym("identifier")),
+            sym("block"),
+        )),
         "unary_expression": prec_right(9, seq(
             choice(str_tok("-"), str_tok("!"), str_tok("not"), str_tok("try")),
             sym("_expression"),

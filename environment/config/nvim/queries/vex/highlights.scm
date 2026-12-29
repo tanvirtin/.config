@@ -32,6 +32,8 @@
   "in"
 ] @keyword
 
+(try_catch_expression "catch" @keyword)
+
 [
   "if"
   "else"

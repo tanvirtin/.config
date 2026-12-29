@@ -36,6 +36,7 @@ assert_eq(type(bundle['std.primitives']), 'table', 'primitives module present')
 assert_eq(type(bundle['plugins.statusline']), 'table', 'statusline module present')
 assert_eq(type(bundle['plugins.diagnostics']), 'table', 'diagnostics module present')
 assert_eq(type(bundle['plugins.permissions']), 'table', 'permissions module present')
+assert_eq(type(bundle['hosts.nvim.api']), 'table', 'hosts.nvim.api module present')
 
 assert_eq(bundle['std.primitives'].format_count(1, 'rule', 'rules'), '1 rule', 'format_count singular')
 assert_eq(bundle['std.primitives'].format_count(3, 'rule', 'rules'), '3 rules', 'format_count plural')
@@ -103,6 +104,10 @@ if not pjoined:find('run_command', 1, true) or not pjoined:find('write_file', 1,
 end
 ppop.close()
 assert_eq(#vim.api.nvim_list_wins(), wins_before, 'permissions popup closed cleanly')
+
+local proto_res = bundle['hosts.nvim.api'].run_floating_prototype()
+assert_eq(vim.deep_equal(proto_res, { 1, 1, 1, 10, 1, 1, 1, 1, 1 }), true, 'hosts.nvim.api M3 prototype')
+assert_eq(#vim.api.nvim_list_wins(), wins_before, 'hosts.nvim.api prototype closed cleanly')
 
 vim.opt.runtimepath:prepend(nvim_dir)
 local parser_path = vim.env.VEX_PARSER_OUT or (vim.env.HOME or '') .. '/.local/share/nvim/site/parser/vex.so'
