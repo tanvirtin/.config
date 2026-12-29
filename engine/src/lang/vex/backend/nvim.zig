@@ -7,7 +7,7 @@ pub const BundleEntry = struct {
     module: *const ir.Module,
 };
 
-pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u8 {
+pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module, views_mod: ?*const ir.Module) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
 
@@ -15,16 +15,23 @@ pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u8 {
         .allocator = allocator,
         .w = &out.writer,
         .mod = mod,
+        .views_mod = views_mod,
     };
     try em.emitModule();
     return out.toOwnedSlice();
 }
 
-pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) ![]u8 {
+pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry, views_mod: ?*const ir.Module) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
     const w = &out.writer;
     try w.writeAll("local _hosts = {}\nlocal _BUNDLE = { __vex_hosts = _hosts }\n");
+    if (views_mod) |vm| {
+        try w.writeAll("local _VEX_VIEWS = (function()\n");
+        var vem = LuaEmitter{ .allocator = allocator, .w = w, .mod = vm };
+        try vem.emitModule();
+        try w.writeAll("end)()\n");
+    }
     if (try rt_mod.buildBundleFactory(allocator, entries)) |factory| {
         defer allocator.free(factory);
         try w.writeAll("local _newModule = (function()\n");
@@ -32,6 +39,12 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) ![
         try w.writeAll("end)()\n");
     }
     for (entries) |ent| {
+        if (views_mod != null and std.mem.eql(u8, ent.name, "hosts.nvim.view")) {
+            try w.writeAll("_BUNDLE[");
+            try writeLuaString(w, ent.name);
+            try w.writeAll("] = _VEX_VIEWS\n");
+            continue;
+        }
         try w.writeAll("_BUNDLE[");
         try writeLuaString(w, ent.name);
         try w.writeAll("] = (function(_M)\n");
@@ -41,6 +54,7 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) ![
         if (rt_mod.needsRuntime(ent.module)) {
             try w.writeAll("_newModule(");
             try writeLuaString(w, ent.name);
+            if (rt_mod.needsViews(ent.module)) try w.writeAll(", _VEX_VIEWS.attach_views");
             try w.writeAll(")");
         } else try w.writeAll("{}");
         try w.writeAll(")\n");
@@ -61,6 +75,7 @@ const LuaEmitter = struct {
     allocator: std.mem.Allocator,
     w: *std.Io.Writer,
     mod: *const ir.Module,
+    views_mod: ?*const ir.Module = null,
     bundled: bool = false,
     indent: usize = 0,
     next_tmp: u32 = 0,
@@ -118,6 +133,14 @@ const LuaEmitter = struct {
             try self.w.writeAll("_M.__rt = (function()\n");
             try self.w.writeAll(rt_src);
             try self.w.writeAll("end)()\n");
+            if (rt_mod.needsViews(self.mod)) {
+                if (self.views_mod) |vm| {
+                    try self.w.writeAll("local _VEX_VIEWS = (function()\n");
+                    var vem = LuaEmitter{ .allocator = self.allocator, .w = self.w, .mod = vm };
+                    try vem.emitModule();
+                    try self.w.writeAll("end)()\n_VEX_VIEWS.attach_views(_M.__rt)\n");
+                }
+            }
         }
 
         for (self.mod.bindings, 0..) |binding, index| {
@@ -379,10 +402,41 @@ const LuaEmitter = struct {
     fn emitStmt(self: *LuaEmitter, s: ir.Stmt) !void {
         const f = self.cur_fn.?;
         switch (s.kind) {
+            .let_local => |ll| if (f.locals[ll.local_id].is_captured) {
+                try self.writeIndent();
+                try self.w.writeAll("local ");
+                try self.writeLocal(ll.local_id);
+                try self.w.writeByte('\n');
+            },
+            .let_pair => |lp| {
+                if (lp.val_local) |vl| if (f.locals[vl].is_captured) {
+                    try self.writeIndent();
+                    try self.w.writeAll("local ");
+                    try self.writeLocal(vl);
+                    try self.w.writeByte('\n');
+                };
+                if (lp.err_local) |el| if (f.locals[el].is_captured) {
+                    try self.writeIndent();
+                    try self.w.writeAll("local ");
+                    try self.writeLocal(el);
+                    try self.w.writeByte('\n');
+                };
+            },
+            else => {},
+        }
+        const scoped = switch (s.kind) {
+            .return_void, .return_one, .return_pair, .break_stmt, .continue_stmt, .block => false,
+            else => true,
+        };
+        if (scoped) {
+            try self.writeIndent();
+            try self.w.writeAll("do\n");
+            self.indent += 1;
+        }
+        switch (s.kind) {
             .let_local => |ll| {
                 const r = try self.emitExpr(ll.value);
                 try self.writeIndent();
-                if (f.locals[ll.local_id].is_captured) try self.w.writeAll("local ");
                 try self.writeLocal(ll.local_id);
                 try self.w.print(" = _t{d}\n", .{r});
             },
@@ -392,13 +446,11 @@ const LuaEmitter = struct {
                 try self.emitCallAssign(lp.call, tv, te, s.line);
                 if (lp.val_local) |vl| {
                     try self.writeIndent();
-                    if (f.locals[vl].is_captured) try self.w.writeAll("local ");
                     try self.writeLocal(vl);
                     try self.w.print(" = _t{d}\n", .{tv});
                 }
                 if (lp.err_local) |el| {
                     try self.writeIndent();
-                    if (f.locals[el].is_captured) try self.w.writeAll("local ");
                     try self.writeLocal(el);
                     try self.w.print(" = _t{d}\n", .{te});
                 }
@@ -626,6 +678,11 @@ const LuaEmitter = struct {
                 try self.writeIndent();
                 try self.w.writeAll("end\n");
             },
+        }
+        if (scoped) {
+            self.indent -= 1;
+            try self.writeIndent();
+            try self.w.writeAll("end\n");
         }
     }
 

@@ -1,15 +1,28 @@
 const std = @import("std");
 const ir = @import("../ir.zig");
 const ir_walk = @import("../ir_walk.zig");
-const types_mod = @import("../types.zig");
+const types = @import("../types.zig");
 
 pub fn needsRuntime(mod: *const ir.Module) bool {
     if (mod.stores.len > 0 or mod.views.len > 0) return true;
     for (mod.externs) |ext| if (ext.needsResolver()) return true;
+    return usesEditor(mod);
+}
+
+pub fn usesEditor(mod: *const ir.Module) bool {
     for (mod.functions) |*f| {
         if (stmtsUseEditor(f.body)) return true;
     }
+    for (mod.consts) |c| {
+        var finder = EditorFinder{};
+        ir_walk.walkExpr(&finder, c.value);
+        if (finder.found) return true;
+    }
     return false;
+}
+
+pub fn needsViews(mod: *const ir.Module) bool {
+    return mod.views.len > 0 or usesEditor(mod);
 }
 
 const EditorFinder = struct {
@@ -122,7 +135,7 @@ pub const Metadata = union(enum) {
     }
 };
 
-fn schema(a: std.mem.Allocator, mod: *const ir.Module, tid: types_mod.TypeId) error{OutOfMemory}!Metadata {
+fn schema(a: std.mem.Allocator, mod: *const ir.Module, tid: types.TypeId) error{OutOfMemory}!Metadata {
     var value = Metadata.object();
     const text = Metadata.text;
     switch (mod.types[tid]) {
@@ -190,7 +203,7 @@ pub fn buildCdef(allocator: std.mem.Allocator, mod: *const ir.Module, ext: *cons
     return out.toOwnedSlice();
 }
 
-fn cTypeOf(mod: *const ir.Module, tid: types_mod.TypeId) []const u8 {
+fn cTypeOf(mod: *const ir.Module, tid: types.TypeId) []const u8 {
     return switch (mod.types[tid]) {
         .number => "double",
         .bool_ty => "bool",
@@ -217,8 +230,8 @@ fn writeQuoted(w: *std.Io.Writer, s: []const u8) !void {
     try w.writeByte('"');
 }
 
-/// Build the self-contained Lua host runtime helper chunk for a module.
-/// Embedded ONLY when a module uses `extern`, `store`, or `editor.*`.
+/// Build the self-contained Lua VM kernel chunk for a module.
+/// Embedded ONLY when a module uses `extern`, `store`, `view`, or `editor.*`.
 pub fn buildRuntimeLua(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
@@ -226,7 +239,7 @@ pub fn buildRuntimeLua(allocator: std.mem.Allocator, mod: *const ir.Module) ![]u
 
     try w.writeAll("local _ext_specs = ");
     try writeExterns(allocator, w, mod);
-    try writeRuntime(w, mod.views.len > 0);
+    try writeCore(w);
     try w.writeAll("return _RT\n");
     return out.toOwnedSlice();
 }
@@ -236,13 +249,11 @@ pub fn buildBundleFactory(allocator: std.mem.Allocator, entries: anytype) !?[]u8
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
     const w = &out.writer;
-    var has_views = false;
     var needed = false;
     try w.writeAll("local specs = {\n");
     for (entries) |entry| {
         if (!needsRuntime(entry.module)) continue;
         needed = true;
-        has_views = has_views or entry.module.views.len > 0;
         try w.writeAll("[");
         try writeQuoted(w, entry.name);
         try w.writeAll("] = ");
@@ -250,9 +261,9 @@ pub fn buildBundleFactory(allocator: std.mem.Allocator, entries: anytype) !?[]u8
         try w.writeAll(",\n");
     }
     if (!needed) return null;
-    try w.writeAll("}\nreturn function(name)\nlocal _ext_specs = specs[name]\n");
-    try writeRuntime(w, has_views);
-    try w.writeAll("return { __rt = _RT }\nend\n");
+    try w.writeAll("}\nreturn function(name, attach_views)\nlocal _ext_specs = specs[name]\n");
+    try writeCore(w);
+    try w.writeAll("if attach_views then attach_views(_RT) end\nreturn { __rt = _RT }\nend\n");
     return try out.toOwnedSlice();
 }
 
@@ -291,9 +302,8 @@ fn writeExterns(allocator: std.mem.Allocator, w: *std.Io.Writer, mod: *const ir.
 
 pub const Helper = enum {
     core,
-    views,
 
-    /// The same bodies are used by the Lua oracle and the bytecode linker.
+    /// The same body is used by the Lua oracle and the bytecode linker.
     pub fn source(self: Helper, alloc: std.mem.Allocator) ![]u8 {
         var out: std.Io.Writer.Allocating = .init(alloc);
         errdefer out.deinit();
@@ -303,20 +313,11 @@ pub const Helper = enum {
                 try w.writeAll("function(_ext_specs)\n");
                 try writeCore(w);
             },
-            .views => {
-                try w.writeAll("function(_RT)\n");
-                try writeViews(w);
-            },
         }
         try w.writeAll("return _RT\nend");
         return out.toOwnedSlice();
     }
 };
-
-fn writeRuntime(w: *std.Io.Writer, has_views: bool) !void {
-    try writeCore(w);
-    if (has_views) try writeViews(w);
-}
 
 fn writeCore(w: *std.Io.Writer) !void {
     try w.writeAll(
@@ -442,58 +443,6 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\      _check_val(v, fspec.schema, "return", fspec.label, loc)
         \\    end
         \\    return v
-        \\  end
-        \\end
-        \\
-        \\local _opt_buf = { buf = 0 }
-        \\function _RT.editor_read(kind)
-        \\  if kind == "buffer" then
-        \\    local cur_buf = (_RT._source_buf and vim.api.nvim_buf_is_valid(_RT._source_buf)) and _RT._source_buf or vim.api.nvim_get_current_buf()
-        \\    local path = vim.api.nvim_buf_get_name(cur_buf)
-        \\    local name = path == "" and "[No Name]" or (path:match("([^/\\]*)$") or path)
-        \\    _opt_buf.buf = cur_buf
-        \\    return {
-        \\      id = cur_buf,
-        \\      name = name,
-        \\      path = path,
-        \\      modified = vim.api.nvim_get_option_value("modified", _opt_buf),
-        \\      filetype = vim.api.nvim_get_option_value("filetype", _opt_buf) or "",
-        \\    }
-        \\  elseif kind == "cursor" then
-        \\    local cur_win = (_RT._source_win and vim.api.nvim_win_is_valid(_RT._source_win)) and _RT._source_win or vim.api.nvim_get_current_win()
-        \\    local pos = vim.api.nvim_win_get_cursor(cur_win)
-        \\    return { line = pos[1], col = pos[2] }
-        \\  elseif kind == "diagnostics" then
-        \\    local cur_buf = (_RT._source_buf and vim.api.nvim_buf_is_valid(_RT._source_buf)) and _RT._source_buf or vim.api.nvim_get_current_buf()
-        \\    local raw = vim.diagnostic.get(cur_buf)
-        \\    local out = {}
-        \\    for i = 1, #raw do
-        \\      local d = raw[i]
-        \\      out[i] = {
-        \\        buffer = d.bufnr,
-        \\        line = (d.lnum or 0) + 1,
-        \\        col = d.col or 0,
-        \\        severity = d.severity or 1,
-        \\        message = d.message or "",
-        \\      }
-        \\    end
-        \\    return out
-        \\  elseif kind == "mode" then
-        \\    return vim.api.nvim_get_mode().mode
-        \\  end
-        \\end
-        \\
-        \\function _RT.editor_action(kind, a, b, c)
-        \\  if kind == "jump" then
-        \\    local target_win = (_RT._source_win and vim.api.nvim_win_is_valid(_RT._source_win)) and _RT._source_win or 0
-        \\    if vim.api.nvim_buf_is_valid(a) then
-        \\      vim.api.nvim_win_set_buf(target_win, a)
-        \\      pcall(vim.api.nvim_win_set_cursor, target_win, { math.max(1, math.floor(b)), math.max(0, math.floor(c)) })
-        \\    end
-        \\  elseif kind == "open" then
-        \\    vim.cmd.edit(vim.fn.fnameescape(a))
-        \\  elseif kind == "close" then
-        \\    pcall(vim.api.nvim_win_close, 0, false)
         \\  end
         \\end
         \\
@@ -703,920 +652,6 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\    return entry.stop
         \\  end
         \\  return st
-        \\end
-        \\
-    );
-}
-
-fn writeViews(w: *std.Io.Writer) !void {
-    try w.writeAll(
-        \\local _hl_cache = {}
-        \\local function _ensure_hl(fill, weight)
-        \\  if (not fill or fill == "") and weight ~= "bold" then return nil end
-        \\  if fill and fill ~= "" and fill:sub(1, 1) ~= "#" and weight ~= "bold" then return fill end
-        \\  local key = (fill or "") .. "|" .. (weight or "")
-        \\  local name = _hl_cache[key]
-        \\  if name then return name end
-        \\  local clean = (fill or "none"):gsub("[^%w]", "")
-        \\  name = "VexHl_" .. clean .. (weight == "bold" and "_b" or "")
-        \\  if vim and vim.api then
-        \\    local opts = {}
-        \\    if fill and fill:sub(1, 1) == "#" then opts.fg = fill end
-        \\    if weight == "bold" then opts.bold = true end
-        \\    pcall(vim.api.nvim_set_hl, 0, name, opts)
-        \\  end
-        \\  _hl_cache[key] = name
-        \\  return name
-        \\end
-        \\
-        \\local function _collect_defs(node, defs)
-        \\  if type(node) ~= "table" then return end
-        \\  if node.tag == "defs" and node.children then
-        \\    for i = 1, #node.children do
-        \\      local c = node.children[i]
-        \\      if type(c) == "table" and c.attrs and c.attrs.id then
-        \\        defs[c.attrs.id] = c
-        \\      end
-        \\    end
-        \\    return
-        \\  end
-        \\  if node.children then
-        \\    for i = 1, #node.children do _collect_defs(node.children[i], defs) end
-        \\  end
-        \\end
-        \\
-        \\local function _merge_style(parent, attrs, defs)
-        \\  local fill = parent.fill
-        \\  local weight = parent.weight
-        \\  if attrs then
-        \\    if attrs.style and attrs.style:sub(1, 1) == "#" then
-        \\      local ref = defs[attrs.style:sub(2)]
-        \\      if ref and ref.attrs then
-        \\        if ref.attrs.fill then fill = ref.attrs.fill end
-        \\        if ref.attrs["font-weight"] then weight = ref.attrs["font-weight"] end
-        \\      end
-        \\    end
-        \\    if attrs.fill then fill = attrs.fill end
-        \\    if attrs["font-weight"] then weight = attrs["font-weight"] end
-        \\  end
-        \\  return { fill = fill, weight = weight }
-        \\end
-        \\
-        \\function _RT.project_svg(root)
-        \\  local defs = {}
-        \\  _collect_defs(root, defs)
-        \\  local lines = {}
-        \\  local spans = {}
-        \\  local actions = {}
-        \\  local inputs = {}
-        \\  local vectors = {}
-        \\
-        \\  local function append_text_chunks(node, style, buf, row_spans)
-        \\    if type(node) == "string" then
-        \\      local s = #buf
-        \\      buf = buf .. node
-        \\      local hl = _ensure_hl(style.fill, style.weight)
-        \\      if hl and #node > 0 then
-        \\        row_spans[#row_spans + 1] = { s, #buf, hl }
-        \\      end
-        \\      return buf
-        \\    elseif type(node) == "table" then
-        \\      local st = _merge_style(style, node.attrs, defs)
-        \\      if node.tag == "use" and node.attrs and node.attrs.href then
-        \\        local id = node.attrs.href:gsub("^#", "")
-        \\        local target = defs[id]
-        \\        if target then
-        \\          local s = #buf
-        \\          local sym = (target.tag == "circle") and "●" or "▪"
-        \\          buf = buf .. sym
-        \\          local hl = _ensure_hl(st.fill, st.weight)
-        \\          if hl then row_spans[#row_spans + 1] = { s, #buf, hl } end
-        \\        end
-        \\        return buf
-        \\      end
-        \\      if node.children then
-        \\        for i = 1, #node.children do
-        \\          buf = append_text_chunks(node.children[i], st, buf, row_spans)
-        \\        end
-        \\      end
-        \\    end
-        \\    return buf
-        \\  end
-        \\
-        \\  local function walk(node, style, cur_action)
-        \\    if type(node) ~= "table" then return end
-        \\    if node.tag == "defs" or node.tag == "clipPath" then return end
-        \\    local attrs = node.attrs or {}
-        \\    local st = _merge_style(style, attrs, defs)
-        \\    local act = attrs["on:activate"] or cur_action
-        \\
-        \\    if node.tag == "input" then
-        \\      local line_idx = #lines + 1
-        \\      lines[line_idx] = (attrs.prompt or "") .. (attrs.value ~= "" and attrs.value or (attrs.placeholder or ""))
-        \\      inputs[#inputs + 1] = {
-        \\        line = line_idx,
-        \\        value = attrs.value or "",
-        \\        debounce = attrs.debounce or 0,
-        \\        placeholder = attrs.placeholder or "",
-        \\        prompt = attrs.prompt or "",
-        \\        on_change = attrs["on:change"],
-        \\        on_submit = attrs["on:submit"],
-        \\      }
-        \\      return
-        \\    end
-        \\
-        \\    if node.tag == "svg" and attrs.viewBox then
-        \\      local sym = "●"
-        \\      local vfill = st.fill
-        \\      if node.children then
-        \\        for i = 1, #node.children do
-        \\          local c = node.children[i]
-        \\          if type(c) == "table" and c.attrs and c.attrs.fill then vfill = c.attrs.fill end
-        \\        end
-        \\      end
-        \\      vectors[#vectors + 1] = { viewBox = attrs.viewBox, width = attrs.width, height = attrs.height, fill = vfill }
-        \\      local line_idx = #lines + 1
-        \\      lines[line_idx] = sym
-        \\      local hl = _ensure_hl(vfill, st.weight)
-        \\      if hl then spans[#spans + 1] = { line = line_idx, col_start = 0, col_end = #sym, hl = hl } end
-        \\      if act then actions[line_idx] = act end
-        \\      return
-        \\    end
-        \\
-        \\    if node.tag == "text" then
-        \\      local line_idx = #lines + 1
-        \\      local row_spans = {}
-        \\      local text = append_text_chunks(node, st, "", row_spans)
-        \\      lines[line_idx] = text
-        \\      for i = 1, #row_spans do
-        \\        spans[#spans + 1] = { line = line_idx, col_start = row_spans[i][1], col_end = row_spans[i][2], hl = row_spans[i][3] }
-        \\      end
-        \\      if act then actions[line_idx] = act end
-        \\      return
-        \\    end
-        \\
-        \\    if node.tag == "g" and attrs.direction == "row" then
-        \\      local line_idx = #lines + 1
-        \\      local row_spans = {}
-        \\      local text = ""
-        \\      if node.children then
-        \\        for i = 1, #node.children do
-        \\          if i > 1 and #text > 0 then text = text .. " " end
-        \\          text = append_text_chunks(node.children[i], st, text, row_spans)
-        \\        end
-        \\      end
-        \\      lines[line_idx] = text
-        \\      for i = 1, #row_spans do
-        \\        spans[#spans + 1] = { line = line_idx, col_start = row_spans[i][1], col_end = row_spans[i][2], hl = row_spans[i][3] }
-        \\      end
-        \\      if act then actions[line_idx] = act end
-        \\      return
-        \\    end
-        \\
-        \\    if node.children then
-        \\      for i = 1, #node.children do
-        \\        walk(node.children[i], st, act)
-        \\      end
-        \\    end
-        \\  end
-        \\
-        \\  walk(root, {}, nil)
-        \\  return { lines = lines, spans = spans, actions = actions, inputs = inputs, vectors = vectors }
-        \\end
-        \\
-        \\function _RT.project_statusline(root)
-        \\  local plan = _RT.project_svg(root)
-        \\  if #plan.lines == 0 then return "" end
-        \\  local line = plan.lines[1]
-        \\  local row_spans = {}
-        \\  for i = 1, #plan.spans do
-        \\    if plan.spans[i].line == 1 then row_spans[#row_spans + 1] = plan.spans[i] end
-        \\  end
-        \\  if #row_spans == 0 then return line end
-        \\  local out = {}
-        \\  local pos = 0
-        \\  for i = 1, #row_spans do
-        \\    local sp = row_spans[i]
-        \\    if sp.col_start > pos then out[#out + 1] = line:sub(pos + 1, sp.col_start) end
-        \\    out[#out + 1] = "%#" .. sp.hl .. "#" .. line:sub(sp.col_start + 1, sp.col_end) .. "%*"
-        \\    pos = sp.col_end
-        \\  end
-        \\  if pos < #line then out[#out + 1] = line:sub(pos + 1) end
-        \\  return table.concat(out)
-        \\end
-        \\
-        \\local function _first_span(spans, row)
-        \\  local lo, hi = 1, #spans + 1
-        \\  while lo < hi do
-        \\    local mid = math.floor((lo + hi) / 2)
-        \\    if spans[mid].line <= row then lo = mid + 1 else hi = mid end
-        \\  end
-        \\  return lo
-        \\end
-        \\
-        \\local _view_opt_buf = { buf = 0 }
-        \\local _ext_opts = { end_col = 0, hl_group = nil, ephemeral = false }
-        \\local _ok_tnew, _tnew = pcall(require, "table.new")
-        \\local function _new_arr(n)
-        \\  if _ok_tnew and n > 0 then return _tnew(n, 0) end
-        \\  return {}
-        \\end
-        \\local _plan_mt = {
-        \\  __index = function(t, k)
-        \\    if k ~= "spans" then return nil end
-        \\    local n = t._sn or 0
-        \\    local out = _new_arr(n)
-        \\    local sl, ss, se, sh = t._sl, t._ss, t._se, t._sh
-        \\    for i = 1, n do
-        \\      out[i] = { line = sl[i], col_start = ss[i], col_end = se[i], hl = sh[i] }
-        \\    end
-        \\    rawset(t, "spans", out)
-        \\    return out
-        \\  end,
-        \\}
-        \\local function _first_span_flat(sl, n, row)
-        \\  local lo, hi = 1, n + 1
-        \\  while lo < hi do
-        \\    local mid = math.floor((lo + hi) / 2)
-        \\    if sl[mid] <= row then lo = mid + 1 else hi = mid end
-        \\  end
-        \\  return lo
-        \\end
-        \\
-        \\local function _paint(buf, ns, plan, first, last, ephemeral)
-        \\  if plan._sn ~= nil then
-        \\    local n, sl, ss, se, sh = plan._sn, plan._sl, plan._ss, plan._se, plan._sh
-        \\    _ext_opts.ephemeral = ephemeral
-        \\    for i = _first_span_flat(sl, n, first), n do
-        \\      local line = sl[i]
-        \\      if line > last then break end
-        \\      _ext_opts.end_col = se[i]
-        \\      _ext_opts.hl_group = sh[i]
-        \\      vim.api.nvim_buf_set_extmark(buf, ns, line - 1, ss[i], _ext_opts)
-        \\    end
-        \\    return
-        \\  end
-        \\  local spans = plan.spans
-        \\  _ext_opts.ephemeral = ephemeral
-        \\  for i = _first_span(spans, first), #spans do
-        \\    local sp = spans[i]
-        \\    if sp.line > last then break end
-        \\    _ext_opts.end_col = sp.col_end
-        \\    _ext_opts.hl_group = sp.hl
-        \\    vim.api.nvim_buf_set_extmark(buf, ns, sp.line - 1, sp.col_start, _ext_opts)
-        \\  end
-        \\end
-        \\
-        \\local function _set_viewport(handle, enable)
-        \\  if not enable then
-        \\    local registry = handle.viewport
-        \\    if not registry then return end
-        \\    handle.viewport = nil
-        \\    registry.buffers[handle.buf] = nil
-        \\    if not next(registry.buffers) then
-        \\      vim.api.nvim_set_decoration_provider(registry.ns, {})
-        \\      _G.__VEX_VIEWPORTS = nil
-        \\    end
-        \\    return
-        \\  end
-        \\  local registry = _G.__VEX_VIEWPORTS
-        \\  if not registry then
-        \\    registry = { ns = vim.api.nvim_create_namespace("VexViewport"), buffers = {} }
-        \\    local opts = {
-        \\      on_win = function(_, _, buf) return registry.buffers[buf] ~= nil end,
-        \\      on_range = function(_, _, buf, first, _, last, col)
-        \\        local current = registry.buffers[buf]
-        \\        if current then
-        \\          _paint(buf, registry.ns, current.plan, first, last + (col > 0 and 1 or 0), true)
-        \\        end
-        \\      end,
-        \\    }
-        \\    if not pcall(vim.api.nvim_set_decoration_provider, registry.ns, opts) then
-        \\      opts.on_range = nil
-        \\      opts.on_line = function(_, _, buf, row)
-        \\        local current = registry.buffers[buf]
-        \\        if current then _paint(buf, registry.ns, current.plan, row, row + 1, true) end
-        \\      end
-        \\      vim.api.nvim_set_decoration_provider(registry.ns, opts)
-        \\    end
-        \\    _G.__VEX_VIEWPORTS = registry
-        \\  end
-        \\  registry.buffers[handle.buf] = handle
-        \\  handle.viewport = registry
-        \\end
-        \\
-        \\local function _refresh_styles(buf, ns, old_plan, new_plan, from, to, count)
-        \\  if count == 0 then return end
-        \\  if old_plan._sn ~= nil and new_plan._sn ~= nil then
-        \\    local on, osl, oss, ose, osh = old_plan._sn, old_plan._sl, old_plan._ss, old_plan._se, old_plan._sh
-        \\    local nn, nsl, nss, nse, nsh = new_plan._sn, new_plan._sl, new_plan._ss, new_plan._se, new_plan._sh
-        \\    local i, j = _first_span_flat(osl, on, from), _first_span_flat(nsl, nn, to)
-        \\    for delta = 0, count - 1 do
-        \\      local changed = false
-        \\      local oline, nline = from + delta + 1, to + delta + 1
-        \\      while true do
-        \\        local left = i <= on and osl[i] == oline
-        \\        local right = j <= nn and nsl[j] == nline
-        \\        if not left and not right then break end
-        \\        if not left or not right or osh[i] ~= nsh[j] or oss[i] ~= nss[j] or ose[i] ~= nse[j] then
-        \\          changed = true
-        \\        end
-        \\        if left then i = i + 1 end
-        \\        if right then j = j + 1 end
-        \\      end
-        \\      if changed then
-        \\        local row = to + delta
-        \\        vim.api.nvim_buf_clear_namespace(buf, ns, row, row + 1)
-        \\        _paint(buf, ns, new_plan, row, row + 1, false)
-        \\      end
-        \\    end
-        \\    return
-        \\  end
-        \\  local old, new = old_plan.spans, new_plan.spans
-        \\  local i, j = _first_span(old, from), _first_span(new, to)
-        \\  for delta = 0, count - 1 do
-        \\    local changed = false
-        \\    while true do
-        \\      local a, b = old[i], new[j]
-        \\      local left = a and a.line == from + delta + 1
-        \\      local right = b and b.line == to + delta + 1
-        \\      if not left and not right then break end
-        \\      if not left or not right or a.hl ~= b.hl or a.col_start ~= b.col_start or a.col_end ~= b.col_end then
-        \\        changed = true
-        \\      end
-        \\      if left then i = i + 1 end
-        \\      if right then j = j + 1 end
-        \\    end
-        \\    if changed then
-        \\      local row = to + delta
-        \\      vim.api.nvim_buf_clear_namespace(buf, ns, row, row + 1)
-        \\      _paint(buf, ns, new_plan, row, row + 1, false)
-        \\    end
-        \\  end
-        \\end
-        \\
-        \\local function _patch_buffer(handle, ns, plan, panel)
-        \\  local buf, previous = handle.buf, handle.plan
-        \\  local old = previous and previous.lines or {}
-        \\  local lines = plan.lines
-        \\  if #lines == 0 then lines = { "" } end
-        \\  if previous and #old == 0 then old = { "" } end
-        \\  local pre, suf = 0, 0
-        \\  while pre < #old and pre < #lines and old[pre + 1] == lines[pre + 1] do pre = pre + 1 end
-        \\  while suf < #old - pre and suf < #lines - pre and old[#old - suf] == lines[#lines - suf] do suf = suf + 1 end
-        \\  local old_end, new_end = #old - suf, #lines - suf
-        \\  local viewport = panel and #lines > 200
-        \\  local switched = viewport ~= (handle.viewport ~= nil)
-        \\  if previous and not handle.viewport then
-        \\    if viewport then
-        \\      vim.api.nvim_buf_clear_namespace(buf, ns, 0, #old)
-        \\    elseif pre < old_end then
-        \\      vim.api.nvim_buf_clear_namespace(buf, ns, pre, old_end)
-        \\    end
-        \\  end
-        \\  if not previous or pre < old_end or pre < new_end then
-        \\    local mid = _new_arr(new_end - pre)
-        \\    for i = pre + 1, new_end do mid[#mid + 1] = lines[i] end
-        \\    _view_opt_buf.buf = buf
-        \\    vim.api.nvim_set_option_value("modifiable", true, _view_opt_buf)
-        \\    vim.api.nvim_buf_set_lines(buf, pre, previous and old_end or -1, false, mid)
-        \\    vim.api.nvim_set_option_value("modifiable", false, _view_opt_buf)
-        \\  end
-        \\  handle.plan = plan
-        \\  if switched then _set_viewport(handle, viewport) end
-        \\  if viewport or switched then
-        \\    if vim.api.nvim__redraw then vim.api.nvim__redraw({ buf = buf, valid = false, flush = false }) end
-        \\  end
-        \\  if viewport then return end
-        \\  if switched or not previous then
-        \\    _paint(buf, ns, plan, 0, #lines, false)
-        \\  else
-        \\    if pre < new_end then _paint(buf, ns, plan, pre, new_end, false) end
-        \\    _refresh_styles(buf, ns, previous, plan, 0, 0, pre)
-        \\    _refresh_styles(buf, ns, previous, plan, old_end, new_end, suf)
-        \\  end
-        \\end
-        \\
-        \\_RT.resolve_fill = _ensure_hl
-        \\function _RT.status_part(value, prefix)
-        \\  if value == "" then return "" end
-        \\  return prefix .. value .. "%*"
-        \\end
-        \\
-        \\function _RT.new_plan()
-        \\  local n = _RT._plan_hint or 0
-        \\  return setmetatable({
-        \\    lines = _new_arr(n), actions = {}, inputs = {}, vectors = {},
-        \\    _sl = _new_arr(n), _ss = _new_arr(n), _se = _new_arr(n), _sh = _new_arr(n), _sn = 0,
-        \\    _afn = nil, _aarg = nil,
-        \\  }, _plan_mt)
-        \\end
-        \\
-        \\function _RT.emit_line(plan, action, arg)
-        \\  local lines = plan.lines
-        \\  local i = #lines + 1
-        \\  lines[i] = ""
-        \\  if action then
-        \\    if arg ~= nil then
-        \\      local afn = plan._afn
-        \\      if not afn then
-        \\        afn = {}
-        \\        plan._afn = afn
-        \\        plan._aarg = {}
-        \\      end
-        \\      afn[i] = action
-        \\      plan._aarg[i] = arg
-        \\    else
-        \\      plan.actions[i] = action
-        \\    end
-        \\  end
-        \\end
-        \\
-        \\function _RT.emit_text_line(plan, text, hl, action, arg)
-        \\  local lines = plan.lines
-        \\  local i = #lines + 1
-        \\  lines[i] = text
-        \\  if action then
-        \\    if arg ~= nil then
-        \\      local afn = plan._afn
-        \\      if not afn then
-        \\        afn = {}
-        \\        plan._afn = afn
-        \\        plan._aarg = {}
-        \\      end
-        \\      afn[i] = action
-        \\      plan._aarg[i] = arg
-        \\    else
-        \\      plan.actions[i] = action
-        \\    end
-        \\  end
-        \\  if hl and #text > 0 then
-        \\    local n = plan._sn + 1
-        \\    plan._sn = n
-        \\    plan._sl[n] = i
-        \\    plan._ss[n] = 0
-        \\    plan._se[n] = #text
-        \\    plan._sh[n] = hl
-        \\  end
-        \\end
-        \\
-        \\function _RT.emit_span(plan, text, hl)
-        \\  local lines = plan.lines
-        \\  local i = #lines
-        \\  local prev = lines[i]
-        \\  local plen = #prev
-        \\  lines[i] = prev .. text
-        \\  if hl and #text > 0 then
-        \\    local n = plan._sn + 1
-        \\    plan._sn = n
-        \\    plan._sl[n] = i
-        \\    plan._ss[n] = plen
-        \\    plan._se[n] = plen + #text
-        \\    plan._sh[n] = hl
-        \\  end
-        \\end
-        \\
-        \\function _RT.emit_gap(plan)
-        \\  local i = #plan.lines
-        \\  if #plan.lines[i] > 0 then plan.lines[i] = plan.lines[i] .. " " end
-        \\end
-        \\
-        \\function _RT.emit_input(plan, attrs)
-        \\  local i = #plan.lines + 1
-        \\  plan.lines[i] = (attrs.prompt or "") .. (attrs.value ~= "" and attrs.value or (attrs.placeholder or ""))
-        \\  plan.inputs[#plan.inputs + 1] = {
-        \\    line = i, value = attrs.value or "", debounce = attrs.debounce or 0,
-        \\    placeholder = attrs.placeholder or "", prompt = attrs.prompt or "",
-        \\    on_change = attrs["on:change"], on_submit = attrs["on:submit"],
-        \\  }
-        \\end
-        \\
-        \\function _RT.create_view(mod_tbl, spec)
-        \\  if spec.colors then
-        \\    for i = 1, #spec.colors do
-        \\      local color = spec.colors[i]
-        \\      _ensure_hl(color.fill, color.weight)
-        \\    end
-        \\  end
-        \\  local vw = { name = spec.name, host_kind = spec.host_kind }
-        \\  mod_tbl[spec.name] = vw
-        \\  local active_token = 0
-        \\  local active_handle = nil
-        \\
-        \\  local empty = {}
-        \\  local state_keys = {}
-        \\  for k in pairs(spec.init_state) do state_keys[#state_keys + 1] = k end
-        \\  local n_state_keys = #state_keys
-        \\
-        \\  local function make_state(on_change)
-        \\    if n_state_keys == 0 and not on_change then return empty end
-        \\    local st = {}
-        \\    for i = 1, n_state_keys do
-        \\      local k = state_keys[i]
-        \\      st[k] = spec.init_state[k]
-        \\    end
-        \\    if on_change then
-        \\      function st._set(k, v)
-        \\        if st[k] == v then return end
-        \\        st[k] = v
-        \\        on_change()
-        \\      end
-        \\    end
-        \\    return st
-        \\  end
-        \\
-        \\  function vw.render(st, props)
-        \\    return spec.render(st or make_state(nil), props or empty)
-        \\  end
-        \\
-        \\  local last_n = 0
-        \\  local function project(st, props)
-        \\    if spec.direct and spec.host_kind ~= "statusline" then
-        \\      _RT._plan_hint = last_n
-        \\      local plan = spec.direct(st, props)
-        \\      _RT._plan_hint = 0
-        \\      local n = #plan.lines
-        \\      if n > last_n then last_n = n + 16 end
-        \\      return plan
-        \\    end
-        \\    return _RT.project_svg(spec.render(st, props))
-        \\  end
-        \\  function vw.project(props)
-        \\    return project(make_state(nil), props or empty)
-        \\  end
-        \\
-        \\  local function status(st)
-        \\    if spec.direct and spec.host_kind == "statusline" then return spec.direct(st, empty) end
-        \\    return _RT.project_statusline(spec.render(st, empty))
-        \\  end
-        \\  function vw.statusline_text()
-        \\    return status(n_state_keys > 0 and make_state(nil) or empty)
-        \\  end
-        \\
-        \\  if spec.host_kind == "statusline" then
-        \\    local last_token = nil
-        \\    function vw.activate()
-        \\      _G.__VEX_STATUSLINES = _G.__VEX_STATUSLINES or {}
-        \\      _G.__VEX_STATUSLINE_OWNERS = _G.__VEX_STATUSLINE_OWNERS or {}
-        \\      local my_token = {}
-        \\      last_token = my_token
-        \\      local prev_owner = _G.__VEX_STATUSLINE_OWNERS[spec.name]
-        \\      local saved_prev = nil
-        \\      if prev_owner then
-        \\        saved_prev = prev_owner.prev_sl
-        \\        if prev_owner.cleanup_subs then pcall(prev_owner.cleanup_subs) end
-        \\      elseif vim and vim.o then
-        \\        saved_prev = vim.o.statusline
-        \\      end
-        \\      local st = make_state(nil)
-        \\      _G.__VEX_STATUSLINES[spec.name] = function()
-        \\        return status(st)
-        \\      end
-        \\      local expr = "%!v:lua.__VEX_STATUSLINES." .. spec.name .. "()"
-        \\      if vim and vim.o then vim.o.statusline = expr end
-        \\      local redraw_pending = false
-        \\      local function is_current()
-        \\        local cur = _G.__VEX_STATUSLINE_OWNERS and _G.__VEX_STATUSLINE_OWNERS[spec.name]
-        \\        return cur ~= nil and cur.token == my_token
-        \\      end
-        \\      local function schedule_redraw()
-        \\        if redraw_pending or not is_current() then return end
-        \\        if vim and vim.o and vim.o.statusline ~= expr then return end
-        \\        redraw_pending = true
-        \\        vim.schedule(function()
-        \\          redraw_pending = false
-        \\          if is_current() and vim.o.statusline == expr then
-        \\            vim.cmd("redrawstatus")
-        \\          end
-        \\        end)
-        \\      end
-        \\      local sl_unsubs = {}
-        \\      for i = 1, #spec.store_deps do
-        \\        local dep = mod_tbl[spec.store_deps[i].name]
-        \\        if dep and dep.subscribe then
-        \\          sl_unsubs[#sl_unsubs + 1] = dep.subscribe(schedule_redraw, spec.store_deps[i].mask)
-        \\        end
-        \\      end
-        \\      local function cleanup_subs()
-        \\        for i = 1, #sl_unsubs do pcall(sl_unsubs[i]) end
-        \\        sl_unsubs = {}
-        \\      end
-        \\      local sl_augroup = nil
-        \\      if vim and vim.api then
-        \\        local gid = vim.api.nvim_create_augroup("VexStatusline_" .. spec.name, { clear = true })
-        \\        sl_augroup = gid
-        \\        if spec.editor_deps.buffer then
-        \\          vim.api.nvim_create_autocmd({ "BufEnter", "WinEnter", "BufFilePost", "BufWritePost" }, { group = gid, callback = schedule_redraw })
-        \\          vim.api.nvim_create_autocmd("OptionSet", { group = gid, pattern = "modified", callback = schedule_redraw })
-        \\        end
-        \\        if spec.editor_deps.diagnostics then
-        \\          vim.api.nvim_create_autocmd("DiagnosticChanged", { group = gid, callback = schedule_redraw })
-        \\        end
-        \\        if spec.editor_deps.mode then
-        \\          vim.api.nvim_create_autocmd("ModeChanged", { group = gid, callback = schedule_redraw })
-        \\        end
-        \\      end
-        \\      local function deactivate_owned()
-        \\        if not is_current() then return end
-        \\        _G.__VEX_STATUSLINE_OWNERS[spec.name] = nil
-        \\        _G.__VEX_STATUSLINES[spec.name] = nil
-        \\        cleanup_subs()
-        \\        if sl_augroup and vim and vim.api then
-        \\          pcall(vim.api.nvim_del_augroup_by_id, sl_augroup)
-        \\          sl_augroup = nil
-        \\        end
-        \\        if vim and vim.o and vim.o.statusline == expr and saved_prev ~= nil then
-        \\          vim.o.statusline = saved_prev
-        \\        end
-        \\      end
-        \\      _G.__VEX_STATUSLINE_OWNERS[spec.name] = {
-        \\        token = my_token,
-        \\        prev_sl = saved_prev,
-        \\        cleanup_subs = cleanup_subs,
-        \\        deactivate = deactivate_owned,
-        \\      }
-        \\      return {
-        \\        deactivate = deactivate_owned,
-        \\      }
-        \\    end
-        \\    function vw.deactivate()
-        \\      local cur = _G.__VEX_STATUSLINE_OWNERS and _G.__VEX_STATUSLINE_OWNERS[spec.name]
-        \\      if cur and cur.token == last_token and cur.deactivate then
-        \\        cur.deactivate()
-        \\      end
-        \\    end
-        \\  else
-        \\    function vw.open(props)
-        \\      if active_handle and active_handle.mounted then active_handle.close() end
-        \\      local src_buf = vim.api.nvim_get_current_buf()
-        \\      local src_win = vim.api.nvim_get_current_win()
-        \\      _RT._source_buf = src_buf
-        \\      _RT._source_win = src_win
-        \\      local cfg = spec.host_configs or {}
-        \\      local buf = vim.api.nvim_create_buf(false, true)
-        \\      vim.bo[buf].buftype = "nofile"
-        \\      vim.bo[buf].bufhidden = "wipe"
-        \\      vim.bo[buf].swapfile = false
-        \\      local ns = vim.api.nvim_create_namespace("VexView_" .. spec.name)
-        \\      local win
-        \\      local width = cfg.width or 60
-        \\      local height = cfg.height or 12
-        \\      if spec.host_kind == "panel" then
-        \\        vim.cmd("botright split")
-        \\        win = vim.api.nvim_get_current_win()
-        \\        vim.api.nvim_win_set_buf(win, buf)
-        \\        pcall(vim.api.nvim_win_set_height, win, height)
-        \\      else
-        \\        local cols = vim.o.columns
-        \\        local lines_o = vim.o.lines
-        \\        win = vim.api.nvim_open_win(buf, true, {
-        \\          relative = "editor",
-        \\          width = math.min(width, math.max(20, cols - 4)),
-        \\          height = math.min(height, math.max(4, lines_o - 4)),
-        \\          row = math.max(1, math.floor((lines_o - height) / 2)),
-        \\          col = math.max(1, math.floor((cols - width) / 2)),
-        \\          style = "minimal",
-        \\          border = cfg.border or "rounded",
-        \\        })
-        \\      end
-        \\      local handle = {
-        \\        buf = buf,
-        \\        win = win,
-        \\        input_buf = nil,
-        \\        input_win = nil,
-        \\        mounted = true,
-        \\        plan = nil,
-        \\        unsubs = {},
-        \\        timers = {},
-        \\        debounce_timer = nil,
-        \\        augroup = nil,
-        \\        render_count = 0,
-        \\      }
-        \\      local rerender
-        \\      local st = make_state(function() if handle.mounted then rerender() end end)
-        \\      handle.state = st
-        \\
-        \\      local function sync_timers()
-        \\        local uv = vim.uv or vim.loop
-        \\        if not uv then return end
-        \\        for i = 1, #spec.timers do
-        \\          local td = spec.timers[i]
-        \\          local active = td.when_fn == nil or td.when_fn(st) == true
-        \\          local cur = handle.timers[td.name]
-        \\          if active then
-        \\            local delay = math.max(1, math.floor(td.delay_fn(st)))
-        \\            if not cur then
-        \\              local t = uv.new_timer()
-        \\              handle.timers[td.name] = { handle = t, delay = delay }
-        \\              t:start(delay, td.is_every and delay or 0, function()
-        \\                vim.schedule(function()
-        \\                  if not handle.mounted then return end
-        \\                  if not td.is_every and handle.timers[td.name] then
-        \\                    pcall(t.stop, t)
-        \\                    pcall(t.close, t)
-        \\                    handle.timers[td.name] = nil
-        \\                  end
-        \\                  td.action_fn(st)
-        \\                end)
-        \\              end)
-        \\            end
-        \\          elseif cur then
-        \\            pcall(cur.handle.stop, cur.handle)
-        \\            pcall(cur.handle.close, cur.handle)
-        \\            handle.timers[td.name] = nil
-        \\          end
-        \\        end
-        \\      end
-        \\
-        \\      local input_syncing = false
-        \\      local function sync_input(plan)
-        \\        local inp = plan.inputs[1]
-        \\        if not inp then return end
-        \\        handle.active_input = inp
-        \\        if not handle.input_buf or not vim.api.nvim_buf_is_valid(handle.input_buf) then
-        \\          local ibuf = vim.api.nvim_create_buf(false, true)
-        \\          vim.bo[ibuf].buftype = "nofile"
-        \\          vim.bo[ibuf].bufhidden = "wipe"
-        \\          vim.bo[ibuf].swapfile = false
-        \\          handle.input_buf = ibuf
-        \\          local iwin = vim.api.nvim_open_win(ibuf, false, {
-        \\            relative = "win",
-        \\            win = win,
-        \\            row = inp.line - 1,
-        \\            col = 0,
-        \\            width = vim.api.nvim_win_get_width(win),
-        \\            height = 1,
-        \\            style = "minimal",
-        \\            zindex = 60,
-        \\          })
-        \\          handle.input_win = iwin
-        \\          local igid = vim.api.nvim_create_augroup("VexInput_" .. spec.name .. "_" .. ibuf, { clear = true })
-        \\          handle.input_augroup = igid
-        \\          local function on_text()
-        \\            if input_syncing or not handle.mounted or not vim.api.nvim_buf_is_valid(ibuf) then return end
-        \\            local text = (vim.api.nvim_buf_get_lines(ibuf, 0, 1, false)[1]) or ""
-        \\            local cur_inp = handle.active_input
-        \\            if not cur_inp or not cur_inp.on_change then return end
-        \\            local db = cur_inp.debounce or 0
-        \\            local uv = vim.uv or vim.loop
-        \\            if db > 0 and uv then
-        \\              if not handle.debounce_timer then handle.debounce_timer = uv.new_timer() end
-        \\              handle.debounce_pending = true
-        \\              handle.debounce_timer:stop()
-        \\              handle.debounce_timer:start(db, 0, function()
-        \\                vim.schedule(function()
-        \\                  handle.debounce_pending = false
-        \\                  if handle.mounted and handle.active_input and handle.active_input.on_change then
-        \\                    local latest = vim.api.nvim_buf_is_valid(ibuf) and (vim.api.nvim_buf_get_lines(ibuf, 0, 1, false)[1] or "") or text
-        \\                    handle.last_synced_value = latest
-        \\                    handle.active_input.on_change(latest)
-        \\                  end
-        \\                end)
-        \\              end)
-        \\            else
-        \\              handle.last_synced_value = text
-        \\              cur_inp.on_change(text)
-        \\            end
-        \\          end
-        \\          vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, { group = igid, buffer = ibuf, callback = on_text })
-        \\          vim.keymap.set({ "n", "i" }, "<CR>", function()
-        \\            if not handle.mounted or not vim.api.nvim_buf_is_valid(ibuf) then return end
-        \\            local text = (vim.api.nvim_buf_get_lines(ibuf, 0, 1, false)[1]) or ""
-        \\            if handle.active_input and handle.active_input.on_submit then
-        \\              handle.active_input.on_submit(text)
-        \\            end
-        \\          end, { buffer = ibuf, silent = true })
-        \\        end
-        \\        if not handle.debounce_pending and handle.last_synced_value ~= inp.value then
-        \\          handle.last_synced_value = inp.value
-        \\          local cur_txt = (vim.api.nvim_buf_get_lines(handle.input_buf, 0, 1, false)[1]) or ""
-        \\          if cur_txt ~= inp.value then
-        \\            input_syncing = true
-        \\            vim.api.nvim_buf_set_lines(handle.input_buf, 0, -1, false, { inp.value })
-        \\            input_syncing = false
-        \\          end
-        \\        end
-        \\      end
-        \\
-        \\      rerender = function()
-        \\        if not handle.mounted then return end
-        \\        if not vim.api.nvim_buf_is_valid(buf) or not vim.api.nvim_win_is_valid(win) then
-        \\          handle.close()
-        \\          return
-        \\        end
-        \\        local plan = project(st, props or {})
-        \\        _patch_buffer(handle, ns, plan, spec.host_kind == "panel")
-        \\        handle.render_count = handle.render_count + 1
-        \\        sync_input(plan)
-        \\        sync_timers()
-        \\      end
-        \\
-        \\      function handle.activate_line(line_nr)
-        \\        local ln = line_nr or (vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_cursor(win)[1] or 1)
-        \\        local p = handle.plan
-        \\        if not p then return end
-        \\        local afn = p._afn and p._afn[ln]
-        \\        if afn then
-        \\          afn(p._aarg[ln])
-        \\          return
-        \\        end
-        \\        local fn = p.actions[ln]
-        \\        if fn then fn() end
-        \\      end
-        \\
-        \\      function handle.close()
-        \\        if not handle.mounted then return end
-        \\        handle.mounted = false
-        \\        _set_viewport(handle, false)
-        \\        if handle.debounce_timer then
-        \\          pcall(handle.debounce_timer.stop, handle.debounce_timer)
-        \\          pcall(handle.debounce_timer.close, handle.debounce_timer)
-        \\          handle.debounce_timer = nil
-        \\        end
-        \\        for k, entry in pairs(handle.timers) do
-        \\          pcall(entry.handle.stop, entry.handle)
-        \\          pcall(entry.handle.close, entry.handle)
-        \\          handle.timers[k] = nil
-        \\        end
-        \\        for i = 1, #handle.unsubs do pcall(handle.unsubs[i]) end
-        \\        handle.unsubs = {}
-        \\        if handle.augroup then pcall(vim.api.nvim_del_augroup_by_id, handle.augroup); handle.augroup = nil end
-        \\        if handle.input_augroup then pcall(vim.api.nvim_del_augroup_by_id, handle.input_augroup); handle.input_augroup = nil end
-        \\        if handle.input_win and vim.api.nvim_win_is_valid(handle.input_win) then pcall(vim.api.nvim_win_close, handle.input_win, true) end
-        \\        if handle.input_buf and vim.api.nvim_buf_is_valid(handle.input_buf) then pcall(vim.api.nvim_buf_delete, handle.input_buf, { force = true }) end
-        \\        if vim.api.nvim_win_is_valid(win) then pcall(vim.api.nvim_win_close, win, true) end
-        \\        if vim.api.nvim_buf_is_valid(buf) then pcall(vim.api.nvim_buf_delete, buf, { force = true }) end
-        \\        if _RT._source_buf == src_buf then _RT._source_buf = nil end
-        \\        if _RT._source_win == src_win then _RT._source_win = nil end
-        \\        if active_handle == handle then active_handle = nil end
-        \\      end
-        \\
-        \\      for i = 1, #spec.store_deps do
-        \\        local dep = mod_tbl[spec.store_deps[i].name]
-        \\        if dep and dep.subscribe then
-        \\          handle.unsubs[#handle.unsubs + 1] = dep.subscribe(function()
-        \\            if handle.mounted then rerender() end
-        \\          end, spec.store_deps[i].mask)
-        \\        end
-        \\      end
-        \\      local gid = vim.api.nvim_create_augroup("VexView_" .. spec.name .. "_" .. buf, { clear = true })
-        \\      handle.augroup = gid
-        \\      vim.api.nvim_create_autocmd("WinClosed", {
-        \\        group = gid,
-        \\        pattern = tostring(win),
-        \\        once = true,
-        \\        callback = function() handle.close() end,
-        \\      })
-        \\      vim.api.nvim_create_autocmd("BufWipeout", {
-        \\        group = gid,
-        \\        buffer = buf,
-        \\        once = true,
-        \\        callback = function() handle.close() end,
-        \\      })
-        \\      if spec.editor_deps.buffer or spec.editor_deps.diagnostics or spec.editor_deps.cursor or spec.editor_deps.mode then
-        \\        local on_ed = function() if handle.mounted then rerender() end end
-        \\        if spec.editor_deps.diagnostics then
-        \\          vim.api.nvim_create_autocmd("DiagnosticChanged", { group = gid, callback = on_ed })
-        \\        end
-        \\        if spec.editor_deps.buffer then
-        \\          vim.api.nvim_create_autocmd({ "BufEnter", "BufWritePost" }, { group = gid, callback = on_ed })
-        \\        end
-        \\      end
-        \\
-        \\      vim.keymap.set("n", "<CR>", function() handle.activate_line() end, { buffer = buf, silent = true })
-        \\      vim.keymap.set("n", "q", function() handle.close() end, { buffer = buf, silent = true })
-        \\      vim.keymap.set("n", "<Esc>", function() handle.close() end, { buffer = buf, silent = true })
-        \\
-        \\      active_handle = handle
-        \\      rerender()
-        \\      return handle
-        \\    end
-        \\
-        \\    function vw.activate()
-        \\      local cfg = spec.host_configs or {}
-        \\      _G.__VEX_POPUP_OWNERS = _G.__VEX_POPUP_OWNERS or {}
-        \\      local owners = _G.__VEX_POPUP_OWNERS
-        \\      local previous = owners[spec.name]
-        \\      if previous then previous.deactivate() end
-        \\      local owner = {}
-        \\      if cfg.key then
-        \\        vim.keymap.set("n", cfg.key, function() vw.open() end, { desc = "Open " .. spec.name })
-        \\      end
-        \\      if cfg.command then
-        \\        vim.api.nvim_create_user_command(cfg.command, function() vw.open() end, {})
-        \\      end
-        \\      function owner.deactivate()
-        \\        if owners[spec.name] ~= owner then return end
-        \\        owners[spec.name] = nil
-        \\        if active_handle then active_handle.close() end
-        \\        if cfg.key then pcall(vim.keymap.del, "n", cfg.key) end
-        \\        if cfg.command then pcall(vim.api.nvim_del_user_command, cfg.command) end
-        \\      end
-        \\      owners[spec.name] = owner
-        \\      return owner
-        \\    end
-        \\  end
-        \\  return vw
         \\end
         \\
     );

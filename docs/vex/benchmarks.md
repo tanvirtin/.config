@@ -143,5 +143,30 @@ Cumulative wins vs. `b64c77e` baseline:
 - **50-row diagnostics popup:** `117.9 → 32.46 µs` (**3.6× faster**, **27% faster than Lua**), heap `212.1 → 44.9 KiB` (**-78.8%**).
 - **Statusline projection:** `8.67 → 0.596 µs` (**14.5× faster**), **0 aborts / 0 NYI**.
 
+## Milestone 4: Self-Hosted Vex Runtime (`views.ljproto` & `host.ljproto` Deleted)
+
+After deleting `nvim_bridge`, `writeHost`/`host.ljproto`, and `writeViews`/`views.ljproto`
+(gutting `runtime.zig` to `658` total LOC / `338` embedded Lua lines) and self-hosting the
+view/buffer/host runtime in `editor/hosts/nvim/{api,buffer,window,pane,host,view}.vex` with
+portable `editor/std/{layout,host,primitives}.vex`, `cd engine && zig build bench` across
+the full 54-module `editor/` bundle (`401,560` B bytecode vs. `1,592,781` B Lua source,
+`0` nested loads, `0` nested source bytes) measured:
+
+| Scenario | Bytecode µs | Lua µs | Bytecode KiB | NYI (Bytecode / Lua) |
+| --- | ---: | ---: | ---: | ---: |
+| Load and initialize (54-module `editor/`) | **409.33 / 603.29** | 9,176.58 / 9,198.67 | 1,018.37 | 15 / 28 |
+| 500 statusline projections | **0.658 / 1.649** | 1.729 / 1.784 | **0.348** | **0 / 0** |
+| 500 projections of 50 diagnostics | **44.14 / 45.14** | 51.56 / 53.40 | **44.94** | 366 / 337 |
+| 100 appends after 5,000 rows | **41.45 / 44.73** | 49.40 / 57.24 | **200.46** | 15 / 14 |
+| 10,000 simple actions | **0.108 / 0.129** | 0.107 / 0.130 | 0.038 | 28 / 29 |
+| 10,000 fallible actions, success path | **0.315 / 0.332** | 0.294 / 0.331 | 0.219 | 87 / 78 |
+
+Highlights vs. prior Lua-in-Zig runtime:
+- **5,000-row streaming append:** `98.36 → 41.45 µs` (**2.37× faster** than the old Lua `views.ljproto`, **100.7× faster** than the `b64c77e` baseline) via typed `RenderPlan` + O(1) `rawget`/`rawset` prefix/suffix diffing with zero `BC_LEN` probes.
+- **Full 54-module cold load+init:** **`0.41 ms`** (`22.4×` faster than `--emit nvim`'s `9.18 ms`, under the `<= 0.5 ms` gate).
+- **Statusline projection:** **`0.658 µs`**, **0 aborts / 0 NYI** (`2.6×` faster than `--emit nvim`).
+- **Neovim startup (`make bench-startup`, 20 runs):** `headless 61.87 ms` median, `tui 213.81 ms` median.
+
+
 
 

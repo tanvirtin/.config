@@ -21,18 +21,18 @@ pub const BundleEntry = struct {
     module: *const ir.Module,
 };
 
-pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module) EmitError![]u8 {
+pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module, views_mod: ?*const ir.Module) EmitError![]u8 {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
 
     const a = arena.allocator();
-    const root = try ljbc_host.compileModuleProto(a, mod, false);
+    const root = try ljbc_host.compileModuleProto(a, mod, false, views_mod);
 
     const chunkname = try std.fmt.allocPrint(a, "@{s}", .{mod.filename});
     return fmt.serializeDump(allocator, chunkname, root);
 }
 
-pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) EmitError![]u8 {
+pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry, views_mod: ?*const ir.Module) EmitError![]u8 {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
 
@@ -44,15 +44,33 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry) Em
     const out_tbl = try pool.alloc();
     _ = try bundle_root.emitAd(a, .tnew, out_tbl, fmt.tnewSize(0, @intCast(entries.len)), 1);
 
-    var linker = ljbc_host.RuntimeLinker{ .a = a, .root = bundle_root, .slots = &pool };
+    var views_slot: ?u8 = null;
+    if (views_mod) |vm| {
+        const vproto = try ljbc_host.compileModuleProto(a, vm, false, null);
+        const vpidx = try bundle_root.addChildConst(a, vproto);
+        const vbase = try pool.allocCallFrame(0, 1);
+        _ = try bundle_root.emitAd(a, .fnew, vbase, vpidx, 1);
+        _ = try bundle_root.emitAbc(a, .call, vbase, 2, 1, 1);
+        pool.restore(vbase + 1);
+        views_slot = vbase;
+    }
+
+    var linker = ljbc_host.RuntimeLinker{ .a = a, .root = bundle_root, .slots = &pool, .views_mod = views_mod, .views_slot = views_slot };
 
     const hosts = try pool.alloc();
     _ = try bundle_root.emitAd(a, .tnew, hosts, 0, 1);
     try linker.setString(out_tbl, try bundle_root.addStrConst(a, "__vex_hosts"), hosts);
     var host_count: usize = 0;
     for (entries) |ent| {
+        if (views_slot) |vslot| {
+            if (std.mem.eql(u8, ent.name, "hosts.nvim.view")) {
+                const k = try bundle_root.addStrConst(a, ent.name);
+                try linker.setString(out_tbl, k, vslot);
+                continue;
+            }
+        }
         const inject = runtime.needsRuntime(ent.module);
-        const mod_proto = try ljbc_host.compileModuleProto(a, ent.module, inject);
+        const mod_proto = try ljbc_host.compileModuleProto(a, ent.module, inject, null);
         const pidx = try bundle_root.addChildConst(a, mod_proto);
         const mark = pool.mark();
         const cbase = try pool.allocCallFrame(0, 1);

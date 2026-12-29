@@ -11,11 +11,47 @@ pub const ljbc_format = @import("backend/ljbc_format.zig");
 const ir = @import("ir.zig");
 const ir_verify = @import("ir_verify.zig");
 const lower_mod = @import("lower.zig");
+const runtime = @import("backend/runtime.zig");
 const ljbc = @import("backend/ljbc.zig");
 const nvim = @import("backend/nvim.zig");
 
 const max_source_bytes: usize = 4 * 1024 * 1024;
 const max_import_depth: usize = 32;
+
+const vex_view_rt_combined = blk: {
+    const buf = @embedFile("vex_buffer_rt");
+    const view = @embedFile("vex_view_rt");
+    const prefix = "use ./buffer\n";
+    if (!std.mem.startsWith(u8, view, prefix)) {
+        @compileError("editor/hosts/nvim/view.vex must begin with 'use ./buffer'");
+    }
+    break :blk buf ++ "\n" ++ view[prefix.len..];
+};
+
+const ViewRuntime = struct {
+    parsed: ast.ParsedAst,
+    compiled: ir.CompiledIr,
+
+    fn compile(allocator: std.mem.Allocator) !ViewRuntime {
+        var diags = diag_mod.Bag{};
+        defer diags.deinit(allocator);
+        var parsed = try parser.parse(allocator, vex_view_rt_combined, &diags);
+        errdefer parsed.deinit();
+        var compiled = try lower_mod.lower(allocator, "hosts/nvim/view.vex", vex_view_rt_combined, parsed.program, &diags);
+        errdefer compiled.deinit();
+        if (builtin.is_test or builtin.mode == .debug) {
+            ir_verify.verify(&compiled.module) catch |err| {
+                std.debug.panic("Vex view runtime IR verification failed: {s}", .{@errorName(err)});
+            };
+        }
+        return .{ .parsed = parsed, .compiled = compiled };
+    }
+
+    fn deinit(self: *ViewRuntime) void {
+        self.compiled.deinit();
+        self.parsed.deinit();
+    }
+};
 
 pub const EmitTarget = enum {
     ljbc,
@@ -68,9 +104,13 @@ pub fn compileSource(
         };
     }
 
+    var view_rt: ?ViewRuntime = if (runtime.needsViews(&compiled.module)) try ViewRuntime.compile(allocator) else null;
+    defer if (view_rt) |*vr| vr.deinit();
+    const views_ptr: ?*const ir.Module = if (view_rt) |*vr| &vr.compiled.module else null;
+
     const bytes = switch (target) {
-        .ljbc => try ljbc.emit(allocator, &compiled.module),
-        .nvim => try nvim.emit(allocator, &compiled.module),
+        .ljbc => try ljbc.emit(allocator, &compiled.module, views_ptr),
+        .nvim => try nvim.emit(allocator, &compiled.module, views_ptr),
     };
     return .{
         .output = bytes,
@@ -321,9 +361,13 @@ pub fn compileFile(
     var compiled = try lowerFile(&loader, entry_path);
     defer compiled.deinit();
 
+    var view_rt: ?ViewRuntime = if (runtime.needsViews(&compiled.module)) try ViewRuntime.compile(allocator) else null;
+    defer if (view_rt) |*vr| vr.deinit();
+    const views_ptr: ?*const ir.Module = if (view_rt) |*vr| &vr.compiled.module else null;
+
     const bytes = switch (target) {
-        .ljbc => try ljbc.emit(allocator, &compiled.module),
-        .nvim => try nvim.emit(allocator, &compiled.module),
+        .ljbc => try ljbc.emit(allocator, &compiled.module, views_ptr),
+        .nvim => try nvim.emit(allocator, &compiled.module, views_ptr),
     };
     return .{
         .output = bytes,
@@ -426,6 +470,17 @@ pub fn compileBundleWithRoot(
         try names.append(allocator, stem);
     }
 
+    var any_views = false;
+    for (compiled_list.items) |*ci| {
+        if (runtime.needsViews(&ci.module)) {
+            any_views = true;
+            break;
+        }
+    }
+    var view_rt: ?ViewRuntime = if (any_views) try ViewRuntime.compile(allocator) else null;
+    defer if (view_rt) |*vr| vr.deinit();
+    const views_ptr: ?*const ir.Module = if (view_rt) |*vr| &vr.compiled.module else null;
+
     const bytes = switch (target) {
         .ljbc => blk: {
             var entries = try allocator.alloc(ljbc.BundleEntry, compiled_list.items.len);
@@ -433,7 +488,7 @@ pub fn compileBundleWithRoot(
             for (compiled_list.items, names.items, 0..) |*ci, nm, i| {
                 entries[i] = .{ .name = nm, .module = &ci.module };
             }
-            break :blk try ljbc.emitBundle(allocator, entries);
+            break :blk try ljbc.emitBundle(allocator, entries, views_ptr);
         },
         .nvim => blk: {
             var entries = try allocator.alloc(nvim.BundleEntry, compiled_list.items.len);
@@ -441,7 +496,7 @@ pub fn compileBundleWithRoot(
             for (compiled_list.items, names.items, 0..) |*ci, nm, i| {
                 entries[i] = .{ .name = nm, .module = &ci.module };
             }
-            break :blk try nvim.emitBundle(allocator, entries);
+            break :blk try nvim.emitBundle(allocator, entries, views_ptr);
         },
     };
     return .{

@@ -1,0 +1,621 @@
+export struct BufferHlOpts {
+  fg: Text? = none
+  bold: Bool? = none
+}
+
+export struct BufferExtOpts {
+  end_col: Number = 0
+  hl_group: Text? = none
+  ephemeral: Bool = false
+}
+
+export struct BufferOptScope {
+  buf: Number? = none
+}
+
+export struct BufferRedrawOpts {
+  buf: Number = 0
+  valid: Bool = false
+  flush: Bool = false
+}
+
+export struct RenderPlan {
+  lines: List<Text>
+  actions: Map<Number, RtAny>
+  inputs: List<RtAny>
+  vectors: List<RtAny>
+  _sl: List<Number>
+  _ss: List<Number>
+  _se: List<Number>
+  _sh: List<Text>
+  _sn: Number = 0
+  _ln: Number = 0
+  _afn: Map<Number, RtAny>? = none
+  _aarg: Map<Number, RtAny>? = none
+}
+
+export extern "_G" {
+  opaque RtAny
+  fn rt_type(v: RtAny) -> Text = "type"
+  fn rt_tostring(v: RtAny) -> Text = "tostring"
+  fn rt_tonumber(v: RtAny) -> Number? = "tonumber"
+  fn rt_eq_any(a: RtAny, b: RtAny) -> Bool = "rawequal"
+  fn rt_eq_bool(a: RtAny, b: Bool) -> Bool = "rawequal"
+  fn rt_getfenv(level: Number) -> Map<Text, RtAny> = "getfenv"
+  fn rt_rawget(t: Map<Text, RtAny>, k: Text) -> RtAny? = "rawget"
+  fn rt_rawset(t: Map<Text, RtAny>, k: Text, v: RtAny?) = "rawset"
+  fn rt_rawset_num(t: Map<Number, RtAny>, k: Number, v: RtAny?) = "rawset"
+  fn rt_rawget_any(t: RtAny, k: Text) -> RtAny? = "rawget"
+  fn rt_rawset_any(t: RtAny, k: Text, v: RtAny?) = "rawset"
+  fn rt_rawget_list_text(t: List<Text>, i: Number) -> Text = "rawget"
+  fn rt_rawset_list_text(t: List<Text>, i: Number, v: Text) = "rawset"
+  fn rt_rawset_list_num(t: List<Number>, i: Number, v: Number) = "rawset"
+  fn rt_setmt(t: Map<Text, RtAny>, mt: Map<Text, RtAny>) -> Map<Text, RtAny> = "setmetatable"
+  fn rt_setmt_plan(t: RenderPlan, mt: Map<Text, RtAny>) -> RenderPlan = "setmetatable"
+  fn rt_next_num(t: Map<Number, RtAny>) -> Number? = "next"
+  fn rt_require_tnew(name: Text) -> RtAny = "require"
+  fn rt_unbox_tnew(v: RtAny) -> fn(Number, Number) -> RtAny = "assert"
+  fn rt_box_num(idx: Number, v: Number) -> RtAny = "select"
+  fn rt_box_text(idx: Number, v: Text) -> RtAny = "select"
+  fn rt_box_bool(idx: Number, v: Bool) -> RtAny = "select"
+  fn rt_box_map(idx: Number, v: Map<Text, RtAny>) -> RtAny = "select"
+  fn rt_box_num_map(idx: Number, v: Map<Number, RtAny>) -> RtAny = "select"
+  fn rt_box_list_text(idx: Number, v: List<Text>) -> RtAny = "select"
+  fn rt_box_list_num(idx: Number, v: List<Number>) -> RtAny = "select"
+  fn rt_box_list_any(idx: Number, v: List<RtAny>) -> RtAny = "select"
+  fn rt_box_fn0(idx: Number, v: fn()) -> RtAny = "select"
+  fn rt_box_fn0_text(idx: Number, v: fn() -> Text) -> RtAny = "select"
+  fn rt_box_fn1(idx: Number, v: fn(RtAny?)) -> RtAny = "select"
+  fn rt_box_fn1_ret(idx: Number, v: fn(RtAny?) -> RtAny?) -> RtAny = "select"
+  fn rt_box_fn2_ret(idx: Number, v: fn(RtAny?, RtAny?) -> RtAny?) -> RtAny = "select"
+  fn rt_box_fn3(idx: Number, v: fn(RtAny, RtAny?, RtAny?)) -> RtAny = "select"
+  fn rt_box_fn5(idx: Number, v: fn(RtAny, RtAny, RtAny?, RtAny?, RtAny?)) -> RtAny = "select"
+  fn rt_box_fn_on_win(idx: Number, v: fn(RtAny, RtAny, Number) -> Bool) -> RtAny = "select"
+  fn rt_box_fn_on_range(idx: Number, v: fn(RtAny, RtAny, Number, Number, Number, Number, Number)) -> RtAny = "select"
+  fn rt_box_fn_on_line(idx: Number, v: fn(RtAny, RtAny, Number, Number)) -> RtAny = "select"
+  fn rt_box_fn_ed_read(idx: Number, v: fn(Text) -> RtAny?) -> RtAny = "select"
+  fn rt_box_fn_ed_act(idx: Number, v: fn(Text, RtAny?, RtAny?, RtAny?)) -> RtAny = "select"
+  fn rt_unbox_num(v: RtAny) -> Number = "assert"
+  fn rt_unbox_text(v: RtAny) -> Text = "assert"
+  fn rt_unbox_map(v: RtAny) -> Map<Text, RtAny> = "assert"
+  fn rt_unbox_num_map(v: RtAny) -> Map<Number, RtAny> = "assert"
+  fn rt_unbox_list_text(v: RtAny) -> List<Text> = "assert"
+  fn rt_unbox_list_num(v: RtAny) -> List<Number> = "assert"
+  fn rt_unbox_list_any(v: RtAny) -> List<RtAny> = "assert"
+  fn rt_unbox_fn0(v: RtAny) -> fn() = "assert"
+  fn rt_unbox_fn1(v: RtAny) -> fn(RtAny?) = "assert"
+  fn rt_unbox_fn1_ret(v: RtAny) -> fn(RtAny?) -> RtAny? = "assert"
+  fn rt_unbox_fn2_ret(v: RtAny) -> fn(RtAny?, RtAny?) -> RtAny? = "assert"
+  fn rt_unbox_fn2_sub(v: RtAny) -> fn(fn(), RtAny?) -> fn() = "assert"
+  fn rt_unbox_set_extmark(v: RtAny) -> fn(Number, Number, Number, Number, BufferExtOpts) = "assert"
+  fn rt_unbox_redraw(v: RtAny) -> fn(BufferRedrawOpts) = "assert"
+}
+
+export extern "string" {
+  fn rt_str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
+  fn rt_str_gsub(s: Text, pat: Text, repl: Text) -> Text = "gsub"
+  fn rt_str_match(s: Text, pat: Text) -> Text? = "match"
+}
+
+export extern "table" {
+  fn rt_table_concat(xs: List<Text>) -> Text = "concat"
+}
+
+export extern "vim.api" {
+  fn rt_set_hl(ns: Number, name: Text, opts: BufferHlOpts) = "nvim_set_hl"
+  fn rt_set_extmark(buf: Number, ns: Number, line: Number, col: Number, opts: BufferExtOpts) = "nvim_buf_set_extmark"
+  fn rt_clear_ns(buf: Number, ns: Number, start: Number, stop: Number) = "nvim_buf_clear_namespace"
+  fn rt_create_ns(name: Text) -> Number = "nvim_create_namespace"
+  fn rt_set_deco_provider(ns: Number, opts: Map<Text, RtAny>) = "nvim_set_decoration_provider"
+  fn rt_set_opt_bool(name: Text, val: Bool, opts: BufferOptScope) = "nvim_set_option_value"
+  fn rt_set_opt_str(name: Text, val: Text, opts: BufferOptScope) = "nvim_set_option_value"
+  fn rt_get_opt_str(name: Text, opts: BufferOptScope) -> Text = "nvim_get_option_value"
+  fn rt_get_opt_bool(name: Text, opts: BufferOptScope) -> Bool = "nvim_get_option_value"
+  fn rt_get_opt_num(name: Text, opts: BufferOptScope) -> Number = "nvim_get_option_value"
+  fn rt_buf_set_lines(buf: Number, start: Number, stop: Number, strict: Bool, lines: List<Text>) = "nvim_buf_set_lines"
+  fn rt_buf_get_lines(buf: Number, start: Number, stop: Number, strict: Bool) -> List<Text> = "nvim_buf_get_lines"
+  fn rt_buf_get_name(buf: Number) -> Text = "nvim_buf_get_name"
+  fn rt_buf_is_valid(buf: Number) -> Bool = "nvim_buf_is_valid"
+  fn rt_buf_delete(buf: Number, opts: Map<Text, RtAny>) = "nvim_buf_delete"
+  fn rt_create_buf(listed: Bool, scratch: Bool) -> Number = "nvim_create_buf"
+  fn rt_open_win(buf: Number, enter: Bool, cfg: Map<Text, RtAny>) -> Number = "nvim_open_win"
+  fn rt_win_is_valid(win: Number) -> Bool = "nvim_win_is_valid"
+  fn rt_win_close(win: Number, force: Bool) = "nvim_win_close"
+  fn rt_win_set_buf(win: Number, buf: Number) = "nvim_win_set_buf"
+  fn rt_win_get_cursor(win: Number) -> List<Number> = "nvim_win_get_cursor"
+  fn rt_win_set_cursor(win: Number, pos: List<Number>) = "nvim_win_set_cursor"
+  fn rt_win_set_height(win: Number, h: Number) = "nvim_win_set_height"
+  fn rt_win_get_width(win: Number) -> Number = "nvim_win_get_width"
+  fn rt_get_cur_buf() -> Number = "nvim_get_current_buf"
+  fn rt_get_cur_win() -> Number = "nvim_get_current_win"
+  fn rt_get_mode() -> Map<Text, RtAny> = "nvim_get_mode"
+  fn rt_create_augroup(name: Text, opts: Map<Text, RtAny>) -> Number = "nvim_create_augroup"
+  fn rt_del_augroup(id: Number) = "nvim_del_augroup_by_id"
+  fn rt_create_autocmd(events: List<Text>, opts: Map<Text, RtAny>) = "nvim_create_autocmd"
+  fn rt_create_user_cmd(name: Text, cb: fn(), opts: Map<Text, RtAny>) = "nvim_create_user_command"
+  fn rt_del_user_cmd(name: Text) = "nvim_del_user_command"
+  fn rt_cmd(command: Text) = "nvim_command"
+}
+
+export extern "vim.keymap" {
+  fn rt_keymap_set(mode: RtAny, lhs: Text, cb: fn(), opts: Map<Text, RtAny>) = "set"
+  fn rt_keymap_del(mode: Text, lhs: Text) = "del"
+}
+
+export extern "vim.uv" {
+  opaque RtTimer
+  fn rt_new_timer() -> RtTimer = "new_timer"
+  fn RtTimer.start(self: RtTimer, timeout: Number, repeat: Number, cb: fn())
+  fn RtTimer.stop(self: RtTimer)
+  fn RtTimer.close(self: RtTimer)
+}
+
+export extern "vim.diagnostic" {
+  fn rt_diag_get(buf: Number) -> List<Map<Text, RtAny>> = "get"
+}
+
+export extern "vim.fn" {
+  fn rt_fnameescape(path: Text) -> Text = "fnameescape"
+}
+
+export extern "vim" {
+  fn rt_schedule(cb: fn()) = "schedule"
+}
+
+export fn rt_as_map(v: RtAny?) -> Map<Text, RtAny>? {
+  if let raw = v {
+    if rt_type(raw) == "table" {
+      return rt_unbox_map(raw)
+    }
+  }
+  return none
+}
+
+export fn rt_as_text(v: RtAny?) -> Text? {
+  if let raw = v {
+    if rt_type(raw) == "string" {
+      return rt_unbox_text(raw)
+    }
+  }
+  return none
+}
+
+export fn rt_as_num(v: RtAny?) -> Number? {
+  if let raw = v {
+    if rt_type(raw) == "number" {
+      return rt_unbox_num(raw)
+    }
+  }
+  return none
+}
+
+export fn rt_is_true(v: RtAny?) -> Bool {
+  if let raw = v {
+    return rt_eq_bool(raw, true)
+  }
+  return false
+}
+
+export fn rt_is_truthy(v: RtAny?) -> Bool {
+  if let raw = v {
+    return !rt_eq_bool(raw, false)
+  }
+  return false
+}
+
+export fn rt_max(a: Number, b: Number) -> Number {
+  return if a > b { a } else { b }
+}
+
+export fn rt_min(a: Number, b: Number) -> Number {
+  return if a < b { a } else { b }
+}
+
+export struct BufferRuntime {
+  ensure_hl: fn(Text?, Text?) -> Text?
+  new_arr_text: fn(Number) -> List<Text>
+  new_arr_num: fn(Number) -> List<Number>
+  new_arr_any: fn(Number) -> List<RtAny>
+  set_viewport: fn(Map<Text, RtAny>, Bool)
+  patch_buffer: fn(Map<Text, RtAny>, Number, Map<Text, RtAny>, Bool)
+}
+
+export fn create_buffer_runtime() -> BufferRuntime {
+  let hl_cache: Map<Text, Text> = Map {}
+  let ext_opts = BufferExtOpts {}
+  let opt_buf = BufferOptScope {}
+
+  const tnew_raw: RtAny? = try rt_require_tnew("table.new") catch { none }
+
+  const new_arr_text = fn(n: Number) -> List<Text> {
+    if n > 0 {
+      if let raw_fn = tnew_raw {
+        return rt_unbox_list_text(rt_unbox_tnew(raw_fn)(n, 0))
+      }
+    }
+    const empty: List<Text> = []
+    return empty
+  }
+
+  const new_arr_num = fn(n: Number) -> List<Number> {
+    if n > 0 {
+      if let raw_fn = tnew_raw {
+        return rt_unbox_list_num(rt_unbox_tnew(raw_fn)(n, 0))
+      }
+    }
+    const empty: List<Number> = []
+    return empty
+  }
+
+  const new_arr_any = fn(n: Number) -> List<RtAny> {
+    if n > 0 {
+      if let raw_fn = tnew_raw {
+        return rt_unbox_list_any(rt_unbox_tnew(raw_fn)(n, 0))
+      }
+    }
+    const empty: List<RtAny> = []
+    return empty
+  }
+
+  const ensure_hl = fn(fill_in: Text?, weight_in: Text?) -> Text? {
+    const fill = fill_in ?? ""
+    const weight = weight_in ?? ""
+    const is_bold = weight == "bold"
+    if byte_len(fill) == 0 and !is_bold {
+      return none
+    }
+    if byte_len(fill) > 0 and rt_str_sub(fill, 1, 1) != "#" and !is_bold {
+      return fill
+    }
+    const hl_key = concat(fill, "|", weight)
+    if let cached = hl_cache[hl_key] {
+      return cached
+    }
+    const clean = rt_str_gsub(if byte_len(fill) > 0 { fill } else { "none" }, "[^%w]", "")
+    const name = concat("VexHl_", clean, if is_bold { "_b" } else { "" })
+    const fg: Text? = if byte_len(fill) > 0 and rt_str_sub(fill, 1, 1) == "#" { fill } else { none }
+    const bold_opt: Bool? = if is_bold { true } else { none }
+    try rt_set_hl(0, name, BufferHlOpts { fg: fg, bold: bold_opt }) catch {}
+    hl_cache[hl_key] = name
+    return name
+  }
+
+  const first_span_flat = fn(sl: List<Number>, n: Number, row: Number) -> Number {
+    let lo: Number = 0
+    let hi: Number = n
+    while lo < hi {
+      const mid = div(lo + hi, 2)
+      if sl[mid] <= row {
+        lo = mid + 1
+      } else {
+        hi = mid
+      }
+    }
+    return lo
+  }
+
+  const first_span_obj = fn(spans: List<RtAny>, row: Number) -> Number {
+    let lo: Number = 0
+    let hi: Number = spans.len
+    while lo < hi {
+      const mid = div(lo + hi, 2)
+      if let sp = rt_as_map(spans[mid]) {
+        const sline = rt_as_num(sp["line"]) ?? 0
+        if sline <= row {
+          lo = mid + 1
+        } else {
+          hi = mid
+        }
+      } else {
+        lo = mid + 1
+      }
+    }
+    return lo
+  }
+
+  const default_set_extmark = fn(b: Number, n: Number, l: Number, c: Number, o: BufferExtOpts) {
+    rt_set_extmark(b, n, l, c, o)
+  }
+
+  const resolve_set_extmark = fn() -> fn(Number, Number, Number, Number, BufferExtOpts) {
+    const g = rt_getfenv(0)
+    if let vim_m = rt_as_map(g["vim"]) {
+      if let api_m = rt_as_map(vim_m["api"]) {
+        if let f = api_m["nvim_buf_set_extmark"] {
+          return rt_unbox_set_extmark(f)
+        }
+      }
+    }
+    return default_set_extmark
+  }
+
+  const paint = fn(buf: Number, ns: Number, plan: Map<Text, RtAny>, first: Number, last: Number, ephemeral: Bool) {
+    const set_ext = resolve_set_extmark()
+    if let sn = rt_as_num(plan["_sn"]) {
+      const sl = rt_unbox_list_num(plan["_sl"] ?? rt_box_list_num(1, new_arr_num(0)))
+      const ss = rt_unbox_list_num(plan["_ss"] ?? rt_box_list_num(1, new_arr_num(0)))
+      const se = rt_unbox_list_num(plan["_se"] ?? rt_box_list_num(1, new_arr_num(0)))
+      const sh = rt_unbox_list_text(plan["_sh"] ?? rt_box_list_text(1, new_arr_text(0)))
+      ext_opts.ephemeral = ephemeral
+      let i = first_span_flat(sl, sn, first)
+      while i < sn {
+        const line = sl[i]
+        if line > last {
+          break
+        }
+        ext_opts.end_col = se[i]
+        ext_opts.hl_group = sh[i]
+        set_ext(buf, ns, line - 1, ss[i], ext_opts)
+        i = i + 1
+      }
+      return
+    }
+    if let raw_spans = plan["spans"] {
+      const spans = rt_unbox_list_any(raw_spans)
+      ext_opts.ephemeral = ephemeral
+      let i = first_span_obj(spans, first)
+      while i < spans.len {
+        if let sp = rt_as_map(spans[i]) {
+          const line = rt_as_num(sp["line"]) ?? 0
+          if line > last {
+            break
+          }
+          ext_opts.end_col = rt_as_num(sp["col_end"]) ?? 0
+          ext_opts.hl_group = rt_as_text(sp["hl"])
+          set_ext(buf, ns, line - 1, rt_as_num(sp["col_start"]) ?? 0, ext_opts)
+        }
+        i = i + 1
+      }
+    }
+  }
+
+  const set_viewport = fn(handle: Map<Text, RtAny>, enable: Bool) {
+    const g = rt_getfenv(0)
+    const buf = rt_as_num(handle["buf"]) ?? 0
+    if !enable {
+      if let reg = rt_as_map(handle["viewport"]) {
+        rt_rawset(handle, "viewport", none)
+        if let raw_bufs = reg["buffers"] {
+          const bufs = rt_unbox_num_map(raw_bufs)
+          rt_rawset_num(bufs, buf, none)
+          if rt_next_num(bufs) == none {
+            const rns = rt_as_num(reg["ns"]) ?? 0
+            const empty_opts: Map<Text, RtAny> = Map {}
+            rt_set_deco_provider(rns, empty_opts)
+            rt_rawset(g, "__VEX_VIEWPORTS", none)
+          }
+        }
+      }
+      return
+    }
+    let reg_opt = rt_as_map(rt_rawget(g, "__VEX_VIEWPORTS"))
+    if reg_opt == none {
+      const vns = rt_create_ns("VexViewport")
+      let bufs: Map<Number, RtAny> = Map {}
+      let new_reg: Map<Text, RtAny> = Map {
+        "ns": rt_box_num(1, vns),
+        "buffers": rt_box_num_map(1, bufs),
+      }
+      const on_win = fn(_a: RtAny, _b: RtAny, b: Number) -> Bool {
+        return bufs[b] != none
+      }
+      let deco_opts: Map<Text, RtAny> = Map {
+        "on_win": rt_box_fn_on_win(1, on_win),
+        "on_range": rt_box_fn_on_range(1, fn(_a: RtAny, _b: RtAny, b: Number, first: Number, _c: Number, last: Number, col: Number) {
+          if let cur = rt_as_map(bufs[b]) {
+            if let pl = rt_as_map(cur["plan"]) {
+              paint(b, vns, pl, first, last + (if col > 0 { 1 } else { 0 }), true)
+            }
+          }
+        }),
+      }
+      let installed = true
+      try rt_set_deco_provider(vns, deco_opts) catch {
+        installed = false
+      }
+      if !installed {
+        rt_rawset(deco_opts, "on_range", none)
+        deco_opts["on_line"] = rt_box_fn_on_line(1, fn(_a: RtAny, _b: RtAny, b: Number, row: Number) {
+          if let cur = rt_as_map(bufs[b]) {
+            if let pl = rt_as_map(cur["plan"]) {
+              paint(b, vns, pl, row, row + 1, true)
+            }
+          }
+        })
+        rt_set_deco_provider(vns, deco_opts)
+      }
+      rt_rawset(g, "__VEX_VIEWPORTS", rt_box_map(1, new_reg))
+      reg_opt = new_reg
+    }
+    if let reg = reg_opt {
+      if let raw_bufs = reg["buffers"] {
+        const bufs = rt_unbox_num_map(raw_bufs)
+        rt_rawset_num(bufs, buf, rt_box_map(1, handle))
+      }
+      rt_rawset(handle, "viewport", rt_box_map(1, reg))
+    }
+  }
+
+  const refresh_styles = fn(buf: Number, ns: Number, old_plan: Map<Text, RtAny>, new_plan: Map<Text, RtAny>, from: Number, to: Number, count: Number) {
+    if count == 0 {
+      return
+    }
+    const old_n_opt = rt_as_num(old_plan["_sn"])
+    const new_n_opt = rt_as_num(new_plan["_sn"])
+    if let old_n = old_n_opt {
+      if let new_n = new_n_opt {
+        const osl = rt_unbox_list_num(old_plan["_sl"] ?? rt_box_list_num(1, new_arr_num(0)))
+        const oss = rt_unbox_list_num(old_plan["_ss"] ?? rt_box_list_num(1, new_arr_num(0)))
+        const ose = rt_unbox_list_num(old_plan["_se"] ?? rt_box_list_num(1, new_arr_num(0)))
+        const osh = rt_unbox_list_text(old_plan["_sh"] ?? rt_box_list_text(1, new_arr_text(0)))
+        const nsl = rt_unbox_list_num(new_plan["_sl"] ?? rt_box_list_num(1, new_arr_num(0)))
+        const nss = rt_unbox_list_num(new_plan["_ss"] ?? rt_box_list_num(1, new_arr_num(0)))
+        const nse = rt_unbox_list_num(new_plan["_se"] ?? rt_box_list_num(1, new_arr_num(0)))
+        const nsh = rt_unbox_list_text(new_plan["_sh"] ?? rt_box_list_text(1, new_arr_text(0)))
+        let i = first_span_flat(osl, old_n, from)
+        let j = first_span_flat(nsl, new_n, to)
+        for delta in 0 .. count {
+          let changed = false
+          const oline = from + delta + 1
+          const nline = to + delta + 1
+          while true {
+            const left = i < old_n and osl[i] == oline
+            const right = j < new_n and nsl[j] == nline
+            if !left and !right {
+              break
+            }
+            if !left or !right or osh[i] != nsh[j] or oss[i] != nss[j] or ose[i] != nse[j] {
+              changed = true
+            }
+            if left {
+              i = i + 1
+            }
+            if right {
+              j = j + 1
+            }
+          }
+          if changed {
+            const row = to + delta
+            rt_clear_ns(buf, ns, row, row + 1)
+            paint(buf, ns, new_plan, row, row + 1, false)
+          }
+        }
+        return
+      }
+    }
+    const old_spans = if let os = old_plan["spans"] { rt_unbox_list_any(os) } else { new_arr_any(0) }
+    const new_spans = if let ns_raw = new_plan["spans"] { rt_unbox_list_any(ns_raw) } else { new_arr_any(0) }
+    let i = first_span_obj(old_spans, from)
+    let j = first_span_obj(new_spans, to)
+    for delta in 0 .. count {
+      let changed = false
+      const oline = from + delta + 1
+      const nline = to + delta + 1
+      while true {
+        const a_map: Map<Text, RtAny>? = if i < old_spans.len { rt_as_map(old_spans[i]) } else { none }
+        const b_map: Map<Text, RtAny>? = if j < new_spans.len { rt_as_map(new_spans[j]) } else { none }
+        const left = if let am = a_map { (rt_as_num(am["line"]) ?? 0) == oline } else { false }
+        const right = if let bm = b_map { (rt_as_num(bm["line"]) ?? 0) == nline } else { false }
+        if !left and !right {
+          break
+        }
+        if !left or !right {
+          changed = true
+        } else if let am = a_map {
+          if let bm = b_map {
+            if rt_as_text(am["hl"]) != rt_as_text(bm["hl"]) or
+            rt_as_num(am["col_start"]) != rt_as_num(bm["col_start"]) or
+            rt_as_num(am["col_end"]) != rt_as_num(bm["col_end"])
+            {
+              changed = true
+            }
+          }
+        }
+        if left {
+          i = i + 1
+        }
+        if right {
+          j = j + 1
+        }
+      }
+      if changed {
+        const row = to + delta
+        rt_clear_ns(buf, ns, row, row + 1)
+        paint(buf, ns, new_plan, row, row + 1, false)
+      }
+    }
+  }
+
+  const g_root = rt_getfenv(0)
+  let redraw_raw: RtAny? = none
+  if let vim_m = rt_as_map(rt_rawget(g_root, "vim")) {
+    if let api_m = rt_as_map(vim_m["api"]) {
+      redraw_raw = rt_rawget(api_m, "nvim__redraw")
+    }
+  }
+  let redraw_opts = BufferRedrawOpts {}
+
+  const patch_buffer = fn(handle: Map<Text, RtAny>, ns: Number, plan: Map<Text, RtAny>, is_panel: Bool) {
+    const buf = rt_as_num(handle["buf"]) ?? 0
+    const prev_opt = rt_as_map(handle["plan"])
+    let old: List<Text> = []
+    if let prev = prev_opt {
+      if let ol = prev["lines"] {
+        old = rt_unbox_list_text(ol)
+      }
+      if old.len == 0 {
+        old = [""]
+      }
+    }
+    let lines: List<Text> = if let nl = plan["lines"] { rt_unbox_list_text(nl) } else { [] }
+    if lines.len == 0 {
+      lines = [""]
+    }
+    const old_n = old.len
+    const new_n = lines.len
+    let pre: Number = 0
+    while pre < old_n and pre < new_n and rt_rawget_list_text(old, pre + 1) == rt_rawget_list_text(lines, pre + 1) {
+      pre = pre + 1
+    }
+    let suf: Number = 0
+    const max_suf = if old_n - pre < new_n - pre { old_n - pre } else { new_n - pre }
+    while suf < max_suf and rt_rawget_list_text(old, old_n - suf) == rt_rawget_list_text(lines, new_n - suf) {
+      suf = suf + 1
+    }
+    const old_end = old_n - suf
+    const new_end = new_n - suf
+    const viewport = is_panel and new_n > 200
+    const had_vp = handle["viewport"] != none
+    const switched = viewport != had_vp
+    if prev_opt != none and !had_vp {
+      if viewport {
+        rt_clear_ns(buf, ns, 0, old_n)
+      } else if pre < old_end {
+        rt_clear_ns(buf, ns, pre, old_end)
+      }
+    }
+    if prev_opt == none or pre < old_end or pre < new_end {
+      let mid = new_arr_text(new_end - pre)
+      let mi: Number = 1
+      for idx in pre .. new_end {
+        rt_rawset_list_text(mid, mi, rt_rawget_list_text(lines, idx + 1))
+        mi = mi + 1
+      }
+      opt_buf.buf = buf
+      rt_set_opt_bool("modifiable", true, opt_buf)
+      rt_buf_set_lines(buf, pre, if prev_opt != none { old_end } else { -1 }, false, mid)
+      rt_set_opt_bool("modifiable", false, opt_buf)
+    }
+    rt_rawset(handle, "plan", rt_box_map(1, plan))
+    if switched {
+      set_viewport(handle, viewport)
+    }
+    if viewport or switched {
+      if let redraw_any = redraw_raw {
+        redraw_opts.buf = buf
+        rt_unbox_redraw(redraw_any)(redraw_opts)
+      }
+    }
+    if viewport {
+      return
+    }
+    if switched or prev_opt == none {
+      paint(buf, ns, plan, 0, new_n, false)
+    } else if let prev = prev_opt {
+      if pre < new_end {
+        paint(buf, ns, plan, pre, new_end, false)
+      }
+      refresh_styles(buf, ns, prev, plan, 0, 0, pre)
+      refresh_styles(buf, ns, prev, plan, old_end, new_end, suf)
+    }
+  }
+
+  return BufferRuntime {
+    ensure_hl: ensure_hl,
+    new_arr_text: new_arr_text,
+    new_arr_num: new_arr_num,
+    new_arr_any: new_arr_any,
+    set_viewport: set_viewport,
+    patch_buffer: patch_buffer,
+  }
+}

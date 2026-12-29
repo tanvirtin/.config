@@ -1,0 +1,241 @@
+extern "_G" {
+  fn layout_tonumber(s: Text) -> Number? = "tonumber"
+}
+
+extern "string" {
+  fn layout_str_match(s: Text, pat: Text) -> Text? = "match"
+  fn layout_str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
+}
+
+export struct Rect {
+  row: Number
+  col: Number
+  width: Number
+  height: Number
+}
+
+export struct Pos {
+  row: Number
+  col: Number
+}
+
+export struct Viewport {
+  width: Number
+  height: Number
+}
+
+export struct Edges {
+  top: Number = 0
+  right: Number = 0
+  bottom: Number = 0
+  left: Number = 0
+}
+
+export struct FlexChild {
+  basis: Number? = none
+  flex: Number = 0
+  min_size: Number = 0
+  max_size: Number? = none
+}
+
+export fn max_num(a: Number, b: Number) -> Number {
+  return if a > b { a } else { b }
+}
+
+export fn min_num(a: Number, b: Number) -> Number {
+  return if a < b { a } else { b }
+}
+
+export fn clamp_num(v: Number, lo: Number, hi: Number) -> Number {
+  if v < lo {
+    return lo
+  }
+  if v > hi {
+    return hi
+  }
+  return v
+}
+
+export fn resolve_dim_text(s: Text, total: Number) -> Number? {
+  let pct: Text? = layout_str_match(s, "^(%d+)vw$")
+  if pct == none {
+    pct = layout_str_match(s, "^(%d+)vh$")
+  }
+  if pct == none {
+    pct = layout_str_match(s, "^(%d+)%%$")
+  }
+  if let p = pct {
+    if let n = layout_tonumber(p) {
+      return div(total * n, 100)
+    }
+  }
+  if let n = layout_tonumber(s) {
+    return div(n, 1)
+  }
+  return none
+}
+
+export fn convert_dim_text(s: Text, parent_dim: Number?, vp: Viewport) -> Number? {
+  if let pct = layout_str_match(s, "^(.-)%%$") {
+    if let n = layout_tonumber(pct) {
+      if let pd = parent_dim {
+        return div(n * pd, 100)
+      }
+    }
+  }
+  const slen = byte_len(s)
+  if slen >= 2 {
+    const tail = layout_str_sub(s, slen - 1, slen)
+    if tail == "vh" {
+      if let n = layout_tonumber(layout_str_sub(s, 1, slen - 2)) {
+        return div(n * vp.height, 100)
+      }
+    }
+    if tail == "vw" {
+      if let n = layout_tonumber(layout_str_sub(s, 1, slen - 2)) {
+        return div(n * vp.width, 100)
+      }
+    }
+  }
+  if let n = layout_tonumber(s) {
+    return div(n, 1)
+  }
+  return none
+}
+
+export fn apply_bounds(value: Number, min_v: Number?, max_v: Number?) -> Number {
+  let res = value
+  if let mn = min_v {
+    if res < mn {
+      res = mn
+    }
+  }
+  if let mx = max_v {
+    if res > mx {
+      res = mx
+    }
+  }
+  return res
+}
+
+export fn anchor_rect(parent: Rect, anchor: Text, child_w: Number, child_h: Number, row_off: Number, col_off: Number) -> Pos {
+  let vertical: Text = "center"
+  if contains(anchor, "top") {
+    vertical = "top"
+  } else if contains(anchor, "bottom") {
+    vertical = "bottom"
+  }
+  let horizontal: Text = "center"
+  if contains(anchor, "left") {
+    horizontal = "left"
+  } else if contains(anchor, "right") {
+    horizontal = "right"
+  }
+  const row = if vertical == "top" {
+    parent.row + row_off
+  } else if vertical == "bottom" {
+    parent.row + parent.height - child_h - row_off
+  } else {
+    parent.row + div(parent.height - child_h, 2) + row_off
+  }
+  const col = if horizontal == "left" {
+    parent.col + col_off
+  } else if horizontal == "right" {
+    parent.col + parent.width - child_w - col_off
+  } else {
+    parent.col + div(parent.width - child_w, 2) + col_off
+  }
+  return Pos { row: row, col: col }
+}
+
+export fn center_rect(vp: Viewport, width: Number, height: Number) -> Rect {
+  const w = max_num(1, min_num(width, vp.width))
+  const h = max_num(1, min_num(height, vp.height))
+  return Rect {
+    row: max_num(0, div(vp.height - h, 2)),
+    col: max_num(0, div(vp.width - w, 2)),
+    width: w,
+    height: h,
+  }
+}
+
+export fn inset_rect(rect: Rect, pad: Edges) -> Rect {
+  return Rect {
+    row: rect.row + pad.top,
+    col: rect.col + pad.left,
+    width: max_num(0, rect.width - pad.left - pad.right),
+    height: max_num(0, rect.height - pad.top - pad.bottom),
+  }
+}
+
+fn solve_flex_axis(total: Number, items: List<FlexChild>, gap: Number) -> List<Number> {
+  const count = items.len
+  let sizes: List<Number> = []
+  if count == 0 {
+    return sizes
+  }
+  const gap_total = max_num(0, gap) * max_num(0, count - 1)
+  const avail = max_num(0, total - gap_total)
+  let fixed_sum: Number = 0
+  let flex_sum: Number = 0
+  for item in items {
+    if let b = item.basis {
+      const s = apply_bounds(b, item.min_size, item.max_size)
+      sizes.push(s)
+      fixed_sum = fixed_sum + s
+    } else {
+      sizes.push(0)
+      flex_sum = flex_sum + (if item.flex > 0 { item.flex } else { 1 })
+    }
+  }
+  let rem = max_num(0, avail - fixed_sum)
+  let rem_weight = flex_sum
+  for i in 0 .. count {
+    const item = items[i]
+    if item.basis == none {
+      const w = if item.flex > 0 { item.flex } else { 1 }
+      const share = if rem_weight > 0 { div(rem * w, rem_weight) } else { 0 }
+      const clamped = apply_bounds(share, item.min_size, item.max_size)
+      sizes[i] = clamped
+      rem = max_num(0, rem - clamped)
+      rem_weight = max_num(0, rem_weight - w)
+    }
+  }
+  return sizes
+}
+
+export fn solve_flex_row(bounds: Rect, items: List<FlexChild>, gap: Number) -> List<Rect> {
+  const widths = solve_flex_axis(bounds.width, items, gap)
+  let out: List<Rect> = []
+  let col = bounds.col
+  const g = max_num(0, gap)
+  for i in 0 .. widths.len {
+    const w = widths[i]
+    out.push(Rect {
+      row: bounds.row,
+      col: col,
+      width: w,
+      height: bounds.height,
+    })
+    col = col + w + g
+  }
+  return out
+}
+
+export fn solve_flex_col(bounds: Rect, items: List<FlexChild>, gap: Number) -> List<Rect> {
+  const heights = solve_flex_axis(bounds.height, items, gap)
+  let out: List<Rect> = []
+  let row = bounds.row
+  const g = max_num(0, gap)
+  for i in 0 .. heights.len {
+    const h = heights[i]
+    out.push(Rect {
+      row: row,
+      col: bounds.col,
+      width: bounds.width,
+      height: h,
+    })
+    row = row + h + g
+  }
+  return out
+}

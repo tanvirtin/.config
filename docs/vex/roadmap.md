@@ -12,36 +12,62 @@
 | **M2.5: 3-Layer Repo & Namespace Reorg** | **DONE** | `editor/` at repo root, `engine/src/{foundation,raster,schemalang,tin,vex}`, `engine/tests/{architecture,schemalang,tin,vex,yaml}`, `lower.zig` split into 5 files, `bench-startup` gate, `docs/pact*` purged. |
 | **M2.6: Compiler Refactor, Shared `foundation/` & Hardening** | **DONE** | Consolidated `engine/{src/{foundation,lang/{yaml,schema,vex},gfx,tin},tests,bench}` + `zig build bench`, shared `foundation/{source,diagnostic,intern}.zig`, `ir_walk.zig`, `ir_verify.zig`, `nvim_bridge` freeze + `<=1,400` LOC ratchets, split `parser.zig`/`ljbc.zig`, parser recovery + `.invalid` poison nodes, shared `checker.zig` (`InternPool`) + upgraded `vex lsp`, 7-layer hardening bar (`hardening.zig` + 24 diagnostics). |
 | **M3: Language Capabilities for Self-Hosted Runtime** | **DONE** | Struct field defaults, direct `extern "vim.*"` bindings, extern colon methods (`fn UvTimer.start`), zero-cost static methods on `struct`/`opaque`, scoped `try ... catch` via native `pcall`, callbacks across `extern`, and M3 exit prototype in `editor/hosts/nvim/api.vex` (zero `nvim_bridge`/`host.ljproto`). |
-| **M4: Self-Host Runtime in Vex & Gut `runtime.zig`** | **NEXT** | Move `writeViews` + `writeHost` (~2,400 LOC Lua-in-Zig) into `editor/hosts/nvim/` + `editor/std/`; delete `views.ljproto` & `host.ljproto`; cap `runtime.zig` at `<= 350` embedded Lua lines. |
-| **M4.5: Built-in Test Framework (`test` + `vex test`)** | **PENDING** | Top-level `test "..."` blocks (stripped to 0 B in prod), `editor/std/test.vex`, auto pure (`luajit`) vs. host (`nvim`) routing, clean per-test teardown. |
+| **M4: Self-Host Runtime in Vex & Gut `runtime.zig`** | **DONE** | `nvim_bridge`, `host.ljproto`, and `views.ljproto` deleted; `runtime.zig` gutted to `338` embedded Lua lines (ratchet `<= 350`). Neovim mounting quarantined in `editor/hosts/nvim/{api,buffer,window,pane,host,view}.vex`; portable `editor/std/{layout,host,primitives}.vex` enforced host-agnostic by `zig build architecture`. `append5000 = 41.45 µs`, `load+init = 0.41 ms`, `statusline = 0.658 µs` (0 NYI). |
+| **M4.5: Built-in Test Framework (`test` + `vex test`)** | **NEXT** | Top-level `test "..."` blocks (stripped to 0 B in prod), `editor/std/test.vex`, auto pure (`luajit`) vs. host (`nvim`) routing, clean per-test teardown. |
 | **M5: Async, Reactive Data, Keyed Stores & Verification** | **PENDING** | `async`/`await`, `async derive` (`Async<T>`), store `async(drop|queue|latest) fn`, keyed stores, Zig `uv_async` FFI, `invariant` + runtime-protocol BFS + deterministic schedule rattling. |
-| **M6: Declarative UI, Composition, Generics & Motion** | **PENDING** | Declarative text/span/hit views, slots/`children`, user-defined generics (`Picker<T>`, `Async<T>`), `editor/std/anim.vex` retiring `lua/ui/anim/`. |
-| **M7: Bottom-Up Lua Elimination (Waves A–E)** | **PENDING** | Migrate remaining Lua into `editor/` ring-by-ring, port `*_spec.lua` to `vex test`, shrink `init.lua` to `< 30`-line bootstrap shim, enable future `--emit zig` / `wasm32` hosts. |
+| **M6: Agentic UI, Native Markdown, JSON, Generics & Sandbox** | **PENDING** | Native Zig streaming Markdown (`engine/src/lang/markdown/` + `<markdown>`), `Json` + `json.decode<T>`, semantic `std/ui` + `<Flex>` tokens, `for ... key` O(1) tail updates, slots & user generics (`Picker<T>`), `editor/std/anim.vex`, and `vex --sandbox` for on-the-fly agent UIs. |
+| **M7: Bottom-Up Lua Elimination (Waves A–E)** | **PENDING** | Migrate remaining first-party Lua into `editor/` ring-by-ring, port `*_spec.lua` to `vex test`, shrink `init.lua` to `< 30`-line Neovim host bootstrap shim. |
+| **M8: Zero-Plugin Pure Vex Editor (Retire `lazy.nvim`)** | **PENDING** | Replace all 14 third-party Neovim plugins with first-party Vex + Zig + `tin` recipes (Theme, Statusline, Tabline, LSP/Treesitter/Tools, Format/Lint, Picker, Explorer, Which-Key, VGit + `libgit2`, Completion + Zig fuzzy ranker) and delete `lazy.nvim`. |
 
 ---
 
-## 1. North Star, 3-Layer Architecture & Locked Non-Goals
+## 1. Grand Vision, Generic-by-Design Architecture & Locked Non-Goals
 
-**Goal:** Author 100% of Tin's editor UI, runtime, agent workbench, tests, and config in **Vex** (`.vex`) backed by a **Zig 0.17** native engine — separated from Neovim dotfiles so the same `editor/` codebase compiles to LuaJIT 2.1 (`--emit ljbc`) for Neovim today and can target native Zig TUIs or `wasm32` tomorrow, leaving only a `< 30`-line `init.lua` host shim inside Neovim.
+### The Grand Vision: Vex Is a Generic, Host-Agnostic Agentic UI Language
+
+**Core thesis:** Vex is **not** a Neovim plugin DSL. Vex is a **generic, host-agnostic, agent-native UI language** compiled by a single Zig 0.17 engine (`engine/`):
+- **Unified reactive + visual + document core:** Reactive keyed stores + `async`/`await` workflows + first-class typed `Json` + native Zig streaming `<markdown>` + `<svg>` graphics + one minimal Flex layout model + closed semantic UI tokens + compile-time `--sandbox` for safe, ephemeral agent-generated UIs.
+- **Built for both humans and LLMs:** Strictly fewer tokens, fewer footguns, and faster feedback (`vex check --json`, `vex fmt`, `vex test`, `< 5 ms` sandboxed compilation) than HTML + CSS + React + TypeScript, so agents can both maintain complex applications and generate rich custom UIs on the fly.
+- **Neovim (`hosts/nvim/`) is our active host for now — while the language stays generic by design.** Do **not** detour into building alternate hosts before M1–M8 are complete on Neovim. Proving Vex by building the **entire editor itself in Vex with zero third-party plugins** on top of Neovim keeps the language fast, real, and battle-tested, while strict `std/` vs. `hosts/nvim/` isolation preserves clean portability to:
+  1. **Neovim (`hosts/nvim/` via `--emit ljbc`)** — Active Host Target #1 (pure C text-buffer / Tree-sitter / LSP kernel + `< 30`-line `init.lua` shim; zero `lazy.nvim`, zero third-party plugins).
+  2. **Long-term (post-M8):** Replacing Neovim with our own native Zig host library (`hosts/native/` / `hosts/tui/` / `hosts/wasm/`) — moving the entire Vex editor over without rewriting the language, `std/`, or UI.
+
+### Generic-by-Design Rules (Read Before Implementing M4–M7)
+
+Every executing agent must guard the boundary between the **generic language/platform** and **Target #1 (Neovim)**:
+
+1. **Core language & compiler (`engine/src/lang/vex/`) stay host- and domain-agnostic:**
+   - Language constructs (`store`, `derive`, `async`/`await`, `test`, `invariant`, `Json`, `<markdown>`, `<svg>`, `<Flex>`/`<Row>`/`<Col>`, `--sandbox`) must not bake in Neovim or text-editor assumptions.
+   - Treat Neovim (`vim.*`) and editor state (`editor.*`) as **pluggable host capabilities**, never as the only host model Vex understands.
+2. **Hard boundary between `std/` (100% portable) and `hosts/<target>/` (host-specific):**
+   - `std/` (`std/layout`, `std/ui`, `std/json`, `std/str`, `std/list`, `std/anim`, `std/test`) must contain **zero `vim.*` externs and zero Neovim lifecycle concepts** (`WinClosed`, `BufWipeout`, `statusline`, extmarks, buffer handles).
+   - All Neovim-specific mounting, buffer patching, extmarks, window management, autocmds, keymaps, and statusline wiring belong strictly inside **`editor/hosts/nvim/`** (and future `hosts/tui/`, `hosts/wasm/` implement the same host driver interface).
+   - *Immediate hygiene note for M4 → M4.5:* `editor/std/view.vex` currently imports `../hosts/nvim/buffer` and contains Neovim window/autocmd/statusline wiring as a stepping stone out of `runtime.zig`. Once M4c is green, move Neovim view/host mounting into `editor/hosts/nvim/` (e.g. `hosts/nvim/view.vex`, `hosts/nvim/host.vex`) so `editor/std/` has **zero** imports from `hosts/` (enforce this boundary in `zig build architecture` / `vex check`).
+3. **Host-agnostic native engines (`engine/src/lang/markdown/`, `engine/src/gfx/`):**
+   - `lang/markdown/` produces pure semantic blocks/inline runs/code spans/tables/links with **zero Neovim/extmark types**; `hosts/nvim/` projects those to buffer lines + extmarks, while `gfx/tui` and future `hosts/wasm/` consume the exact same block stream.
+   - `std/layout.vex` computes abstract layout geometry (`{ row, col, width, height }` / `{ x, y, w, h }`) independent of Neovim windows.
+   - `std/ui.vex` uses semantic tokens (`tone`, `surface`, `weight`) rather than `winhl` strings or hardcoded hex colors, so every host maps tokens to its native theme.
+4. **Domain-agnostic Agentic UI primitives (M5–M6):**
+   - Design `Async<T>`, keyed stores (`store SessionStore(id: Text)`), `Json`, `<markdown streaming>`, `for ... key`, and `vex --sandbox` for *any* interactive or agent-driven UI (chat, diffs, dashboards, inspectors, forms, tools), not just Neovim popups.
 
 ### Three-Layer Repository Layout
 
 | Layer | Location | Language | Owns |
 | --- | --- | --- | --- |
-| **Layer 1: Native Engine** | `engine/` | **Zig 0.17** | Compilers (`vex`, `schemalang`), shared foundation (`yaml`, `raster`, `tui`, `source`, `diagnostic`, `intern`, `platform`), C-ABI FFI (`raster`, future `libtin_git`), and `tin` CLI. |
-| **Layer 2: Portable Editor** | `editor/` | **Vex** (`.vex`) | Stdlib (`std/`), design/UI (`ui/`), surfaces (`surfaces/`), agent workbench (`agent_ui/`), exported hosts (`plugins/`), and isolated host adapters (`hosts/nvim/`, future `hosts/wasm/`, `hosts/tui/`), compiled to `editor/dist/vex.ljbc`. |
+| **Layer 1: Native Engine** | `engine/` | **Zig 0.17** | Compilers & parsers (`lang/vex`, `lang/markdown`, `lang/yaml`, `lang/schema`), shared `foundation/` (`source`, `diagnostic`, `intern`, `platform`), native rendering (`gfx/raster`, `gfx/tui`), C-ABI FFI (future `libtin_git`), and `tin` CLI. |
+| **Layer 2: Portable App & Stdlib (Target #1: `editor/`)** | `editor/` | **Vex** (`.vex`) | Portable host-agnostic stdlib (`std/`), semantic UI kit (`ui/`), surfaces (`surfaces/`), agent workbench (`agent_ui/`), app modules (`plugins/`), and isolated target adapters (`hosts/nvim/`, future `hosts/tui/`, `hosts/wasm/`), compiled to `editor/dist/vex.ljbc`. |
 | **Layer 3: Environment & Host Shims** | `environment/` | **YAML + thin Lua** | Workstation recipes, binaries, skills, plus `environment/config/nvim/` acting strictly as the Neovim host adapter (`init.lua`, `ftdetect/`, `queries/`, `treesitter/`, `Makefile`, shrinking legacy `lua/`). |
 
 ### Locked Architectural Decisions (Do Not Re-Litigate)
-1. **Keep the compiler in Zig 0.17.** Do **not** self-host the `vex` compiler in Vex. Vex writes 100% of its own runtime, stdlib, tests, and editor (`editor/`); Zig owns native compilation, formatting, LSP, YAML, rasterization, and background OS worker threads.
-2. **Never hide Lua inside Zig strings.** Replacing Lua means writing logic in `.vex`, *not* moving `.lua` files into multiline strings in `engine/src/vex/backend/runtime.zig`. `core.ljproto` stays strictly `< 300` LOC of irreducible VM/store/index intrinsics.
-3. **Keep `editor/` portable.** Only `editor/hosts/nvim/` may reference `vim.*`. Everything in `editor/{std,ui,surfaces,agent_ui,plugins}/` talks to abstract `editor.*` and `editor/std/host.vex` contracts.
+1. **Keep the compiler in Zig 0.17.** Do **not** self-host the `vex` compiler in Vex. Vex writes 100% of its own runtime, stdlib, tests, and applications (`editor/` and future targets); Zig owns native compilation, formatting, LSP, Markdown, YAML, rasterization, and background OS worker threads.
+2. **Never hide Lua inside Zig strings.** Replacing Lua means writing logic in `.vex`, *not* moving `.lua` files into multiline strings in `engine/src/lang/vex/backend/runtime.zig`. `core.ljproto` stays strictly `< 300` LOC of irreducible VM/store/index intrinsics.
+3. **Keep core Vex and `std/` host-agnostic.** Only `hosts/nvim/` may reference `vim.*`. Everything in `std/`, `ui/`, `surfaces/`, `agent_ui/`, and `plugins/` programs against portable contracts (`std/ui`, `std/layout`, host interfaces) so new hosts (`hosts/tui/`, `hosts/wasm/`) plug in without rewriting app code.
 4. **Minimal keyword discipline:**
    - Do **not** embed a GraphQL-like query language.
    - Do **not** add `mutation`, `policy`, `optimistic`, `resource`, `debounce`, `cache`, `describe`, `it`, or `expect` keywords.
    - Use the clean 2×2 `store` matrix (`derive` / `async derive` for reads; `fn` / `async fn` for writes) with named options (`(debounce: 30, cache: 32)`), plus `test` and `invariant`.
 5. **No `--emit lean` backend and no generic Zig IR model-checker VM.** Verify real compiled bytecode with `invariant`, one small runtime-protocol BFS test, and deterministic schedule rattling over `ljbc`.
-6. **Share compiler plumbing in `foundation/lib/`, never lexers/parsers/ASTs.** `yaml`, `schemalang`, and `vex` share `source.zig`, `diagnostic.zig`, and `intern.zig`, while keeping language-specific lexers, parsers, and ASTs completely decoupled.
+6. **Share compiler plumbing in `foundation/`, never lexers/parsers/ASTs.** `yaml`, `schema`, `markdown`, and `vex` share `foundation/{source,diagnostic,intern}.zig`, while keeping language-specific lexers, parsers, and ASTs completely decoupled.
 
 ---
 
@@ -236,14 +262,15 @@
    - `editor/hosts/nvim/buffer.vex` — incremental prefix/suffix `patch_buffer`, dirty-range extmarks, viewport `nvim_set_decoration_provider` painting, highlight group cache.
    - `editor/hosts/nvim/window.vex` — floating/split/popup/lens window creation, sizing (`vw`/`vh`/constraints/anchoring), borders, footers, backdrop integration.
 2. **Implement portable runtime (`editor/std/`):**
-   - `editor/std/host.vex` — `mount_plan`, `mount_panes`, pane tree layout, TTL timers, `get_lines`, `bind_keys`, `dispatch`, `update`, `unmount` / `WinClosed` / `BufWipeout` teardown.
+   - `editor/std/layout.vex` — pure, host-agnostic Flex/Box layout solver (`row`/`column`, `flex`, fixed/percent/`vw`/`vh`, `min`/`max`, `gap`, `pad`, anchoring, borders, `zindex`) computing `{ row, col, width, height }` rects for Neovim panes today and Zig TUI/WASM rects tomorrow.
+   - `editor/std/host.vex` — `mount_plan`, `mount_panes`, pane tree mounting (delegating geometry to `std/layout.vex`), TTL timers, `get_lines`, `bind_keys`, `dispatch`, `update`, `unmount` / `WinClosed` / `BufWipeout` teardown.
    - `editor/std/view.vex` — statusline, popup, and panel activation, cross-chunk owner tokens, atomic reload staging, `<input debounce>` sync, `timer` reconciliation.
-3. **Gut `engine/src/vex/backend/runtime.zig`:**
+3. **Gut `engine/src/lang/vex/backend/runtime.zig`:**
    - Delete `nvim_bridge`, `hasNvimSymbol`, `writeViews`, `writeHost`, `views.ljproto`, and `host.ljproto`.
    - Keep ONLY the minimal VM kernel in `core.ljproto` (`load_extern`, `_check_val`, checked index trap, reactive store cell/bitmask/rollback primitives — **under 300 LOC**).
    - Tighten the `engine/tests/architecture/rules.zig` ratchet on `runtime.zig` embedded Lua lines to `<= 350`.
 4. **Benchmark & verify:**
-   - Run `nvim -u NONE -i NONE --headless -l engine/tests/vex/vex_bench.lua engine/zig-out/bin/vex` and record results in [benchmarks.md](benchmarks.md).
+   - Run `cd engine && zig build bench` (runs `engine/bench/vex/runner.lua`) and record results in [benchmarks.md](benchmarks.md).
    - Performance gate: statusline `<= 0.65 µs` / `0 NYI`, 5,000-row append `<= 120 µs`, cold load `<= 0.5 ms`, `bench-startup` within `<= 10%`.
 
 **Milestone 4 Exit Gate:**
@@ -329,28 +356,40 @@
 
 ---
 
-### Milestone 6: Expressive Declarative UI, Composition, Generics & Native Motion
+### Milestone 6: Agentic UI, Native Zig Markdown, JSON, Token-Efficient UI & Sandbox
 
-**Objective:** Match Svelte 5 / SolidJS expressiveness for Neovim and TUI apps, eliminate manual `lines.push`/`byte_len` builders, and retire `lua/ui/anim/`.
+**Objective:** Make Vex **strictly more expressive and token-efficient than HTML + CSS / React** for Agentic UIs — adding a first-class native Zig streaming Markdown engine, typed JSON, O(1) keyed streaming views, semantic design tokens, slots, user generics, native motion, and `--sandbox` ephemeral generative UIs.
 
-1. **Declarative text/span/hit lowering:**
-   - Support theme highlight groups (`hl="UiTitle"`, `"UiMuted"`, `"UiAccent"`) alongside hex colors without forcing hex baking.
-   - Support declarative row hit annotations (`on_hit(...)` / `hit={...}`) compiling directly to flat `hits` arrays (zero manual `lines.len - 1` math).
-   - Allow `view` components to project directly to `TextPlan` / `InteractivePlan` with automatic `col_start`/`col_end` tracking (`CAT` + flat arrays) and exhaustive `match` over `Async<T>` inside view trees.
-   - Reserve `<svg>` (`<rect>`, `<circle>`, `<path>`, `<clipPath>`, `<defs>`) for vector/pixel/canvas graphics and multi-pane spatial layouts.
-2. **Component composition with children & named slots:**
-   - Complete `children` and named slot support (`<Modal title="..."><slot name="footer">...</slot>{body}</Modal>`) so frames, popups, cards, and split containers compose arbitrary views cleanly.
-3. **User-defined generics (`struct`, `enum`, `fn`, `view`):**
-   - Monomorphized or type-erased generics on user declarations (`enum Async<T>`, `struct Page<T>`, `view Picker<T>(items: List<T>, ...)`), enabling one reusable typed component library across files, git hunks, sessions, diagnostics, and symbols.
-4. **Native Vex animation & motion (`editor/std/anim.vex`):**
-   - Implement springs, tweens, easing, breath/shimmer, and camera/scroll interpolation in Vex on top of `timer` + `libtin_raster`, replacing `lua/ui/anim/*` outright.
-5. **Rewrite Wave 1–3 views declaratively:**
-   - Migrate all remaining imperative `lines.push`/`byte_len` views in `editor/agent_ui/` and `editor/surfaces/` to declarative syntax with zero perf/allocation regressions.
+1. **First-class native Zig streaming Markdown engine (`engine/src/lang/markdown/` + `<markdown>`):**
+   - Build a zero-dependency, flat `u32`-pool incremental CommonMark + GFM subset parser in `engine/src/lang/markdown/` sharing `foundation/{source,intern}.zig` (same architecture as `lang/yaml/`): headings, paragraphs, emphasis/inline code, fenced code blocks (language + inner byte range for fence-less yank), bullet/ordered/task lists, blockquotes, GFM tables, links (display label + conceal byte range), horizontal rules.
+   - **Built for LLM streaming from line 1:** `append(chunk)` freezes completed top-level blocks and re-parses **only the active tail block** (`O(last_block)`, target `< 10 µs` on 10,000-line transcripts). `streaming: true` recovers cleanly on unclosed ```` ``` ```` fences, partial bold/code spans, half-typed `[label](url`, and partial table rows without flickering prior lines.
+   - Expose via native Zig C-ABI FFI (and compile cleanly to `wasm32` for future web hosts) and lower **`<markdown text={...} streaming={...} />`** directly into Vex `TextPlan` / `InteractivePlan` spans, conceal marks, and code-block/link hit targets — retiring `lua/ui/markdown/*`.
+   - **Verification & bench:** Unit tests under `std.testing.allocator` (0 leaks), **1-byte chunk-by-chunk streaming equivalence test** (`append` 1 byte at a time + `finish()` == one-shot `parse(doc)`), and `engine/bench/markdown/` tracking 10,000-line streaming append µs.
+2. **First-class `Json` enum, typed `json.decode<T>`/`encode` & core text/list stdlib (`editor/std/{json,str,list}.vex`):**
+   - Built-in `Json` (`null | bool(Bool) | number(Number) | text(Text) | array(List<Json>) | object(Map<Text, Json>)`) plus compiler-derived `json.decode<T>(raw)` / `json.encode(val)` reusing Vex's type schemas so ACP, MCP, and LLM payloads stay concise, typed, and preserve unknown `_meta: Map<Text, Json>` fields.
+   - Ship concise `editor/std/str.vex` (wrapping LuaJIT `string.*`) and generic `editor/std/list.vex` (`map`, `filter`, `find`, `sort`, `join`) so text/collection pipelines beat Lua in clarity and token count.
+3. **Keyed block memoization (`for item in list key item.id`) + 60fps stream batching:**
+   - Memoize projected block slices by `key` so appending tokens to the tail of a 10,000-line transcript skips re-projecting blocks `1..N-1` (`O(last_block)`), preserving folds, extmark IDs, and sticky-bottom scroll anchor without stealing focus.
+   - Coalesce high-frequency token bursts into at most one buffer/extmark commit per 16 ms frame.
+4. **Token-efficient declarative UI & semantic design system (`editor/std/ui.vex`):**
+   - Replace raw hex colors and `winhl` strings with closed, compile-checked design token enums (`tone: normal | muted | accent | ok | warn | error`, `surface: base | raised | sunken | overlay`, `weight: normal | bold`) plus theme highlight groups (`hl="UiTitle"`).
+   - Provide **one minimal Flex layout vocabulary** (`<Flex>`, `<Row>`, `<Col>`, `<Pane>`, `<Spacer>` backed by `editor/std/layout.vex` — zero CSS selector/cascade ambiguity) and high-level semantic widgets (`<Card>`, `<Table>`, `<List>`, `<Badge>`, `<KeyHint>`, `<Diff>`, `<Sparkline>`, `<Progress>`).
+   - Support declarative row hit annotations (`on_hit(...)` / `hit={...}`), automatic `col_start`/`col_end` tracking, and exhaustive `match` over `Async<T>` inside view trees — reserving `<svg>` strictly for graphics (icons, rings, sparklines, diagrams, pixel canvases).
+5. **Component composition (children & named slots) + user-defined generics:**
+   - Complete `children` and named slots (`<Modal title="...">{body}</Modal>`).
+   - User-defined generics on `struct`, `enum`, `fn`, and `view` (`enum Async<T>`, `struct Page<T>`, `view Picker<T>(...)`) so one typed component library serves files, git hunks, sessions, diagnostics, and symbols.
+6. **Sandboxed on-the-fly generative UI (`vex --sandbox --emit ljbc`):**
+   - Add `--sandbox` compiler mode that **forbids all `extern` declarations at compile time** (zero `vim.api`, zero `vim.uv`, zero `ffi.load`). Sandboxed views may only use pure Vex, `editor/std/ui`, `<svg>`, `<markdown>`, host-supplied read-only data, and declared UI intents (`open_file`, `copy`, `close`).
+   - Support compiling a single ephemeral `.vex` snippet in `< 5 ms` (without touching `editor/dist/vex.ljbc`) and mounting it safely into a disposable Neovim popup/panel so agents can generate, typecheck (`vex check --json`), and render live custom UIs on the fly with zero editor/shell risk.
+7. **Native Vex animation & motion (`editor/std/anim.vex`) + rewrite Wave 1–3 views:**
+   - Implement springs, tweens, easing, breath/shimmer, and camera/scroll interpolation in `editor/std/anim.vex` on top of `timer` + `libtin_raster`, retiring `lua/ui/anim/*`.
+   - Rewrite all remaining imperative `lines.push`/`byte_len` views and verbose layouts (`picker/layout.vex`, `winbar.vex`, `ask_card.vex`, etc.) using `editor/std/ui.vex` + `<Flex>` + `<markdown>`, verifying sharp token/LOC reduction and zero perf regressions.
 
 **Milestone 6 Exit Gate:**
-- Every production view in `editor/` is authored declaratively with zero manual byte-offset math.
-- Generic `Picker<T>` and slotted `Modal`/`Panel` frames pass across `--emit ljbc` and `--emit nvim`.
-- `editor/std/anim.vex` replaces `lua/ui/anim/` with all animation and `*_look_spec.lua` tests green.
+- `engine/src/lang/markdown/` passes 0-leak tests, 1-byte streaming equivalence tests, and `< 10 µs` 10k-line append benchmark; `<markdown streaming>` renders live prose, code blocks, tables, and concealed links.
+- `Json` + `json.decode<T>`/`encode`, `for ... key`, semantic `editor/std/ui.vex`, generic `Picker<T>`, slotted frames, and `editor/std/anim.vex` all pass across `--emit ljbc` and `--emit nvim`.
+- `vex --sandbox` rejects `extern` at compile time and compiles/mounts a live ephemeral dashboard snippet in `< 5 ms` without modifying `editor/dist/vex.ljbc`.
+- Every production view in `editor/` uses declarative semantic UI / `<markdown>` / `<svg>` with zero manual byte-offset math; all visual `*_look_spec.lua` tests pass.
 
 ---
 
@@ -362,9 +401,23 @@
 | --- | --- | --- | --- |
 | **Wave A — Pure core & utilities** | `lua/compact.lua`, `lua/core/utils/*`, `lua/core/text.lua`, `lua/ui/shimmer.lua`, `lua/ui/markup.lua`, `lua/ui/widgets.lua` | Pure logic, zero Neovim side effects. Port unit specs straight into `vex test` (`--pure`). | `vex test --pure` + `vex check` + `vex fmt --check` + `make test` green. |
 | **Wave B — Core editor & system layer** | `lua/core/event.lua`, `lua/core/Timer.lua`, `lua/core/editor/*`, `lua/core/system/*`, `lua/core/schema/*` | Implement behind portable `editor/std/` contracts backed by `editor/hosts/nvim/api.vex`. | All core tests pass via `vex test`; cold Neovim boot + `bench-startup` green. |
-| **Wave C — Surfaces & UI subsystems** | `lua/surfaces/*`, `lua/ui/Lens.lua`, `lua/ui/hl.lua`, `lua/ui/guides.lua`, `lua/ui/notifier/*`, `lua/ui/markdown/*`, `lua/ui/pixel/*`; delete `lua/ui/anim/*` | Removes the `surfaces/` ↔ `editor/` boundary; all surfaces, pixels, and motion run natively in Vex. | All surface, UI, and visual `*_look_spec.lua` tests pass. |
+| **Wave C — Surfaces & UI subsystems** | `lua/surfaces/*`, `lua/ui/Lens.lua`, `lua/ui/hl.lua`, `lua/ui/guides.lua`, `lua/ui/notifier/*`, `lua/ui/pixel/*`; delete `lua/ui/anim/*` and `lua/ui/markdown/*` | Removes the `surfaces/` ↔ `editor/` boundary; all surfaces, pixels, streaming markdown, and motion run natively in Vex + Zig. | All surface, UI, and visual `*_look_spec.lua` tests pass. |
 | **Wave D — Agent runtime, ACP, MCP & Agent UI** | `lua/acp/*`, `lua/agent/*`, `lua/nvim_mcp/*`, `lua/agent_ui/*`, `lua/sources/*`, `lua/features/*` | Built on M5 `async`/`await` + `async derive` + keyed `SessionStore(id)`. Port subpackage-by-subpackage: `acp` → `agent` → `nvim_mcp` → `agent_ui/session` → `agent_ui/transcript` → `agent_ui/composer` → `agent_ui/picker`. | Full test suite + `--rattle` green; live `:Agent` session + local `native` worker + `:checkhealth agent_ui` verified. |
-| **Wave E — Thin Neovim shim & multi-host readiness** | Remaining `lua/config/*`, `lua/ui/vex.lua`, `init.lua`, remaining `*_spec.lua` → `vex test` | Shrink `environment/config/nvim/init.lua` to a `< 30`-line bootstrapper loading `editor/dist/vex.ljbc` and calling `hosts.nvim.start()`. Retire `lua/architecture/*`, `vusted`, `.busted`, and `scripts/test_helper.lua`. Opens the door for `editor/hosts/wasm/` and `editor/hosts/tui/` (`--emit zig`). | Only `init.lua` shim + third-party `lazy.nvim` specs remain in Lua. `vex test editor/` green; cold boot `< 5 ms`, `errmsg == ""`. |
+| **Wave E — Thin Neovim shim** | Remaining `lua/config/*`, `lua/ui/vex.lua`, `init.lua`, remaining `*_spec.lua` → `vex test` | Shrink `environment/config/nvim/init.lua` to a `< 30`-line bootstrapper loading `editor/dist/vex.ljbc` and calling `hosts.nvim.start()`. Retire `lua/architecture/*`, `vusted`, `.busted`, and `scripts/test_helper.lua`. | Zero first-party Lua remains outside `< 30`-line `init.lua` (and temporary `lua/plugins/` retired in M8). `vex test editor/` green; cold boot `< 5 ms`, `errmsg == ""`. |
+
+---
+
+### Milestone 8: Zero-Plugin Pure Vex Editor (Retire `lazy.nvim` & All 14 Third-Party Plugins)
+
+**Objective:** Showcase Vex end-to-end by building the **entire editor itself in Vex + Zig** on top of Neovim as the host kernel — deleting `lazy.nvim` and every third-party Lua plugin in `environment/config/nvim/lua/plugins/` while keeping `std/` and UI components host-agnostic.
+
+| Phase | Plugins Retired | First-Party Vex + Zig + `tin` Replacement | Exit Gate |
+| --- | --- | --- | --- |
+| **8a — Theme, Icons, Statusline & Tabline** | `tanvirtin/monokai.nvim`, `nvim-web-devicons`, `lualine.nvim`, `bufferline.nvim` | `editor/ui/theme.vex` (Monokai palette wired directly to `std/ui` semantic tokens), `editor/ui/icons.vex`, Vex `statusline` (`<= 0.65 µs`, `0 NYI`), and Vex `tabline` (reactive on buffer/diagnostic events). | Visual parity verified; statusline/tabline benchmarks pass; 4 plugins deleted. |
+| **8b — Native LSP, Treesitter, Tools, Format, Lint & Micro-Features** | `nvim-lspconfig`, `mason.nvim`, `mason-lspconfig`, `mason-tool-installer`, `nvim-treesitter`, `conform.nvim`, `nvim-lint`, `nvim-autopairs`, `guess-indent.nvim` | Native Neovim 0.13 `vim.lsp.config()`/`enable()` in `editor/hosts/nvim/lsp.vex`; `tin` recipes (`environment/recipes/`) for LSP/formatter/linter binaries and tree-sitter `.so` grammars + queries (`vim.treesitter.start()`); M5 `async fn` `editor/features/{format,lint}.vex`; pure Vex `autopairs.vex` + `guess_indent.vex`. | All 10 LSP servers, tree-sitter highlights/injections, format-on-save, lint, autopairs, and indent detection verified via `vex test`; 9 plugins deleted. |
+| **8c — Picker, File Explorer & Which-Key** | `snacks.nvim` (`picker`, `explorer`, `indent`, `quickfile`), `which-key.nvim` | Native Zig fuzzy scorer FFI (`engine/src/foundation/fuzzy.zig` or `gfx/`) + M5 `async derive` file/grep/buffer/LSP `Picker<T>` + `Explorer` + `guides.vex` + `which_key.vex` built on M6 `std/ui` (`<Flex>`, `<List>`, `<KeyHint>`, `<Card>`). | Sub-millisecond fuzzy ranking, full picker/explorer/which-key tests green; `snacks.nvim` & `which-key.nvim` deleted. |
+| **8d — Native VGit in Vex + Zig `libgit2`** | `tanvirtin/vgit.nvim` | `editor/features/vgit/` powered by Zig `libtin_git` (`libgit2` C-ABI FFI + `uv_async_t` worker threads), keyed `RepoStore(root)`, `async derive` live blame/gutter/diffs, `async(queue) fn` hunk/file staging/reset (zero `.git/index.lock` races), and M6 `<Diff>` / `<Flex>` views. | Live gutter, blame, unified/split diff, hunk/file stage/unstage/reset pass `vex test --rattle`; `vgit.nvim` deleted. |
+| **8e — Vex Completion & Delete `lazy.nvim`** | `blink.cmp`, `LuaSnip`, `friendly-snippets`, `lazy.nvim` | `editor/features/completion.vex` powered by M5 `async derive` (LSP, path, buffer, JSON snippets), Zig fuzzy matcher, M6 `<Popup>` menu + `<markdown>` doc preview, and Neovim native `vim.snippet.expand()`. Remove `lazy.nvim` bootstrap and `environment/config/nvim/lua/plugins/` entirely. | **0 third-party plugins, 0 `lazy.nvim`, 0 user Lua** (only `< 30`-line `init.lua`). Full cold boot `< 5 ms`, `errmsg == ""`, all `vex test` + `zig build test-vex` + `bench-startup` gates green. |
 
 ---
 
@@ -376,4 +429,5 @@
 4. **Do not skip cold-boot or child-Neovim tests.** `vusted` installs the Vex loader via `test_helper.lua`, whereas real `init.lua` startup and `Terminal.open` (`-u NONE`) specs do not. Always test both, and always test `vex.install_loader()` from a cold state (`vex._bundle = nil`, `package.loaded['vim.fs'] = nil`).
 5. **Do not commit stale `.ljproto` blobs** while `core.ljproto` / `views.ljproto` / `host.ljproto` still exist — run `cd engine && zig run src/vex/regen_runtime.zig && zig build test-unit` whenever `runtime.zig` changes.
 6. **Do not over-scope into settled non-goals:** no self-hosted Vex compiler, no GraphQL, no `mutation`/`resource`/`expect` keyword bloat, no Lean 4 backend, no generic IR model-checker VM, and no shared lexer/parser between YAML and Vex.
-7. **Consolidate before expanding.** Keep commits small, atomic, and independently revertible with every Rule 0 gate green before moving to the next commit.
+7. **Do not leak Neovim or editor-only assumptions into core Vex, `std/`, `lang/markdown/`, or `--sandbox`.** Neovim is Host Target #1, not the language's identity. All `vim.*` externs, buffer/extmark APIs, autocmds, and `winhl` details stay quarantined inside `hosts/nvim/`; `std/` must never import `hosts/`.
+8. **Consolidate before expanding.** Keep commits small, atomic, and independently revertible with every Rule 0 gate green before moving to the next commit.

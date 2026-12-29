@@ -14,7 +14,6 @@ const FnEmitter = core.FnEmitter;
 fn artifact(helper: runtime.Helper) []const u8 {
     return switch (helper) {
         .core => @embedFile("core.ljproto"),
-        .views => @embedFile("views.ljproto"),
     };
 }
 
@@ -32,12 +31,12 @@ pub const RuntimeLinker = struct {
     root: *Proto,
     slots: *SlotPool,
     core: ?u16 = null,
-    views: ?u16 = null,
+    views_mod: ?*const ir.Module = null,
+    views_slot: ?u8 = null,
 
     pub fn instantiate(self: *RuntimeLinker, helper: runtime.Helper, dst: u8) EmitError!void {
         const index = switch (helper) {
             .core => &self.core,
-            .views => &self.views,
         };
         if (index.* == null) {
             self.root.flags |= fmt.proto_child;
@@ -54,12 +53,34 @@ pub const RuntimeLinker = struct {
         try self.instantiate(.core, base);
         try self.metadata(base + 2, try runtime.externMetadata(self.a, mod));
         _ = try self.root.emitAbc(self.a, .call, base, 2, 2, 1);
-        if (mod.views.len > 0) {
+        if (runtime.needsViews(mod)) {
             _ = try self.root.emitAd(self.a, .mov, base + 2, base, 1);
-            try self.instantiate(.views, base);
+            const attach_key = try self.root.addStrConst(self.a, "attach_views");
+            if (self.views_slot) |vslot| {
+                try self.getString(base, vslot, attach_key);
+            } else {
+                const vproto = try compileModuleProto(self.a, self.views_mod.?, false, null);
+                const vpidx = try self.root.addChildConst(self.a, vproto);
+                const tmp = try self.slots.allocCallFrame(0, 1);
+                _ = try self.root.emitAd(self.a, .fnew, tmp, vpidx, 1);
+                _ = try self.root.emitAbc(self.a, .call, tmp, 2, 1, 1);
+                try self.getString(base, tmp, attach_key);
+                self.slots.restore(tmp);
+            }
             _ = try self.root.emitAbc(self.a, .call, base, 2, 2, 1);
         }
         try self.setString(module, try self.root.addStrConst(self.a, "__rt"), base);
+    }
+
+    pub fn getString(self: *RuntimeLinker, dst: u8, table: u8, key: u16) EmitError!void {
+        if (key <= 255) {
+            _ = try self.root.emitAbc(self.a, .tgets, dst, table, @intCast(key), 1);
+        } else {
+            const r = try self.slots.alloc();
+            defer self.slots.restore(r);
+            _ = try self.root.emitAd(self.a, .kstr, r, key, 1);
+            _ = try self.root.emitAbc(self.a, .tgetv, dst, table, r, 1);
+        }
     }
 
     pub fn setString(self: *RuntimeLinker, table: u8, key: u16, value: u8) EmitError!void {
@@ -102,7 +123,7 @@ pub const RuntimeLinker = struct {
     }
 };
 
-pub fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: bool) EmitError!*Proto {
+pub fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: bool, views_mod: ?*const ir.Module) EmitError!*Proto {
     const root = try a.create(Proto);
     root.* = .{};
 
@@ -127,7 +148,7 @@ pub fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected:
     };
 
     if (!injected and runtime.needsRuntime(mod)) {
-        var linker = RuntimeLinker{ .a = a, .root = root, .slots = &root_emit.slots };
+        var linker = RuntimeLinker{ .a = a, .root = root, .slots = &root_emit.slots, .views_mod = views_mod };
         try linker.initialize(mod, mod_slot);
     }
 

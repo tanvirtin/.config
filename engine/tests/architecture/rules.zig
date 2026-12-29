@@ -613,7 +613,7 @@ test "architecture: bound Vex compiler files and freeze embedded Lua bridges" {
     for (proj.files) |file| {
         if (file.layer != .vex) continue;
         const runtime = std.mem.endsWith(u8, file.path, "/backend/runtime.zig");
-        const limit: usize = if (runtime) 1650 else 1400;
+        const limit: usize = if (runtime) 700 else 1400;
         const lines = std.mem.countScalar(u8, file.source, '\n');
         if (lines > limit) try c.reportFmt(file.path, 1, "{d} lines exceeds the {d} line budget", .{ lines, limit }, null);
         if (!runtime) continue;
@@ -626,7 +626,44 @@ test "architecture: bound Vex compiler files and freeze embedded Lua bridges" {
                 try c.report(file.path, 1, "nvim_bridge has been removed; place Neovim bindings in editor/hosts/nvim", null);
             }
         }
-        if (lua > 1300) try c.reportFmt(file.path, 1, "embedded Lua grew to {d} lines", .{lua}, null);
+        if (lua > 350) try c.reportFmt(file.path, 1, "embedded Lua grew to {d} lines", .{lua}, null);
     }
+    try c.verify(&.{});
+}
+
+test "architecture: editor/std/ stays host-agnostic (no hosts/ imports or vim.* externs)" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var c = Collector.init(allocator);
+    defer c.deinit();
+
+    var dir = try std.Io.Dir.cwd().openDir(io, "../editor/std", .{ .iterate = true });
+    defer dir.close(io);
+
+    var walker = try dir.walk(allocator);
+    defer walker.deinit();
+
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".vex")) continue;
+        const rel = try std.fmt.allocPrint(allocator, "../editor/std/{s}", .{entry.path});
+        defer allocator.free(rel);
+        const src = try std.Io.Dir.cwd().readFileAlloc(io, rel, allocator, .limited(2 * 1024 * 1024));
+        defer allocator.free(src);
+
+        var line_no: usize = 0;
+        var it = std.mem.splitScalar(u8, src, '\n');
+        while (it.next()) |raw| {
+            line_no += 1;
+            const trimmed = std.mem.trim(u8, raw, " \t\r");
+            if (std.mem.startsWith(u8, trimmed, "//")) continue;
+            if (std.mem.startsWith(u8, trimmed, "use ") and std.mem.indexOf(u8, trimmed, "hosts/") != null) {
+                try c.report(rel, line_no, "editor/std/ must not import from hosts/", null);
+            }
+            if (std.mem.indexOf(u8, trimmed, "extern \"vim") != null) {
+                try c.report(rel, line_no, "editor/std/ must not declare vim.* externs", null);
+            }
+        }
+    }
+
     try c.verify(&.{});
 }

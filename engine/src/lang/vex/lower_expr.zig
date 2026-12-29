@@ -696,6 +696,19 @@ pub fn lowerCall(
             if (a0.ty != types_mod.ty_text or a1.ty != types_mod.ty_text) return self.fail(call_expr.span, "contains expects Text arguments");
             return self.makeExpr(line, types_mod.ty_bool, .{ .builtin_call = .{ .builtin = .contains, .args = try self.arena.dupe(*const ir.Expr, &.{ a0, a1 }) } });
         }
+        if (std.mem.eql(u8, name, "concat")) {
+            if (args.len < 2) return self.fail(call_expr.span, "concat(a, b, ...) expects at least 2 Text arguments");
+            var lowered_args: std.ArrayListUnmanaged(*const ir.Expr) = .empty;
+            for (args) |arg| {
+                const ae = try self.lowerExpr(arg.value, types_mod.ty_text);
+                if (ae.ty != types_mod.ty_text) return self.fail(arg.span, "concat arguments must be Text");
+                try lowered_args.append(self.arena, ae);
+            }
+            return self.makeExpr(line, types_mod.ty_text, .{ .builtin_call = .{
+                .builtin = .concat,
+                .args = try lowered_args.toOwnedSlice(self.arena),
+            } });
+        }
         if (std.mem.eql(u8, name, "format")) {
             if (args.len < 1) return self.fail(call_expr.span, "format(fmt, ...) expects at least 1 argument");
             var lowered_args: std.ArrayListUnmanaged(*const ir.Expr) = .empty;

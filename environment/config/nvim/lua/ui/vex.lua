@@ -229,13 +229,13 @@ function vex.build_highlights(plan)
 end
 
 function vex.mount_plan(plan, opts)
-  local mod, err = vex.get_module('std.host')
+  local mod, err = vex.get_module('hosts.nvim.host')
   if not mod then return nil, err end
   return mod.mount_plan(plan, opts or {})
 end
 
 function vex.mount_panes(win_spec, tree, opts)
-  local mod, err = vex.get_module('std.host')
+  local mod, err = vex.get_module('hosts.nvim.host')
   if not mod then return nil, err end
   return mod.mount_panes(win_spec, tree, opts or {})
 end

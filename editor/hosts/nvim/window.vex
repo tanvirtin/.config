@@ -1,16 +1,5 @@
+use ../../std/layout
 use ./api
-
-export struct Rect {
-  row: Number
-  col: Number
-  width: Number
-  height: Number
-}
-
-export struct Pos {
-  row: Number
-  col: Number
-}
 
 const WIN_OPT_KEYS: List<Text> = [
   "wrap",
@@ -32,38 +21,14 @@ export fn screen_lines() -> Number {
   return nvim_get_option_num("lines", OptScope {})
 }
 
-export fn max_num(a: Number, b: Number) -> Number {
-  return if a > b { a } else { b }
-}
-
-export fn min_num(a: Number, b: Number) -> Number {
-  return if a < b { a } else { b }
-}
-
 export fn resolve_dim(value: Any?, total: Number) -> Number? {
   if let raw = value {
     const kind = lua_type(raw)
     if kind == "number" {
       return div(unbox_num(raw), 1)
     }
-    if kind != "string" {
-      return none
-    }
-    const s = unbox_text(raw)
-    let pct: Text? = str_match(s, "^(%d+)vw$")
-    if pct == none {
-      pct = str_match(s, "^(%d+)vh$")
-    }
-    if pct == none {
-      pct = str_match(s, "^(%d+)%%$")
-    }
-    if let p = pct {
-      if let n = to_number(any_text(p)) {
-        return div(total * n, 100)
-      }
-    }
-    if let n = to_number(raw) {
-      return div(n, 1)
+    if kind == "string" {
+      return resolve_dim_text(unbox_text(raw), total)
     }
   }
   return none
@@ -76,31 +41,8 @@ export fn convert_dim(value: Any?, parent_dim: Number?) -> Number? {
       return div(unbox_num(raw), 1)
     }
     if kind == "string" {
-      const s = unbox_text(raw)
-      if let pct = str_match(s, "^(.-)%%$") {
-        if let n = to_number(any_text(pct)) {
-          if let pd = parent_dim {
-            return div(n * pd, 100)
-          }
-        }
-      }
-      const slen = byte_len(s)
-      if slen >= 2 {
-        const tail = str_sub(s, slen - 1, slen)
-        if tail == "vh" {
-          if let n = to_number(any_text(str_sub(s, 1, slen - 2))) {
-            return div(n * screen_lines(), 100)
-          }
-        }
-        if tail == "vw" {
-          if let n = to_number(any_text(str_sub(s, 1, slen - 2))) {
-            return div(n * screen_cols(), 100)
-          }
-        }
-      }
-      if let n = to_number(raw) {
-        return div(n, 1)
-      }
+      const vp = Viewport { width: screen_cols(), height: screen_lines() }
+      return convert_dim_text(unbox_text(raw), parent_dim, vp)
     }
   }
   return none
@@ -108,18 +50,7 @@ export fn convert_dim(value: Any?, parent_dim: Number?) -> Number? {
 
 export fn apply_constraints(value: Number?, min_val: Any?, max_val: Any?, parent_dim: Number?) -> Number? {
   if let initial = value {
-    let res: Number = initial
-    if let mn = convert_dim(min_val, parent_dim) {
-      if res < mn {
-        res = mn
-      }
-    }
-    if let mx = convert_dim(max_val, parent_dim) {
-      if res > mx {
-        res = mx
-      }
-    }
-    return res
+    return apply_bounds(initial, convert_dim(min_val, parent_dim), convert_dim(max_val, parent_dim))
   }
   return none
 }
@@ -131,33 +62,7 @@ export fn anchor_pos(parent: Rect, anchor: Text, child_w: Number, child_h: Numbe
     row_off = any_as_num(om["row"]) ?? 0
     col_off = any_as_num(om["col"]) ?? 0
   }
-  let vertical: Text = "center"
-  if contains(anchor, "top") {
-    vertical = "top"
-  } else if contains(anchor, "bottom") {
-    vertical = "bottom"
-  }
-  let horizontal: Text = "center"
-  if contains(anchor, "left") {
-    horizontal = "left"
-  } else if contains(anchor, "right") {
-    horizontal = "right"
-  }
-  const row = if vertical == "top" {
-    parent.row + row_off
-  } else if vertical == "bottom" {
-    parent.row + parent.height - child_h - row_off
-  } else {
-    parent.row + div(parent.height - child_h, 2) + row_off
-  }
-  const col = if horizontal == "left" {
-    parent.col + col_off
-  } else if horizontal == "right" {
-    parent.col + parent.width - child_w - col_off
-  } else {
-    parent.col + div(parent.width - child_w, 2) + col_off
-  }
-  return Pos { row: row, col: col }
+  return anchor_rect(parent, anchor, child_w, child_h, row_off, col_off)
 }
 
 export fn apply_win_opts(win: Number, spec: Map<Text, Any>) {
