@@ -253,7 +253,7 @@ stage_package() {
 
     [ -s "$root/bin/tin" ] || die "package missing or empty bin/tin"
     [ -f "$root/.tin-revision" ] || die "package missing .tin-revision"
-    [ -d "$root/engine/src/schemalang/schemas" ] || die "package missing engine/src/schemalang/schemas/"
+    [ -d "$root/engine/src/lang/schema/schemas" ] || die "package missing engine/src/lang/schema/schemas/"
     [ -s "$root/bin/vex" ] || die "package missing bin/vex"
     [ -d "$root/editor" ] || die "package missing editor/"
     [ -d "$root/environment" ] || die "package missing environment/"
@@ -345,14 +345,14 @@ stage_source() {
     if [ ! -s "$src/engine/zig-out/bin/tin" ]; then
         die "source build did not produce a non-empty engine/zig-out/bin/tin"
     fi
-    [ -d "$src/engine/src/schemalang/schemas" ] || die "source tree missing engine/src/schemalang/schemas"
+    [ -d "$src/engine/src/lang/schema/schemas" ] || die "source tree missing engine/src/lang/schema/schemas"
     [ -d "$src/environment" ] || die "source tree missing environment/"
     [ -f "$src/tinrc.yml" ] || die "source tree missing tinrc.yml"
-    mkdir -p "$STAGE/bin" "$STAGE/engine/src/schemalang"
+    mkdir -p "$STAGE/bin" "$STAGE/engine/src/lang/schema"
     cp "$src/engine/zig-out/bin/vex" "$STAGE/bin/vex"
     cp "$src/engine/zig-out/bin/tin" "$STAGE/bin/tin"
     chmod +x "$STAGE/bin/tin" "$STAGE/bin/vex"
-    cp -R "$src/engine/src/schemalang/schemas" "$STAGE/engine/src/schemalang/schemas"
+    cp -R "$src/engine/src/lang/schema/schemas" "$STAGE/engine/src/lang/schema/schemas"
     mkdir -p "$STAGE/editor"
     for dir in "$src/editor"/*; do
         [ "$dir" = "$src/editor/dist" ] && continue
@@ -388,7 +388,7 @@ prepare_source() {
     fi
 }
 
-MEMBER_LIST=".tin-revision tinrc.yml environment editor engine/src/schemalang/schemas bin/tin bin/vex"
+MEMBER_LIST=".tin-revision tinrc.yml environment editor engine/src/lang/schema/schemas bin/tin bin/vex"
 PHASE="backup"
 
 restore() {

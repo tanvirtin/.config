@@ -117,7 +117,7 @@ fn printSchema(allocator: std.mem.Allocator, filename: []const u8) void {
         return;
     }
     const paths = shared.paths(allocator) orelse return;
-    const path = std.fmt.allocPrint(allocator, "{s}/engine/src/schemalang/schemas/{s}", .{ paths.tin_dir, filename }) catch return;
+    const path = std.fmt.allocPrint(allocator, "{s}/engine/src/lang/schema/schemas/{s}", .{ paths.tin_dir, filename }) catch return;
     defer allocator.free(path);
     const content = fs.readFileAlloc(allocator, path) catch {
         output.err("schema not found: {s}", .{filename});

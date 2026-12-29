@@ -1,6 +1,6 @@
 const std = @import("std");
-const process = @import("../lib/process.zig");
-const runtime = @import("../lib/runtime.zig");
+const process = @import("../process.zig");
+const runtime = @import("../runtime.zig");
 
 pub const BrewNotFoundError = error{BrewNotFound};
 

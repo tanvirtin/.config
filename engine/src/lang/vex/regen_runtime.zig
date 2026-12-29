@@ -1,4 +1,4 @@
-//! Run from engine/ with zig run src/vex/regen_runtime.zig after editing runtime helpers.
+//! Run from engine/ with zig run src/lang/vex/regen_runtime.zig after editing runtime helpers.
 const std = @import("std");
 const runtime = @import("backend/runtime.zig");
 
@@ -56,7 +56,7 @@ pub fn main(init: std.process.Init) !void {
         var out: std.Io.Writer.Allocating = .init(alloc);
         try out.writer.writeInt(u64, std.hash.Wyhash.hash(0, source), .little);
         try linkable(&out.writer, result.stdout);
-        const path = try std.fmt.allocPrint(alloc, "src/vex/backend/{s}.ljproto", .{@tagName(helper)});
+        const path = try std.fmt.allocPrint(alloc, "src/lang/vex/backend/{s}.ljproto", .{@tagName(helper)});
         try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = path, .data = out.written() });
     }
 }

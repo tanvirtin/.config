@@ -1,5 +1,5 @@
 const std = @import("std");
-const process = @import("../lib/process.zig");
+const process = @import("../process.zig");
 
 pub fn getFontDir(allocator: std.mem.Allocator, home: []const u8) ![]const u8 {
     return std.fs.path.join(allocator, &.{ home, ".local", "share", "fonts" });

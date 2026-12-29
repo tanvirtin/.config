@@ -225,8 +225,8 @@ const TestEnv = struct {
 fn installRuntime(allocator: std.mem.Allocator, tin_dir: []const u8) !void {
     const schemas = [_][]const u8{ "meta-schema.yaml", "tinrc.yaml", "skill.yaml" };
     for (schemas) |name| {
-        const src_rel = try std.fs.path.join(allocator, &.{ "src", "schemalang", "schemas", name });
-        const dst = try std.fs.path.join(allocator, &.{ tin_dir, "engine", "src", "schemalang", "schemas", name });
+        const src_rel = try std.fs.path.join(allocator, &.{ "src", "lang", "schema", "schemas", name });
+        const dst = try std.fs.path.join(allocator, &.{ tin_dir, "engine", "src", "lang", "schema", "schemas", name });
         const content = try std.Io.Dir.cwd().readFileAlloc(runtime.io(), src_rel, allocator, .limited(1 << 20));
         try fs.ensureParentDirExists(dst);
         try fs.writeFile(dst, content);
@@ -378,7 +378,7 @@ test "shipped sample skill validates against the skill schema" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const schemas_dir = "src/schemalang/schemas";
+    const schemas_dir = "src/lang/schema/schemas";
 
     var engine = try Engine.initWithSchemasDir(a, schemas_dir);
     defer engine.deinit();
@@ -399,7 +399,7 @@ test "neutral template validates against the tinrc schema" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const schemas_dir = "src/schemalang/schemas";
+    const schemas_dir = "src/lang/schema/schemas";
 
     var engine = try Engine.initWithSchemasDir(a, schemas_dir);
     defer engine.deinit();
@@ -425,7 +425,7 @@ test "shipped default carries no personal identity and no package-installing def
     try std.testing.expect(doc.getMapping("install") == null);
     try std.testing.expect(doc.getMapping("recipes") == null);
 
-    const schemas_dir = "src/schemalang/schemas";
+    const schemas_dir = "src/lang/schema/schemas";
     var engine = try Engine.initWithSchemasDir(a, schemas_dir);
     defer engine.deinit();
     const diagnostics = try engine.validateFile(a, schemas_dir, "tinrc.yaml", path);

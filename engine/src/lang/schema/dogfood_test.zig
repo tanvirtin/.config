@@ -4,7 +4,7 @@ const yaml = @import("yaml");
 const Engine = @import("engine.zig").Engine;
 const validate_mod = @import("core.zig");
 
-const schemas_dir = "src/schemalang/schemas";
+const schemas_dir = "src/lang/schema/schemas";
 const recipes_dir = "../environment/recipes";
 
 fn collectFiles(

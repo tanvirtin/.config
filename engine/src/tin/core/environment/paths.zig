@@ -135,7 +135,7 @@ pub fn recipeSearch(self: *const Paths, allocator: std.mem.Allocator) !RecipeSea
 }
 
 pub fn schemasDir(self: *const Paths, allocator: std.mem.Allocator) ![]const u8 {
-    return std.fs.path.join(allocator, &.{ self.tin_dir, "engine", "src", "schemalang", "schemas" });
+    return std.fs.path.join(allocator, &.{ self.tin_dir, "engine", "src", "lang", "schema", "schemas" });
 }
 
 pub fn personalTinrcPath(self: *const Paths, allocator: std.mem.Allocator) ![]const u8 {

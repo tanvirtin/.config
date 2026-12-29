@@ -22,7 +22,7 @@ pub const Engine = struct {
     sublangs: SublangRegistry,
 
     pub fn init(allocator: std.mem.Allocator) !Engine {
-        return initWithSchemasDir(allocator, "src/schemalang/schemas");
+        return initWithSchemasDir(allocator, "src/lang/schema/schemas");
     }
 
     pub fn initWithSchemasDir(allocator: std.mem.Allocator, schemas_dir: []const u8) !Engine {
@@ -125,7 +125,7 @@ test "schema allocations are freed when the engine is deinited" {
     var engine = try Engine.init(allocator);
     defer engine.deinit();
 
-    const content = try std.Io.Dir.cwd().readFileAlloc(runtime.io(), "src/schemalang/schemas/skill.yaml", allocator, .limited(1024 * 1024));
+    const content = try std.Io.Dir.cwd().readFileAlloc(runtime.io(), "src/lang/schema/schemas/skill.yaml", allocator, .limited(1024 * 1024));
     defer allocator.free(content);
 
     const schema = try engine.loadSchema(content);

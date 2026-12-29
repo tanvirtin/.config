@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const pin_file = @embedFile("yaml-suite-revision.txt");
+const pin_file = @embedFile("revision.txt");
 const default_timeout_secs: f64 = 10;
 
 const Params = struct {

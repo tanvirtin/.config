@@ -1,4 +1,4 @@
-const raster = @import("foundation").bitmap;
+const raster = @import("bitmap.zig");
 
 fn makeSurface(
     pixels: [*]u8,

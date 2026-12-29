@@ -69,7 +69,9 @@ end
 
 function bench.run(target)
   local files = vim.fn.glob('../editor/**/*.vex', false, true)
+  local compile_start = clock()
   local bytes = bench.compile(target, files)
+  local compile_ms = (clock() - compile_start) / 1e6
   local original = load
   local calls, parsed = 0, 0
   _G.load = function(src, ...)
@@ -80,8 +82,16 @@ function bench.run(target)
   local app = assert(original(bytes))()
   _G.load = original
   assert(calls == 0)
-  local workload = assert(load(bench.compile(target, { 'tests/vex/bench/workload.vex' })))().workload
-  print(('%s bytes=%d nested_loads=%d nested_source_bytes=%d'):format(target, #bytes, calls, parsed))
+  local workload = assert(load(bench.compile(target, { 'bench/vex/workload.vex' })))().workload
+  print(
+    ('%s compile_ms=%.2f bytes=%d nested_loads=%d nested_source_bytes=%d'):format(
+      target,
+      compile_ms,
+      #bytes,
+      calls,
+      parsed
+    )
+  )
   print('scenario               med_us    p95_us     med_KiB    p95_KiB traces aborts    NYI')
   bench.measure('load+init', 1, function()
     return {

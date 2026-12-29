@@ -36,30 +36,31 @@ fn isTitleCase(name: []const u8) bool {
 fn isForbiddenImport(from: Layer, to: Layer) bool {
     return switch (from) {
         .foundation => to != .foundation,
-        .schemalang, .vex, .raster => to != from and to != .foundation,
-        .core => to != .foundation and to != .schemalang and to != .core,
-        .tin, .commands => to == .vex or to == .raster or to == .tests or to == .root,
+        .yaml, .vex, .gfx => to != from and to != .foundation,
+        .schema => to != .schema and to != .foundation and to != .yaml,
+        .core => to != .foundation and to != .yaml and to != .schema and to != .core,
+        .tin, .commands => to == .vex or to == .gfx or to == .tests or to == .root,
         .root, .tests => false,
     };
 }
 
 fn vexRing(path: []const u8) ?u8 {
-    if (!std.mem.startsWith(u8, path, "src/vex/")) return null;
-    if (std.mem.eql(u8, path, "src/vex/span.zig") or
-        std.mem.eql(u8, path, "src/vex/diagnostic.zig") or
-        std.mem.eql(u8, path, "src/vex/token.zig")) return 0;
-    if (std.mem.eql(u8, path, "src/vex/lexer.zig") or
-        std.mem.eql(u8, path, "src/vex/ast.zig") or
-        std.mem.startsWith(u8, path, "src/vex/parser")) return 1;
-    if (std.mem.eql(u8, path, "src/vex/types.zig") or
-        std.mem.eql(u8, path, "src/vex/ir.zig") or
-        std.mem.eql(u8, path, "src/vex/ir_walk.zig") or
-        std.mem.eql(u8, path, "src/vex/ir_verify.zig") or
-        std.mem.eql(u8, path, "src/vex/checker.zig") or
-        std.mem.startsWith(u8, path, "src/vex/lower") or
-        std.mem.eql(u8, path, "src/vex/optimizer.zig")) return 2;
-    if (std.mem.startsWith(u8, path, "src/vex/backend/")) return 3;
-    if (std.mem.eql(u8, path, "src/vex/compiler.zig")) return 4;
+    if (!std.mem.startsWith(u8, path, "src/lang/vex/")) return null;
+    if (std.mem.eql(u8, path, "src/lang/vex/span.zig") or
+        std.mem.eql(u8, path, "src/lang/vex/diagnostic.zig") or
+        std.mem.eql(u8, path, "src/lang/vex/token.zig")) return 0;
+    if (std.mem.eql(u8, path, "src/lang/vex/lexer.zig") or
+        std.mem.eql(u8, path, "src/lang/vex/ast.zig") or
+        std.mem.startsWith(u8, path, "src/lang/vex/parser")) return 1;
+    if (std.mem.eql(u8, path, "src/lang/vex/types.zig") or
+        std.mem.eql(u8, path, "src/lang/vex/ir.zig") or
+        std.mem.eql(u8, path, "src/lang/vex/ir_walk.zig") or
+        std.mem.eql(u8, path, "src/lang/vex/ir_verify.zig") or
+        std.mem.eql(u8, path, "src/lang/vex/checker.zig") or
+        std.mem.startsWith(u8, path, "src/lang/vex/lower") or
+        std.mem.eql(u8, path, "src/lang/vex/optimizer.zig")) return 2;
+    if (std.mem.startsWith(u8, path, "src/lang/vex/backend/")) return 3;
+    if (std.mem.eql(u8, path, "src/lang/vex/compiler.zig")) return 4;
     return 4;
 }
 
@@ -144,7 +145,11 @@ test "architecture: layer boundaries keep imports acyclic and directional" {
             const resolved = if (std.mem.endsWith(u8, spec, ".zig"))
                 try project.resolveRelativePath(allocator, file.path, spec)
             else if (std.mem.eql(u8, spec, "yaml"))
-                try allocator.dupe(u8, "src/foundation/lib/yaml.zig")
+                try allocator.dupe(u8, "src/lang/yaml/root.zig")
+            else if (std.mem.eql(u8, spec, "schemalang") or std.mem.eql(u8, spec, "schema"))
+                try allocator.dupe(u8, "src/lang/schema/root.zig")
+            else if (std.mem.eql(u8, spec, "vex"))
+                try allocator.dupe(u8, "src/lang/vex/compiler.zig")
             else if (std.mem.eql(u8, spec, "std") or std.mem.eql(u8, spec, "builtin"))
                 continue
             else

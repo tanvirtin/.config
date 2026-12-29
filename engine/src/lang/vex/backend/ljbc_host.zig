@@ -19,7 +19,7 @@ fn artifact(helper: runtime.Helper) []const u8 {
     };
 }
 
-test "Vex runtime prototypes match their sources (zig run src/vex/regen_runtime.zig)" {
+test "Vex runtime prototypes match their sources (zig run src/lang/vex/regen_runtime.zig)" {
     for (std.enums.values(runtime.Helper)) |helper| {
         const source = try helper.source(std.testing.allocator);
         defer std.testing.allocator.free(source);

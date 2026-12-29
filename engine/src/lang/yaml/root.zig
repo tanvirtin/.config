@@ -1,17 +1,17 @@
 const std = @import("std");
-const scanner_mod = @import("yaml/scanner.zig");
-const parser_mod = @import("yaml/parser.zig");
-const composer_mod = @import("yaml/composer.zig");
-const value_mod = @import("yaml/value.zig");
-const decode_mod = @import("yaml/decode.zig");
+const scanner_mod = @import("scanner.zig");
+const parser_mod = @import("parser.zig");
+const composer_mod = @import("composer.zig");
+const value_mod = @import("value.zig");
+const decode_mod = @import("decode.zig");
 
 const Bag = @import("foundation").diagnostic.Bag;
-const Token = @import("yaml/token.zig").Token;
+const Token = @import("token.zig").Token;
 const Tree = value_mod.Tree;
 
 pub const Value = value_mod.Value;
 pub const DecodeError = decode_mod.DecodeError;
-pub const SourceMap = @import("yaml/token.zig").SourceMap;
+pub const SourceMap = @import("token.zig").SourceMap;
 
 pub const DocNode = struct {
     value: Value,

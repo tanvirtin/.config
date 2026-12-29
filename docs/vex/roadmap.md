@@ -10,7 +10,7 @@
 | **M1: Bulletproof Boot & Atomic Builds** | **DONE** | Atomic bundle writes (`createFileAtomic`), re-entrancy-safe `vex._loading` loader, stale-bundle warning after `VimEnter`, `vex_boot.lua`. |
 | **M2: Vex Developer Tooling** | **DONE** | `vex check [--json]`, `vex fmt [--check]`, `vex lsp`, contextual struct field names, pre-commit & Makefile integration. |
 | **M2.5: 3-Layer Repo & Namespace Reorg** | **DONE** | `editor/` at repo root, `engine/src/{foundation,raster,schemalang,tin,vex}`, `engine/tests/{architecture,schemalang,tin,vex,yaml}`, `lower.zig` split into 5 files, `bench-startup` gate, `docs/pact*` purged. |
-| **M2.6: Compiler Refactor, Shared `foundation/` & Hardening** | **DONE** | Shared `foundation/lib/{source,diagnostic,intern}.zig`, `ir_walk.zig`, `ir_verify.zig`, `nvim_bridge` freeze + `<=1,400` LOC ratchets, split `parser.zig`/`ljbc.zig`, parser recovery + `.invalid` poison nodes, shared `checker.zig` (`InternPool`) + upgraded `vex lsp`, 7-layer compiler hardening bar (`vex_hardening.zig` + 24 diagnostics). |
+| **M2.6: Compiler Refactor, Shared `foundation/` & Hardening** | **DONE** | Consolidated `engine/{src/{foundation,lang/{yaml,schema,vex},gfx,tin},tests,bench}` + `zig build bench`, shared `foundation/{source,diagnostic,intern}.zig`, `ir_walk.zig`, `ir_verify.zig`, `nvim_bridge` freeze + `<=1,400` LOC ratchets, split `parser.zig`/`ljbc.zig`, parser recovery + `.invalid` poison nodes, shared `checker.zig` (`InternPool`) + upgraded `vex lsp`, 7-layer hardening bar (`hardening.zig` + 24 diagnostics). |
 | **M3: Language Capabilities for Self-Hosted Runtime** | **NEXT (PARTIAL)** | Struct field defaults **DONE**; direct `extern "vim.*"` basics **DONE**. Remaining: colon/method `extern` calls, closures/callbacks across `extern`, scoped `try`/`catch`, zero-cost handle methods. |
 | **M4: Self-Host Runtime in Vex & Gut `runtime.zig`** | **PENDING** | Move `writeViews` + `writeHost` (~2,400 LOC Lua-in-Zig) into `editor/hosts/nvim/` + `editor/std/`; delete `views.ljproto` & `host.ljproto`; cap `runtime.zig` at `<= 350` embedded Lua lines. |
 | **M4.5: Built-in Test Framework (`test` + `vex test`)** | **PENDING** | Top-level `test "..."` blocks (stripped to 0 B in prod), `editor/std/test.vex`, auto pure (`luajit`) vs. host (`nvim`) routing, clean per-test teardown. |
@@ -63,7 +63,7 @@
 3. **All five verification suites must pass:**
    - Zig engine & compiler: `cd engine && zig fmt --check src tests build.zig && zig build && zig build test-unit && zig build architecture`
    - Vex conformance, differential (`ljbc` × `nvim` × `JIT on/off`) & boot suite: `cd engine && zig build test-vex`
-   - Vex bundle build + tree-sitter highlight verification: `make -C environment/config/nvim vex && nvim --headless -u NONE -l engine/tests/vex/vex_bundle_verify.lua editor/dist/vex.ljbc editor environment/config/nvim`
+   - Vex bundle build + tree-sitter highlight verification: `make -C environment/config/nvim vex && nvim --headless -u NONE -l engine/tests/lang/vex/bundle_verify.lua editor/dist/vex.ljbc editor environment/config/nvim`
    - Lint, format & architecture: `make -C environment/config/nvim check && make -C environment/config/nvim architecture`
    - Full Neovim test suite (including child-`nvim` visual specs): `make -C environment/config/nvim test`
 4. **Never delete a `.lua` file before its `.vex` replacement compiles, passes cold boot, and passes all child-`nvim` (`-u NONE`) specs** (`lua/agent_ui/sim/*_spec.lua`, `picker_scene.lua`, `scripts/test_helper.lua`).
@@ -152,34 +152,55 @@
    5. **Formatter idempotence & semantic equivalence (`zig fmt` / `gofmt`):** For every fixture and every `.vex` file in `editor/`, assert `fmt(fmt(src)) == fmt(src)` and identical compiled behavior before/after formatting.
    6. **Malformed-input crash/hang/leak fuzzing (Go / `libFuzzer`):** Seeded fuzz tests over `lexer`, `parser`, `fmt`, and `lsp` with truncated, deeply nested, invalid UTF-8, and random token streams asserting **0 panics, 0 infinite loops, 0 leaks**, saving shrunk reproducers on failure.
    7. **In-process cursor-marker LSP tests (`rust-analyzer` / `zls`):** Marker fixtures (`foo.|bar`, expected hover/def/diagnostics) testing broken buffers, nested scopes, chained members, and incremental edits directly inside `zig build test-unit`.
-8. **Commit 2.6h (Additive) — Engine Package Consolidation (`foundation/` + `lang/` + `gfx/` + `tin/`):**
-   Once commits `2.6a`–`2.6g` are landed, flatten `foundation/lib/` and group all languages and graphics engines cleanly under `engine/src/`:
+8. **Commit 2.6h (Additive) — Engine Source, Test & Benchmark Consolidation (`src/`, `tests/`, `bench/`, `build.zig`):**
+   Once commits `2.6a`–`2.6g` are landed, flatten `foundation/lib/`, unify split `raster`, de-stutter `engine/tests/`, and promote engine benchmarks to `engine/bench/` wired into `zig build bench`:
    ```text
-   engine/src/
-   ├── foundation/             # Flat base layer (drop extra `lib/` nesting)
-   │   ├── root.zig
-   │   ├── source.zig          # Span, LineIndex, SourceMap
-   │   ├── diagnostic.zig      # Unified Severity, Diagnostic, Bag, text/JSON
-   │   ├── intern.zig          # InternPool, SymId
-   │   ├── fs.zig, process.zig, output.zig, runtime.zig, template.zig, utils.zig
-   │   └── platform/           # darwin.zig, linux.zig, platform.zig
-   ├── lang/                   # All parsed/compiled languages side-by-side
-   │   ├── yaml/               # YAML 1.2 scanner, parser, composer, tree, decode
-   │   ├── schema/             # Schemalang + sublang/expression + builtin schemas/
-   │   └── vex/                # Vex (+ SVG/JSX) compiler, optimizer, backends, fmt, lsp, main.zig
-   ├── gfx/                    # Native rendering engines (unify split raster!)
-   │   ├── raster/             # bitmap.zig, paint.zig, ffi.zig
-   │   └── tui.zig             # Terminal frame buffer
-   └── tin/                    # Workstation CLI (core/, commands/, router.zig, main.zig)
+   engine/
+   ├── build.zig
+   ├── src/
+   │   ├── foundation/         # Flat base layer (drop extra `lib/` nesting)
+   │   │   ├── root.zig
+   │   │   ├── source.zig      # Span, LineIndex, SourceMap
+   │   │   ├── diagnostic.zig  # Unified Severity, Diagnostic, Bag, text/JSON
+   │   │   ├── intern.zig      # InternPool, SymId
+   │   │   ├── fs.zig, process.zig, output.zig, runtime.zig, template.zig, utils.zig
+   │   │   └── platform/       # darwin.zig, linux.zig, platform.zig
+   │   ├── lang/               # All parsed/compiled languages side-by-side
+   │   │   ├── yaml/           # YAML 1.2 scanner, parser, composer, tree, decode
+   │   │   ├── schema/         # Schemalang + sublang/expression + builtin schemas/
+   │   │   └── vex/            # Vex (+ SVG/JSX) compiler, optimizer, backends, fmt, lsp, main.zig
+   │   ├── gfx/                # Native rendering engines (unify split raster!)
+   │   │   ├── raster/         # bitmap.zig, paint.zig, ffi.zig
+   │   │   └── tui.zig         # Terminal frame buffer
+   │   └── tin/                # Workstation CLI (core/, commands/, router.zig, main.zig)
+   ├── bench/                  # Dedicated engine benchmarks (wired to `zig build bench`)
+   │   └── vex/
+   │       ├── runner.lua      # (was tests/vex/vex_bench.lua)
+   │       └── workload.vex    # (was tests/vex/bench/workload.vex)
+   └── tests/                  # Zero stuttering prefixes; mirrors engine/src/
+       ├── architecture/       # check.zig, project.zig, rules.zig
+       ├── lang/
+       │   ├── yaml/           # fixture.zig, one.zig, suite.zig, suite_test.zig, revision.txt
+       │   ├── schema/         # expression_suite.yml
+       │   └── vex/            # conformance.zig, generate.zig, hardening.zig, boot.lua,
+       │       └── fixtures/   # bundle_verify.lua, differential.lua, driver.lua, hosts.lua
+       │                       # fixtures/{behavior,bytecode,compile_errors,diagnostics,hosts,reactivity}/
+       └── tin/                # test.sh, installer.sh, lock.sh, package_smoke.sh, workstation.sh, lib.sh
    ```
-   - Update `engine/build.zig`, `engine/tests/architecture/project.zig`, and `engine/tests/architecture/rules.zig` in the same commit to enforce the 3-tier DAG:
+   - **Architecture DAG (`engine/tests/architecture/{project,rules}.zig`):**
      - `foundation` depends on nothing above it.
-     - `lang/yaml`, `lang/schema` (may import `lang/yaml`), `lang/vex`, and `gfx/{raster,tui}` sit above `foundation` and stay decoupled from `tin` (and `lang/vex` stays decoupled from `lang/schema`).
+     - `lang/yaml`, `lang/schema` (may import `lang/yaml`), `lang/vex`, and `gfx/{raster,tui}` sit above `foundation` and stay decoupled from `tin` (`lang/vex` stays decoupled from `lang/schema`).
      - `tin` sits at the top consuming `foundation`, `lang/yaml`, and `lang/schema`.
-   - Mirror test paths cleanly if helpful (`engine/tests/{architecture,lang/{yaml,schema,vex},tin}` or keep `engine/tests/{architecture,yaml,schemalang,vex,tin}` with updated imports in `build.zig`).
+   - **`engine/build.zig` step cleanup:**
+     - Deduplicate redundant standalone unit test targets already covered by their owning module tests (`yaml`, `raster/bitmap`, `raster/paint`, `tui`).
+     - Add `zig build bench` (runs `engine/bench/vex/runner.lua` with optional `-Dstrict-jit=true`, and tracks compile latency over `editor/`).
+     - Clarify test step boundaries: `zig build test-unit` (fast pure Zig + hardening, zero Neovim dependency), `zig build architecture`, `zig build test-vex` (full conformance + boot + differential + hosts via headless `nvim`), `zig build test-yaml -- <corpus>`, and make `zig build test` either include `test-vex` or explicitly document what requires Neovim (no misleading step descriptions).
+   - **Fixture hygiene:** Keep new Vex differential/conformance cases as standalone `.vex` files under `tests/lang/vex/fixtures/` instead of adding more inline Vex strings to `differential.lua` (currently 47.5 KB), so `vex check`, `vex fmt`, `vex lsp`, and tree-sitter cover every fixture automatically.
 
 **Milestone 2.6 Exit Gate:**
-- All 9 flaws resolved; `foundation/{source,diagnostic,intern}.zig` shared across `lang/yaml`, `lang/schema`, and `lang/vex`; `ir_verify` and `ir_walk` active; `parser.zig` and `ljbc.zig` split; `nvim_bridge` frozen; all 7 test layers green; `engine/src/` consolidated into `foundation/`, `lang/`, `gfx/`, `tin/`; all Rule 0 suites + `bench-startup` pass.
+- All 9 flaws resolved; `foundation/{source,diagnostic,intern}.zig` shared across `lang/yaml`, `lang/schema`, and `lang/vex`; `ir_verify` and `ir_walk` active; `parser.zig` and `ljbc.zig` split; `nvim_bridge` frozen; all 7 test layers green.
+- `engine/{src,tests,bench}/` consolidated into the layout above with zero stuttering test prefixes, deduplicated `build.zig` steps, and working `zig build bench`.
+- All Rule 0 suites + `make -C environment/config/nvim bench-startup` pass.
 
 ---
 

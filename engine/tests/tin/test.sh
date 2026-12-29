@@ -33,7 +33,7 @@ fi
 
 RECIPES_SRC="$RUNTIME_ROOT/environment/recipes"
 CONFIG_SRC="$RUNTIME_ROOT/environment/config"
-SCHEMAS_SRC="$RUNTIME_ROOT/engine/src/schemalang/schemas"
+SCHEMAS_SRC="$RUNTIME_ROOT/engine/src/lang/schema/schemas"
 
 for fixture in "$RECIPES_SRC" "$CONFIG_SRC" "$SCHEMAS_SRC"; do
     if [ ! -d "$fixture" ]; then
@@ -73,10 +73,10 @@ export TIN_DIR="$TEST_ROOT/.tin"
 export TIN_ARTIFACTS="$TEST_ROOT/.config/tin/artifacts"
 export TIN_RECIPES="$TEST_ROOT/.config/tin/recipes"
 
-mkdir -p "$TIN_DIR/environment" "$TIN_DIR/engine/src/schemalang" "$HOME/.config/tin"
+mkdir -p "$TIN_DIR/environment" "$TIN_DIR/engine/src/lang/schema" "$HOME/.config/tin"
 cp -R "$RECIPES_SRC" "$TIN_DIR/environment/recipes"
 cp -R "$CONFIG_SRC" "$TIN_DIR/environment/config"
-cp -R "$SCHEMAS_SRC" "$TIN_DIR/engine/src/schemalang/schemas"
+cp -R "$SCHEMAS_SRC" "$TIN_DIR/engine/src/lang/schema/schemas"
 cat > "$HOME/.config/tin/tinrc.yml" << 'EOF'
 identity:
   name: Your Name
@@ -111,8 +111,8 @@ rm -rf "$NOCFG_HOME"
 
 CFG_HOME="$(mktemp -d)"
 CFG_TIN="$CFG_HOME/.tin"
-mkdir -p "$CFG_TIN/engine/src/schemalang" "$CFG_TIN/environment/config" "$CFG_HOME/.config/tin"
-cp -R "$SCHEMAS_SRC" "$CFG_TIN/engine/src/schemalang/schemas"
+mkdir -p "$CFG_TIN/engine/src/lang/schema" "$CFG_TIN/environment/config" "$CFG_HOME/.config/tin"
+cp -R "$SCHEMAS_SRC" "$CFG_TIN/engine/src/lang/schema/schemas"
 echo "repo" > "$CFG_TIN/environment/config/repo.txt"
 echo "personal" > "$CFG_TIN/environment/config/personal.txt"
 cat > "$CFG_TIN/tinrc.yml" << 'EOF'
@@ -762,8 +762,8 @@ fi
 
 JSON_HOME="$(mktemp -d)"
 JSON_TIN="$JSON_HOME/.tin"
-mkdir -p "$JSON_TIN/engine/src/schemalang" "$JSON_TIN/environment/config"
-cp -R "$SCHEMAS_SRC" "$JSON_TIN/engine/src/schemalang/schemas"
+mkdir -p "$JSON_TIN/engine/src/lang/schema" "$JSON_TIN/environment/config"
+cp -R "$SCHEMAS_SRC" "$JSON_TIN/engine/src/lang/schema/schemas"
 cat > "$JSON_TIN/tinrc.yml" << 'EOF'
 symlinks:
   shell:

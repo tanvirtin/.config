@@ -8,8 +8,8 @@ export HOME="$work" TIN_DIR="$work/dist" TIN_RECIPES="$work/overrides"
 unset TIN_CONFIG
 envdir="$TIN_DIR/environment"
 lock="$envdir/tin.lock.yml"
-mkdir -p "$TIN_DIR/engine/src/schemalang" "$TIN_RECIPES" "$envdir/recipes" "$envdir/assets"
-cp -R "$root/engine/src/schemalang/schemas" "$TIN_DIR/engine/src/schemalang"
+mkdir -p "$TIN_DIR/engine/src/lang/schema" "$TIN_RECIPES" "$envdir/recipes" "$envdir/assets"
+cp -R "$root/engine/src/lang/schema/schemas" "$TIN_DIR/engine/src/lang/schema"
 reject() {
   if "$tin" "$@" >"$work/error" 2>&1; then
     echo "unexpected success: $*" >&2

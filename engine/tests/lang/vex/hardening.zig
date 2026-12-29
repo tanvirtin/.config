@@ -250,7 +250,7 @@ test "layer 4: structural ljbc invariants (pure protos, UV_IMMUTABLE, hoisted lo
 
 test "layer 5: formatter idempotence across editor/ and behavior fixtures" {
     const a = std.testing.allocator;
-    const roots = [_][]const u8{ "../editor", "tests/vex/fixtures/behavior" };
+    const roots = [_][]const u8{ "../editor", "tests/lang/vex/fixtures/behavior" };
     var checked_files: usize = 0;
 
     for (roots) |root_path| {
@@ -278,7 +278,7 @@ test "layer 5: formatter idempotence across editor/ and behavior fixtures" {
             try std.testing.expect(!d2.hasErrors());
             try std.testing.expectEqualStrings(once, twice);
 
-            if (std.mem.eql(u8, root_path, "tests/vex/fixtures/behavior")) {
+            if (std.mem.eql(u8, root_path, "tests/lang/vex/fixtures/behavior")) {
                 var dc1 = Bag{};
                 defer dc1.deinit(a);
                 var bc1 = try vex.compileSource(a, full_path, once, .ljbc, &dc1);

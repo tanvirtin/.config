@@ -354,10 +354,10 @@ fn makeFixture(a: std.mem.Allocator, tmp: *std.testing.TmpDir) !Fixture {
 const schema_files = [_][]const u8{ "meta-schema.yaml", "tinrc.yaml", "skill.yaml", "rule.yaml", "mcp.yaml", "dialect.yaml", "agent.yaml" };
 
 fn installSchemas(a: std.mem.Allocator, tin_dir: []const u8) !void {
-    const schemas_dir = try std.fs.path.join(a, &.{ tin_dir, "engine", "src", "schemalang", "schemas" });
+    const schemas_dir = try std.fs.path.join(a, &.{ tin_dir, "engine", "src", "lang", "schema", "schemas" });
     try fs.ensureDirectoryExists(schemas_dir);
     for (schema_files) |name| {
-        const src = try std.fs.path.join(a, &.{ "src", "schemalang", "schemas", name });
+        const src = try std.fs.path.join(a, &.{ "src", "lang", "schema", "schemas", name });
         const content = try std.Io.Dir.cwd().readFileAlloc(runtime.io(), src, a, .limited(1 << 20));
         const dst = try std.fs.path.join(a, &.{ schemas_dir, name });
         try fs.writeFile(dst, content);

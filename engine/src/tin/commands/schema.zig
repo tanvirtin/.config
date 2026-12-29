@@ -113,13 +113,13 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) u8 {
 test "resolveSchemaRef always returns caller-owned paths without leaking" {
     const allocator = std.testing.allocator;
 
-    const direct = resolveSchemaRef(allocator, "src/schemalang/schemas", "custom/my.yaml").?;
+    const direct = resolveSchemaRef(allocator, "src/lang/schema/schemas", "custom/my.yaml").?;
     defer allocator.free(direct);
     try std.testing.expectEqualStrings("custom/my.yaml", direct);
 
-    const builtin = resolveSchemaRef(allocator, "src/schemalang/schemas", "recipe").?;
+    const builtin = resolveSchemaRef(allocator, "src/lang/schema/schemas", "recipe").?;
     defer allocator.free(builtin);
-    try std.testing.expectEqualStrings("src/schemalang/schemas/recipe.yaml", builtin);
+    try std.testing.expectEqualStrings("src/lang/schema/schemas/recipe.yaml", builtin);
 
-    try std.testing.expect(resolveSchemaRef(allocator, "src/schemalang/schemas", "nonexistent_schema_xyz") == null);
+    try std.testing.expect(resolveSchemaRef(allocator, "src/lang/schema/schemas", "nonexistent_schema_xyz") == null);
 }

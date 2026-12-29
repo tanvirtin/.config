@@ -69,12 +69,13 @@ const Suite = struct {
     }
 
     fn discover(self: *Suite) !void {
-        var root = try std.Io.Dir.cwd().openDir(io, "tests/vex/fixtures", .{ .iterate = true });
+        var root = try std.Io.Dir.cwd().openDir(io, "tests/lang/vex/fixtures", .{ .iterate = true });
         defer root.close(io);
         var walker = try root.walk(self.alloc);
         defer walker.deinit();
         var names: std.ArrayList(Str) = .empty;
         while (try walker.next(io)) |ent| {
+            if (std.mem.startsWith(u8, ent.path, "hosts/")) continue;
             if (ent.kind == .file and std.mem.endsWith(u8, ent.path, ".vex"))
                 try names.append(self.alloc, try self.alloc.dupe(u8, ent.path));
         }
@@ -184,7 +185,7 @@ const Suite = struct {
     fn programs(self: *Suite, start: usize, count: usize) !void {
         for (start..start + count) |id| {
             const case_seed = seed +% id;
-            const program = try @import("vex_generate.zig").generate(self.alloc, case_seed);
+            const program = try @import("generate.zig").generate(self.alloc, case_seed);
             const name = try std.fmt.allocPrint(self.alloc, "generated_{d}.vex", .{case_seed});
             for (std.enums.values(compiler.EmitTarget)) |target| {
                 const path = self.compile(name, program.source, target, null) catch |err| {
@@ -201,7 +202,7 @@ const Suite = struct {
         try self.dir.writeFile(io, .{ .sub_path = "cases.json", .data = manifest });
         const path = try self.dir.realPathFileAlloc(io, ".", self.alloc);
         return std.process.run(self.alloc, io, .{
-            .argv = &.{ "nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l", "tests/vex/vex_driver.lua", path, mode },
+            .argv = &.{ "nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l", "tests/lang/vex/driver.lua", path, mode },
             .timeout = .{ .duration = .{ .raw = .fromSeconds(30), .clock = .awake } },
         });
     }

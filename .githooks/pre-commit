@@ -43,7 +43,7 @@ if ! "$TIN" artifact validate; then
   exit 1
 fi
 
-if ! git diff --cached --quiet -- editor engine/src/vex; then
+if ! git diff --cached --quiet -- editor engine/src/lang/vex; then
   echo "[tin] Checking Vex modules..."
   ./engine/zig-out/bin/vex check --root editor || exit 1
 fi

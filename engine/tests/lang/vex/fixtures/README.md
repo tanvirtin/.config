@@ -34,7 +34,7 @@ and three operations. The Zig model calculates expected results independently
 of Vex. The Lua driver observes VM results and instruction names.
 
 The production bundle and installed Tree-sitter parser have a separate
-integration check. See `../vex_bundle_verify.lua`. The research notes in
+integration check. See `../bundle_verify.lua`. The research notes in
 `docs/vex/` describe the initial baseline and longer-term proposals.
 
 ## Generated programs

@@ -100,7 +100,7 @@ fn tmpRoot(allocator: std.mem.Allocator) !struct { tmp: std.testing.TmpDir, base
 }
 
 fn pinnedRevision(allocator: std.mem.Allocator) ![]const u8 {
-    const raw = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, "tests/yaml/yaml-suite-revision.txt", allocator, .limited(4096));
+    const raw = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, "tests/lang/yaml/revision.txt", allocator, .limited(4096));
     defer allocator.free(raw);
     return allocator.dupe(u8, parsePin(raw) orelse "unpinned");
 }

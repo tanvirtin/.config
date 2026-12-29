@@ -18,7 +18,7 @@ builds require no LuaJIT executable. After modifying a helper, run these
 commands from `engine/` with LuaJIT 2.1 FR2 on PATH.
 
 ```sh
-zig run src/vex/regen_runtime.zig
+zig run src/lang/vex/regen_runtime.zig
 zig build test-vex
 zig build
 ```

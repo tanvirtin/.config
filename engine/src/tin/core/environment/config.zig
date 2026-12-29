@@ -121,10 +121,10 @@ fn fixture(a: std.mem.Allocator, tmp: *std.testing.TmpDir) !Fixture {
 }
 
 fn installSchemas(a: std.mem.Allocator, tin_dir: []const u8) !void {
-    const schemas_dir = try std.fs.path.join(a, &.{ tin_dir, "engine", "src", "schemalang", "schemas" });
+    const schemas_dir = try std.fs.path.join(a, &.{ tin_dir, "engine", "src", "lang", "schema", "schemas" });
     try fs.ensureDirectoryExists(schemas_dir);
-    const meta_src = try std.Io.Dir.cwd().readFileAlloc(runtime.io(), "src/schemalang/schemas/meta-schema.yaml", a, .limited(1 << 20));
-    const tinrc_src = try std.Io.Dir.cwd().readFileAlloc(runtime.io(), "src/schemalang/schemas/tinrc.yaml", a, .limited(1 << 20));
+    const meta_src = try std.Io.Dir.cwd().readFileAlloc(runtime.io(), "src/lang/schema/schemas/meta-schema.yaml", a, .limited(1 << 20));
+    const tinrc_src = try std.Io.Dir.cwd().readFileAlloc(runtime.io(), "src/lang/schema/schemas/tinrc.yaml", a, .limited(1 << 20));
     const meta_dst = try std.fs.path.join(a, &.{ schemas_dir, "meta-schema.yaml" });
     const tinrc_dst = try std.fs.path.join(a, &.{ schemas_dir, "tinrc.yaml" });
     try fs.writeFile(meta_dst, meta_src);

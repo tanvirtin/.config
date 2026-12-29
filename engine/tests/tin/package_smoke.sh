@@ -95,7 +95,7 @@ inspect_archive() {
             bin/tin) have_bin=1 ;;
             .tin-revision) have_rev=1 ;;
             tinrc.yml) have_tinrc=1 ;;
-            engine/src/schemalang/schemas/*) have_schemas=1 ;;
+            engine/src/lang/schema/schemas/*) have_schemas=1 ;;
             environment/*) have_env=1 ;;
             *) fail "unexpected archive member: $entry" ;;
         esac
@@ -115,7 +115,7 @@ inspect_archive() {
     [ "$have_tinrc" = 1 ] && pass "member tinrc.yml present" || fail "member tinrc.yml missing"
     [ "$have_editor" = 1 ] && pass "editor sources present" || fail "editor sources missing"
     [ "$have_vex" = 1 ] && pass "compiler present" || fail "compiler missing"
-    [ "$have_schemas" = 1 ] && pass "member engine/src/schemalang/schemas/ present" || fail "member engine/src/schemalang/schemas/ missing"
+    [ "$have_schemas" = 1 ] && pass "member engine/src/lang/schema/schemas/ present" || fail "member engine/src/lang/schema/schemas/ missing"
     [ "$have_env" = 1 ] && pass "member environment/ present" || fail "member environment/ missing"
 }
 

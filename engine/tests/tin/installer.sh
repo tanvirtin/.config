@@ -33,10 +33,10 @@ STUB
 
 SRC_REPO="$TMPROOT/repo"
 make_source_repo() {
-    mkdir -p "$SRC_REPO/editor/std" "$SRC_REPO/engine/src/schemalang/schemas" "$SRC_REPO/environment"
+    mkdir -p "$SRC_REPO/editor/std" "$SRC_REPO/engine/src/lang/schema/schemas" "$SRC_REPO/environment"
     printf 'v0.1.0\n' > "$SRC_REPO/environment/marker"
     printf 'identity:\n  name: Fixture\n' > "$SRC_REPO/tinrc.yml"
-    printf 'tinrc: schema\n' > "$SRC_REPO/engine/src/schemalang/schemas/tinrc.yaml"
+    printf 'tinrc: schema\n' > "$SRC_REPO/engine/src/lang/schema/schemas/tinrc.yaml"
     printf 'pub fn main() void {}\n' > "$SRC_REPO/engine/main.zig"
     touch "$SRC_REPO/editor/std/host.vex"
     git -C "$SRC_REPO" init -q
@@ -58,7 +58,7 @@ build_package_tree() {
     local dest root
     dest="$1"
     root="$dest/$ARTIFACT"
-    mkdir -p "$root/editor/std" "$root/bin" "$root/engine/src/schemalang/schemas" "$root/environment"
+    mkdir -p "$root/editor/std" "$root/bin" "$root/engine/src/lang/schema/schemas" "$root/environment"
     make_stub_tin "$root/bin/tin"
     make_stub_tin "$root/bin/vex"
     touch "$root/editor/std/host.vex"
@@ -71,7 +71,7 @@ make_release() {
     build_package_tree "$work"
     root="$work/$ARTIFACT"
     printf '%s\n' "$rev" > "$root/.tin-revision"
-    printf 'tinrc: schema\n' > "$root/engine/src/schemalang/schemas/tinrc.yaml"
+    printf 'tinrc: schema\n' > "$root/engine/src/lang/schema/schemas/tinrc.yaml"
     printf '%s\n' "$marker" > "$root/environment/marker"
     printf 'identity:\n  name: %s\n' "$marker" > "$root/tinrc.yml"
     ( cd "$work" && tar czf "$dest/$ARTIFACT.tar.gz" "$ARTIFACT" )
@@ -287,7 +287,7 @@ test_binary_no_zig() {
     expect_exists "$CUR_TIN/bin/tin" "binary is installed"
     expect_exists "$CUR_TIN/editor/std/host.vex" "editor sources are installed"
     expect_exists "$CUR_TIN/bin/vex" "editor compiler is installed"
-    expect_exists "$CUR_TIN/engine/src/schemalang/schemas/tinrc.yaml" "runtime schemas are installed"
+    expect_exists "$CUR_TIN/engine/src/lang/schema/schemas/tinrc.yaml" "runtime schemas are installed"
     expect_exists "$CUR_TIN/environment/marker" "runtime environment is installed"
     expect_exists "$CUR_TIN/tinrc.yml" "shared default tinrc.yml is installed"
     expect_file_eq "$CUR_TIN/.tin-revision" "$rev" "installed revision is recorded"
@@ -362,7 +362,7 @@ test_missing_sidecar_rejected() {
     build_package_tree "$work"
     root="$work/$ARTIFACT"
     printf '%s\n' "$REV40" > "$root/.tin-revision"
-    printf 'x\n' > "$root/engine/src/schemalang/schemas/tinrc.yaml"
+    printf 'x\n' > "$root/engine/src/lang/schema/schemas/tinrc.yaml"
     printf 'x\n' > "$root/environment/marker"
     printf 'identity:\n' > "$root/tinrc.yml"
     ( cd "$work" && tar czf "$dest/$ARTIFACT.tar.gz" "$ARTIFACT" )
@@ -378,10 +378,10 @@ test_unsafe_symlink_rejected() {
     build_package_tree "$work"
     root="$work/$ARTIFACT"
     printf '%s\n' "$REV40" > "$root/.tin-revision"
-    printf 'x\n' > "$root/engine/src/schemalang/schemas/tinrc.yaml"
+    printf 'x\n' > "$root/engine/src/lang/schema/schemas/tinrc.yaml"
     printf 'x\n' > "$root/environment/marker"
     printf 'identity:\n' > "$root/tinrc.yml"
-    ln -s "../../../../etc/passwd" "$root/engine/src/schemalang/schemas/escape"
+    ln -s "../../../../etc/passwd" "$root/engine/src/lang/schema/schemas/escape"
     ( cd "$work" && tar czf "$dest/$ARTIFACT.tar.gz" "$ARTIFACT" )
     write_sidecar "$dest/$ARTIFACT.tar.gz"
     run_sh "$PATH_NOZIG" --from-binary --version v0.9.1
