@@ -1,0 +1,1333 @@
+use ./api
+use ./window
+
+struct BorderBounds {
+  left: Number
+  right: Number
+  top: Number
+  bottom: Number
+}
+
+extern "core.editor.Window" {
+  opaque LuaWindowClass
+  fn win_border_sides(border: Any) -> BorderBounds = "border_sides"
+  fn win_screen_width() -> Number = "screen_width"
+  fn win_screen_height() -> Number = "screen_height"
+  fn win_stop_insert() = "stop_insert"
+}
+
+extern "ui.pixel.Backdrop" {
+  fn backdrop_available() -> Bool = "available"
+}
+
+extern "ui.pixel.surface" {
+  fn surface_resolve(prop: Any) -> Any? = "resolve"
+  fn surface_winhl(w: Any?) -> Text = "winhl"
+  fn surface_window_border(s: Any) -> Any = "window_border"
+  fn surface_draw(bitmap: Any, size: Any, card: Any, focused: Bool) = "draw"
+}
+
+extern "core.event" {
+  fn event_async(cb: Any) -> Any = "async"
+}
+
+extern "core.editor.mouse" {
+  fn mouse_attach(buf: LuaBuf, opts: Map<Text, Any>) -> fn() = "attach"
+}
+
+extern "_G" {
+  opaque LuaBuf
+  opaque LuaWin
+  opaque LuaBackdrop
+  fn require_buf_ctor(name: Text) -> fn() -> LuaBuf = "require"
+  fn require_win_cls(name: Text) -> LuaWindowClass = "require"
+  fn require_backdrop_ctor(name: Text) -> fn(Map<Text, Any>) -> LuaBackdrop = "require"
+  fn box_win(idx: Number, v: LuaWin) -> Any = "select"
+  fn box_pane_group(idx: Number, v: PaneGroupHandle) -> Any = "select"
+  fn set_group_bool(h: PaneGroupHandle, k: Text, v: Bool) = "rawset"
+  fn win_as_map(v: LuaWin) -> Map<Text, Any> = "assert"
+  fn LuaWindowClass.open(self: LuaWindowClass, buf: LuaBuf, plot: Map<Text, Any>) -> LuaWin
+  fn LuaWindowClass.stop_insert(self: LuaWindowClass)
+  fn LuaBuf.create(self: LuaBuf) -> LuaBuf
+  fn LuaBuf.assign_options(self: LuaBuf, opts: Map<Text, Any>)
+  fn LuaBuf.is_valid(self: LuaBuf) -> Bool
+  fn LuaBuf.delete(self: LuaBuf, opts: BufDeleteOpts)
+  fn LuaBuf.get_lines(self: LuaBuf) -> List<Text>
+  fn LuaBuf.set_lines(self: LuaBuf, lines: List<Text>)
+  fn LuaBuf.set_text(self: LuaBuf, row: Number, col: Number, text: Any, end_row: Any?, end_col: Any?)
+  fn LuaBuf.get_line_count(self: LuaBuf) -> Number
+  fn LuaBuf.set_name(self: LuaBuf, name: Text)
+  fn LuaBuf.set_option(self: LuaBuf, k: Text, v: Any)
+  fn LuaBuf.set_var(self: LuaBuf, k: Text, v: Any)
+  fn LuaBuf.place_extmark_text(self: LuaBuf, o: Any) -> Any?
+  fn LuaBuf.place_extmark_highlight(self: LuaBuf, o: Any) -> Any?
+  fn LuaBuf.place_extmark_virt_lines(self: LuaBuf, o: Any) -> Any?
+  fn LuaBuf.clear_extmarks(self: LuaBuf)
+  fn LuaBuf.clear_extmark_texts(self: LuaBuf)
+  fn LuaBuf.clear_extmark_highlights(self: LuaBuf, f: Any?, t: Any?)
+  fn LuaBuf.set_keymap(self: LuaBuf, opts: Map<Text, Any>, cb: Any)
+  fn LuaBuf.on_buf(self: LuaBuf, ev: Any, cb: Any) = "on"
+  fn LuaBuf.attach_to_changes(self: LuaBuf, o: Any)
+  fn LuaWin.is_valid(self: LuaWin) -> Bool
+  fn LuaWin.close(self: LuaWin)
+  fn LuaWin.get_cursor(self: LuaWin) -> List<Number>
+  fn LuaWin.set_cursor(self: LuaWin, cursor: List<Number>)
+  fn LuaWin.get_lnum(self: LuaWin) -> Number
+  fn LuaWin.set_lnum(self: LuaWin, lnum: Number)
+  fn LuaWin.scroll_to(self: LuaWin, placement: Any, offset: Any?)
+  fn LuaWin.get_width(self: LuaWin) -> Number
+  fn LuaWin.set_width(self: LuaWin, w: Number)
+  fn LuaWin.get_height(self: LuaWin) -> Number
+  fn LuaWin.set_height(self: LuaWin, h: Number)
+  fn LuaWin.focus(self: LuaWin)
+  fn LuaWin.is_focused(self: LuaWin) -> Bool
+  fn LuaWin.start_insert(self: LuaWin)
+  fn LuaWin.get_config(self: LuaWin) -> Map<Text, Any>
+  fn LuaWin.set_config(self: LuaWin, cfg: Map<Text, Any>)
+  fn LuaWin.set_option(self: LuaWin, k: Text, v: Any)
+  fn LuaBackdrop.refresh(self: LuaBackdrop)
+  fn LuaBackdrop.destroy(self: LuaBackdrop)
+}
+
+const PANE_WIN_OPT_KEYS: List<Text> = [
+  "winbar",
+  "winfixheight",
+  "winpinned",
+  "smoothscroll",
+  "wrap",
+  "cursorline",
+  "linebreak",
+  "breakindent",
+  "breakindentopt",
+  "list",
+  "conceallevel",
+  "concealcursor",
+  "fillchars",
+  "statuscolumn",
+  "number",
+  "relativenumber",
+  "signcolumn",
+  "winhl",
+]
+
+const PANE_BUF_OPT_KEYS: List<Text> = [
+  "buftype",
+  "swapfile",
+  "buflisted",
+  "bufhidden",
+  "filetype",
+]
+
+const PANE_PLOT_KEYS: List<Text> = [
+  "relative",
+  "split",
+  "win",
+  "bufpos",
+  "anchor",
+  "row",
+  "col",
+  "width",
+  "height",
+  "border",
+  "focus",
+  "focusable",
+  "zindex",
+]
+
+export struct Pane {
+  is_mounted: fn(Pane) -> Bool
+  is_valid: fn(Pane) -> Bool
+  set_window_mode: fn(Pane, Text?) -> Pane
+  apply_layout: fn(Pane, Map<Text, Any>) -> Pane
+  mount: fn(Pane) -> Pane
+  forget: fn(Pane) -> Pane
+  unmount: fn(Pane) -> Pane
+  get_buffer: fn(Pane) -> LuaBuf?
+  get_window: fn(Pane) -> LuaWin?
+  get_lines: fn(Pane) -> List<Text>
+  set_lines: fn(Pane, List<Text>) -> Pane
+  set_text: fn(Pane, Number, Number, Any, Any?, Any?) -> Pane
+  get_line_count: fn(Pane) -> Number
+  get_cursor: fn(Pane) -> List<Number>
+  set_cursor: fn(Pane, List<Number>) -> Pane
+  get_lnum: fn(Pane) -> Number
+  set_lnum: fn(Pane, Number) -> Pane
+  scroll_to: fn(Pane, Any, Any?) -> Pane
+  get_width: fn(Pane) -> Number
+  set_width: fn(Pane, Number) -> Pane
+  get_height: fn(Pane) -> Number
+  set_height: fn(Pane, Number) -> Pane
+  focus: fn(Pane) -> Pane
+  is_focused: fn(Pane) -> Bool
+  start_insert: fn(Pane) -> Pane
+  stop_insert: fn(Pane) -> Pane
+  set_name: fn(Pane, Text) -> Pane
+  set_filetype: fn(Pane, Text) -> Pane
+  set_footer: fn(Pane, Any) -> Pane
+  set_buf_option: fn(Pane, Text, Any) -> Pane
+  set_buf_var: fn(Pane, Text, Any) -> Pane
+  set_win_option: fn(Pane, Text, Any) -> Pane
+  set_config: fn(Pane, Map<Text, Any>) -> Pane
+  place_extmark_text: fn(Pane, Any) -> Any?
+  place_extmark_highlight: fn(Pane, Any) -> Any?
+  place_extmark_virt_lines: fn(Pane, Any) -> Any?
+  clear_extmarks: fn(Pane) -> Pane
+  clear_extmark_texts: fn(Pane) -> Pane
+  clear_extmark_highlights: fn(Pane, Any?, Any?) -> Pane
+  set_keymap: fn(Pane, Any, Any, Any?, Text?) -> Pane
+  on_event: fn(Pane, Any, Any) -> Pane
+  on_click: fn(Pane, Any, Any?) -> fn()
+  attach_to_changes: fn(Pane, Any) -> Pane
+}
+
+export struct PaneGroupHandle {
+  panes: Map<Text, Pane>
+  elements: Map<Text, Pane>
+  unmounted: Bool
+  is_valid: fn(PaneGroupHandle) -> Bool
+  is_destroyed: fn(PaneGroupHandle) -> Bool
+  get_pane: fn(PaneGroupHandle, Text) -> Pane?
+  focus: fn(PaneGroupHandle, Text?)
+  unmount: fn(PaneGroupHandle)
+  destroy: fn(PaneGroupHandle)
+}
+
+struct PaneOptsPair {
+  buf_opts: Map<Text, Any>
+  win_opts: Map<Text, Any>
+}
+
+fn create_pane(
+  buf_options: Map<Text, Any>,
+  win_options: Map<Text, Any>,
+  init_plot: Map<Text, Any>,
+  init_mode: Text?,
+  surface_prop: Any?,
+) -> Pane {
+  try require_void("ui.hl") catch {}
+  let buf: LuaBuf? = none
+  let win: LuaWin? = none
+  let mounted: Bool = false
+  let window_mode: Text? = init_mode
+  let win_plot: Map<Text, Any> = map_copy(init_plot)
+  let surface_val: Any? = none
+  let backdrop: LuaBackdrop? = none
+
+  const is_float_fn = fn() -> Bool {
+    if let m = window_mode {
+      return m == "floating" or m == "popup" or m == "lens"
+    }
+    return false
+  }
+
+  const is_split_fn = fn() -> Bool {
+    if is_float_fn() {
+      return false
+    }
+    const rel = any_as_text(win_plot["relative"]) ?? ""
+    return rel == ""
+  }
+
+  const resolve_surface_fn = fn() -> Any? {
+    if let sp = surface_prop {
+      if !backdrop_available() {
+        return none
+      }
+      if !is_float_fn() and !is_split_fn() {
+        return none
+      }
+      return surface_resolve(sp)
+    }
+    return none
+  }
+
+  const build_win_opts_fn = fn() -> Map<Text, Any> {
+    if surface_val == none {
+      return win_options
+    }
+    let out = map_copy(win_options)
+    if is_float_fn() {
+      out["winhl"] = any_text(surface_winhl(win_options["winhl"]))
+      return out
+    }
+    let parts: List<Text> = [any_as_text(win_options["winhl"]) ?? ""]
+    if let wb = any_as_text(win_options["winbar"]) {
+      if byte_len(wb) > 0 {
+        if let smod = any_as_map(require_any("ui.pixel.surface")) {
+          if let groups = any_as_list_text(smod["winbar_groups"]) {
+            for g in groups {
+              parts.push(format("%s:%s", g, g))
+            }
+          }
+        }
+      }
+    }
+    const joined = table_concat(parts, ",")
+    out["winhl"] = any_text(surface_winhl(any_text(joined)))
+    out["statuscolumn"] = any_text(" ")
+    return out
+  }
+
+  const apply_win_opts_fn = fn() {
+    if let w = win {
+      if !w.is_valid() {
+        return
+      }
+      for k, v in build_win_opts_fn() {
+        w.set_option(k, v)
+      }
+    }
+  }
+
+  const mount_backdrop_fn = fn() {
+    if let card = surface_val {
+      if let w = win {
+        let cfg: Map<Text, Any> = Map {
+          "window": box_win(1, w),
+          "draw": box_fn2(1, fn(bitmap: Any, size: Any) {
+            surface_draw(bitmap, size, card, w.is_focused())
+          }),
+        }
+        if let cm = any_as_map(card) {
+          if cm["focus"] != none and !any_is_false(cm["focus"]) {
+            cfg["key"] = box_fn0_text(1, fn() -> Text {
+              return if w.is_focused() { "true" } else { "false" }
+            })
+          }
+        }
+        const ctor = require_backdrop_ctor("ui.pixel.Backdrop")
+        const bd = ctor(cfg)
+        bd.refresh()
+        backdrop = bd
+      }
+    }
+  }
+
+  const destroy_backdrop_fn = fn() {
+    if let bd = backdrop {
+      bd.destroy()
+    }
+    backdrop = none
+  }
+
+  const refresh_backdrop_fn = fn() {
+    if let bd = backdrop {
+      bd.refresh()
+    }
+  }
+
+  const is_valid_inner = fn() -> Bool {
+    if !mounted {
+      return false
+    }
+    if let b = buf {
+      if !b.is_valid() {
+        return false
+      }
+      if let w = win {
+        return w.is_valid()
+      }
+    }
+    return false
+  }
+
+  const forget_inner = fn(self: Pane) -> Pane {
+    if !mounted {
+      return self
+    }
+    destroy_backdrop_fn()
+    if let w = win {
+      if w.is_valid() {
+        w.close()
+      }
+    }
+    win = none
+    buf = none
+    surface_val = none
+    mounted = false
+    return self
+  }
+
+  return Pane {
+    is_mounted: fn(_self: Pane) -> Bool {
+      return mounted
+    },
+    is_valid: fn(_self: Pane) -> Bool {
+      return is_valid_inner()
+    },
+    set_window_mode: fn(self: Pane, mode: Text?) -> Pane {
+      window_mode = mode
+      return self
+    },
+    apply_layout: fn(self: Pane, layout_plot: Map<Text, Any>) -> Pane {
+      const border = win_plot["border"]
+      const slot = layout_plot["slot"]
+      let next_plot = map_copy(layout_plot)
+      del_map_key(next_plot, "slot", none)
+      if slot != none and !any_is_false(slot) {
+        if let bdr = border {
+          if let pw = any_as_num(next_plot["width"]) {
+            if let ph = any_as_num(next_plot["height"]) {
+              const bounds = win_border_sides(bdr)
+              next_plot["width"] = any_num(max_num(1, pw - bounds.left - bounds.right))
+              next_plot["height"] = any_num(max_num(1, ph - bounds.top - bounds.bottom))
+            }
+          }
+        }
+      }
+      const focusable = win_plot["focusable"]
+      let merged = map_copy(win_plot)
+      merged = map_merge(merged, next_plot)
+      if let foc = focusable {
+        merged["focusable"] = foc
+      }
+      win_plot = merged
+      return self
+    },
+    mount: fn(self: Pane) -> Pane {
+      if mounted {
+        return self
+      }
+      const b_ctor = require_buf_ctor("core.editor.Buffer")
+      const created = b_ctor().create()
+      created.assign_options(buf_options)
+      buf = created
+
+      let plot = map_copy(win_plot)
+      const wmode = window_mode ?? "popup"
+      if let pw = plot["width"] {
+        if let rw = resolve_dim(pw, win_screen_width()) {
+          plot["width"] = any_num(rw)
+        }
+      }
+      if let ph = plot["height"] {
+        if let rh = resolve_dim(ph, win_screen_height()) {
+          plot["height"] = any_num(rh)
+        }
+      }
+      if (wmode == "screen" or wmode == "split") and plot["split"] == none {
+        plot["win_options"] = any_map(win_options)
+        plot["mode"] = any_text(wmode)
+      } else if wmode == "split" and plot["split"] != none {
+        plot["mode"] = any_text("popup")
+      } else {
+        plot["mode"] = any_text(wmode)
+      }
+      surface_val = resolve_surface_fn()
+      if let sv = surface_val {
+        if is_float_fn() {
+          plot["border"] = surface_window_border(sv)
+        }
+      }
+      const wcls = require_win_cls("core.editor.Window")
+      win = wcls.open(created, plot)
+      apply_win_opts_fn()
+      mount_backdrop_fn()
+      mounted = true
+      return self
+    },
+    forget: forget_inner,
+    unmount: fn(self: Pane) -> Pane {
+      if !mounted {
+        return self
+      }
+      const b_saved = buf
+      const _ = forget_inner(self)
+      if let b = b_saved {
+        if b.is_valid() {
+          b.delete(BufDeleteOpts { force: true })
+        }
+      }
+      return self
+    },
+    get_buffer: fn(_self: Pane) -> LuaBuf? {
+      return buf
+    },
+    get_window: fn(_self: Pane) -> LuaWin? {
+      return win
+    },
+    get_lines: fn(_self: Pane) -> List<Text> {
+      if is_valid_inner() {
+        if let b = buf {
+          return b.get_lines()
+        }
+      }
+      const empty: List<Text> = []
+      return empty
+    },
+    set_lines: fn(self: Pane, lines: List<Text>) -> Pane {
+      if is_valid_inner() {
+        if let b = buf {
+          b.set_lines(lines)
+        }
+      }
+      return self
+    },
+    set_text: fn(self: Pane, row: Number, col: Number, text: Any, end_row: Any?, end_col: Any?) -> Pane {
+      if is_valid_inner() {
+        if let b = buf {
+          b.set_text(row, col, text, end_row, end_col)
+        }
+      }
+      return self
+    },
+    get_line_count: fn(_self: Pane) -> Number {
+      if is_valid_inner() {
+        if let b = buf {
+          return b.get_line_count()
+        }
+      }
+      return 0
+    },
+    get_cursor: fn(_self: Pane) -> List<Number> {
+      if is_valid_inner() {
+        if let w = win {
+          return w.get_cursor()
+        }
+      }
+      return [1, 0]
+    },
+    set_cursor: fn(self: Pane, cursor: List<Number>) -> Pane {
+      if is_valid_inner() {
+        if let w = win {
+          w.set_cursor(cursor)
+        }
+      }
+      return self
+    },
+    get_lnum: fn(_self: Pane) -> Number {
+      if is_valid_inner() {
+        if let w = win {
+          return w.get_lnum()
+        }
+      }
+      return 1
+    },
+    set_lnum: fn(self: Pane, lnum: Number) -> Pane {
+      if is_valid_inner() {
+        if let w = win {
+          w.set_lnum(lnum)
+        }
+      }
+      return self
+    },
+    scroll_to: fn(self: Pane, placement: Any, offset: Any?) -> Pane {
+      if is_valid_inner() {
+        if let w = win {
+          w.scroll_to(placement, offset)
+        }
+      }
+      return self
+    },
+    get_width: fn(_self: Pane) -> Number {
+      if is_valid_inner() {
+        if let w = win {
+          return w.get_width()
+        }
+      }
+      return 0
+    },
+    set_width: fn(self: Pane, w_val: Number) -> Pane {
+      if is_valid_inner() {
+        if let w = win {
+          w.set_width(w_val)
+          refresh_backdrop_fn()
+        }
+      }
+      return self
+    },
+    get_height: fn(_self: Pane) -> Number {
+      if is_valid_inner() {
+        if let w = win {
+          return w.get_height()
+        }
+      }
+      return 0
+    },
+    set_height: fn(self: Pane, h_val: Number) -> Pane {
+      if is_valid_inner() {
+        if let w = win {
+          w.set_height(h_val)
+          refresh_backdrop_fn()
+        }
+      }
+      return self
+    },
+    focus: fn(self: Pane) -> Pane {
+      if is_valid_inner() {
+        if let w = win {
+          w.focus()
+        }
+      }
+      return self
+    },
+    is_focused: fn(_self: Pane) -> Bool {
+      if is_valid_inner() {
+        if let w = win {
+          return w.is_focused()
+        }
+      }
+      return false
+    },
+    start_insert: fn(self: Pane) -> Pane {
+      if is_valid_inner() {
+        if let w = win {
+          w.start_insert()
+        }
+      }
+      return self
+    },
+    stop_insert: fn(self: Pane) -> Pane {
+      if is_valid_inner() {
+        require_win_cls("core.editor.Window").stop_insert()
+      }
+      return self
+    },
+    set_name: fn(self: Pane, name: Text) -> Pane {
+      if is_valid_inner() {
+        if let b = buf {
+          b.set_name(name)
+        }
+      }
+      return self
+    },
+    set_filetype: fn(self: Pane, ft: Text) -> Pane {
+      if is_valid_inner() {
+        if let b = buf {
+          b.set_option("filetype", any_text(ft))
+          b.set_option("syntax", any_text(ft))
+        }
+      }
+      return self
+    },
+    set_footer: fn(self: Pane, footer: Any) -> Pane {
+      if !is_valid_inner() {
+        return self
+      }
+      if let w = win {
+        let cfg = w.get_config()
+        const rel = any_as_text(cfg["relative"]) ?? ""
+        const bdr = cfg["border"]
+        if rel == "" or bdr == none or any_as_text(bdr) == "none" {
+          return self
+        }
+        if lua_type(footer) == "string" {
+          const pair: List<Text> = [unbox_text(footer), "UiMuted"]
+          const wrapped: List<Any> = [box_list_text(1, pair)]
+          cfg["footer"] = any_list(wrapped)
+        } else {
+          cfg["footer"] = footer
+        }
+        cfg["footer_pos"] = any_text("center")
+        w.set_config(cfg)
+        refresh_backdrop_fn()
+      }
+      return self
+    },
+    set_buf_option: fn(self: Pane, k: Text, v: Any) -> Pane {
+      if is_valid_inner() {
+        if let b = buf {
+          b.set_option(k, v)
+        }
+      }
+      return self
+    },
+    set_buf_var: fn(self: Pane, k: Text, v: Any) -> Pane {
+      if is_valid_inner() {
+        if let b = buf {
+          b.set_var(k, v)
+        }
+      }
+      return self
+    },
+    set_win_option: fn(self: Pane, k: Text, v: Any) -> Pane {
+      if is_valid_inner() {
+        if let w = win {
+          w.set_option(k, v)
+        }
+      }
+      return self
+    },
+    set_config: fn(self: Pane, config: Map<Text, Any>) -> Pane {
+      if !is_valid_inner() {
+        return self
+      }
+      if let w = win {
+        let next_cfg = config
+        if let sv = surface_val {
+          if is_float_fn() {
+            next_cfg = map_copy(config)
+            next_cfg["border"] = surface_window_border(sv)
+          }
+        }
+        w.set_config(next_cfg)
+        refresh_backdrop_fn()
+      }
+      return self
+    },
+    place_extmark_text: fn(_self: Pane, o: Any) -> Any? {
+      if is_valid_inner() {
+        if let b = buf {
+          return b.place_extmark_text(o)
+        }
+      }
+      return none
+    },
+    place_extmark_highlight: fn(_self: Pane, o: Any) -> Any? {
+      if is_valid_inner() {
+        if let b = buf {
+          return b.place_extmark_highlight(o)
+        }
+      }
+      return none
+    },
+    place_extmark_virt_lines: fn(_self: Pane, o: Any) -> Any? {
+      if is_valid_inner() {
+        if let b = buf {
+          return b.place_extmark_virt_lines(o)
+        }
+      }
+      return none
+    },
+    clear_extmarks: fn(self: Pane) -> Pane {
+      if is_valid_inner() {
+        if let b = buf {
+          b.clear_extmarks()
+        }
+      }
+      return self
+    },
+    clear_extmark_texts: fn(self: Pane) -> Pane {
+      if is_valid_inner() {
+        if let b = buf {
+          b.clear_extmark_texts()
+        }
+      }
+      return self
+    },
+    clear_extmark_highlights: fn(self: Pane, f: Any?, t: Any?) -> Pane {
+      if is_valid_inner() {
+        if let b = buf {
+          b.clear_extmark_highlights(f, t)
+        }
+      }
+      return self
+    },
+    set_keymap: fn(self: Pane, opts_or_mode: Any, callback_or_key: Any, handler: Any?, desc: Text?) -> Pane {
+      if !is_valid_inner() {
+        return self
+      }
+      if let b = buf {
+        if let om = any_as_map(opts_or_mode) {
+          const is_expr = om["expr"] != none and !any_is_false(om["expr"])
+          const fn_val = if is_expr { callback_or_key } else { event_async(callback_or_key) }
+          b.set_keymap(om, fn_val)
+        } else {
+          let km_opts: Map<Text, Any> = Map {
+            "mode": opts_or_mode,
+            "key": callback_or_key,
+            "desc": any_text(desc ?? ""),
+          }
+          if let h = handler {
+            b.set_keymap(km_opts, event_async(h))
+          }
+        }
+      }
+      return self
+    },
+    on_event: fn(self: Pane, ev: Any, cb: Any) -> Pane {
+      if is_valid_inner() {
+        if let b = buf {
+          b.on_buf(ev, cb)
+        }
+      }
+      return self
+    },
+    on_click: fn(_self: Pane, clicks: Any, o: Any?) -> fn() {
+      if !is_valid_inner() {
+        return fn() {}
+      }
+      if let b = buf {
+        let cfg: Map<Text, Any> = if let om = any_as_map(o) { map_copy(om) } else { Map {} }
+        cfg["clicks"] = clicks
+        return mouse_attach(b, cfg)
+      }
+      return fn() {}
+    },
+    attach_to_changes: fn(self: Pane, o: Any) -> Pane {
+      if is_valid_inner() {
+        if let b = buf {
+          b.attach_to_changes(o)
+        }
+      }
+      return self
+    },
+  }
+}
+
+fn pane_merge_plot(dst: Map<Text, Any>, src: Map<Text, Any>) -> Map<Text, Any> {
+  if src["relative"] != none {
+    del_map_key(dst, "split", none)
+  } else if src["split"] != none {
+    del_map_key(dst, "relative", none)
+    del_map_key(dst, "bufpos", none)
+    del_map_key(dst, "row", none)
+    del_map_key(dst, "col", none)
+    del_map_key(dst, "anchor", none)
+    del_map_key(dst, "border", none)
+    del_map_key(dst, "style", none)
+    del_map_key(dst, "zindex", none)
+  }
+  return map_merge(dst, src)
+}
+
+fn pane_build_opts(node: Map<Text, Any>, extra_buf: Any?, extra_win: Any?) -> PaneOptsPair {
+  let buf_opts: Map<Text, Any> = Map {
+    "buflisted": any_bool(false),
+    "bufhidden": any_text("wipe"),
+  }
+  if let nb = any_as_map(node["buf_options"]) {
+    buf_opts = map_merge(buf_opts, nb)
+  }
+  for k in PANE_BUF_OPT_KEYS {
+    if let v = node[k] {
+      buf_opts[k] = v
+    }
+  }
+  if let ed = node["editable"] {
+    buf_opts["modifiable"] = any_bool(any_is_true(ed))
+  }
+  if let mf = node["modifiable"] {
+    buf_opts["modifiable"] = any_bool(any_is_true(mf))
+  }
+  if let eb = any_as_map(extra_buf) {
+    buf_opts = map_merge(buf_opts, eb)
+  }
+  if buf_opts["modifiable"] == none {
+    buf_opts["modifiable"] = any_bool(any_as_text(buf_opts["buftype"]) == "acwrite")
+  }
+
+  let win_opts: Map<Text, Any> = Map {
+    "winhl": any_text("Normal:UiNormal"),
+    "wrap": any_bool(false),
+    "number": any_bool(false),
+    "relativenumber": any_bool(false),
+    "cursorline": any_bool(false),
+  }
+  if let nw = any_as_map(node["win_options"]) {
+    win_opts = map_merge(win_opts, nw)
+  }
+  for k in PANE_WIN_OPT_KEYS {
+    if let v = node[k] {
+      win_opts[k] = v
+    }
+  }
+  if let ew = any_as_map(extra_win) {
+    win_opts = map_merge(win_opts, ew)
+  }
+  return PaneOptsPair { buf_opts: buf_opts, win_opts: win_opts }
+}
+
+fn pane_mount_direct(
+  spec: Map<Text, Any>,
+  node: Map<Text, Any>,
+  opts: Map<Text, Any>,
+  add_pane: fn(Text?, Pane),
+) {
+  const pair = pane_build_opts(node, opts["buf_options"], opts["win_options"])
+  let plot: Map<Text, Any> = Map {}
+  let spec_plot: Map<Text, Any> = Map {}
+  for k in PANE_PLOT_KEYS {
+    if let v = spec[k] {
+      spec_plot[k] = v
+    }
+  }
+  plot = pane_merge_plot(plot, spec_plot)
+  let node_plot: Map<Text, Any> = Map {}
+  for k in PANE_PLOT_KEYS {
+    if let v = node[k] {
+      node_plot[k] = v
+    }
+  }
+  plot = pane_merge_plot(plot, node_plot)
+  if let np = any_as_map(node["win_plot"]) {
+    plot = pane_merge_plot(plot, np)
+  }
+  if let sp = any_as_map(spec["win_plot"]) {
+    plot = pane_merge_plot(plot, sp)
+  }
+  if let op = any_as_map(opts["win_plot"]) {
+    plot = pane_merge_plot(plot, op)
+  }
+
+  let wmode: Text? = any_as_text(spec["window_mode"])
+  if wmode == none {
+    wmode = any_as_text(spec["mode"])
+  }
+  if let nm = any_as_text(node["window_mode"]) {
+    wmode = nm
+  }
+  if let nm2 = any_as_text(node["mode"]) {
+    wmode = nm2
+  }
+  if let om = any_as_text(opts["mode"]) {
+    wmode = om
+  }
+  if let om2 = any_as_text(opts["window_mode"]) {
+    wmode = om2
+  }
+  if plot["split"] != none {
+    wmode = "split"
+  } else if let rel = any_as_text(plot["relative"]) {
+    if byte_len(rel) > 0 {
+      if wmode == none or wmode == "split" or wmode == "screen" {
+        wmode = "floating"
+      }
+    }
+  }
+
+  let pane_surface: Any? = node["surface"]
+  if pane_surface == none {
+    pane_surface = spec["surface"]
+  }
+  if let os = opts["surface"] {
+    pane_surface = os
+  }
+  if any_is_false(pane_surface) {
+    pane_surface = none
+  }
+
+  const pane = create_pane(pair.buf_opts, pair.win_opts, plot, wmode, pane_surface)
+  const _ = pane.mount(pane)
+  add_pane(any_as_text(node["id"]), pane)
+  const nfoc = node["focus"] != none and !any_is_false(node["focus"])
+  const pfoc = plot["focus"] != none and !any_is_false(plot["focus"])
+  if nfoc or pfoc {
+    const _ = pane.focus(pane)
+  }
+}
+
+fn pane_mount_node(
+  node_in: Any?,
+  bounds: Rect,
+  mode: Text,
+  zindex: Number,
+  add_pane: fn(Text?, Pane),
+  slotted: Bool,
+  single_opts: Map<Text, Any>?,
+) {
+  const node_opt = any_as_map(node_in)
+  if node_opt == none {
+    return
+  }
+  const node = node_opt ?? Map {}
+  if any_as_text(node["kind"]) == "pane" {
+    const extra_b: Any? = if let so = single_opts { so["buf_options"] } else { none }
+    const extra_w: Any? = if let so = single_opts { so["win_options"] } else { none }
+    const pair = pane_build_opts(node, extra_b, extra_w)
+    let init_plot: Map<Text, Any> = Map {}
+    if let foc = node["focusable"] {
+      init_plot["focusable"] = foc
+    }
+    if let bdr = node["border"] {
+      init_plot["border"] = bdr
+    }
+    let pane_surface: Any? = node["surface"]
+    if let so = single_opts {
+      if let os = so["surface"] {
+        pane_surface = os
+      }
+    }
+    if any_is_false(pane_surface) {
+      pane_surface = none
+    }
+    const pane = create_pane(pair.buf_opts, pair.win_opts, init_plot, mode, pane_surface)
+    let layout: Map<Text, Any> = Map {
+      "relative": any_text("editor"),
+      "row": any_num(bounds.row),
+      "col": any_num(bounds.col),
+      "width": any_num(max_num(1, bounds.width)),
+      "height": any_num(max_num(1, bounds.height)),
+      "style": any_text("minimal"),
+      "zindex": node["zindex"] ?? any_num(zindex),
+      "focusable": any_bool(!any_is_false(node["focusable"])),
+    }
+    if slotted {
+      layout["slot"] = any_bool(true)
+    }
+    const _ = pane.apply_layout(pane, layout)
+    const _ = pane.mount(pane)
+    add_pane(any_as_text(node["id"]), pane)
+    if node["focus"] != none and !any_is_false(node["focus"]) {
+      const _ = pane.focus(pane)
+    }
+    return
+  }
+
+  const children_opt = any_as_list(node["children"])
+  if children_opt == none {
+    return
+  }
+  const empty_children: List<Any> = []
+  const children = children_opt ?? empty_children
+  if children.len == 0 {
+    return
+  }
+  const dir = any_as_text(node["direction"]) ?? "vertical"
+  const is_horiz = dir == "horizontal" or dir == "row"
+  const gap: Number = if let g = node["gap"] { to_number(g) ?? 0 } else { 0 }
+  const main_size = if is_horiz { bounds.width } else { bounds.height }
+  const cross_size = if is_horiz { bounds.height } else { bounds.width }
+  const available = main_size - gap * (children.len - 1)
+
+  let fixed: Map<Number, Number> = Map {}
+  let flexes: Map<Number, Number> = Map {}
+  let total_fixed: Number = 0
+  let total_flex: Number = 0
+  let flex_count: Number = 0
+
+  for i, ch_any in children {
+    if let child = any_as_map(ch_any) {
+      const dim_val = if is_horiz { child["width"] } else { child["height"] }
+      if let parsed = convert_dim(dim_val, main_size) {
+        fixed[i] = parsed
+        total_fixed = total_fixed + parsed
+      } else {
+        const f: Number = if let fv = child["flex"] { to_number(fv) ?? 1 } else { 1 }
+        flexes[i] = f
+        total_flex = total_flex + f
+        flex_count = flex_count + 1
+      }
+    }
+  }
+
+  const flex_space = max_num(0, available - total_fixed)
+  let sizes: List<Number> = []
+  let total_alloc: Number = 0
+  for i in 0 .. children.len {
+    const sz: Number = if let fx = fixed[i] {
+      fx
+    } else if total_flex > 0 {
+      const fl = flexes[i] ?? 0
+      div(fl * flex_space, total_flex)
+    } else {
+      0
+    }
+    sizes.push(sz)
+    total_alloc = total_alloc + sz
+  }
+
+  const remainder = available - total_alloc
+  if remainder > 0 and flex_count > 0 {
+    const per = div(remainder, flex_count)
+    let extra = remainder % flex_count
+    for i in 0 .. children.len {
+      if flexes[i] != none {
+        sizes[i] = sizes[i] + per
+        if extra > 0 {
+          sizes[i] = sizes[i] + 1
+          extra = extra - 1
+        }
+      }
+    }
+  }
+
+  let pos: Number = 0
+  for i, ch_any in children {
+    const sz = sizes[i]
+    if let child = any_as_map(ch_any) {
+      const alloc_row = if is_horiz { bounds.row } else { bounds.row + pos }
+      const alloc_col = if is_horiz { bounds.col + pos } else { bounds.col }
+      const alloc_w = if is_horiz { sz } else { cross_size }
+      const alloc_h = if is_horiz { cross_size } else { sz }
+      let cw = convert_dim(child["width"], bounds.width) ?? alloc_w
+      let ch = convert_dim(child["height"], bounds.height) ?? alloc_h
+      cw = apply_constraints(cw, child["min_width"], child["max_width"], bounds.width) ?? cw
+      ch = apply_constraints(ch, child["min_height"], child["max_height"], bounds.height) ?? ch
+      let cr = alloc_row
+      let cc = alloc_col
+      if let anc = any_as_text(child["anchor"]) {
+        const p = anchor_pos(bounds, anc, cw, ch, child["offset"])
+        cr = p.row
+        cc = p.col
+      }
+      pane_mount_node(
+        ch_any,
+        Rect { row: cr, col: cc, width: cw, height: ch },
+        mode,
+        zindex,
+        add_pane,
+        true,
+        none,
+      )
+    }
+    pos = pos + sz + gap
+  }
+}
+
+export fn pane_mount_panes(win_spec: Any?, tree: Any?, opts_in: Any?) -> PaneGroupHandle {
+  const opts: Map<Text, Any> = any_as_map(opts_in) ?? Map {}
+  let spec: Map<Text, Any> = Map {}
+  if let ws = any_as_map(win_spec) {
+    spec = map_merge(spec, ws)
+  }
+  if let ow = any_as_map(opts["window"]) {
+    spec = map_merge(spec, ow)
+  }
+  if let v = opts["mode"] {
+    spec["mode"] = v
+  }
+  if let v = opts["window_mode"] {
+    spec["window_mode"] = v
+  }
+  if let v = opts["width"] {
+    spec["width"] = v
+  }
+  if let v = opts["height"] {
+    spec["height"] = v
+  }
+  if let v = opts["anchor"] {
+    spec["anchor"] = v
+  }
+  if let v = opts["zindex"] {
+    spec["zindex"] = v
+  }
+
+  const root_map = any_as_map(tree)
+  let resolved_mode: Text? = any_as_text(spec["window_mode"])
+  if resolved_mode == none {
+    resolved_mode = any_as_text(spec["mode"])
+  }
+  if let rm = root_map {
+    if any_as_text(rm["kind"]) == "pane" {
+      if let v = any_as_text(rm["window_mode"]) {
+        resolved_mode = v
+      }
+      if let v = any_as_text(rm["mode"]) {
+        resolved_mode = v
+      }
+    }
+  }
+  if let v = any_as_text(opts["mode"]) {
+    resolved_mode = v
+  }
+  if let v = any_as_text(opts["window_mode"]) {
+    resolved_mode = v
+  }
+
+  let panes: Map<Text, Pane> = Map {}
+  let pane_list: List<Pane> = []
+  const add_pane = fn(id: Text?, p: Pane) {
+    if let pid = id {
+      panes[pid] = p
+    }
+    pane_list.push(p)
+  }
+
+  let is_direct_single = false
+  if let rm = root_map {
+    if any_as_text(rm["kind"]) == "pane" {
+      is_direct_single = any_as_map(opts["win_plot"]) != none or
+      any_as_map(spec["win_plot"]) != none or
+      any_as_map(rm["win_plot"]) != none or
+      resolved_mode == "split" or
+      resolved_mode == "screen" or
+      rm["split"] != none or
+      spec["split"] != none or
+      rm["bufpos"] != none or
+      spec["bufpos"] != none or
+      rm["win"] != none or
+      spec["win"] != none or
+      rm["relative"] != none or
+      spec["relative"] != none
+    }
+  }
+
+  if is_direct_single {
+    if let rm = root_map {
+      pane_mount_direct(spec, rm, opts, add_pane)
+    }
+  } else {
+    const mode = resolved_mode ?? "popup"
+    const zindex = any_as_num(spec["zindex"]) ?? 2
+    const vp = Rect { row: 0, col: 0, width: screen_cols(), height: screen_lines() }
+    const raw_w = spec["width"] ?? any_text("80vw")
+    const raw_h = spec["height"] ?? any_text("60vh")
+    let width = convert_dim(raw_w, vp.width) ?? vp.width
+    let height = convert_dim(raw_h, vp.height) ?? vp.height
+    width = apply_constraints(width, spec["min_width"], spec["max_width"], vp.width) ?? width
+    height = apply_constraints(height, spec["min_height"], spec["max_height"], vp.height) ?? height
+    let anchor = any_as_text(spec["anchor"])
+    if anchor == none and spec["row"] == none and spec["col"] == none {
+      anchor = "center"
+    }
+    let row: Number = 0
+    let col: Number = 0
+    if let anc = anchor {
+      let ref = vp
+      if spec["row"] != none or spec["col"] != none {
+        ref = Rect {
+          row: convert_dim(spec["row"], vp.height) ?? 0,
+          col: convert_dim(spec["col"], vp.width) ?? 0,
+          width: 1,
+          height: 1,
+        }
+      }
+      const p = anchor_pos(ref, anc, width, height, spec["offset"])
+      row = p.row
+      col = p.col
+    } else {
+      row = convert_dim(spec["row"], vp.height) ?? 0
+      col = convert_dim(spec["col"], vp.width) ?? 0
+    }
+    const single_opts: Map<Text, Any>? = if let rm = root_map {
+      if any_as_text(rm["kind"]) == "pane" { opts } else { none }
+    } else {
+      none
+    }
+    pane_mount_node(
+      tree,
+      Rect { row: row, col: col, width: width, height: height },
+      mode,
+      zindex,
+      add_pane,
+      false,
+      single_opts,
+    )
+  }
+
+  let augroup: Number? = none
+  let dismiss_timer: UvTimer? = none
+  let unmounted_flag: Bool = false
+
+  const cleanup_listener = fn() {
+    if let dt = dismiss_timer {
+      dt.safe_close()
+      dismiss_timer = none
+    }
+    if let ag = augroup {
+      try nvim_del_augroup_by_id(ag) catch {}
+      augroup = none
+    }
+  }
+
+  const is_valid_fn = fn(self: PaneGroupHandle) -> Bool {
+    if self.unmounted or unmounted_flag {
+      return false
+    }
+    for p in pane_list {
+      if !p.is_valid(p) {
+        return false
+      }
+    }
+    return true
+  }
+
+  let handle_ref: PaneGroupHandle? = none
+
+  const unmount_fn = fn(self: PaneGroupHandle) {
+    if self.unmounted or unmounted_flag {
+      return
+    }
+    unmounted_flag = true
+    set_group_bool(self, "unmounted", true)
+    cleanup_listener()
+    if let bd = opts["before_destroy"] {
+      if lua_type(bd) == "function" {
+        unbox_fn1(bd)(box_pane_group(1, self))
+      }
+    }
+    for p in pane_list {
+      if p.is_mounted(p) {
+        const _ = p.unmount(p)
+      }
+    }
+    if let oc = opts["on_close"] {
+      if lua_type(oc) == "function" {
+        unbox_fn1(oc)(box_pane_group(1, self))
+      }
+    }
+    if let od = opts["on_destroy"] {
+      if lua_type(od) == "function" {
+        unbox_fn1(od)(box_pane_group(1, self))
+      }
+    }
+  }
+
+  let handle = PaneGroupHandle {
+    panes: panes,
+    elements: panes,
+    unmounted: false,
+    is_valid: is_valid_fn,
+    is_destroyed: fn(self: PaneGroupHandle) -> Bool {
+      return self.unmounted or !is_valid_fn(self)
+    },
+    get_pane: fn(self: PaneGroupHandle, id: Text) -> Pane? {
+      return self.panes[id]
+    },
+    focus: fn(self: PaneGroupHandle, id: Text?) {
+      const target: Pane? = if let pid = id {
+        self.panes[pid]
+      } else {
+        pane_list.get(0)
+      }
+      if let t = target {
+        if t.is_valid(t) {
+          const _ = t.focus(t)
+        }
+      }
+    },
+    unmount: unmount_fn,
+    destroy: unmount_fn,
+  }
+  handle_ref = handle
+
+  let auto_dismiss: Any? = spec["auto_dismiss"]
+  if let oad = opts["auto_dismiss"] {
+    auto_dismiss = oad
+  }
+  if !any_is_false(auto_dismiss) {
+    const ag = nvim_create_augroup(format("VexPaneGroup_%d", hrtime()), AugroupOpts { clear: true })
+    augroup = ag
+    const _ = nvim_create_autocmd(["WinLeave"], AutocmdOpts {
+      group: ag,
+      callback: fn(_ev: AutocmdEvent) {
+        if unmounted_flag {
+          return
+        }
+        if let dt = dismiss_timer {
+          dt.safe_close()
+          dismiss_timer = none
+        }
+        const t = new_timer()
+        dismiss_timer = t
+        t.start(50, 0, fn() {
+          if !t.is_closing() {
+            t.close()
+          }
+          schedule(fn() {
+            if unmounted_flag {
+              return
+            }
+            const cur_win = nvim_get_current_win()
+            for p in pane_list {
+              if p.is_valid(p) {
+                if let w = p.get_window(p) {
+                  const wm = win_as_map(w)
+                  if any_as_num(wm["win_id"]) == cur_win {
+                    return
+                  }
+                }
+              }
+            }
+            if let h = handle_ref {
+              unmount_fn(h)
+            }
+          })
+        })
+      },
+    })
+  }
+
+  return handle
+}

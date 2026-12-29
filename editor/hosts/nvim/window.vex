@@ -1,0 +1,250 @@
+use ./api
+
+export struct Rect {
+  row: Number
+  col: Number
+  width: Number
+  height: Number
+}
+
+export struct Pos {
+  row: Number
+  col: Number
+}
+
+const WIN_OPT_KEYS: List<Text> = [
+  "wrap",
+  "cursorline",
+  "linebreak",
+  "conceallevel",
+  "concealcursor",
+  "winhl",
+  "number",
+  "relativenumber",
+  "signcolumn",
+]
+
+export fn screen_cols() -> Number {
+  return nvim_get_option_num("columns", OptScope {})
+}
+
+export fn screen_lines() -> Number {
+  return nvim_get_option_num("lines", OptScope {})
+}
+
+export fn max_num(a: Number, b: Number) -> Number {
+  return if a > b { a } else { b }
+}
+
+export fn min_num(a: Number, b: Number) -> Number {
+  return if a < b { a } else { b }
+}
+
+export fn resolve_dim(value: Any?, total: Number) -> Number? {
+  if let raw = value {
+    const kind = lua_type(raw)
+    if kind == "number" {
+      return div(unbox_num(raw), 1)
+    }
+    if kind != "string" {
+      return none
+    }
+    const s = unbox_text(raw)
+    let pct: Text? = str_match(s, "^(%d+)vw$")
+    if pct == none {
+      pct = str_match(s, "^(%d+)vh$")
+    }
+    if pct == none {
+      pct = str_match(s, "^(%d+)%%$")
+    }
+    if let p = pct {
+      if let n = to_number(any_text(p)) {
+        return div(total * n, 100)
+      }
+    }
+    if let n = to_number(raw) {
+      return div(n, 1)
+    }
+  }
+  return none
+}
+
+export fn convert_dim(value: Any?, parent_dim: Number?) -> Number? {
+  if let raw = value {
+    const kind = lua_type(raw)
+    if kind == "number" {
+      return div(unbox_num(raw), 1)
+    }
+    if kind == "string" {
+      const s = unbox_text(raw)
+      if let pct = str_match(s, "^(.-)%%$") {
+        if let n = to_number(any_text(pct)) {
+          if let pd = parent_dim {
+            return div(n * pd, 100)
+          }
+        }
+      }
+      const slen = byte_len(s)
+      if slen >= 2 {
+        const tail = str_sub(s, slen - 1, slen)
+        if tail == "vh" {
+          if let n = to_number(any_text(str_sub(s, 1, slen - 2))) {
+            return div(n * screen_lines(), 100)
+          }
+        }
+        if tail == "vw" {
+          if let n = to_number(any_text(str_sub(s, 1, slen - 2))) {
+            return div(n * screen_cols(), 100)
+          }
+        }
+      }
+      if let n = to_number(raw) {
+        return div(n, 1)
+      }
+    }
+  }
+  return none
+}
+
+export fn apply_constraints(value: Number?, min_val: Any?, max_val: Any?, parent_dim: Number?) -> Number? {
+  if let initial = value {
+    let res: Number = initial
+    if let mn = convert_dim(min_val, parent_dim) {
+      if res < mn {
+        res = mn
+      }
+    }
+    if let mx = convert_dim(max_val, parent_dim) {
+      if res > mx {
+        res = mx
+      }
+    }
+    return res
+  }
+  return none
+}
+
+export fn anchor_pos(parent: Rect, anchor: Text, child_w: Number, child_h: Number, offset: Any?) -> Pos {
+  let row_off: Number = 0
+  let col_off: Number = 0
+  if let om = any_as_map(offset) {
+    row_off = any_as_num(om["row"]) ?? 0
+    col_off = any_as_num(om["col"]) ?? 0
+  }
+  let vertical: Text = "center"
+  if contains(anchor, "top") {
+    vertical = "top"
+  } else if contains(anchor, "bottom") {
+    vertical = "bottom"
+  }
+  let horizontal: Text = "center"
+  if contains(anchor, "left") {
+    horizontal = "left"
+  } else if contains(anchor, "right") {
+    horizontal = "right"
+  }
+  const row = if vertical == "top" {
+    parent.row + row_off
+  } else if vertical == "bottom" {
+    parent.row + parent.height - child_h - row_off
+  } else {
+    parent.row + div(parent.height - child_h, 2) + row_off
+  }
+  const col = if horizontal == "left" {
+    parent.col + col_off
+  } else if horizontal == "right" {
+    parent.col + parent.width - child_w - col_off
+  } else {
+    parent.col + div(parent.width - child_w, 2) + col_off
+  }
+  return Pos { row: row, col: col }
+}
+
+export fn apply_win_opts(win: Number, spec: Map<Text, Any>) {
+  if !nvim_win_is_valid(win) {
+    return
+  }
+  const scope = OptScope { win: win }
+  for k in WIN_OPT_KEYS {
+    if let v = spec[k] {
+      try nvim_set_option_any(k, v, scope) catch {}
+    }
+  }
+  if let win_opts = any_as_map(spec["win_options"]) {
+    for k, v in win_opts {
+      try nvim_set_option_any(k, v, scope) catch {}
+    }
+  }
+}
+
+export fn build_win_cfg(spec: Map<Text, Any>, line_count: Number) -> Map<Text, Any> {
+  const cols = screen_cols()
+  const rows = screen_lines()
+  const width = resolve_dim(spec["width"], cols) ?? div(cols * 7, 10)
+  let height = resolve_dim(spec["height"], rows) ?? min_num(max_num(line_count, 1), div(rows * 7, 10))
+  if let mh = any_as_num(spec["max_height"]) {
+    height = min_num(height, mh)
+  }
+  const final_w = max_num(10, width)
+  const final_h = max_num(1, height)
+  const has_win = spec["win"] != none
+  const rel = any_as_text(spec["relative"]) ?? (if has_win { "win" } else { "editor" })
+  const style = any_as_text(spec["style"]) ?? "minimal"
+  const focusable = !any_is_false(spec["focusable"])
+
+  let cfg: Map<Text, Any> = Map {
+    "relative": any_text(rel),
+    "width": any_num(final_w),
+    "height": any_num(final_h),
+    "style": any_text(style),
+    "border": spec["border"] ?? any_text("rounded"),
+    "focusable": any_bool(focusable),
+  }
+  if let title = spec["title"] {
+    cfg["title"] = title
+  }
+  if let w = spec["win"] {
+    cfg["win"] = w
+  }
+  if let bp = spec["bufpos"] {
+    cfg["bufpos"] = bp
+  }
+  if let anc = spec["anchor"] {
+    cfg["anchor"] = anc
+  }
+  if let zi = spec["zindex"] {
+    cfg["zindex"] = zi
+  }
+  if let r = spec["row"] {
+    cfg["row"] = r
+  } else if spec["bufpos"] == none {
+    cfg["row"] = any_num(div(rows - final_h, 2))
+  }
+  if let c = spec["col"] {
+    cfg["col"] = c
+  } else if spec["bufpos"] == none {
+    cfg["col"] = any_num(div(cols - final_w, 2))
+  }
+  return cfg
+}
+
+export fn open_window(buf: Number, spec_in: Map<Text, Any>?, line_count: Number) -> Number? {
+  if let spec = spec_in {
+    const mode = any_as_text(spec["mode"]) ?? "popup"
+    if mode == "split" {
+      const mh = any_as_num(spec["max_height"]) ?? 15
+      const height = resolve_dim(spec["height"], screen_lines()) ?? min_num(max_num(line_count, 1), mh)
+      nvim_command(format("botright %dsplit", max_num(1, height)))
+      const win = nvim_get_current_win()
+      nvim_win_set_buf(win, buf)
+      apply_win_opts(win, spec)
+      return win
+    }
+    const cfg = build_win_cfg(spec, line_count)
+    const enter = !any_is_false(spec["enter"]) and !any_is_false(spec["focus"]) and !any_is_false(cfg["focusable"])
+    const win = nvim_open_win_map(buf, enter, cfg)
+    apply_win_opts(win, spec)
+    return win
+  }
+  return none
+}

@@ -613,7 +613,7 @@ test "architecture: bound Vex compiler files and freeze embedded Lua bridges" {
     for (proj.files) |file| {
         if (file.layer != .vex) continue;
         const runtime = std.mem.endsWith(u8, file.path, "/backend/runtime.zig");
-        const limit: usize = if (runtime) 2620 else 1400;
+        const limit: usize = if (runtime) 1650 else 1400;
         const lines = std.mem.countScalar(u8, file.source, '\n');
         if (lines > limit) try c.reportFmt(file.path, 1, "{d} lines exceeds the {d} line budget", .{ lines, limit }, null);
         if (!runtime) continue;
@@ -626,7 +626,7 @@ test "architecture: bound Vex compiler files and freeze embedded Lua bridges" {
                 try c.report(file.path, 1, "nvim_bridge has been removed; place Neovim bindings in editor/hosts/nvim", null);
             }
         }
-        if (lua > 2260) try c.reportFmt(file.path, 1, "embedded Lua grew to {d} lines", .{lua}, null);
+        if (lua > 1300) try c.reportFmt(file.path, 1, "embedded Lua grew to {d} lines", .{lua}, null);
     }
     try c.verify(&.{});
 }

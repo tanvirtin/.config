@@ -26,6 +26,11 @@ export struct ExtmarkOpts {
   hl_group: Text? = none
 }
 
+export struct VirtTextExtmarkOpts {
+  virt_text: Any
+  virt_text_pos: Text = "overlay"
+}
+
 export struct AugroupOpts {
   clear: Bool = true
 }
@@ -37,6 +42,8 @@ export struct AutocmdEvent {
 export struct AutocmdOpts {
   group: Number
   pattern: List<Text>? = none
+  buffer: Number? = none
+  once: Bool? = none
   callback: fn(AutocmdEvent)? = none
 }
 
@@ -44,6 +51,53 @@ export struct KeymapOpts {
   buffer: Number? = none
   desc: Text? = none
   silent: Bool = true
+  nowait: Bool? = none
+}
+
+export struct OptScope {
+  buf: Number? = none
+  win: Number? = none
+}
+
+export extern "_G" {
+  opaque Any
+  fn lua_type(v: Any) -> Text = "type"
+  fn to_number(v: Any) -> Number? = "tonumber"
+  fn to_string(v: Any) -> Text = "tostring"
+  fn is_true(a: Any, b: Bool) -> Bool = "rawequal"
+  fn box_num(idx: Number, v: Number) -> Any = "select"
+  fn box_text(idx: Number, v: Text) -> Any = "select"
+  fn box_bool(idx: Number, v: Bool) -> Any = "select"
+  fn box_map(idx: Number, v: Map<Text, Any>) -> Any = "select"
+  fn box_list(idx: Number, v: List<Any>) -> Any = "select"
+  fn box_list_text(idx: Number, v: List<Text>) -> Any = "select"
+  fn box_fn0(idx: Number, v: fn()) -> Any = "select"
+  fn box_fn0_text(idx: Number, v: fn() -> Text) -> Any = "select"
+  fn box_fn2(idx: Number, v: fn(Any, Any)) -> Any = "select"
+  fn unbox_num(v: Any) -> Number = "assert"
+  fn unbox_text(v: Any) -> Text = "assert"
+  fn unbox_map(v: Any) -> Map<Text, Any> = "assert"
+  fn unbox_list(v: Any) -> List<Any> = "assert"
+  fn unbox_list_text(v: Any) -> List<Text> = "assert"
+  fn unbox_fn0(v: Any) -> fn() = "assert"
+  fn unbox_fn1(v: Any) -> fn(Any) = "assert"
+  fn unbox_fn2(v: Any) -> fn(Any, Any) = "assert"
+  fn del_map_key(m: Map<Text, Any>, k: Text, v: Any?) = "rawset"
+  fn rawget_index(t: Any, idx: Number) -> Any? = "rawget"
+  fn require_any(name: Text) -> Any = "require"
+  fn require_void(name: Text) = "require"
+  fn require_ctor1(name: Text) -> fn(Any?) -> Any = "require"
+  fn require_ctor0(name: Text) -> fn() -> Any = "require"
+}
+
+export extern "string" {
+  fn str_match(s: Text, pat: Text) -> Text? = "match"
+  fn str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
+  fn str_find(s: Text, pat: Text, init: Number, plain: Bool) -> Number? = "find"
+}
+
+export extern "table" {
+  fn table_concat(xs: List<Text>, sep: Text) -> Text = "concat"
 }
 
 export extern "vim.api" {
@@ -51,13 +105,31 @@ export extern "vim.api" {
   fn nvim_buf_is_valid(buf: Number) -> Bool
   fn nvim_buf_set_lines(buf: Number, start: Number, stop: Number, strict: Bool, lines: List<Text>)
   fn nvim_buf_get_lines(buf: Number, start: Number, stop: Number, strict: Bool) -> List<Text>
+  fn nvim_buf_line_count(buf: Number) -> Number
   fn nvim_buf_delete(buf: Number, opts: BufDeleteOpts)
+  fn nvim_buf_clear_namespace(buf: Number, ns: Number, line_start: Number, line_end: Number)
   fn nvim_open_win(buf: Number, enter: Bool, config: WinConfig) -> Number
+  fn nvim_open_win_map(buf: Number, enter: Bool, config: Map<Text, Any>) -> Number = "nvim_open_win"
   fn nvim_win_is_valid(win: Number) -> Bool
   fn nvim_win_close(win: Number, force: Bool)
+  fn nvim_win_set_buf(win: Number, buf: Number)
+  fn nvim_win_get_cursor(win: Number) -> List<Number>
+  fn nvim_win_set_cursor(win: Number, pos: List<Number>)
+  fn nvim_win_get_config(win: Number) -> Map<Text, Any>
+  fn nvim_win_set_config(win: Number, config: Map<Text, Any>)
+  fn nvim_win_set_height(win: Number, height: Number)
+  fn nvim_win_set_width(win: Number, width: Number)
+  fn nvim_get_current_win() -> Number
+  fn nvim_set_current_win(win: Number)
+  fn nvim_set_option_any(name: Text, val: Any, opts: OptScope) = "nvim_set_option_value"
+  fn nvim_set_option_str(name: Text, val: Text, opts: OptScope) = "nvim_set_option_value"
+  fn nvim_set_option_bool(name: Text, val: Bool, opts: OptScope) = "nvim_set_option_value"
+  fn nvim_get_option_num(name: Text, opts: OptScope) -> Number = "nvim_get_option_value"
+  fn nvim_command(cmd: Text)
   fn nvim_feedkeys(keys: Text, mode: Text, escape_ks: Bool)
   fn nvim_create_namespace(name: Text) -> Number
   fn nvim_buf_set_extmark(buf: Number, ns: Number, line: Number, col: Number, opts: ExtmarkOpts) -> Number
+  fn nvim_buf_set_virt_text(buf: Number, ns: Number, line: Number, col: Number, opts: VirtTextExtmarkOpts) -> Number = "nvim_buf_set_extmark"
   fn nvim_create_augroup(name: Text, opts: AugroupOpts) -> Number
   fn nvim_del_augroup_by_id(id: Number)
   fn nvim_create_autocmd(events: List<Text>, opts: AutocmdOpts) -> Number
@@ -71,6 +143,7 @@ export extern "vim.keymap" {
 export extern "vim.uv" {
   opaque UvTimer
   fn new_timer() -> UvTimer
+  fn hrtime() -> Number
   fn UvTimer.start(self: UvTimer, timeout: Number, repeat: Number, cb: fn())
   fn UvTimer.stop(self: UvTimer)
   fn UvTimer.close(self: UvTimer)
@@ -81,6 +154,101 @@ export extern "vim" {
   fn schedule(cb: fn())
   fn in_fast_event() -> Bool
   fn wait(ms: Number, cond: fn() -> Bool, interval: Number) -> Bool
+}
+
+export fn any_num(v: Number) -> Any {
+  return box_num(1, v)
+}
+
+export fn any_text(v: Text) -> Any {
+  return box_text(1, v)
+}
+
+export fn any_bool(v: Bool) -> Any {
+  return box_bool(1, v)
+}
+
+export fn any_map(v: Map<Text, Any>) -> Any {
+  return box_map(1, v)
+}
+
+export fn any_list(v: List<Any>) -> Any {
+  return box_list(1, v)
+}
+
+export fn any_is_false(v: Any?) -> Bool {
+  if let raw = v {
+    return is_true(raw, false)
+  }
+  return false
+}
+
+export fn any_is_true(v: Any?) -> Bool {
+  if let raw = v {
+    return is_true(raw, true)
+  }
+  return false
+}
+
+export fn any_as_text(v: Any?) -> Text? {
+  if let raw = v {
+    if lua_type(raw) == "string" {
+      return unbox_text(raw)
+    }
+  }
+  return none
+}
+
+export fn any_as_num(v: Any?) -> Number? {
+  if let raw = v {
+    if lua_type(raw) == "number" {
+      return unbox_num(raw)
+    }
+  }
+  return none
+}
+
+export fn any_as_map(v: Any?) -> Map<Text, Any>? {
+  if let raw = v {
+    if lua_type(raw) == "table" {
+      return unbox_map(raw)
+    }
+  }
+  return none
+}
+
+export fn any_as_list(v: Any?) -> List<Any>? {
+  if let raw = v {
+    if lua_type(raw) == "table" {
+      return unbox_list(raw)
+    }
+  }
+  return none
+}
+
+export fn any_as_list_text(v: Any?) -> List<Text>? {
+  if let raw = v {
+    if lua_type(raw) == "table" {
+      return unbox_list_text(raw)
+    }
+  }
+  return none
+}
+
+export fn map_copy(src: Map<Text, Any>) -> Map<Text, Any> {
+  let out: Map<Text, Any> = Map {}
+  for k, v in src {
+    out[k] = v
+  }
+  return out
+}
+
+export fn map_merge(dst: Map<Text, Any>, src: Map<Text, Any>) -> Map<Text, Any> {
+  let out = map_copy(dst)
+  for k, v in src {
+    out[k] = v
+  }
+  return out
 }
 
 export fn BufHandle.is_valid(self: BufHandle) -> Bool {

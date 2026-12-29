@@ -15,7 +15,6 @@ fn artifact(helper: runtime.Helper) []const u8 {
     return switch (helper) {
         .core => @embedFile("core.ljproto"),
         .views => @embedFile("views.ljproto"),
-        .host => @embedFile("host.ljproto"),
     };
 }
 
@@ -34,13 +33,11 @@ pub const RuntimeLinker = struct {
     slots: *SlotPool,
     core: ?u16 = null,
     views: ?u16 = null,
-    host: ?u16 = null,
 
     pub fn instantiate(self: *RuntimeLinker, helper: runtime.Helper, dst: u8) EmitError!void {
         const index = switch (helper) {
             .core => &self.core,
             .views => &self.views,
-            .host => &self.host,
         };
         if (index.* == null) {
             self.root.flags |= fmt.proto_child;
@@ -60,11 +57,6 @@ pub const RuntimeLinker = struct {
         if (mod.views.len > 0) {
             _ = try self.root.emitAd(self.a, .mov, base + 2, base, 1);
             try self.instantiate(.views, base);
-            _ = try self.root.emitAbc(self.a, .call, base, 2, 2, 1);
-        }
-        if (runtime.needsHost(mod)) {
-            _ = try self.root.emitAd(self.a, .mov, base + 2, base, 1);
-            try self.instantiate(.host, base);
             _ = try self.root.emitAbc(self.a, .call, base, 2, 2, 1);
         }
         try self.setString(module, try self.root.addStrConst(self.a, "__rt"), base);

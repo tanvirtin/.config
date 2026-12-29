@@ -61,9 +61,17 @@ pub fn lowerCallRaw(self: *LowerCtx, expr: *const ast.Expr, ret_count: u8) Lower
         if (self.extern_fn_map.getPtr(name)) |efm| {
             if (efm.direct) |binding| {
                 if (efm.binding == null) {
-                    if (self.bindings.items.len >= 60) return self.fail(expr.span, "too many direct Neovim bindings in one module");
-                    efm.binding = @intCast(self.bindings.items.len);
-                    try self.bindings.append(self.arena, binding);
+                    for (self.bindings.items, 0..) |prev, bi| {
+                        if (std.mem.eql(u8, prev.target, binding.target) and std.mem.eql(u8, prev.symbol, binding.symbol)) {
+                            efm.binding = @intCast(bi);
+                            break;
+                        }
+                    }
+                    if (efm.binding == null) {
+                        if (self.bindings.items.len >= 60) return self.fail(expr.span, "too many direct Neovim bindings in one module");
+                        efm.binding = @intCast(self.bindings.items.len);
+                        try self.bindings.append(self.arena, binding);
+                    }
                 }
             } else if (self.cur_fn) |fb| fb.uses_module = true;
             if (call.args.len != efm.params.len) {
