@@ -1,11 +1,38 @@
 use ./nvim
 
-extern "nvim" {
-  fn open_composer()
-  fn buf_is_listed(buf: Number) -> Bool
-  fn buf_get_option(buf: Number, name: Text) -> Text
-  fn sync_buf_keymap(buf: Number, mode: Text, keys: List<Text>, cb: fn(), desc: Text, active: Bool)
-  fn str_match(s: Text, pat: Text) -> Text?
+struct BufOptScope {
+  buf: Number
+}
+
+struct BufKeymapEntry {
+  lhsraw: Text?
+  callback: fn()?
+}
+
+extern "agent_ui" {
+  fn open_composer() = "compose"
+}
+
+extern "vim.api" {
+  fn nvim_get_option_str(name: Text, opts: BufOptScope) -> Text = "nvim_get_option_value"
+  fn nvim_get_option_bool(name: Text, opts: BufOptScope) -> Bool = "nvim_get_option_value"
+  fn nvim_buf_get_keymap(buf: Number, mode: Text) -> List<BufKeymapEntry>
+}
+
+extern "vim.keymap" {
+  fn del_keymap(mode: Text, lhs: Text, options: KeymapOptions) = "del"
+}
+
+extern "vim" {
+  fn keycode(s: Text) -> Text
+}
+
+extern "string" {
+  fn str_match(s: Text, pat: Text) -> Text? = "match"
+}
+
+extern "_G" {
+  fn rawequal_fn(a: fn(), b: fn()) -> Bool = "rawequal"
 }
 
 const KEYS: List<Text> = ["<leader>a", "<leader>i"]
@@ -16,6 +43,30 @@ const SUPPORTED: Map<Text, Bool> = Map {
   "neo-tree": true,
   "snacks_picker_input": true,
   "snacks_picker_list": true,
+}
+
+fn sync_buf_keymap(buf: Number, mode: Text, keys: List<Text>, cb: fn(), desc: Text, enabled: Bool) {
+  let existing: Map<Text, BufKeymapEntry> = Map {}
+  for entry in nvim_buf_get_keymap(buf, mode) {
+    if let raw = entry.lhsraw {
+      existing[raw] = entry
+    }
+  }
+  for k in keys {
+    const code = keycode(k)
+    const found = existing[code]
+    if enabled {
+      if found == none {
+        set_keymap(mode, k, cb, KeymapOptions { buffer: buf, desc: desc, silent: true })
+      }
+    } else if let entry = found {
+      if let entry_cb = entry.callback {
+        if rawequal_fn(entry_cb, cb) {
+          try del_keymap(mode, k, KeymapOptions { buffer: buf }) catch {}
+        }
+      }
+    }
+  }
 }
 
 export fn open() {
@@ -30,12 +81,13 @@ export fn attach(args: AutocmdEvent) {
     return
   }
 
-  const kind = buf_get_option(args.buf, "buftype")
-  const ft = buf_get_option(args.buf, "filetype")
+  const scope = BufOptScope { buf: args.buf }
+  const kind = nvim_get_option_str("buftype", scope)
+  const ft = nvim_get_option_str("filetype", scope)
   const terminal = kind == "terminal" and (ft == "" or ft == "terminal")
   const name = nvim_buf_get_name(args.buf)
   const has_scheme = if let _ = str_match(name, "^%w+://") { true } else { false }
-  const file = kind == "" and buf_is_listed(args.buf) and !has_scheme
+  const file = kind == "" and nvim_get_option_bool("buflisted", scope) and !has_scheme
   const is_supported = SUPPORTED[ft] ?? false
   const desc = "Compose a prompt"
 

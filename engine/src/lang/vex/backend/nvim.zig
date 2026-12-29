@@ -121,9 +121,8 @@ const LuaEmitter = struct {
         }
 
         for (self.mod.bindings, 0..) |binding, index| {
-            try self.w.print("local _v_bind{d} = vim", .{index});
             var parts = std.mem.splitScalar(u8, binding.target, '.');
-            _ = parts.first();
+            try self.w.print("local _v_bind{d} = {s}", .{ index, parts.first() });
             while (parts.next()) |segment| {
                 try self.w.writeByte('[');
                 try writeLuaString(self.w, segment);

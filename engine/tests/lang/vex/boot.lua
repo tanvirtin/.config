@@ -93,7 +93,7 @@ function boot.check_startup()
 		assert(vim.fn.exists(":AgentNative") == 2 and vim.fn.exists(":VexReload") == 2)
 		if mode == "bridge" then
 			assert(
-				vex._last_build_error:find("unknown Neovim bridge function 'augroup'", 1, true),
+				vex._last_build_error:find('extern "nvim" bridge has been removed', 1, true),
 				vex._last_build_error
 			)
 		elseif mode == "fallback" then

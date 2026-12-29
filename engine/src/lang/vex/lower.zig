@@ -670,11 +670,11 @@ pub const LowerCtx = struct {
                 },
                 .extern_decl => |ex| {
                     const ext_id: u32 = @intCast(self.externs.items.len);
-                    const is_vim = ex.kind == .lua and (std.mem.eql(u8, ex.target, "vim") or std.mem.startsWith(u8, ex.target, "vim."));
-                    if (is_vim) {
+                    const is_direct_global = ex.kind == .lua and isDirectGlobal(ex.target);
+                    if (is_direct_global) {
                         var parts = std.mem.splitScalar(u8, ex.target, '.');
                         while (parts.next()) |part| {
-                            if (part.len == 0) return self.fail(d.span, "empty component in Neovim extern path");
+                            if (part.len == 0) return self.fail(d.span, "empty component in direct extern path");
                         }
                     }
                     var efns: std.ArrayListUnmanaged(ir.ExternFn) = .empty;
@@ -711,7 +711,7 @@ pub const LowerCtx = struct {
                                     return self.failFmt(m.span, "duplicate function '{s}'", .{fd.name});
                                 }
                                 const fn_idx: u32 = @intCast(efns.items.len);
-                                const direct = is_vim and !ex.checked and ret != .fallible;
+                                const direct = is_direct_global and !ex.checked and ret != .fallible;
                                 try efns.append(self.arena, .{
                                     .direct = direct,
                                     .name = fd.name,
@@ -1369,28 +1369,22 @@ pub const LowerCtx = struct {
     pub const unifyBranchTypes = expr_pass.unifyBranchTypes;
 };
 
-pub fn isReservedStoreMember(name: []const u8) bool {
-    return std.mem.eql(u8, name, "subscribe") or
-        std.mem.eql(u8, name, "mount") or
-        std.mem.eql(u8, name, "unmount") or
-        std.mem.eql(u8, name, "_set") or
-        std.mem.eql(u8, name, "_mounted");
+pub fn isDirectGlobal(t: []const u8) bool {
+    const names = [_][]const u8{ "vim", "_G", "string", "math", "table", "bit", "jit" };
+    for (names) |n| if (std.mem.eql(u8, t, n)) return true;
+    return std.mem.startsWith(u8, t, "vim.") or std.mem.startsWith(u8, t, "jit.");
 }
-
+pub fn isReservedStoreMember(name: []const u8) bool {
+    const names = [_][]const u8{ "subscribe", "mount", "unmount", "_set", "_mounted" };
+    for (names) |n| if (std.mem.eql(u8, name, n)) return true;
+    return false;
+}
 pub fn stmtsAlwaysExit(stmts: []const ir.Stmt) bool {
-    for (stmts) |s| {
-        switch (s.kind) {
-            .return_void, .return_one, .return_pair, .break_stmt, .continue_stmt => return true,
-            .if_stmt => |ifs| {
-                if (ifs.else_stmts.len > 0 and stmtsAlwaysExit(ifs.then_stmts) and stmtsAlwaysExit(ifs.else_stmts)) {
-                    return true;
-                }
-            },
-            .block => |b| {
-                if (stmtsAlwaysExit(b.stmts)) return true;
-            },
-            else => {},
-        }
-    }
+    for (stmts) |s| switch (s.kind) {
+        .return_void, .return_one, .return_pair, .break_stmt, .continue_stmt => return true,
+        .if_stmt => |ifs| if (ifs.else_stmts.len > 0 and stmtsAlwaysExit(ifs.then_stmts) and stmtsAlwaysExit(ifs.else_stmts)) return true,
+        .block => |b| if (stmtsAlwaysExit(b.stmts)) return true,
+        else => {},
+    };
     return false;
 }

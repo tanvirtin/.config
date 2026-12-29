@@ -1,7 +1,15 @@
-extern "nvim" {
-  fn str_trim(s: Text) -> Text
-  fn str_sub(s: Text, i: Number, j: Number?) -> Text
-  fn str_find_plain(s: Text, pat: Text, init: Number?) -> Number?
+extern "string" {
+  fn str_gsub(s: Text, pat: Text, repl: Text) -> Text = "gsub"
+  fn str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
+  fn str_find(s: Text, pat: Text, init: Number, plain: Bool) -> Number? = "find"
+}
+
+fn str_trim(s: Text) -> Text {
+  return str_gsub(s, "^%s*(.-)%s*$", "%1")
+}
+
+fn str_find_plain(s: Text, pat: Text, init: Number?) -> Number? {
+  return str_find(s, pat, init ?? 1, true)
 }
 
 export struct MailMessage {

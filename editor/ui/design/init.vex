@@ -1,7 +1,9 @@
-extern "nvim" {
+extern "_G" {
   opaque Module
-  fn lazy_mod(name: Text) -> Module
+  fn require_lazy(name: Text) -> fn(Text) -> Module = "require"
 }
+
+const lazy_mod = require_lazy("core.lazy")
 
 export const color: Module = lazy_mod("ui.design.color")
 export const glyph: Module = lazy_mod("ui.design.glyph")

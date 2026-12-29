@@ -610,58 +610,23 @@ test "architecture: bound Vex compiler files and freeze embedded Lua bridges" {
     defer proj.deinit();
     var c = Collector.init(std.testing.allocator);
     defer c.deinit();
-    const legacy = std.StaticStringMap(void).initComptime(.{
-        .{"set_opt_str"},
-        .{"set_opt_bool"},
-        .{"set_opt_num"},
-        .{"set_opt_list"},
-        .{"append_opt"},
-        .{"set_o_str"},
-        .{"set_o_bool"},
-        .{"set_o_num"},
-        .{"set_g_str"},
-        .{"set_g_bool"},
-        .{"set_g_num"},
-        .{"cmd"},
-        .{"jit_opt_start"},
-        .{"fail"},
-        .{"lazy_mod"},
-        .{"try_lint"},
-        .{"start_live_reload"},
-        .{"setup_shutdown"},
-        .{"setup_vex"},
-        .{"open_composer"},
-        .{"buf_is_listed"},
-        .{"buf_get_option"},
-        .{"sync_buf_keymap"},
-        .{"str_trim"},
-        .{"str_sub"},
-        .{"str_find_plain"},
-        .{"str_match"},
-        .{"is_string"},
-        .{"resolve_ease"},
-    });
     for (proj.files) |file| {
         if (file.layer != .vex) continue;
         const runtime = std.mem.endsWith(u8, file.path, "/backend/runtime.zig");
-        const limit: usize = if (runtime) 2685 else 1400;
+        const limit: usize = if (runtime) 2620 else 1400;
         const lines = std.mem.countScalar(u8, file.source, '\n');
         if (lines > limit) try c.reportFmt(file.path, 1, "{d} lines exceeds the {d} line budget", .{ lines, limit }, null);
         if (!runtime) continue;
         var it = std.mem.tokenizeScalar(u8, file.source, '\n');
-        var bridge = false;
         var lua: usize = 0;
         while (it.next()) |raw| {
             const line = std.mem.trim(u8, raw, " \t");
             if (std.mem.startsWith(u8, line, "\\\\")) lua += 1;
-            if (std.mem.eql(u8, line, "const nvim_bridge = .{")) bridge = true;
-            if (std.mem.eql(u8, line, "};")) bridge = false;
-            if (bridge and line.len > 0 and line[0] == '.') {
-                const key = std.mem.sliceTo(line[1..], ' ');
-                if (!legacy.has(key)) try c.reportFmt(file.path, 1, "new nvim bridge {s} belongs in editor/hosts/nvim", .{key}, null);
+            if (std.mem.indexOf(u8, line, "nvim_bridge") != null) {
+                try c.report(file.path, 1, "nvim_bridge has been removed; place Neovim bindings in editor/hosts/nvim", null);
             }
         }
-        if (lua > 2286) try c.reportFmt(file.path, 1, "embedded Lua grew to {d} lines", .{lua}, null);
+        if (lua > 2260) try c.reportFmt(file.path, 1, "embedded Lua grew to {d} lines", .{lua}, null);
     }
     try c.verify(&.{});
 }

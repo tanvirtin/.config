@@ -1,11 +1,23 @@
 use ./init { features }
 use ./nvim
 
-extern "nvim" {
+extern "lint" {
   fn try_lint()
-  fn start_live_reload()
-  fn setup_vex()
-  fn setup_shutdown()
+}
+
+extern "core.system.shutdown" {
+  fn setup_shutdown() = "setup"
+}
+
+extern "ui.vex" {
+  fn vex_register_commands() = "register_commands"
+  fn vex_activate_plugins() = "activate_plugins"
+}
+
+extern "_G" {
+  opaque LiveReloadInstance
+  fn require_live_reload(name: Text) -> fn() -> LiveReloadInstance = "require"
+  fn LiveReloadInstance.register_events(self: LiveReloadInstance)
 }
 
 export fn __init() {
@@ -29,7 +41,10 @@ export fn __init() {
     command: "checktime",
   })
 
-  start_live_reload()
-  setup_vex()
+  const live_reload_ctor = require_live_reload("features.LiveReload")
+  const live_reload = live_reload_ctor()
+  live_reload.register_events()
+  vex_register_commands()
+  vex_activate_plugins()
   setup_shutdown()
 }

@@ -333,68 +333,6 @@ fn writeRuntime(w: *std.Io.Writer, has_views: bool, has_host: bool) !void {
     if (has_host) try writeHost(w);
 }
 
-const nvim_bridge = .{
-    .set_opt_str = "set_opt",
-    .set_opt_bool = "set_opt",
-    .set_opt_num = "set_opt",
-    .set_opt_list = "set_opt",
-    .append_opt = "function(name, val) vim.opt[name]:append(val) end",
-    .set_o_str = "set_o",
-    .set_o_bool = "set_o",
-    .set_o_num = "set_o",
-    .set_g_str = "set_g",
-    .set_g_bool = "set_g",
-    .set_g_num = "set_g",
-    .cmd = "function(s) vim.cmd(s) end",
-    .jit_opt_start = "function(a, b, c) if jit and jit.opt then jit.opt.start(a, b, c) end end",
-    .fail = "function(msg) error(tostring(msg), 2) end",
-    .lazy_mod = "function(name) return require(\"core.lazy\")(name) end",
-    .try_lint = "function() require(\"lint\").try_lint() end",
-    .start_live_reload = "function() require(\"features.LiveReload\")():register_events() end",
-    .setup_shutdown = "function() require(\"core.system.shutdown\").setup() end",
-    .setup_vex =
-    \\function()
-    \\      local vex = require("ui.vex")
-    \\      vex.register_commands()
-    \\      vex.activate_plugins()
-    \\    end
-    ,
-    .open_composer = "function() require(\"agent_ui\").compose() end",
-    .buf_is_listed = "function(buf) return require(\"core.editor.Buffer\")(buf):is_listed() end",
-    .buf_get_option = "function(buf, name) return require(\"core.editor.Buffer\")(buf):get_option(name) or \"\" end",
-    .sync_buf_keymap =
-    \\function(buf, mode, keys, cb, desc, active)
-    \\      local Buffer = require("core.editor.Buffer")
-    \\      local keymap = require("core.editor.keymap")
-    \\      keymap.sync_buffer(Buffer(buf), mode, keys, cb, desc, active)
-    \\    end
-    ,
-    .str_trim = "function(s) return (tostring(s or \"\"):gsub(\"^%s+\", \"\"):gsub(\"%s+$\", \"\")) end",
-    .str_sub = "function(s, i, j) return j ~= nil and string.sub(s, i, j) or string.sub(s, i) end",
-    .str_find_plain =
-    \\function(s, pat, init)
-    \\      local idx = string.find(s, pat, init or 1, true)
-    \\      return idx
-    \\    end
-    ,
-    .str_match = "function(s, pat) return string.match(s, pat) end",
-    .is_string = "function(v) return type(v) == \"string\" end",
-    .resolve_ease =
-    \\function(spec_ease, table_map, fallback)
-    \\      if type(spec_ease) == "function" then return spec_ease end
-    \\      if type(spec_ease) == "string" and table_map[spec_ease] then return table_map[spec_ease] end
-    \\      return fallback
-    \\    end
-    ,
-};
-
-pub fn hasNvimSymbol(name: []const u8) bool {
-    inline for (@typeInfo(@TypeOf(nvim_bridge)).@"struct".field_names) |field| {
-        if (std.mem.eql(u8, name, field)) return true;
-    }
-    return false;
-}
-
 fn writeCore(w: *std.Io.Writer) !void {
     try w.writeAll(
         \\local _RT = {}
@@ -453,22 +391,6 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\  end
         \\end
         \\
-        \\function _RT._nvim_bridge()
-        \\  if _RT._nvim_mod ~= nil then return _RT._nvim_mod end
-        \\  local set_opt = function(name, val) vim.opt[name] = val end
-        \\  local set_o = function(name, val) vim.o[name] = val end
-        \\  local set_g = function(name, val) vim.g[name] = val end
-        \\  _RT._nvim_mod = {
-        \\
-    );
-    inline for (@typeInfo(@TypeOf(nvim_bridge)).@"struct".field_names) |field| {
-        try w.writeAll("    " ++ field ++ " = " ++ @field(nvim_bridge, field) ++ ",\n");
-    }
-    try w.writeAll(
-        \\  }
-        \\  return _RT._nvim_mod
-        \\end
-        \\
         \\function _RT.load_extern(id)
         \\  local mod = _ext_cache[id]
         \\  if mod ~= nil then return mod end
@@ -477,15 +399,19 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\    local ffi = require("ffi")
         \\    pcall(ffi.cdef, spec.cdef)
         \\    mod = (spec.target == "" or spec.target == "C") and ffi.C or ffi.load(spec.target)
-        \\  elseif spec.target == "nvim" then
-        \\    mod = _RT._nvim_bridge()
+        \\  elseif spec.target == "_G" then
+        \\    mod = _G
         \\  elseif spec.target == "math" then
         \\    mod = math
         \\  elseif spec.target == "string" then
         \\    mod = string
+        \\  elseif spec.target == "table" then
+        \\    mod = table
+        \\  elseif spec.target == "bit" then
+        \\    mod = bit
         \\  elseif spec.target == "vex_host" then
         \\    mod = _RT._host_mod or {}
-        \\  elseif spec.target == "vim" or spec.target:sub(1, 4) == "vim." or spec.target:sub(1, 4) == "jit." then
+        \\  elseif spec.target == "vim" or spec.target:sub(1, 4) == "vim." or spec.target == "jit" or spec.target:sub(1, 4) == "jit." then
         \\    local cur = _G
         \\    for seg in spec.target:gmatch("[^.]+") do
         \\      if type(cur) ~= "table" then cur = nil; break end

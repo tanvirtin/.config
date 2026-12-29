@@ -1,5 +1,5 @@
-extern "nvim" {
-  fn fail(msg: Text)
+extern "_G" {
+  fn fail(msg: Text) = "error"
 }
 
 export const ACCENT: Text = "Accent"

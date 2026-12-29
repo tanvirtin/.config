@@ -13,7 +13,6 @@ const ir_verify = @import("ir_verify.zig");
 const lower_mod = @import("lower.zig");
 const ljbc = @import("backend/ljbc.zig");
 const nvim = @import("backend/nvim.zig");
-const runtime = @import("backend/runtime.zig");
 
 const max_source_bytes: usize = 4 * 1024 * 1024;
 const max_import_depth: usize = 32;
@@ -43,15 +42,8 @@ fn parseSource(allocator: std.mem.Allocator, source: []const u8, diags: *diag_mo
         if (decl.kind != .extern_decl) continue;
         const ext = decl.kind.extern_decl;
         if (ext.kind != .lua or !std.mem.eql(u8, ext.target, "nvim")) continue;
-        for (ext.members) |member| {
-            if (member.kind != .fn_decl) continue;
-            const function = member.kind.fn_decl;
-            const symbol = function.symbol orelse function.name;
-            if (!runtime.hasNvimSymbol(symbol)) {
-                try diags.addErrorFmt(allocator, member.span, "unknown Neovim bridge function '{s}'", .{symbol});
-                bad_bridge = true;
-            }
-        }
+        try diags.addError(allocator, decl.span, "extern \"nvim\" bridge has been removed; use direct extern \"vim.*\" bindings");
+        bad_bridge = true;
     }
     if (bad_bridge and !recover) return error.ImportError;
     return parsed;

@@ -1,7 +1,11 @@
-extern "nvim" {
-  fn str_trim(s: Text) -> Text
-  fn str_sub(s: Text, i: Number, j: Number?) -> Text
-  fn str_match(s: Text, pat: Text) -> Text?
+extern "string" {
+  fn str_gsub(s: Text, pat: Text, repl: Text) -> Text = "gsub"
+  fn str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
+  fn str_match(s: Text, pat: Text) -> Text? = "match"
+}
+
+fn str_trim(s: Text) -> Text {
+  return str_gsub(s, "^%s*(.-)%s*$", "%1")
 }
 
 export struct SwarmCommand {
