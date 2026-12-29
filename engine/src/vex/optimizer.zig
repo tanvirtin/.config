@@ -1,5 +1,6 @@
 const std = @import("std");
 const ir = @import("ir.zig");
+const ir_walk = @import("ir_walk.zig");
 
 pub const all = std.math.maxInt(u32);
 
@@ -448,189 +449,81 @@ const Builder = struct {
     }
 };
 
-fn hoistActionStmts(a: std.mem.Allocator, stmts: []const ir.Stmt) Failure![]const ir.Stmt {
-    var out = try a.alloc(ir.Stmt, stmts.len);
-    for (stmts, 0..) |s, i| {
-        var ns = s;
+const HoistActionRewriter = struct {
+    pub fn preStmt(_: *HoistActionRewriter, s: ir.Stmt) Failure!void {
         switch (s.kind) {
-            .return_void => {},
-            .expr_stmt => |e| ns.kind.expr_stmt = try hoistActionExpr(a, e),
-            .return_one => |e| ns.kind.return_one = try hoistActionExpr(a, e),
-            .let_local => |ll| {
-                ns.kind.let_local = .{ .local_id = ll.local_id + 1, .value = try hoistActionExpr(a, ll.value) };
-            },
-            .set_local => |sl| {
-                ns.kind.set_local = .{ .local_id = sl.local_id + 1, .value = try hoistActionExpr(a, sl.value) };
-            },
-            .store_set => |ss| {
-                ns.kind.store_set = .{ .store_name = ss.store_name, .field = ss.field, .value = try hoistActionExpr(a, ss.value) };
-            },
+            .return_void, .expr_stmt, .return_one, .let_local, .set_local, .store_set => {},
             else => return error.Unsupported,
         }
-        out[i] = ns;
     }
-    return out;
-}
 
-fn hoistActionExpr(a: std.mem.Allocator, e: E) Failure!E {
-    switch (e.kind) {
-        .number, .string, .bool_lit, .none_lit, .module_get, .store_get, .editor_read => return e,
-        .local => |lid| {
-            const ne = try a.create(ir.Expr);
-            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .local = lid + 1 } };
-            return ne;
-        },
-        .upval => |uid| {
-            if (uid != 0) return error.Unsupported;
-            const ne = try a.create(ir.Expr);
-            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .local = 0 } };
-            return ne;
-        },
-        .field_get => |fg| {
-            const ne = try a.create(ir.Expr);
-            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .field_get = .{
-                .object = try hoistActionExpr(a, fg.object),
-                .field = fg.field,
-            } } };
-            return ne;
-        },
-        .unary => |u| {
-            const ne = try a.create(ir.Expr);
-            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .unary = .{
-                .op = u.op,
-                .operand = try hoistActionExpr(a, u.operand),
-            } } };
-            return ne;
-        },
-        .binary => |b| {
-            const ne = try a.create(ir.Expr);
-            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .binary = .{
-                .op = b.op,
-                .lhs = try hoistActionExpr(a, b.lhs),
-                .rhs = try hoistActionExpr(a, b.rhs),
-            } } };
-            return ne;
-        },
-        .call => |c| {
-            var args = try a.alloc(E, c.args.len);
-            for (c.args, 0..) |arg, i| args[i] = try hoistActionExpr(a, arg);
-            const ne = try a.create(ir.Expr);
-            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .call = .{
-                .callee = try hoistActionExpr(a, c.callee),
-                .args = args,
-                .ret_count = c.ret_count,
-            } } };
-            return ne;
-        },
-        .store_action_call => |sc| {
-            var args = try a.alloc(E, sc.args.len);
-            for (sc.args, 0..) |arg, i| args[i] = try hoistActionExpr(a, arg);
-            const ne = try a.create(ir.Expr);
-            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .store_action_call = .{
-                .store_name = sc.store_name,
-                .action = sc.action,
-                .args = args,
-                .ret_count = sc.ret_count,
-            } } };
-            return ne;
-        },
-        .editor_action => |ea| {
-            var args = try a.alloc(E, ea.args.len);
-            for (ea.args, 0..) |arg, i| args[i] = try hoistActionExpr(a, arg);
-            const ne = try a.create(ir.Expr);
-            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .editor_action = .{
-                .kind = ea.kind,
-                .args = args,
-            } } };
-            return ne;
-        },
-        .builtin_call => |bc| {
-            var args = try a.alloc(E, bc.args.len);
-            for (bc.args, 0..) |arg, i| args[i] = try hoistActionExpr(a, arg);
-            const ne = try a.create(ir.Expr);
-            ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .builtin_call = .{
-                .builtin = bc.builtin,
-                .args = args,
-            } } };
-            return ne;
-        },
-        else => return error.Unsupported,
+    pub fn preExpr(_: *HoistActionRewriter, e: E) Failure!void {
+        switch (e.kind) {
+            .number, .string, .bool_lit, .none_lit, .module_get, .store_get, .editor_read, .local, .field_get, .unary, .binary, .call, .store_action_call, .editor_action, .builtin_call => {},
+            .upval => |uid| if (uid != 0) return error.Unsupported,
+            else => return error.Unsupported,
+        }
     }
-}
 
-fn markCapturedStmts(functions: []const ir.Function, captured: []bool, stmts: []const ir.Stmt) void {
-    for (stmts) |s| switch (s.kind) {
-        .let_local => |ll| markCapturedExpr(functions, captured, ll.value),
-        .expr_stmt => |e| markCapturedExpr(functions, captured, e),
-        .return_one => |e| markCapturedExpr(functions, captured, e),
-        .if_stmt => |ifs| {
-            markCapturedExpr(functions, captured, ifs.cond);
-            markCapturedStmts(functions, captured, ifs.then_stmts);
-            markCapturedStmts(functions, captured, ifs.else_stmts);
-        },
-        .for_list => |fl| {
-            markCapturedExpr(functions, captured, fl.list);
-            markCapturedStmts(functions, captured, fl.body);
-        },
-        else => {},
-    };
-}
-
-fn markCapturedExpr(functions: []const ir.Function, captured: []bool, e: E) void {
-    switch (e.kind) {
-        .closure => |cid| {
-            for (functions[cid].upvalues) |uv| {
-                if (uv.is_local and uv.index < captured.len) captured[uv.index] = true;
-            }
-        },
-        .struct_lit => |fields| for (fields) |fl| markCapturedExpr(functions, captured, fl.value),
-        .call => |c| {
-            markCapturedExpr(functions, captured, c.callee);
-            for (c.args) |arg| markCapturedExpr(functions, captured, arg);
-        },
-        .builtin_call => |bc| for (bc.args) |arg| markCapturedExpr(functions, captured, arg),
-        .field_get => |fg| markCapturedExpr(functions, captured, fg.object),
-        .unary => |u| markCapturedExpr(functions, captured, u.operand),
-        .binary => |b| {
-            markCapturedExpr(functions, captured, b.lhs);
-            markCapturedExpr(functions, captured, b.rhs);
-        },
-        .if_expr => |ie| {
-            markCapturedExpr(functions, captured, ie.cond);
-            markCapturedStmts(functions, captured, ie.then_stmts);
-            markCapturedExpr(functions, captured, ie.then_val);
-            markCapturedStmts(functions, captured, ie.else_stmts);
-            markCapturedExpr(functions, captured, ie.else_val);
-        },
-        .block_expr => |be| {
-            markCapturedStmts(functions, captured, be.stmts);
-            markCapturedExpr(functions, captured, be.result);
-        },
-        else => {},
-    }
-}
-
-fn updateForListCaptures(a: std.mem.Allocator, captured: []const bool, stmts: []const ir.Stmt) error{OutOfMemory}![]const ir.Stmt {
-    var out = try a.alloc(ir.Stmt, stmts.len);
-    for (stmts, 0..) |s, i| {
+    pub fn mapStmt(_: *HoistActionRewriter, _: std.mem.Allocator, s: ir.Stmt) Failure!ir.Stmt {
         var ns = s;
         switch (s.kind) {
-            .if_stmt => |ifs| {
-                ns.kind.if_stmt.then_stmts = try updateForListCaptures(a, captured, ifs.then_stmts);
-                ns.kind.if_stmt.else_stmts = try updateForListCaptures(a, captured, ifs.else_stmts);
-            },
-            .for_list => |fl| {
-                const start = fl.idx_local orelse fl.item_local;
-                const offset = std.mem.indexOfScalar(bool, captured[start..fl.locals_end], true);
-                ns.kind.for_list.close_from_local = if (offset) |delta| start + @as(u32, @intCast(delta)) else null;
-                ns.kind.for_list.body = try updateForListCaptures(a, captured, fl.body);
-            },
+            .let_local => |ll| ns.kind.let_local.local_id = ll.local_id + 1,
+            .set_local => |sl| ns.kind.set_local.local_id = sl.local_id + 1,
             else => {},
         }
-        out[i] = ns;
+        return ns;
     }
-    return out;
+
+    pub fn mapExpr(_: *HoistActionRewriter, a: std.mem.Allocator, e: E) Failure!E {
+        return switch (e.kind) {
+            .local => |lid| blk: {
+                const ne = try a.create(ir.Expr);
+                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .local = lid + 1 } };
+                break :blk ne;
+            },
+            .upval => blk: {
+                const ne = try a.create(ir.Expr);
+                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .local = 0 } };
+                break :blk ne;
+            },
+            else => e,
+        };
+    }
+};
+
+fn hoistActionStmts(a: std.mem.Allocator, stmts: []const ir.Stmt) Failure![]const ir.Stmt {
+    var rw = HoistActionRewriter{};
+    return ir_walk.rewriteStmts(a, &rw, stmts);
 }
+
+const CaptureMarker = struct {
+    functions: []const ir.Function,
+    captured: []bool,
+
+    pub fn onExpr(self: *CaptureMarker, e: E) void {
+        if (e.kind == .closure) {
+            for (self.functions[e.kind.closure].upvalues) |uv| {
+                if (uv.is_local and uv.index < self.captured.len) self.captured[uv.index] = true;
+            }
+        }
+    }
+};
+
+const ForListCaptureUpdater = struct {
+    captured: []const bool,
+
+    pub fn mapStmt(self: *ForListCaptureUpdater, _: std.mem.Allocator, s: ir.Stmt) error{OutOfMemory}!ir.Stmt {
+        var ns = s;
+        if (s.kind == .for_list) {
+            const fl = s.kind.for_list;
+            const start = fl.idx_local orelse fl.item_local;
+            const offset = std.mem.indexOfScalar(bool, self.captured[start..fl.locals_end], true);
+            ns.kind.for_list.close_from_local = if (offset) |delta| start + @as(u32, @intCast(delta)) else null;
+        }
+        return ns;
+    }
+};
 
 fn refreshCapturedFlags(
     a: std.mem.Allocator,
@@ -640,205 +533,73 @@ fn refreshCapturedFlags(
 ) error{OutOfMemory}![]const ir.Stmt {
     const captured = try a.alloc(bool, f.locals.len);
     @memset(captured, false);
-    markCapturedStmts(functions, captured, body);
+    var marker = CaptureMarker{ .functions = functions, .captured = captured };
+    ir_walk.walkStmts(&marker, body);
     var locals = try a.alloc(ir.LocalInfo, f.locals.len);
     for (f.locals, 0..) |loc, i| {
         locals[i] = loc;
         locals[i].is_captured = captured[i];
     }
     f.locals = locals;
-    return updateForListCaptures(a, captured, body);
+    var updater = ForListCaptureUpdater{ .captured = captured };
+    return ir_walk.rewriteStmts(a, &updater, body);
 }
 
 const EditorCse = struct {
-    a: std.mem.Allocator,
     buf_id: ?u32 = null,
     cur_id: ?u32 = null,
     buf_count: usize = 0,
     cur_count: usize = 0,
 
-    fn countStmts(self: *EditorCse, stmts: []const ir.Stmt) void {
-        for (stmts) |s| switch (s.kind) {
-            .let_local => |ll| self.countExpr(ll.value),
-            .expr_stmt => |e| self.countExpr(e),
-            .return_one => |e| self.countExpr(e),
-            .if_stmt => |ifs| {
-                self.countExpr(ifs.cond);
-                self.countStmts(ifs.then_stmts);
-                self.countStmts(ifs.else_stmts);
-            },
-            .for_list => |fl| {
-                self.countExpr(fl.list);
-                self.countStmts(fl.body);
-            },
-            else => {},
-        };
-    }
-
-    fn countExpr(self: *EditorCse, e: E) void {
-        switch (e.kind) {
-            .editor_read => |rk| {
-                if (rk == .buffer) self.buf_count += 1;
-                if (rk == .cursor) self.cur_count += 1;
-            },
-            .field_get => |fg| self.countExpr(fg.object),
-            .unary => |u| self.countExpr(u.operand),
-            .binary => |b| {
-                self.countExpr(b.lhs);
-                self.countExpr(b.rhs);
-            },
-            .call => |c| {
-                self.countExpr(c.callee);
-                for (c.args) |arg| self.countExpr(arg);
-            },
-            .builtin_call => |bc| for (bc.args) |arg| self.countExpr(arg),
-            .if_expr => |ie| {
-                self.countExpr(ie.cond);
-                self.countStmts(ie.then_stmts);
-                self.countExpr(ie.then_val);
-                self.countStmts(ie.else_stmts);
-                self.countExpr(ie.else_val);
-            },
-            .block_expr => |be| {
-                self.countStmts(be.stmts);
-                self.countExpr(be.result);
-            },
-            .list_len => |l| self.countExpr(l),
-            else => {},
+    pub fn onExpr(self: *EditorCse, e: E) void {
+        if (e.kind == .editor_read) {
+            if (e.kind.editor_read == .buffer) self.buf_count += 1;
+            if (e.kind.editor_read == .cursor) self.cur_count += 1;
         }
     }
 
-    fn rewriteStmts(self: *EditorCse, stmts: []const ir.Stmt) error{OutOfMemory}![]const ir.Stmt {
-        var out = try self.a.alloc(ir.Stmt, stmts.len);
-        for (stmts, 0..) |s, i| {
-            var ns = s;
-            switch (s.kind) {
-                .let_local => |ll| ns.kind.let_local.value = try self.rewriteExpr(ll.value),
-                .expr_stmt => |e| ns.kind.expr_stmt = try self.rewriteExpr(e),
-                .return_one => |e| ns.kind.return_one = try self.rewriteExpr(e),
-                .if_stmt => |ifs| {
-                    ns.kind.if_stmt.cond = try self.rewriteExpr(ifs.cond);
-                    ns.kind.if_stmt.then_stmts = try self.rewriteStmts(ifs.then_stmts);
-                    ns.kind.if_stmt.else_stmts = try self.rewriteStmts(ifs.else_stmts);
-                },
-                .for_list => |fl| {
-                    ns.kind.for_list.list = try self.rewriteExpr(fl.list);
-                    ns.kind.for_list.body = try self.rewriteStmts(fl.body);
-                },
-                else => {},
-            }
-            out[i] = ns;
-        }
-        return out;
-    }
-
-    fn rewriteExpr(self: *EditorCse, e: E) error{OutOfMemory}!E {
+    pub fn mapExpr(self: *EditorCse, a: std.mem.Allocator, e: E) error{OutOfMemory}!E {
         switch (e.kind) {
             .editor_read => |rk| {
                 if (rk == .buffer) if (self.buf_id) |bid| {
-                    const ne = try self.a.create(ir.Expr);
+                    const ne = try a.create(ir.Expr);
                     ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .local = bid } };
                     return ne;
                 };
                 if (rk == .cursor) if (self.cur_id) |cid| {
-                    const ne = try self.a.create(ir.Expr);
+                    const ne = try a.create(ir.Expr);
                     ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .local = cid } };
                     return ne;
                 };
                 return e;
             },
-            .field_get => |fg| {
-                const obj = try self.rewriteExpr(fg.object);
-                if (obj == fg.object) return e;
-                const ne = try self.a.create(ir.Expr);
-                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .field_get = .{ .object = obj, .field = fg.field } } };
-                return ne;
-            },
-            .unary => |u| {
-                const op = try self.rewriteExpr(u.operand);
-                if (op == u.operand) return e;
-                const ne = try self.a.create(ir.Expr);
-                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .unary = .{ .op = u.op, .operand = op } } };
-                return ne;
-            },
-            .binary => |b| {
-                const l = try self.rewriteExpr(b.lhs);
-                const r = try self.rewriteExpr(b.rhs);
-                if (l == b.lhs and r == b.rhs) return e;
-                const ne = try self.a.create(ir.Expr);
-                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .binary = .{ .op = b.op, .lhs = l, .rhs = r } } };
-                return ne;
-            },
-            .call => |c| {
-                const callee = try self.rewriteExpr(c.callee);
-                var args = try self.a.alloc(E, c.args.len);
-                for (c.args, 0..) |arg, i| args[i] = try self.rewriteExpr(arg);
-                const ne = try self.a.create(ir.Expr);
-                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .call = .{ .callee = callee, .args = args, .ret_count = c.ret_count } } };
-                return ne;
-            },
             .builtin_call => |bc| {
-                var args = try self.a.alloc(E, bc.args.len);
-                for (bc.args, 0..) |arg, i| args[i] = try self.rewriteExpr(arg);
-                // Lower trivial `format("<pre>%s<suf>", x)` to multi-operand `CAT` (avoids C string.format call).
-                if (bc.builtin == .format and args.len == 2 and args[0].kind == .string) {
-                    const fmt = args[0].kind.string;
+                if (bc.builtin == .format and bc.args.len == 2 and bc.args[0].kind == .string) {
+                    const fmt = bc.args[0].kind.string;
                     if (std.mem.indexOf(u8, fmt, "%s")) |pos| {
                         const pre = fmt[0..pos];
                         const suf = fmt[pos + 2 ..];
                         if (std.mem.indexOfScalar(u8, pre, '%') == null and std.mem.indexOfScalar(u8, suf, '%') == null) {
                             var parts: std.ArrayListUnmanaged(E) = .empty;
                             if (pre.len > 0) {
-                                const pe = try self.a.create(ir.Expr);
+                                const pe = try a.create(ir.Expr);
                                 pe.* = .{ .line = e.line, .ty = types.ty_text, .kind = .{ .string = pre } };
-                                try parts.append(self.a, pe);
+                                try parts.append(a, pe);
                             }
-                            try parts.append(self.a, args[1]);
+                            try parts.append(a, bc.args[1]);
                             if (suf.len > 0) {
-                                const se = try self.a.create(ir.Expr);
+                                const se = try a.create(ir.Expr);
                                 se.* = .{ .line = e.line, .ty = types.ty_text, .kind = .{ .string = suf } };
-                                try parts.append(self.a, se);
+                                try parts.append(a, se);
                             }
                             if (parts.items.len == 1) return parts.items[0];
-                            const ne = try self.a.create(ir.Expr);
+                            const ne = try a.create(ir.Expr);
                             ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .builtin_call = .{ .builtin = .concat, .args = parts.items } } };
                             return ne;
                         }
                     }
                 }
-                const ne = try self.a.create(ir.Expr);
-                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .builtin_call = .{ .builtin = bc.builtin, .args = args } } };
-                return ne;
-            },
-            .if_expr => |ie| {
-                const cond = try self.rewriteExpr(ie.cond);
-                const ts = try self.rewriteStmts(ie.then_stmts);
-                const tv = try self.rewriteExpr(ie.then_val);
-                const es = try self.rewriteStmts(ie.else_stmts);
-                const ev = try self.rewriteExpr(ie.else_val);
-                const ne = try self.a.create(ir.Expr);
-                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .if_expr = .{
-                    .cond = cond,
-                    .then_stmts = ts,
-                    .then_val = tv,
-                    .else_stmts = es,
-                    .else_val = ev,
-                } } };
-                return ne;
-            },
-            .block_expr => |be| {
-                const stmts = try self.rewriteStmts(be.stmts);
-                const res = try self.rewriteExpr(be.result);
-                const ne = try self.a.create(ir.Expr);
-                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .block_expr = .{ .stmts = stmts, .result = res } } };
-                return ne;
-            },
-            .list_len => |l| {
-                const nl = try self.rewriteExpr(l);
-                if (nl == l) return e;
-                const ne = try self.a.create(ir.Expr);
-                ne.* = .{ .line = e.line, .ty = e.ty, .kind = .{ .list_len = nl } };
-                return ne;
+                return e;
             },
             else => return e,
         }
@@ -851,8 +612,8 @@ fn cseEditorReadsAndFormat(
     body: []const ir.Stmt,
     line: u32,
 ) error{OutOfMemory}![]const ir.Stmt {
-    var cse = EditorCse{ .a = a };
-    cse.countStmts(body);
+    var cse = EditorCse{};
+    ir_walk.walkStmts(&cse, body);
 
     var locals: std.ArrayListUnmanaged(ir.LocalInfo) = .empty;
     try locals.appendSlice(a, f.locals);
@@ -876,7 +637,7 @@ fn cseEditorReadsAndFormat(
     }
 
     f.locals = locals.items;
-    const rewritten = try cse.rewriteStmts(body);
+    const rewritten = try ir_walk.rewriteStmts(a, &cse, body);
     if (prefix.items.len == 0) return rewritten;
     try prefix.appendSlice(a, rewritten);
     return prefix.items;

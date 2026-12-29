@@ -53,6 +53,8 @@ fn vexRing(path: []const u8) ?u8 {
         std.mem.eql(u8, path, "src/vex/parser.zig")) return 1;
     if (std.mem.eql(u8, path, "src/vex/types.zig") or
         std.mem.eql(u8, path, "src/vex/ir.zig") or
+        std.mem.eql(u8, path, "src/vex/ir_walk.zig") or
+        std.mem.eql(u8, path, "src/vex/ir_verify.zig") or
         std.mem.eql(u8, path, "src/vex/checker.zig") or
         std.mem.startsWith(u8, path, "src/vex/lower") or
         std.mem.eql(u8, path, "src/vex/optimizer.zig")) return 2;

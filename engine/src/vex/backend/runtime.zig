@@ -1,5 +1,6 @@
 const std = @import("std");
 const ir = @import("../ir.zig");
+const ir_walk = @import("../ir_walk.zig");
 const types_mod = @import("../types.zig");
 
 pub fn needsRuntime(mod: *const ir.Module) bool {
@@ -18,100 +19,27 @@ pub fn needsHost(mod: *const ir.Module) bool {
     return false;
 }
 
-fn stmtsUseEditor(stmts: []const ir.Stmt) bool {
-    for (stmts) |s| {
-        switch (s.kind) {
-            .let_local => |ll| if (exprUsesEditor(ll.value)) return true,
-            .let_pair => |lp| if (exprUsesEditor(lp.call)) return true,
-            .set_local => |sl| if (exprUsesEditor(sl.value)) return true,
-            .set_upval => |su| if (exprUsesEditor(su.value)) return true,
-            .set_field => |sf| if (exprUsesEditor(sf.object) or exprUsesEditor(sf.value)) return true,
-            .set_list_idx => |sli| if (exprUsesEditor(sli.list) or exprUsesEditor(sli.index) or exprUsesEditor(sli.value)) return true,
-            .set_map_idx => |smi| if (exprUsesEditor(smi.map) or exprUsesEditor(smi.key) or exprUsesEditor(smi.value)) return true,
-            .list_push => |lp| if (exprUsesEditor(lp.list) or exprUsesEditor(lp.value)) return true,
-            .store_set => |ss| if (exprUsesEditor(ss.value)) return true,
-            .view_state_set => |vs| if (exprUsesEditor(vs.state_obj) or exprUsesEditor(vs.value)) return true,
-            .expr_stmt => |e| if (exprUsesEditor(e)) return true,
-            .return_one => |e| if (exprUsesEditor(e)) return true,
-            .return_pair => |rp| if (exprUsesEditor(rp.first) or exprUsesEditor(rp.second)) return true,
-            .if_stmt => |ifs| if (exprUsesEditor(ifs.cond) or stmtsUseEditor(ifs.then_stmts) or stmtsUseEditor(ifs.else_stmts)) return true,
-            .while_stmt => |ws| if (exprUsesEditor(ws.cond) or stmtsUseEditor(ws.body)) return true,
-            .for_range => |fr| if (exprUsesEditor(fr.start) or exprUsesEditor(fr.end_val) or stmtsUseEditor(fr.body)) return true,
-            .for_list => |fl| if (exprUsesEditor(fl.list) or stmtsUseEditor(fl.body)) return true,
-            .for_map => |fm| if (exprUsesEditor(fm.map) or stmtsUseEditor(fm.body)) return true,
-            .block => |b| if (stmtsUseEditor(b.stmts)) return true,
-            .return_void, .break_stmt, .continue_stmt => {},
-        }
-    }
-    return false;
-}
+const EditorFinder = struct {
+    found: bool = false,
 
-fn exprUsesEditor(e: *const ir.Expr) bool {
-    return switch (e.kind) {
-        .editor_read, .editor_action => true,
-        .view_call => |vc| blk: {
-            for (vc.props) |p| if (exprUsesEditor(p.value)) break :blk true;
-            break :blk false;
-        },
-        .unary => |u| exprUsesEditor(u.operand),
-        .binary => |b| exprUsesEditor(b.lhs) or exprUsesEditor(b.rhs),
-        .struct_eq => |se| exprUsesEditor(se.lhs) or exprUsesEditor(se.rhs),
-        .enum_eq => |ee| exprUsesEditor(ee.lhs) or exprUsesEditor(ee.rhs),
-        .coalesce => |c| exprUsesEditor(c.lhs) or exprUsesEditor(c.rhs),
-        .try_expr => |te| exprUsesEditor(te.call) or stmtsUseEditor(te.defers),
-        .call => |c| blk: {
-            if (exprUsesEditor(c.callee)) break :blk true;
-            for (c.args) |a| if (exprUsesEditor(a)) break :blk true;
-            break :blk false;
-        },
-        .extern_call => |ec| blk: {
-            for (ec.args) |a| if (exprUsesEditor(a)) break :blk true;
-            break :blk false;
-        },
-        .store_action_call => |sc| blk: {
-            for (sc.args) |a| if (exprUsesEditor(a)) break :blk true;
-            break :blk false;
-        },
-        .builtin_call => |bc| blk: {
-            for (bc.args) |a| if (exprUsesEditor(a)) break :blk true;
-            break :blk false;
-        },
-        .field_get => |fg| exprUsesEditor(fg.object),
-        .list_get_checked => |lg| exprUsesEditor(lg.list) or exprUsesEditor(lg.index),
-        .list_get_opt => |lg| exprUsesEditor(lg.list) or exprUsesEditor(lg.index),
-        .list_len => |l| exprUsesEditor(l),
-        .map_get => |mg| exprUsesEditor(mg.map) or exprUsesEditor(mg.key),
-        .list_lit => |items| blk: {
-            for (items) |it| if (exprUsesEditor(it)) break :blk true;
-            break :blk false;
-        },
-        .map_lit => |ml| blk: {
-            for (ml.keys) |k| if (exprUsesEditor(k)) break :blk true;
-            for (ml.vals) |v| if (exprUsesEditor(v)) break :blk true;
-            break :blk false;
-        },
-        .struct_lit => |fields| blk: {
-            for (fields) |f| if (exprUsesEditor(f.value)) break :blk true;
-            break :blk false;
-        },
-        .tagged_variant => |tv| blk: {
-            for (tv.fields) |f| if (exprUsesEditor(f.value)) break :blk true;
-            break :blk false;
-        },
-        .tagged_is => |ti| exprUsesEditor(ti.value),
-        .block_expr => |be| stmtsUseEditor(be.stmts) or exprUsesEditor(be.result),
-        .if_expr => |ie| exprUsesEditor(ie.cond) or stmtsUseEditor(ie.then_stmts) or exprUsesEditor(ie.then_val) or stmtsUseEditor(ie.else_stmts) or exprUsesEditor(ie.else_val),
-        .match_expr => |me| blk: {
-            if (exprUsesEditor(me.scrutinee)) break :blk true;
-            for (me.arms) |arm| {
-                if (arm.cond) |c| if (exprUsesEditor(c)) break :blk true;
-                if (stmtsUseEditor(arm.binds)) break :blk true;
-                if (exprUsesEditor(arm.body)) break :blk true;
-            }
-            break :blk false;
-        },
-        .number, .string, .bool_lit, .none_lit, .local, .upval, .module_get, .store_get, .closure => false,
-    };
+    pub fn onStmt(self: *EditorFinder, _: ir.Stmt) bool {
+        return !self.found;
+    }
+
+    pub fn onExpr(self: *EditorFinder, e: *const ir.Expr) bool {
+        if (self.found) return false;
+        if (e.kind == .editor_read or e.kind == .editor_action) {
+            self.found = true;
+            return false;
+        }
+        return true;
+    }
+};
+
+fn stmtsUseEditor(stmts: []const ir.Stmt) bool {
+    var finder = EditorFinder{};
+    ir_walk.walkStmts(&finder, stmts);
+    return finder.found;
 }
 
 /// Both emitters consume the same extern metadata. All nested values live in the caller's arena.

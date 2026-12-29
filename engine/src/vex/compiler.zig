@@ -1,9 +1,11 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const diag_mod = @import("diagnostic.zig");
 pub const DiagnosticBag = diag_mod.Bag;
 const ast = @import("ast.zig");
 const parser = @import("parser.zig");
 const ir = @import("ir.zig");
+const ir_verify = @import("ir_verify.zig");
 const lower_mod = @import("lower.zig");
 const ljbc = @import("backend/ljbc.zig");
 const nvim = @import("backend/nvim.zig");
@@ -58,6 +60,12 @@ pub fn compileSource(
 
     var compiled = try lower_mod.lower(allocator, filename, source, parsed.program, diags);
     defer compiled.deinit();
+
+    if (builtin.is_test or builtin.mode == .debug) {
+        ir_verify.verify(&compiled.module) catch |err| {
+            std.debug.panic("Vex IR verification failed ({s}): {s}", .{ filename, @errorName(err) });
+        };
+    }
 
     const bytes = switch (target) {
         .ljbc => try ljbc.emit(allocator, &compiled.module),
@@ -235,7 +243,14 @@ fn moduleExportsSymbol(decls: []const ast.Decl, name: []const u8) bool {
 fn lowerFile(loader: *ImportLoader, path: []const u8) !ir.CompiledIr {
     const source = try loader.loadGraph(path, true, 0);
     const merged = ast.Program{ .uses = &.{}, .decls = loader.merged_decls.items };
-    return lower_mod.lower(loader.allocator, path, source, merged, loader.diags);
+    var compiled = try lower_mod.lower(loader.allocator, path, source, merged, loader.diags);
+    errdefer compiled.deinit();
+    if (builtin.is_test or builtin.mode == .debug) {
+        ir_verify.verify(&compiled.module) catch |err| {
+            std.debug.panic("Vex IR verification failed ({s}): {s}", .{ path, @errorName(err) });
+        };
+    }
+    return compiled;
 }
 
 pub fn checkFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8, diags: *diag_mod.Bag) !void {
@@ -614,4 +629,9 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
         defer allocator.free(formatted);
         try std.testing.expect(std.mem.indexOf(u8, formatted, tc.needle) != null);
     }
+}
+
+test {
+    _ = ir_verify;
+    _ = @import("ir_walk.zig");
 }
