@@ -340,6 +340,17 @@ const LuaEmitter = struct {
             try writeLuaString(self.w, exp.name);
             try self.w.writeAll("]\n");
         }
+        if (self.mod.tests.len > 0) {
+            try self.w.writeAll("_E[\"__vex_tests\"] = {\n");
+            for (self.mod.tests) |t| {
+                try self.w.writeAll("  { name = ");
+                try writeLuaString(self.w, t.name);
+                try self.w.print(", line = {d}, fn = _M[", .{t.line});
+                try writeLuaString(self.w, self.mod.functions[t.func_id].name);
+                try self.w.writeAll("] },\n");
+            }
+            try self.w.writeAll("}\n");
+        }
         try self.w.writeAll("return _E\n");
     }
 

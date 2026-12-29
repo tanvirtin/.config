@@ -1,3 +1,5 @@
+use ./test
+
 export struct StyledSpan {
   text: Text
   hl: Text?
@@ -74,4 +76,11 @@ export view StatusBadge(label: Text, color: Text) {
     <use href="#dot" fill={color} />
     <text fill={color}> {label} </text>
   </g>
+}
+
+test "format_count handles singular and plural counts" {
+  eq("0 items", format_count(0, "item", "items"))
+  eq("1 item", format_count(1, "item", "items"))
+  eq("42 items", format_count(42, "item", "items"))
+  ne("1 items", format_count(1, "item", "items"))
 }

@@ -141,6 +141,7 @@ const ImportLoader = struct {
     diags: *diag_mod.Bag,
     documents: ?*const Documents = null,
     recover: bool = false,
+    include_tests: bool = false,
     loaded: std.ArrayListUnmanaged(LoadedFile) = .empty,
     visiting: std.ArrayListUnmanaged([]const u8) = .empty,
     visited: std.StringHashMapUnmanaged(void) = .empty,
@@ -222,7 +223,18 @@ const ImportLoader = struct {
         defer _ = self.visiting.pop();
 
         const dir = std.fs.path.dirname(stored_path) orelse ".";
+        const used_non_test = if (!self.include_tests and hasAnyTestDecl(decls))
+            try collectNonTestIdents(self.allocator, stored_source, self.loaded.items[idx].parsed.tokens, uses, decls)
+        else
+            null;
+        defer if (used_non_test) |*m| {
+            var mut = m.*;
+            mut.deinit(self.allocator);
+        };
         for (uses) |u| {
+            if (used_non_test) |*unt| {
+                if (isTestOnlyUse(u, unt)) continue;
+            }
             const rel = if (std.mem.endsWith(u8, u.path, ".vex"))
                 try self.allocator.dupe(u8, u.path)
             else
@@ -251,6 +263,7 @@ const ImportLoader = struct {
         try self.visited.put(self.allocator, stored_path, {});
 
         for (decls) |d| {
+            if (d.kind == .test_decl and (!is_entry or !self.include_tests)) continue;
             var copy = d;
             if (!is_entry) copy.is_exported = false;
             if (d.kind == .fn_decl and d.kind.fn_decl.receiver != null) {
@@ -283,8 +296,63 @@ pub fn declSymbolName(d: ast.Decl) ?[]const u8 {
         .fn_decl => |f| if (f.receiver != null) null else f.name,
         .store_decl => |s| s.name,
         .view_decl => |v| v.name,
-        .extern_decl, .invalid => null,
+        .extern_decl, .test_decl, .invalid => null,
     };
+}
+
+fn hasAnyTestDecl(decls: []const ast.Decl) bool {
+    for (decls) |d| if (d.kind == .test_decl) return true;
+    return false;
+}
+
+fn collectNonTestIdents(
+    allocator: std.mem.Allocator,
+    source: []const u8,
+    tokens: []const @import("token.zig").Token,
+    uses: []const ast.UseDecl,
+    decls: []const ast.Decl,
+) !std.StringHashMapUnmanaged(void) {
+    var set: std.StringHashMapUnmanaged(void) = .empty;
+    errdefer set.deinit(allocator);
+    for (tokens) |tok| {
+        if (tok.kind != .ident) continue;
+        var skip = false;
+        for (uses) |u| {
+            if (tok.span.start >= u.span.start and tok.span.end <= u.span.end) {
+                skip = true;
+                break;
+            }
+        }
+        if (skip) continue;
+        for (decls) |d| {
+            if (d.kind == .test_decl and tok.span.start >= d.span.start and tok.span.end <= d.span.end) {
+                skip = true;
+                break;
+            }
+        }
+        if (!skip) try set.put(allocator, tok.span.slice(source), {});
+    }
+    return set;
+}
+
+fn isTestOnlyUse(u: ast.UseDecl, non_test_idents: *const std.StringHashMapUnmanaged(void)) bool {
+    if (u.items.len > 0) {
+        for (u.items) |it| {
+            const bound = it.alias orelse it.name;
+            if (non_test_idents.contains(bound)) return false;
+        }
+        return true;
+    }
+    const is_std_test = std.mem.eql(u8, u.path, "./test") or
+        std.mem.eql(u8, u.path, "test") or
+        std.mem.endsWith(u8, u.path, "/test") or
+        std.mem.endsWith(u8, u.path, "/test.vex");
+    if (!is_std_test) return false;
+    const test_syms = [_][]const u8{ "eq", "ne", "ok", "err", "fail", "eq_at", "ne_at", "ok_at", "err_at", "fail_at", "TestVal" };
+    for (test_syms) |sym| {
+        if (non_test_idents.contains(sym)) return false;
+    }
+    return true;
 }
 
 fn moduleExportsSymbol(decls: []const ast.Decl, name: []const u8) bool {
@@ -303,7 +371,7 @@ fn moduleExportsSymbol(decls: []const ast.Decl, name: []const u8) bool {
 fn lowerFile(loader: *ImportLoader, path: []const u8) !ir.CompiledIr {
     const source = try loader.loadGraph(path, true, 0);
     const merged = ast.Program{ .uses = &.{}, .decls = loader.merged_decls.items };
-    var compiled = try lower_mod.lower(loader.allocator, path, source, merged, loader.diags);
+    var compiled = try lower_mod.lowerOptions(loader.allocator, path, source, merged, loader.diags, loader.include_tests);
     errdefer compiled.deinit();
     if (builtin.is_test or builtin.mode == .debug) {
         if (!loader.diags.hasErrors()) {
@@ -338,10 +406,83 @@ pub const Analysis = struct {
 };
 
 pub fn analyzeDocument(allocator: std.mem.Allocator, io: std.Io, path: []const u8, diags: *diag_mod.Bag, documents: ?*const Documents) !Analysis {
-    var loader = ImportLoader{ .allocator = allocator, .io = io, .diags = diags, .documents = documents, .recover = true };
+    var loader = ImportLoader{ .allocator = allocator, .io = io, .diags = diags, .documents = documents, .recover = true, .include_tests = true };
     errdefer loader.deinit();
     const compiled = try lowerFile(&loader, path);
     return .{ .loader = loader, .compiled = compiled };
+}
+
+pub const TestCompileResult = struct {
+    output: []u8,
+    test_count: usize,
+    needs_host: bool,
+    allocator: std.mem.Allocator,
+
+    pub fn deinit(self: *TestCompileResult) void {
+        self.allocator.free(self.output);
+    }
+};
+
+pub fn moduleNeedsHost(mod: *const ir.Module) bool {
+    if (mod.views.len > 0 or runtime.usesEditor(mod)) return true;
+    for (mod.externs) |ext| {
+        if (ext.kind == .c_ffi) return true;
+        if (std.mem.eql(u8, ext.target, "vim") or std.mem.startsWith(u8, ext.target, "vim.")) return true;
+        const is_pure = std.mem.eql(u8, ext.target, "_G") or
+            std.mem.eql(u8, ext.target, "string") or
+            std.mem.eql(u8, ext.target, "math") or
+            std.mem.eql(u8, ext.target, "table") or
+            std.mem.eql(u8, ext.target, "bit") or
+            std.mem.eql(u8, ext.target, "jit") or
+            std.mem.startsWith(u8, ext.target, "jit.");
+        if (!is_pure) return true;
+    }
+    return false;
+}
+
+pub fn compileFileForTest(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    entry_path: []const u8,
+    target: EmitTarget,
+    diags: *diag_mod.Bag,
+) !TestCompileResult {
+    var loader = ImportLoader{
+        .allocator = allocator,
+        .io = io,
+        .diags = diags,
+        .include_tests = true,
+    };
+    defer loader.deinit();
+
+    var compiled = try lowerFile(&loader, entry_path);
+    defer compiled.deinit();
+
+    const test_count = compiled.module.tests.len;
+    const needs_host = moduleNeedsHost(&compiled.module);
+    if (test_count == 0) {
+        return .{
+            .output = try allocator.alloc(u8, 0),
+            .test_count = 0,
+            .needs_host = needs_host,
+            .allocator = allocator,
+        };
+    }
+
+    var view_rt: ?ViewRuntime = if (runtime.needsViews(&compiled.module)) try ViewRuntime.compile(allocator) else null;
+    defer if (view_rt) |*vr| vr.deinit();
+    const views_ptr: ?*const ir.Module = if (view_rt) |*vr| &vr.compiled.module else null;
+
+    const bytes = switch (target) {
+        .ljbc => try ljbc.emit(allocator, &compiled.module, views_ptr),
+        .nvim => try nvim.emit(allocator, &compiled.module, views_ptr),
+    };
+    return .{
+        .output = bytes,
+        .test_count = test_count,
+        .needs_host = needs_host,
+        .allocator = allocator,
+    };
 }
 
 pub fn compileFile(
@@ -746,6 +887,82 @@ test "parser error recovery collects multiple diagnostics and preserves survivin
     const formatted = try diags.formatAll(allocator, "recover.vex", src);
     defer allocator.free(formatted);
     try std.testing.expect(std.mem.indexOf(u8, formatted, "type mismatch") != null);
+}
+
+test "vex: test blocks add zero bytes to production output and reject export test" {
+    const allocator = std.testing.allocator;
+    const prod_src =
+        \\fn helper(x: Number) -> Number {
+        \\  return x + 1
+        \\}
+        \\export fn run(x: Number) -> Number {
+        \\  return helper(x)
+        \\}
+    ;
+    const with_test_src =
+        \\fn helper(x: Number) -> Number {
+        \\  return x + 1
+        \\}
+        \\export fn run(x: Number) -> Number {
+        \\  return helper(x)
+        \\}
+        \\test "helper increments input" {
+        \\  const v = helper(41)
+        \\  if v != 42 { return }
+        \\}
+    ;
+
+    var d1 = diag_mod.Bag{};
+    defer d1.deinit(allocator);
+    var b1 = try compileSource(allocator, "m.vex", prod_src, .ljbc, &d1);
+    defer b1.deinit();
+
+    var d2 = diag_mod.Bag{};
+    defer d2.deinit(allocator);
+    var b2 = try compileSource(allocator, "m.vex", with_test_src, .ljbc, &d2);
+    defer b2.deinit();
+
+    try std.testing.expectEqualSlices(u8, b1.output, b2.output);
+
+    var d3 = diag_mod.Bag{};
+    defer d3.deinit(allocator);
+    const bad_export = compileSource(allocator, "bad.vex", "export test \"nope\" { }\n", .ljbc, &d3);
+    try std.testing.expectError(error.SyntaxError, bad_export);
+
+    // Also verify test-only `use ./test` imports are stripped to 0 bytes in production bundle builds
+    const io = std.testing.io;
+    const tmp = "/tmp/vex_zero_byte_test";
+    try std.Io.Dir.cwd().createDirPath(io, tmp);
+    defer if (std.Io.Dir.cwd().deleteTree(io, tmp)) |_| {} else |_| {};
+
+    const test_lib_path = tmp ++ "/test.vex";
+    const plain_path = tmp ++ "/a.vex";
+    const tested_path = tmp ++ "/b.vex";
+    try std.Io.Dir.cwd().writeFile(io, .{
+        .sub_path = test_lib_path,
+        .data = "export fn eq_at(a: Number, b: Number, loc: Text) {}\nexport fn eq(a: Number, b: Number) {}\n",
+    });
+    try std.Io.Dir.cwd().writeFile(io, .{
+        .sub_path = plain_path,
+        .data = "export fn add(x: Number, y: Number) -> Number { return x + y }\n",
+    });
+    try std.Io.Dir.cwd().writeFile(io, .{
+        .sub_path = tested_path,
+        .data = "use ./test { eq }\nexport fn add(x: Number, y: Number) -> Number { return x + y }\ntest \"adds\" { eq(3, add(1, 2)) }\n",
+    });
+
+    var d4 = diag_mod.Bag{};
+    defer d4.deinit(allocator);
+    var p_res = try compileFile(allocator, io, plain_path, .ljbc, &d4);
+    defer p_res.deinit();
+
+    var d5 = diag_mod.Bag{};
+    defer d5.deinit(allocator);
+    var t_res = try compileFile(allocator, io, tested_path, .ljbc, &d5);
+    defer t_res.deinit();
+
+    // Only chunkname differs (`@.../a.vex` vs `@.../b.vex`, identical byte length!)
+    try std.testing.expectEqual(p_res.output.len, t_res.output.len);
 }
 
 test {

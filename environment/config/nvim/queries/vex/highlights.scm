@@ -17,6 +17,7 @@
   "struct"
   "enum"
   "fn"
+  "test"
   "view"
   "statusline"
   "popup"

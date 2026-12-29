@@ -1,4 +1,4 @@
-.PHONY: look sim smoke test architecture test-filter test-file bench bench-picker bench-composer bench-check quality quality-composer quality-lifecycle quality-stream coverage lint format format-check fix-requires check ci install-deps clean vex vex-parser
+.PHONY: look sim smoke test architecture test-filter test-file bench bench-picker bench-composer bench-check quality quality-composer quality-lifecycle quality-stream coverage lint format format-check fix-requires check ci install-deps clean vex vex-test vex-parser
 
 LUA_VERSION ?= 5.1
 
@@ -13,7 +13,7 @@ Luacheck_CANDIDATES := luacheck $(HOME)/.luarocks/bin/luacheck
 LuaCov_CANDIDATES := luacov $(HOME)/.luarocks/bin/luacov
 Stylua_CANDIDATES := stylua $(HOME)/.cargo/bin/stylua
 
-test:
+test: vex-test
 	$(GIT_ENV) vusted
 
 architecture:
@@ -108,7 +108,10 @@ VEX_DIST_OUT ?= $(VEX_ROOT)/dist/vex.ljbc
 
 vex:
 	@mkdir -p "$$(dirname "$(VEX_DIST_OUT)")"
-	"$(VEX_BIN)" --bundle --root "$(VEX_ROOT)" --emit ljbc -o "$(VEX_DIST_OUT)" $$(find "$(VEX_ROOT)" -name '*.vex' | sort)
+	"$(VEX_BIN)" --bundle --root "$(VEX_ROOT)" --emit ljbc -o "$(VEX_DIST_OUT)" $$(find "$(VEX_ROOT)" -name '*.vex' ! -path '*/std/test.vex' | sort)
+
+vex-test:
+	"$(VEX_BIN)" test --root "$(VEX_ROOT)"
 
 .PHONY: bench-startup
 bench-startup: vex

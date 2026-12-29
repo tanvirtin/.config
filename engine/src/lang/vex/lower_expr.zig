@@ -1,5 +1,6 @@
 const ErrCheckMatch = @import("lower_stmt.zig").ErrCheckMatch;
 const core = @import("lower.zig");
+const test_pass = @import("lower_test.zig");
 const std = @import("std");
 const ast = @import("ast.zig");
 const types_mod = @import("types.zig");
@@ -652,6 +653,7 @@ pub fn lowerCall(
     // Builtin functions
     if (callee.kind == .ident) {
         const name = callee.kind.ident;
+        if (try test_pass.lowerTestCall(self, name, args, call_expr.span, line)) |tc| return tc;
         if (std.mem.eql(u8, name, "Error")) {
             if (args.len != 1) return self.fail(call_expr.span, "Error(message) expects 1 Text argument");
             const msg = try self.lowerExpr(args[0].value, types_mod.ty_text);

@@ -1,4 +1,5 @@
 use ../../std/layout
+use ../../std/test
 use ./api
 
 const WIN_OPT_KEYS: List<Text> = [
@@ -152,4 +153,31 @@ export fn open_window(buf: Number, spec_in: Map<Text, Any>?, line_count: Number)
     return win
   }
   return none
+}
+
+test "build_win_cfg sizes and centers floating popups on Neovim host" {
+  const spec: Map<Text, Any> = Map {
+    "width": any_num(40),
+    "height": any_num(10),
+    "border": any_text("single"),
+  }
+  const cfg = build_win_cfg(spec, 5)
+  eq(40, any_as_num(cfg["width"]))
+  eq(10, any_as_num(cfg["height"]))
+  eq("single", any_as_text(cfg["border"]))
+  eq("editor", any_as_text(cfg["relative"]))
+}
+
+test "open_window creates valid floating window and host runner cleans it up" {
+  const buf = nvim_create_buf(false, true)
+  const spec: Map<Text, Any> = Map {
+    "mode": any_text("popup"),
+    "width": any_num(30),
+    "height": any_num(5),
+  }
+  const win_opt = open_window(buf, spec, 3)
+  ok(win_opt != none, "expected floating window handle")
+  if let w = win_opt {
+    ok(nvim_win_is_valid(w), "window should be valid right after open")
+  }
 }

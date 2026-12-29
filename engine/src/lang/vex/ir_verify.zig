@@ -278,6 +278,10 @@ pub fn verify(mod: *const ir.Module) VerifyError!void {
             }
         }
     }
+
+    for (mod.tests) |t| {
+        if (t.func_id >= mod.functions.len) return error.FuncIdOutOfBounds;
+    }
 }
 
 fn minimalModule(funcs: []const ir.Function) ir.Module {

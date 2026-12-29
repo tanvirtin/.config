@@ -649,7 +649,7 @@ const Checker = struct {
                         },
                     });
                 },
-                .invalid => {},
+                .test_decl, .invalid => {},
             }
         }
     }
@@ -808,6 +808,7 @@ const Checker = struct {
                         }
                     }
                 },
+                .test_decl => |td| _ = try self.checkBlock(td.body),
                 .invalid => {},
             }
         }

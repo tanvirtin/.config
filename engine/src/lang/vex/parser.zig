@@ -127,7 +127,7 @@ pub const Parser = struct {
 
     pub fn expectFieldName(self: *Parser) ParseError!Token {
         return switch (self.current().kind) {
-            .kw_event, .kw_key, .kw_state, .kw_panel, .kw_popup, .kw_view, .kw_timer, .kw_port, .kw_statusline => self.advance(),
+            .kw_event, .kw_key, .kw_state, .kw_panel, .kw_popup, .kw_view, .kw_timer, .kw_port, .kw_statusline, .kw_test => self.advance(),
             else => self.expectIdent("field name"),
         };
     }
@@ -139,7 +139,7 @@ pub const Parser = struct {
 
     fn isDeclStart(k: Kind) bool {
         return switch (k) {
-            .kw_export, .kw_use, .kw_fn, .kw_struct, .kw_enum, .kw_const, .kw_store, .kw_view, .kw_statusline, .kw_popup, .kw_panel, .kw_extern => true,
+            .kw_export, .kw_use, .kw_fn, .kw_struct, .kw_enum, .kw_const, .kw_store, .kw_view, .kw_statusline, .kw_popup, .kw_panel, .kw_extern, .kw_test => true,
             else => false,
         };
     }
@@ -235,7 +235,8 @@ pub const Parser = struct {
         // Parse module path: `./foo/bar`, `../shared/icons`, or `foo/bar`
         while (true) {
             const k = self.current().kind;
-            if (k == .dot or k == .dot_dot or k == .slash or k == .ident or k == .minus) {
+            const is_kw = @backingInt(k) >= @backingInt(Kind.kw_and) and @backingInt(k) <= @backingInt(Kind.kw_while);
+            if (k == .dot or k == .dot_dot or k == .slash or k == .ident or k == .minus or is_kw) {
                 self.tokens[self.pos].role = .path;
                 const tok = self.advance();
                 path_end = tok.span.end;
@@ -317,12 +318,29 @@ pub const Parser = struct {
             .kw_statusline => try self.parseViewDecl(start, is_exported, .statusline),
             .kw_popup => try self.parseViewDecl(start, is_exported, .popup),
             .kw_panel => try self.parseViewDecl(start, is_exported, .panel),
+            .kw_test => try self.parseTestDecl(start, is_exported),
             else => {
                 try self.diags.addErrorFmt(self.gpa, self.current().span, "expected top-level declaration, found '{s}'", .{
                     self.textOf(self.current()),
                 });
                 return error.SyntaxError;
             },
+        };
+    }
+
+    fn parseTestDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
+        const kw = try self.expect(.kw_test, "'test'");
+        if (is_exported) {
+            return self.failAt(start, "'test' declarations cannot be exported");
+        }
+        const name_tok = try self.expect(.string, "test description string");
+        const name = try lexer.unescapeString(self.arena, self.textOf(name_tok));
+        self.skipNewlines();
+        const body = try self.parseBlock();
+        return .{
+            .span = kw.span.join(body.span),
+            .is_exported = false,
+            .kind = .{ .test_decl = .{ .name = name, .body = body } },
         };
     }
 

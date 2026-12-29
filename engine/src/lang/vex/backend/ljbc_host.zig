@@ -465,7 +465,7 @@ pub fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected:
 
     // Build export table `_E` and return it
     const exp_slot = try root_emit.slots.alloc();
-    _ = try root.emitAd(a, .tnew, exp_slot, fmt.tnewSize(0, @intCast(mod.exports.len)), 1);
+    _ = try root.emitAd(a, .tnew, exp_slot, fmt.tnewSize(0, @intCast(mod.exports.len + (if (mod.tests.len > 0) @as(usize, 1) else 0))), 1);
     for (mod.exports) |exp| {
         const mark = root_emit.slots.mark();
         const tmp = try root_emit.slots.alloc();
@@ -473,6 +473,30 @@ pub fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected:
         _ = try root.emitAbc(a, .tgets, tmp, mod_slot, @intCast(k), 1);
         _ = try root.emitAbc(a, .tsets, tmp, exp_slot, @intCast(k), 1);
         root_emit.slots.restore(mark);
+    }
+    if (mod.tests.len > 0) {
+        var tlinker = RuntimeLinker{ .a = a, .root = root, .slots = &root_emit.slots };
+        const tmark = root_emit.slots.mark();
+        const tlist = try root_emit.slots.alloc();
+        _ = try root.emitAd(a, .tnew, tlist, fmt.tnewSize(@intCast(mod.tests.len), 0), 1);
+        for (mod.tests, 0..) |t, ti| {
+            const emark = root_emit.slots.mark();
+            const entry = try root_emit.slots.alloc();
+            _ = try root.emitAd(a, .tnew, entry, fmt.tnewSize(0, 3), t.line);
+            const tmp = try root_emit.slots.alloc();
+            _ = try root.emitAd(a, .kstr, tmp, try root.addStrConst(a, t.name), t.line);
+            try tlinker.setString(entry, try root.addStrConst(a, "name"), tmp);
+            _ = try root.emitAd(a, .knum, tmp, try root.addNumConst(a, @floatFromInt(t.line)), t.line);
+            try tlinker.setString(entry, try root.addStrConst(a, "line"), tmp);
+            try tlinker.getString(tmp, mod_slot, try root.addStrConst(a, mod.functions[t.func_id].name));
+            try tlinker.setString(entry, try root.addStrConst(a, "fn"), tmp);
+            const idx_slot = try root_emit.slots.alloc();
+            _ = try root.emitAd(a, .knum, idx_slot, try root.addNumConst(a, @floatFromInt(ti + 1)), t.line);
+            _ = try root.emitAbc(a, .tsetv, entry, tlist, idx_slot, t.line);
+            root_emit.slots.restore(emark);
+        }
+        try tlinker.setString(exp_slot, try root.addStrConst(a, "__vex_tests"), tlist);
+        root_emit.slots.restore(tmark);
     }
 
     // Close `_M` upvalue on root exit so closures retain `_M` cleanly

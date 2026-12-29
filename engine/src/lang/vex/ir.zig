@@ -25,6 +25,13 @@ pub const Module = struct {
     consts: []const ConstInit,
     functions: []const Function,
     exports: []const ExportEntry,
+    tests: []const TestEntry = &.{},
+};
+
+pub const TestEntry = struct {
+    name: []const u8,
+    line: u32,
+    func_id: u32,
 };
 
 pub const HostKind = enum {

@@ -1,6 +1,7 @@
 const std = @import("std");
 const formatter = @import("fmt.zig");
 const compiler = @import("compiler.zig");
+const test_runner = @import("test_runner.zig");
 const diag_mod = @import("diagnostic.zig");
 
 const max_source_bytes: usize = 4 * 1024 * 1024;
@@ -21,6 +22,10 @@ pub fn main(init: std.process.Init) !void {
     defer inputs.deinit(allocator);
     var formatting = false;
     var check_only = false;
+    var testing = false;
+    var pure_only = false;
+    var differential = false;
+    var filter: ?[]const u8 = null;
     var bundle_mode = false;
     var json = false;
     var first = true;
@@ -29,10 +34,21 @@ pub fn main(init: std.process.Init) !void {
         const command = first;
         first = false;
         if (command and std.mem.eql(u8, arg, "lsp")) return @import("lsp.zig").run(allocator, io);
-        if (command and std.mem.eql(u8, arg, "fmt")) {
+        if (command and std.mem.eql(u8, arg, "test")) {
+            testing = true;
+        } else if (command and std.mem.eql(u8, arg, "fmt")) {
             formatting = true;
         } else if (command and std.mem.eql(u8, arg, "check")) {
             check_only = true;
+        } else if (testing and std.mem.eql(u8, arg, "--pure")) {
+            pure_only = true;
+        } else if (testing and std.mem.eql(u8, arg, "--differential")) {
+            differential = true;
+        } else if (testing and std.mem.eql(u8, arg, "--filter")) {
+            filter = args_it.next() orelse {
+                try writeErr(io, "vex test: --filter requires a pattern\n");
+                std.process.exit(2);
+            };
         } else if (check_only and std.mem.eql(u8, arg, "--json")) {
             json = true;
         } else if (std.mem.eql(u8, arg, "--emit")) {
@@ -90,8 +106,20 @@ pub fn main(init: std.process.Init) !void {
         try inputs.appendSlice(allocator, discovered.items);
     }
 
+    if (testing) {
+        const ok = try test_runner.run(allocator, io, .{
+            .root_dir = root_dir,
+            .filter = filter,
+            .pure_only = pure_only,
+            .differential = differential,
+            .inputs = inputs.items,
+        });
+        if (!ok) std.process.exit(1);
+        return;
+    }
+
     if (inputs.items.len == 0) {
-        try writeErr(io, "usage: vex lsp\n       vex fmt [--check] (--root dir | <file.vex>...)\n       vex check [--json] (--root dir | <file.vex>...)\n       vex [--bundle] [--root dir] [--emit ljbc|nvim] [--check] [-o out] <file.vex>...\n");
+        try writeErr(io, "usage: vex lsp\n       vex test [paths...] [--root dir] [--filter substr] [--pure] [--differential]\n       vex fmt [--check] (--root dir | <file.vex>...)\n       vex check [--json] (--root dir | <file.vex>...)\n       vex [--bundle] [--root dir] [--emit ljbc|nvim] [--check] [-o out] <file.vex>...\n");
         std.process.exit(2);
     }
 

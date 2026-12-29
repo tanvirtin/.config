@@ -2861,6 +2861,10 @@
           "named": true
         },
         {
+          "type": "test_declaration",
+          "named": true
+        },
+        {
           "type": "use_declaration",
           "named": true
         },
@@ -3745,6 +3749,32 @@
     "fields": {}
   },
   {
+    "type": "test_declaration",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "block",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "timer_declaration",
     "named": true,
     "fields": {},
@@ -4604,6 +4634,10 @@
   {
     "type": "svg_text_open",
     "named": true
+  },
+  {
+    "type": "test",
+    "named": false
   },
   {
     "type": "text",

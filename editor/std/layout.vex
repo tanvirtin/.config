@@ -1,3 +1,5 @@
+use ./test
+
 extern "_G" {
   fn layout_tonumber(s: Text) -> Number? = "tonumber"
 }
@@ -238,4 +240,56 @@ export fn solve_flex_col(bounds: Rect, items: List<FlexChild>, gap: Number) -> L
     row = row + h + g
   }
   return out
+}
+
+test "resolve_dim_text parses vw, vh, percent, and integer literals" {
+  eq(40, resolve_dim_text("50vw", 80))
+  eq(12, resolve_dim_text("50vh", 24))
+  eq(25, resolve_dim_text("25%", 100))
+  eq(15, resolve_dim_text("15", 100))
+  eq(none, resolve_dim_text("invalid", 100))
+}
+
+test "convert_dim_text resolves parent percent and viewport units" {
+  const vp = Viewport { width: 120, height: 40 }
+  eq(30, convert_dim_text("50%", 60, vp))
+  eq(20, convert_dim_text("50vh", 60, vp))
+  eq(60, convert_dim_text("50vw", 60, vp))
+  eq(14, convert_dim_text("14", 60, vp))
+}
+
+test "anchor_rect positions child across corners and center" {
+  const parent = Rect { row: 2, col: 4, width: 100, height: 40 }
+  eq(Pos { row: 3, col: 6 }, anchor_rect(parent, "top-left", 20, 10, 1, 2))
+  eq(Pos { row: 31, col: 82 }, anchor_rect(parent, "bottom-right", 20, 10, 1, 2))
+  eq(Pos { row: 17, col: 44 }, anchor_rect(parent, "center", 20, 10, 0, 0))
+}
+
+test "solve_flex_row distributes basis, gap, and flex weights" {
+  const bounds = Rect { row: 1, col: 2, width: 100, height: 20 }
+  const items: List<FlexChild> = [
+    FlexChild { basis: 20 },
+    FlexChild { flex: 1 },
+    FlexChild { flex: 3 },
+  ]
+  const rects = solve_flex_row(bounds, items, 2)
+  eq(3, rects.len)
+  eq(Rect { row: 1, col: 2, width: 20, height: 20 }, rects[0])
+  eq(Rect { row: 1, col: 24, width: 19, height: 20 }, rects[1])
+  eq(Rect { row: 1, col: 45, width: 57, height: 20 }, rects[2])
+}
+
+test "solve_flex_col and inset_rect compute vertical stack geometry" {
+  const outer = Rect { row: 0, col: 0, width: 80, height: 30 }
+  const inner = inset_rect(outer, Edges { top: 1, right: 2, bottom: 1, left: 2 })
+  eq(Rect { row: 1, col: 2, width: 76, height: 28 }, inner)
+  const items: List<FlexChild> = [
+    FlexChild { basis: 3 },
+    FlexChild { flex: 1 },
+    FlexChild { basis: 1 },
+  ]
+  const rects = solve_flex_col(inner, items, 0)
+  eq(Rect { row: 1, col: 2, width: 76, height: 3 }, rects[0])
+  eq(Rect { row: 4, col: 2, width: 76, height: 24 }, rects[1])
+  eq(Rect { row: 28, col: 2, width: 76, height: 1 }, rects[2])
 }

@@ -1,5 +1,7 @@
+use ../../std/test { eq, ok }
+
 extern "_G" {
-  fn fail(msg: Text) = "error"
+  fn raise_error(msg: Text) = "error"
 }
 
 export struct MixWeights {
@@ -94,6 +96,19 @@ export fn source(role: Text) -> Text {
   if let group = ROLE[role] {
     return group
   }
-  fail(format("unknown colour role %s", role))
+  raise_error(format("unknown colour role %s", role))
   return ""
+}
+
+test "source resolves known semantic roles and rejects unknown ones" {
+  eq("Normal", source("text"))
+  eq("Comment", source("text.muted"))
+  eq("DiagnosticError", source("error"))
+  let threw = false
+  try {
+    const _ = source("nonexistent.role")
+  } catch {
+    threw = true
+  }
+  ok(threw, "unknown colour role should throw")
 }

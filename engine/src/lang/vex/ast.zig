@@ -44,8 +44,14 @@ pub const Decl = struct {
         extern_decl: ExternDecl,
         store_decl: StoreDecl,
         view_decl: ViewDecl,
+        test_decl: TestDecl,
         invalid,
     };
+};
+
+pub const TestDecl = struct {
+    name: []const u8,
+    body: Block,
 };
 
 pub const HostKind = enum {

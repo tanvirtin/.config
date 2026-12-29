@@ -72,6 +72,7 @@ fn symbolKind(decl: ast.Decl) u8 {
         .view_decl => 5,
         .store_decl => 2,
         .extern_decl => 2,
+        .test_decl => 12,
         .invalid => 0,
     };
 }

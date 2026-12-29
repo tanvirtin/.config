@@ -75,6 +75,7 @@ grammar = {
             sym("extern_declaration"),
             sym("store_declaration"),
             sym("view_declaration"),
+            sym("test_declaration"),
         ),
         "use_declaration": seq(
             str_tok("use"),
@@ -85,6 +86,11 @@ grammar = {
             )),
         ),
         "module_path": token(pat(r"(\./|(\.\./)+)?[A-Za-z_][A-Za-z0-9_/-]*(\.vex)?")),
+        "test_declaration": seq(
+            str_tok("test"),
+            field("name", sym("string")),
+            sym("block"),
+        ),
         "const_declaration": seq(
             optional(str_tok("export")),
             str_tok("const"),

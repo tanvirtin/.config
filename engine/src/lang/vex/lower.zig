@@ -2,6 +2,7 @@ const store_pass = @import("lower_store.zig");
 const expr_pass = @import("lower_expr.zig");
 const svg_pass = @import("lower_svg.zig");
 const stmt_pass = @import("lower_stmt.zig");
+const test_pass = @import("lower_test.zig");
 const std = @import("std");
 const span_mod = @import("span.zig");
 const diag_mod = @import("diagnostic.zig");
@@ -19,34 +20,34 @@ pub const LowerError = error{
     OutOfMemory,
 };
 
-pub fn lower(
+pub fn lower(gpa: std.mem.Allocator, filename: []const u8, source: []const u8, program: ast.Program, diags: *diag_mod.Bag) LowerError!ir.CompiledIr {
+    return lowerOptions(gpa, filename, source, program, diags, false);
+}
+
+pub fn lowerOptions(
     gpa: std.mem.Allocator,
     filename: []const u8,
     source: []const u8,
     program: ast.Program,
     diags: *diag_mod.Bag,
+    include_tests: bool,
 ) LowerError!ir.CompiledIr {
     var arena = std.heap.ArenaAllocator.init(gpa);
     errdefer arena.deinit();
-
     const a = arena.allocator();
     var type_table = try types_mod.TypeTable.init(a);
-
     var ctx = LowerCtx{
         .gpa = gpa,
         .arena = a,
+        .filename = filename,
         .lines = try span_mod.LineIndex.init(a, source),
         .diags = diags,
         .types = &type_table,
+        .include_tests = include_tests,
     };
-
     const mod = try ctx.lowerProgram(filename, program);
     if (diags.hasErrors()) return error.TypeError;
-
-    return .{
-        .arena = arena,
-        .module = mod,
-    };
+    return .{ .arena = arena, .module = mod };
 }
 
 const StructMeta = struct {
@@ -349,10 +350,12 @@ pub const ExternMethodMeta = struct {
 pub const LowerCtx = struct {
     gpa: std.mem.Allocator,
     arena: std.mem.Allocator,
+    filename: []const u8 = "",
     lines: span_mod.LineIndex,
     diags: *diag_mod.Bag,
     types: *types_mod.TypeTable,
     dev_checks: bool = true,
+    include_tests: bool = false,
 
     struct_map: std.StringHashMapUnmanaged(StructMeta) = .empty,
     enum_map: std.StringHashMapUnmanaged(EnumMeta) = .empty,
@@ -972,6 +975,7 @@ pub const LowerCtx = struct {
             }
         }
 
+        const tests_ir = try test_pass.lowerTests(self, program.decls);
         return .{
             .filename = try self.arena.dupe(u8, filename),
             .types = self.types.types.items,
@@ -985,6 +989,7 @@ pub const LowerCtx = struct {
             .consts = try const_inits.toOwnedSlice(self.arena),
             .functions = try self.functions.toOwnedSlice(self.arena),
             .exports = try exports.toOwnedSlice(self.arena),
+            .tests = tests_ir,
         };
     }
 

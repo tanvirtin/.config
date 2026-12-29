@@ -68,7 +68,11 @@ function bench.measure(name, count, prepare, cold)
 end
 
 function bench.run(target)
-  local files = vim.fn.glob('../editor/**/*.vex', false, true)
+  local all_files = vim.fn.glob('../editor/**/*.vex', false, true)
+  local files = {}
+  for _, p in ipairs(all_files) do
+    if not p:match('/std/test%.vex$') then files[#files + 1] = p end
+  end
   local compile_start = clock()
   local bytes = bench.compile(target, files)
   local compile_ms = (clock() - compile_start) / 1e6
