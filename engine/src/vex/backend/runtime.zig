@@ -123,6 +123,17 @@ pub fn storeMetadata(a: std.mem.Allocator, store: ir.StoreInfo) !Metadata {
     return result;
 }
 
+pub fn colorMetadata(a: std.mem.Allocator, colors: []const ir.Projection.Color) !Metadata {
+    var result = Metadata.object();
+    for (colors, 1..) |color, i| {
+        var entry = Metadata.object();
+        if (color.fill.len > 0) try entry.put(a, "fill", Metadata.text(color.fill));
+        if (color.bold) try entry.put(a, "weight", Metadata.text("bold"));
+        try result.set(a, i, entry);
+    }
+    return result;
+}
+
 pub fn viewMetadata(a: std.mem.Allocator, deps: []const ir.StoreDependency) !Metadata {
     var result = Metadata.object();
     for (deps, 1..) |dep, i| {
@@ -1065,7 +1076,53 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\  end
         \\end
         \\
+        \\_RT.resolve_fill = _ensure_hl
+        \\function _RT.status_part(value, prefix)
+        \\  if value == "" then return "" end
+        \\  return prefix .. value .. "%*"
+        \\end
+        \\
+        \\function _RT.new_plan()
+        \\  return { lines = {}, spans = {}, actions = {}, inputs = {}, vectors = {} }
+        \\end
+        \\
+        \\function _RT.emit_line(plan, action)
+        \\  local i = #plan.lines + 1
+        \\  plan.lines[i] = ""
+        \\  if action then plan.actions[i] = action end
+        \\end
+        \\
+        \\function _RT.emit_span(plan, text, hl)
+        \\  local i = #plan.lines
+        \\  local prev = plan.lines[i]
+        \\  plan.lines[i] = prev .. text
+        \\  if hl and #text > 0 then
+        \\    plan.spans[#plan.spans + 1] = { line = i, col_start = #prev, col_end = #prev + #text, hl = hl }
+        \\  end
+        \\end
+        \\
+        \\function _RT.emit_gap(plan)
+        \\  local i = #plan.lines
+        \\  if #plan.lines[i] > 0 then plan.lines[i] = plan.lines[i] .. " " end
+        \\end
+        \\
+        \\function _RT.emit_input(plan, attrs)
+        \\  local i = #plan.lines + 1
+        \\  plan.lines[i] = (attrs.prompt or "") .. (attrs.value ~= "" and attrs.value or (attrs.placeholder or ""))
+        \\  plan.inputs[#plan.inputs + 1] = {
+        \\    line = i, value = attrs.value or "", debounce = attrs.debounce or 0,
+        \\    placeholder = attrs.placeholder or "", prompt = attrs.prompt or "",
+        \\    on_change = attrs["on:change"], on_submit = attrs["on:submit"],
+        \\  }
+        \\end
+        \\
         \\function _RT.create_view(mod_tbl, spec)
+        \\  if spec.colors then
+        \\    for i = 1, #spec.colors do
+        \\      local color = spec.colors[i]
+        \\      _ensure_hl(color.fill, color.weight)
+        \\    end
+        \\  end
         \\  local vw = { name = spec.name, host_kind = spec.host_kind }
         \\  mod_tbl[spec.name] = vw
         \\  local active_token = 0
@@ -1086,12 +1143,21 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\    return spec.render(st or make_state(nil), props or {})
         \\  end
         \\
+        \\  local function project(st, props)
+        \\    if spec.direct and spec.host_kind ~= "statusline" then return spec.direct(st, props) end
+        \\    return _RT.project_svg(spec.render(st, props))
+        \\  end
         \\  function vw.project(props)
-        \\    return _RT.project_svg(spec.render(make_state(nil), props or {}))
+        \\    return project(make_state(nil), props or {})
         \\  end
         \\
+        \\  local empty = {}
+        \\  local function status(st)
+        \\    if spec.direct and spec.host_kind == "statusline" then return spec.direct(st, empty) end
+        \\    return _RT.project_statusline(spec.render(st, empty))
+        \\  end
         \\  function vw.statusline_text()
-        \\    return _RT.project_statusline(spec.render(make_state(nil), {}))
+        \\    return status(next(spec.init_state) and make_state(nil) or empty)
         \\  end
         \\
         \\  if spec.host_kind == "statusline" then
@@ -1111,7 +1177,7 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\      end
         \\      local st = make_state(nil)
         \\      _G.__VEX_STATUSLINES[spec.name] = function()
-        \\        return _RT.project_statusline(spec.render(st, {}))
+        \\        return status(st)
         \\      end
         \\      local expr = "%!v:lua.__VEX_STATUSLINES." .. spec.name .. "()"
         \\      if vim and vim.o then vim.o.statusline = expr end
@@ -1345,8 +1411,7 @@ fn writeViews(w: *std.Io.Writer) !void {
         \\          handle.close()
         \\          return
         \\        end
-        \\        local tree = spec.render(st, props or {})
-        \\        local plan = _RT.project_svg(tree)
+        \\        local plan = project(st, props or {})
         \\        _patch_buffer(handle, ns, plan, spec.host_kind == "panel")
         \\        handle.render_count = handle.render_count + 1
         \\        sync_input(plan)

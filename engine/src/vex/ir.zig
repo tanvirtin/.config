@@ -53,7 +53,15 @@ pub const HostConfigVal = struct {
     value: *const Expr,
 };
 
+pub const Projection = struct {
+    function: Function,
+    colors: []const Color,
+
+    pub const Color = struct { fill: []const u8, bold: bool };
+};
+
 pub const ViewInfo = struct {
+    direct: ?Projection,
     id: u32,
     name: []const u8,
     host_kind: HostKind,
@@ -207,6 +215,7 @@ pub const Function = struct {
 };
 
 pub const BuiltinKind = enum {
+    concat,
     format,
     div,
     len,

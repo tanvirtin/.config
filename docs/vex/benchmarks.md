@@ -71,3 +71,28 @@ The simple setter skips protected calls and snapshots. Unknown calls and
 possibly aliased mutations keep conservative rollback. Fields past bit 31
 use a full mask. The append workload saves roughly 64 KiB per action, while
 the cost of building and projecting the SVG tree still dominates.
+
+## Direct-to-plan projection & compile-time highlight baking
+
+Lowering static-shape `<svg>` views directly to flat plan emission (`emit_line`,
+`emit_span`, `emit_gap`, `emit_input`), inlining `<defs>` symbols, pre-registering
+constant highlights at module load, lowering statuslines to multi-operand `CAT`,
+and initializing pre-reserved local slots with `KNIL` at function entry produced
+the following five-run median / p95 numbers (`44,600`-byte bundle, `0` nested
+loads):
+
+| Scenario | Bytecode µs | Lua µs | Bytecode KiB | NYI (Bytecode / Lua) |
+| --- | ---: | ---: | ---: | ---: |
+| Load and initialize | 84.83 / 122.13 | 764.42 / 837.33 | 107.72 | 0 / 2 |
+| 500 statusline projections | 2.78 / 2.88 | 2.84 / 3.02 | 3.72 | 69 / 56 |
+| 500 projections of 50 diagnostics | 67.80 / 68.12 | 69.99 / 70.44 | 104.37 | 266 / 265 |
+| 100 appends after 5,000 rows | 415.11 / 417.77 | 421.07 / 423.31 | 926.95 | 68 / 40 |
+| 10,000 simple actions | 0.173 / 0.185 | 0.106 / 0.106 | 0.000 | 98 / 21 |
+| 10,000 fallible actions, success path | 0.367 / 0.376 | 0.375 / 0.386 | 0.219 | 82 / 75 |
+
+Compared to the `b64c77e` baseline:
+- **5,000-row streaming append:** `4,172.7 → 415.1 µs` (**10.1× faster**), heap `4,324 → 927 KiB` (**-79%**).
+- **Statusline projection:** `8.67 → 2.78 µs` (**3.1× faster**), heap `9.87 → 3.72 KiB` (**-62%**).
+- **50-row diagnostics popup:** `117.9 → 67.8 µs` (**1.74× faster**), heap `212.1 → 104.4 KiB` (**-51%**).
+- **Load + init** trades ~60 µs once at startup to register constant highlight groups via `nvim_set_hl` once instead of per render (still **9× faster** than Lua's `764 µs`).
+

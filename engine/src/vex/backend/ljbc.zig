@@ -412,6 +412,15 @@ fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: boo
         _ = try root.emitAd(a, .fnew, nr, rpidx, 1);
         _ = try root.emitAbc(a, .tsets, nr, cbase + 3, @intCast(try root.addStrConst(a, "render")), 1);
 
+        if (vw.direct) |direct| {
+            const fn_proto = try compileFunction(a, mod, &direct.function, null, null);
+            _ = try root.emitAd(a, .fnew, nr, try root.addChildConst(a, fn_proto), 1);
+            _ = try root.emitAbc(a, .tsets, nr, cbase + 3, @intCast(try root.addStrConst(a, "direct")), 1);
+            var colors = RuntimeLinker{ .a = a, .root = root, .slots = &root_emit.slots };
+            try colors.metadata(nr, try rt_mod.colorMetadata(a, direct.colors));
+            try colors.setString(cbase + 3, try root.addStrConst(a, "colors"), nr);
+        }
+
         // init_state
         const st_tbl = try root_emit.slots.alloc();
         _ = try root.emitAd(a, .tnew, st_tbl, fmt.tnewSize(0, @intCast(vw.states.len)), 1);
@@ -572,6 +581,9 @@ fn compileFunction(
     const local_slots = try a.alloc(u8, f.locals.len);
     for (0..f.locals.len) |i| {
         local_slots[i] = try pool.alloc();
+    }
+    if (f.locals.len > f.param_count) {
+        _ = try pt.emitAd(a, .knil, f.param_count, @intCast(f.locals.len - 1), f.line);
     }
 
     var em = FnEmitter{
@@ -1553,6 +1565,11 @@ const FnEmitter = struct {
         defer self.slots.restore(mark);
 
         switch (bk) {
+            .concat => {
+                const base = try self.slots.allocN(@intCast(args.len));
+                for (args, 0..) |arg, i| try self.emitExprInto(arg, base + @as(u8, @intCast(i)));
+                _ = try self.proto.emitAbc(self.a, .cat, dst, base, base + @as(u8, @intCast(args.len - 1)), line);
+            },
             .byte_len, .len => {
                 const r = try self.slots.alloc();
                 try self.emitExprInto(args[0], r);

@@ -1074,6 +1074,12 @@ const LowerCtx = struct {
             .states = try states_ir.toOwnedSlice(self.arena),
             .timers = try timers_ir.toOwnedSlice(self.arena),
             .render_func_id = vm.render_func_id,
+            .direct = try effects.project(self.arena, self.functions.items[vm.render_func_id], switch (vm.host_kind) {
+                .view => .view,
+                .statusline => .statusline,
+                .popup => .popup,
+                .panel => .panel,
+            }),
             .store_deps = try store_deps.toOwnedSlice(self.arena),
             .editor_deps = editor_deps,
             .has_input = self.cur_view_has_input,

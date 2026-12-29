@@ -263,6 +263,13 @@ const LuaEmitter = struct {
                 if (vw.editor_deps.mode) "true" else "false",
             });
             try self.emitFunctionExpr(&self.mod.functions[vw.render_func_id]);
+            if (vw.direct) |direct| {
+                try self.w.writeAll(",\n  direct = ");
+                try self.emitFunctionExpr(&direct.function);
+                try self.w.writeAll(",\n  colors = ");
+                const colors = try rt_mod.colorMetadata(arena.allocator(), direct.colors);
+                try colors.write(self.w);
+            }
             try self.w.writeAll(",\n  timers = {\n");
             for (vw.timers) |td| {
                 try self.w.writeAll("    { name = ");
@@ -838,6 +845,14 @@ const LuaEmitter = struct {
                     .list_pop => try self.w.print("local _t{d} = table.remove(_t{d})\n", .{ dst, arg_regs[0] }),
                     .list_slice => try self.w.print("local _t{d} = _v_slice(_t{d}, _t{d}, _t{d})\n", .{ dst, arg_regs[0], arg_regs[1], arg_regs[2] }),
                     .tostring => try self.w.print("local _t{d} = tostring(_t{d})\n", .{ dst, arg_regs[0] }),
+                    .concat => {
+                        try self.w.print("local _t{d} = ", .{dst});
+                        for (arg_regs[0..bc.args.len], 0..) |arg, i| {
+                            if (i != 0) try self.w.writeAll(" .. ");
+                            try self.w.print("_t{d}", .{arg});
+                        }
+                        try self.w.writeByte('\n');
+                    },
                     .format => {
                         try self.w.print("local _t{d} = string.format(", .{dst});
                         for (0..bc.args.len) |i| {
