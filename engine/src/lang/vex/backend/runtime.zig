@@ -147,6 +147,7 @@ fn schema(a: std.mem.Allocator, mod: *const ir.Module, tid: types.TypeId) error{
         .opaque_ty => return text("opaque"),
         .never, .none_lit, .invalid => return text("any"),
         .fn_ty => return text("function"),
+        .task => return text("any"),
         .optional => |inner| {
             try value.put(a, "kind", text("opt"));
             try value.put(a, "inner", try schema(a, mod, inner));
@@ -458,7 +459,7 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\  return copy
         \\end
         \\
-        \\function _RT.create_store(mod_tbl, name, init_state, derives, handlers, actions, effects)
+        \\function _RT.create_store(mod_tbl, name, init_state, derives, handlers, actions, effects, invs)
         \\  local state_map = {}
         \\  local subs, unsubs = {}, {}
         \\  local augroup = nil
@@ -481,7 +482,14 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\      end
         \\    end
         \\  end
+        \\  local function check_invariants()
+        \\    if not invs then return end
+        \\    for i = 1, #invs do
+        \\      if not invs[i].fn() then error(invs[i].loc .. ": invariant '" .. invs[i].label .. "' violated", 0) end
+        \\    end
+        \\  end
         \\  recompute_derives()
+        \\  check_invariants()
         \\  local function notify_subs(list, mask, changed)
         \\    for i = 1, #list do
         \\      local sub = list[i]
@@ -495,6 +503,7 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\    local changed = dirty
         \\    if #subs > 0 then dirty = {} end
         \\    recompute_derives(mask)
+        \\    check_invariants()
         \\    if #subs > 0 then
         \\      if vim and vim.in_fast_event and vim.in_fast_event() then
         \\        local pending = subs

@@ -1,4 +1,5 @@
 const core = @import("lower.zig");
+const async_pass = @import("lower_async.zig");
 const std = @import("std");
 const ast = @import("ast.zig");
 const types_mod = @import("types.zig");
@@ -13,7 +14,7 @@ const stmtsAlwaysExit = core.stmtsAlwaysExit;
 pub fn hasAnyActiveDefer(self: *const LowerCtx) bool {
     const fb = self.cur_fn orelse return false;
     for (fb.scopes.items) |sc| {
-        if (sc.defers.items.len > 0) return true;
+        if (sc.defers.items.len > 0 or sc.cancel_pops.items.len > 0) return true;
     }
     return false;
 }
@@ -27,6 +28,12 @@ pub fn emitScopeDefers(self: *LowerCtx, target_scope_idx: usize, out: *std.Array
     var si: usize = fb.scopes.items.len;
     while (si > target_scope_idx) {
         si -= 1;
+        const pops = fb.scopes.items[si].cancel_pops.items;
+        var pi: usize = pops.len;
+        while (pi > 0) {
+            pi -= 1;
+            try out.append(self.arena, pops[pi]);
+        }
         const defers = fb.scopes.items[si].defers.items;
         var di: usize = defers.len;
         while (di > 0) {
@@ -55,6 +62,7 @@ pub fn lowerStmt(self: *LowerCtx, s: ast.Stmt, out: *std.ArrayListUnmanaged(ir.S
             }
             try fb.currentScope().defers.append(self.arena, inner);
         },
+        .defer_cancel => |blk| try async_pass.lowerDeferCancel(self, blk, s.span, line, out),
         .return_stmt => |r| {
             if (fb.in_defer) {
                 return self.fail(s.span, "'return' is not allowed inside 'defer'");

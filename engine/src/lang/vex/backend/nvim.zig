@@ -1,5 +1,6 @@
 const std = @import("std");
 const ir = @import("../ir.zig");
+const ir_walk = @import("../ir_walk.zig");
 const rt_mod = @import("runtime.zig");
 
 pub const BundleEntry = struct {
@@ -7,7 +8,7 @@ pub const BundleEntry = struct {
     module: *const ir.Module,
 };
 
-pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module, views_mod: ?*const ir.Module) ![]u8 {
+pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module, views_mod: ?*const ir.Module, async_mod: ?*const ir.Module) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
 
@@ -16,12 +17,13 @@ pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module, views_mod: ?*co
         .w = &out.writer,
         .mod = mod,
         .views_mod = views_mod,
+        .async_mod = async_mod,
     };
     try em.emitModule();
     return out.toOwnedSlice();
 }
 
-pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry, views_mod: ?*const ir.Module) ![]u8 {
+pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry, views_mod: ?*const ir.Module, async_mod: ?*const ir.Module) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
     const w = &out.writer;
@@ -30,6 +32,12 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry, vi
         try w.writeAll("local _VEX_VIEWS = (function()\n");
         var vem = LuaEmitter{ .allocator = allocator, .w = w, .mod = vm };
         try vem.emitModule();
+        try w.writeAll("end)()\n");
+    }
+    if (async_mod) |am| {
+        try w.writeAll("local _VEX_ASYNC = (function()\n");
+        var aem = LuaEmitter{ .allocator = allocator, .w = w, .mod = am };
+        try aem.emitModule();
         try w.writeAll("end)()\n");
     }
     if (try rt_mod.buildBundleFactory(allocator, entries)) |factory| {
@@ -45,9 +53,16 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry, vi
             try w.writeAll("] = _VEX_VIEWS\n");
             continue;
         }
+        if (async_mod != null and std.mem.eql(u8, ent.name, "std.async")) {
+            try w.writeAll("_BUNDLE[");
+            try writeLuaString(w, ent.name);
+            try w.writeAll("] = _VEX_ASYNC\n");
+            continue;
+        }
         try w.writeAll("_BUNDLE[");
         try writeLuaString(w, ent.name);
         try w.writeAll("] = (function(_M)\n");
+        if (ent.module.uses_async) try w.writeAll("_M.__async = _VEX_ASYNC\n");
         var em = LuaEmitter{ .allocator = allocator, .w = w, .mod = ent.module, .bundled = true };
         try em.emitModule();
         try w.writeAll("end)(");
@@ -76,6 +91,7 @@ const LuaEmitter = struct {
     w: *std.Io.Writer,
     mod: *const ir.Module,
     views_mod: ?*const ir.Module = null,
+    async_mod: ?*const ir.Module = null,
     bundled: bool = false,
     indent: usize = 0,
     next_tmp: u32 = 0,
@@ -143,6 +159,15 @@ const LuaEmitter = struct {
             }
         }
 
+        if (!self.bundled and self.mod.uses_async) {
+            if (self.async_mod) |am| {
+                try self.w.writeAll("_M.__async = (function()\n");
+                var aem = LuaEmitter{ .allocator = self.allocator, .w = self.w, .mod = am };
+                try aem.emitModule();
+                try self.w.writeAll("end)()\n");
+            }
+        }
+
         for (self.mod.bindings, 0..) |binding, index| {
             var parts = std.mem.splitScalar(u8, binding.target, '.');
             try self.w.print("local _v_bind{d} = {s}", .{ index, parts.first() });
@@ -163,6 +188,7 @@ const LuaEmitter = struct {
             for (st.derives) |d| is_special_fn[d.func_id] = true;
             for (st.handlers) |h| is_special_fn[h.func_id] = true;
             for (st.actions) |ac| is_special_fn[ac.func_id] = true;
+            for (st.invariants) |inv| is_special_fn[inv.func_id] = true;
         }
         for (self.mod.views) |vw| {
             is_special_fn[vw.render_func_id] = true;
@@ -261,6 +287,19 @@ const LuaEmitter = struct {
             defer arena.deinit();
             const metadata = try rt_mod.storeMetadata(arena.allocator(), st);
             try metadata.write(self.w);
+            if (st.invariants.len > 0) {
+                try self.w.writeAll(", {\n");
+                for (st.invariants) |inv| {
+                    try self.w.writeAll("  { label = ");
+                    try writeLuaString(self.w, inv.label);
+                    try self.w.writeAll(", loc = ");
+                    try writeLuaString(self.w, inv.loc);
+                    try self.w.writeAll(", fn = ");
+                    try self.emitFunctionExpr(&self.mod.functions[inv.func_id]);
+                    try self.w.writeAll(" },\n");
+                }
+                try self.w.writeAll("}");
+            }
             try self.w.writeAll(")\n");
         }
 
@@ -939,6 +978,17 @@ const LuaEmitter = struct {
                 for (0..ea.args.len) |i| try self.w.print(", _t{d}", .{arg_regs[i]});
                 try self.w.writeAll(")\n");
             },
+            .async_op => |ao| {
+                var arg_regs: [8]u32 = undefined;
+                for (ao.args, 0..) |a, i| arg_regs[i] = try self.emitExpr(a);
+                try self.writeIndent();
+                try self.w.print("local _t{d} = _M.__async.{s}(", .{ dst, @tagName(ao.op) });
+                for (0..ao.args.len) |i| {
+                    if (i > 0) try self.w.writeAll(", ");
+                    try self.w.print("_t{d}", .{arg_regs[i]});
+                }
+                try self.w.writeAll(")\n");
+            },
             .view_call => |vc| {
                 const pr = self.freshTmp();
                 try self.writeIndent();
@@ -1246,6 +1296,21 @@ const LuaEmitter = struct {
                 for (0..em.args.len) |i| try self.w.print(", _t{d}", .{arg_regs[i]});
                 try self.w.writeAll(")\n");
             },
+            .async_op => |ao| {
+                var arg_regs: [8]u32 = undefined;
+                for (ao.args, 0..) |a, i| arg_regs[i] = try self.emitExpr(a);
+                try self.writeIndent();
+                if (r2) |b| {
+                    try self.w.print("local _t{d}, _t{d} = _M.__async.{s}(", .{ r1, b, @tagName(ao.op) });
+                } else {
+                    try self.w.print("local _t{d} = _M.__async.{s}(", .{ r1, @tagName(ao.op) });
+                }
+                for (0..ao.args.len) |i| {
+                    if (i > 0) try self.w.writeAll(", ");
+                    try self.w.print("_t{d}", .{arg_regs[i]});
+                }
+                try self.w.writeAll(")\n");
+            },
             else => unreachable,
         }
     }
@@ -1260,110 +1325,35 @@ const LuaEmitter = struct {
     }
 };
 
-fn fnContainsClosure(stmts: []const ir.Stmt, target_id: u32) bool {
-    for (stmts) |s| {
-        switch (s.kind) {
-            .let_local => |ll| if (exprContainsClosure(ll.value, target_id)) return true,
-            .let_pair => |lp| if (exprContainsClosure(lp.call, target_id)) return true,
-            .set_local => |sl| if (exprContainsClosure(sl.value, target_id)) return true,
-            .set_upval => |su| if (exprContainsClosure(su.value, target_id)) return true,
-            .set_field => |sf| if (exprContainsClosure(sf.object, target_id) or exprContainsClosure(sf.value, target_id)) return true,
-            .set_list_idx => |sli| if (exprContainsClosure(sli.list, target_id) or exprContainsClosure(sli.index, target_id) or exprContainsClosure(sli.value, target_id)) return true,
-            .set_map_idx => |smi| if (exprContainsClosure(smi.map, target_id) or exprContainsClosure(smi.key, target_id) or exprContainsClosure(smi.value, target_id)) return true,
-            .list_push => |lp| if (exprContainsClosure(lp.list, target_id) or exprContainsClosure(lp.value, target_id)) return true,
-            .store_set => |ss| if (exprContainsClosure(ss.value, target_id)) return true,
-            .view_state_set => |vs| if (exprContainsClosure(vs.state_obj, target_id) or exprContainsClosure(vs.value, target_id)) return true,
-            .expr_stmt => |e| if (exprContainsClosure(e, target_id)) return true,
-            .return_one => |e| if (exprContainsClosure(e, target_id)) return true,
-            .return_pair => |rp| if (exprContainsClosure(rp.first, target_id) or exprContainsClosure(rp.second, target_id)) return true,
-            .if_stmt => |ifs| if (exprContainsClosure(ifs.cond, target_id) or fnContainsClosure(ifs.then_stmts, target_id) or fnContainsClosure(ifs.else_stmts, target_id)) return true,
-            .while_stmt => |ws| if (exprContainsClosure(ws.cond, target_id) or fnContainsClosure(ws.body, target_id)) return true,
-            .for_range => |fr| if (exprContainsClosure(fr.start, target_id) or exprContainsClosure(fr.end_val, target_id) or fnContainsClosure(fr.body, target_id)) return true,
-            .for_list => |fl| if (exprContainsClosure(fl.list, target_id) or fnContainsClosure(fl.body, target_id)) return true,
-            .for_map => |fm| if (exprContainsClosure(fm.map, target_id) or fnContainsClosure(fm.body, target_id)) return true,
-            .block => |b| if (fnContainsClosure(b.stmts, target_id)) return true,
-            .return_void, .break_stmt, .continue_stmt => {},
-        }
-    }
-    return false;
-}
+const ClosureFinder = struct {
+    target_id: u32,
+    found: bool = false,
 
-fn exprContainsClosure(e: *const ir.Expr, target_id: u32) bool {
-    return switch (e.kind) {
-        .closure => |fid| fid == target_id,
-        .unary => |u| exprContainsClosure(u.operand, target_id),
-        .binary => |b| exprContainsClosure(b.lhs, target_id) or exprContainsClosure(b.rhs, target_id),
-        .struct_eq => |se| exprContainsClosure(se.lhs, target_id) or exprContainsClosure(se.rhs, target_id),
-        .enum_eq => |ee| exprContainsClosure(ee.lhs, target_id) or exprContainsClosure(ee.rhs, target_id),
-        .coalesce => |c| exprContainsClosure(c.lhs, target_id) or exprContainsClosure(c.rhs, target_id),
-        .try_expr => |te| exprContainsClosure(te.call, target_id) or fnContainsClosure(te.defers, target_id),
-        .try_catch => |tc| tc.thunk_func_id == target_id or fnContainsClosure(tc.catch_stmts, target_id) or exprContainsClosure(tc.catch_val, target_id),
-        .call => |c| blk: {
-            if (exprContainsClosure(c.callee, target_id)) break :blk true;
-            for (c.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
-            break :blk false;
-        },
-        .extern_call => |ec| blk: {
-            for (ec.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
-            break :blk false;
-        },
-        .extern_method_call => |em| blk: {
-            if (exprContainsClosure(em.receiver, target_id)) break :blk true;
-            for (em.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
-            break :blk false;
-        },
-        .store_action_call => |sc| blk: {
-            for (sc.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
-            break :blk false;
-        },
-        .editor_action => |ea| blk: {
-            for (ea.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
-            break :blk false;
-        },
-        .view_call => |vc| blk: {
-            for (vc.props) |p| if (exprContainsClosure(p.value, target_id)) break :blk true;
-            break :blk false;
-        },
-        .builtin_call => |bc| blk: {
-            for (bc.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
-            break :blk false;
-        },
-        .field_get => |fg| exprContainsClosure(fg.object, target_id),
-        .list_get_checked => |lg| exprContainsClosure(lg.list, target_id) or exprContainsClosure(lg.index, target_id),
-        .list_get_opt => |lg| exprContainsClosure(lg.list, target_id) or exprContainsClosure(lg.index, target_id),
-        .list_len => |l| exprContainsClosure(l, target_id),
-        .map_get => |mg| exprContainsClosure(mg.map, target_id) or exprContainsClosure(mg.key, target_id),
-        .list_lit => |items| blk: {
-            for (items) |it| if (exprContainsClosure(it, target_id)) break :blk true;
-            break :blk false;
-        },
-        .map_lit => |ml| blk: {
-            for (ml.keys) |k| if (exprContainsClosure(k, target_id)) break :blk true;
-            for (ml.vals) |v| if (exprContainsClosure(v, target_id)) break :blk true;
-            break :blk false;
-        },
-        .struct_lit => |fields| blk: {
-            for (fields) |f| if (exprContainsClosure(f.value, target_id)) break :blk true;
-            break :blk false;
-        },
-        .tagged_variant => |tv| blk: {
-            for (tv.fields) |f| if (exprContainsClosure(f.value, target_id)) break :blk true;
-            break :blk false;
-        },
-        .tagged_is => |ti| exprContainsClosure(ti.value, target_id),
-        .block_expr => |be| fnContainsClosure(be.stmts, target_id) or exprContainsClosure(be.result, target_id),
-        .if_expr => |ie| exprContainsClosure(ie.cond, target_id) or fnContainsClosure(ie.then_stmts, target_id) or exprContainsClosure(ie.then_val, target_id) or fnContainsClosure(ie.else_stmts, target_id) or exprContainsClosure(ie.else_val, target_id),
-        .match_expr => |me| blk: {
-            if (exprContainsClosure(me.scrutinee, target_id)) break :blk true;
-            for (me.arms) |arm| {
-                if (arm.cond) |c| if (exprContainsClosure(c, target_id)) break :blk true;
-                if (fnContainsClosure(arm.binds, target_id)) break :blk true;
-                if (exprContainsClosure(arm.body, target_id)) break :blk true;
-            }
-            break :blk false;
-        },
-        .number, .string, .bool_lit, .none_lit, .local, .upval, .module_get, .store_get, .editor_read => false,
-    };
+    pub fn onStmt(self: *ClosureFinder, _: ir.Stmt) bool {
+        return !self.found;
+    }
+
+    pub fn onExpr(self: *ClosureFinder, e: *const ir.Expr) bool {
+        if (self.found) return false;
+        switch (e.kind) {
+            .closure => |fid| if (fid == self.target_id) {
+                self.found = true;
+                return false;
+            },
+            .try_catch => |tc| if (tc.thunk_func_id == self.target_id) {
+                self.found = true;
+                return false;
+            },
+            else => {},
+        }
+        return true;
+    }
+};
+
+fn fnContainsClosure(stmts: []const ir.Stmt, target_id: u32) bool {
+    var finder = ClosureFinder{ .target_id = target_id };
+    ir_walk.walkStmts(&finder, stmts);
+    return finder.found;
 }
 
 fn writeLuaString(w: *std.Io.Writer, s: []const u8) !void {

@@ -59,7 +59,7 @@ pub const RuntimeLinker = struct {
             if (self.views_slot) |vslot| {
                 try self.getString(base, vslot, attach_key);
             } else {
-                const vproto = try compileModuleProto(self.a, self.views_mod.?, false, null);
+                const vproto = try compileModuleProto(self.a, self.views_mod.?, false, null, null);
                 const vpidx = try self.root.addChildConst(self.a, vproto);
                 const tmp = try self.slots.allocCallFrame(0, 1);
                 _ = try self.root.emitAd(self.a, .fnew, tmp, vpidx, 1);
@@ -123,7 +123,13 @@ pub const RuntimeLinker = struct {
     }
 };
 
-pub fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected: bool, views_mod: ?*const ir.Module) EmitError!*Proto {
+pub fn compileModuleProto(
+    a: std.mem.Allocator,
+    mod: *const ir.Module,
+    injected: bool,
+    views_mod: ?*const ir.Module,
+    async_mod: ?*const ir.Module,
+) EmitError!*Proto {
     const root = try a.create(Proto);
     root.* = .{};
 
@@ -132,7 +138,7 @@ pub fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected:
     if (injected) {
         root.numparams = 1;
     } else {
-        _ = try root.emitAd(a, .tnew, mod_slot, fmt.tnewSize(0, @intCast(mod.functions.len + mod.consts.len + mod.stores.len + mod.views.len + 1)), 1);
+        _ = try root.emitAd(a, .tnew, mod_slot, fmt.tnewSize(0, @intCast(mod.functions.len + mod.consts.len + mod.stores.len + mod.views.len + 2)), 1);
     }
 
     // Build a minimal emitter for root constant & store initializers
@@ -151,6 +157,17 @@ pub fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected:
         var linker = RuntimeLinker{ .a = a, .root = root, .slots = &root_emit.slots, .views_mod = views_mod };
         try linker.initialize(mod, mod_slot);
     }
+    if (!injected and mod.uses_async) {
+        var alinker = RuntimeLinker{ .a = a, .root = root, .slots = &root_emit.slots };
+        const aproto = try compileModuleProto(a, async_mod.?, false, null, null);
+        const apidx = try root.addChildConst(a, aproto);
+        const amark = root_emit.slots.mark();
+        const abase = try root_emit.slots.allocCallFrame(0, 1);
+        _ = try root.emitAd(a, .fnew, abase, apidx, 1);
+        _ = try root.emitAbc(a, .call, abase, 2, 1, 1);
+        try alinker.setString(mod_slot, try root.addStrConst(a, "__async"), abase);
+        root_emit.slots.restore(amark);
+    }
 
     for (mod.bindings) |binding| {
         const slot = try root_emit.slots.alloc();
@@ -168,6 +185,7 @@ pub fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected:
         for (st.derives) |d| is_special_fn[d.func_id] = true;
         for (st.handlers) |h| is_special_fn[h.func_id] = true;
         for (st.actions) |ac| is_special_fn[ac.func_id] = true;
+        for (st.invariants) |inv| is_special_fn[inv.func_id] = true;
     }
     for (mod.views) |vw| {
         is_special_fn[vw.render_func_id] = true;
@@ -202,7 +220,8 @@ pub fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected:
     // Initialize stores via `_M.__rt.create_store(_M, name, init_state, derives, handlers, actions)`
     for (mod.stores) |st| {
         const mark = root_emit.slots.mark();
-        const cbase = try root_emit.slots.allocCallFrame(7, 1);
+        const argc: u8 = if (st.invariants.len > 0) 8 else 7;
+        const cbase = try root_emit.slots.allocCallFrame(argc, 1);
         const rt_r = try root_emit.slots.alloc();
         const rt_k = try root.addStrConst(a, "__rt");
         const cs_k = try root.addStrConst(a, "create_store");
@@ -339,7 +358,27 @@ pub fn compileModuleProto(a: std.mem.Allocator, mod: *const ir.Module, injected:
 
         var linker = RuntimeLinker{ .a = a, .root = root, .slots = &root_emit.slots };
         try linker.metadata(cbase + 8, try runtime.storeMetadata(a, st));
-        _ = try root.emitAbc(a, .call, cbase, 2, 8, 1);
+        if (st.invariants.len > 0) {
+            _ = try root.emitAd(a, .tnew, cbase + 9, fmt.tnewSize(@intCast(st.invariants.len), 0), 1);
+            for (st.invariants, 0..) |inv, ii| {
+                const imark = root_emit.slots.mark();
+                const entry = try root_emit.slots.alloc();
+                _ = try root.emitAd(a, .tnew, entry, fmt.tnewSize(0, 3), 1);
+                const tmp = try root_emit.slots.alloc();
+                _ = try root.emitAd(a, .kstr, tmp, try root.addStrConst(a, inv.label), 1);
+                try linker.setString(entry, try root.addStrConst(a, "label"), tmp);
+                _ = try root.emitAd(a, .kstr, tmp, try root.addStrConst(a, inv.loc), 1);
+                try linker.setString(entry, try root.addStrConst(a, "loc"), tmp);
+                const ichild = try core.compileFunction(a, mod, &mod.functions[inv.func_id], null);
+                _ = try root.emitAd(a, .fnew, tmp, try root.addChildConst(a, ichild), 1);
+                try linker.setString(entry, try root.addStrConst(a, "fn"), tmp);
+                _ = try root.emitAbc(a, .tsetb, entry, cbase + 9, @intCast(ii + 1), 1);
+                root_emit.slots.restore(imark);
+            }
+            _ = try root.emitAbc(a, .call, cbase, 2, 9, 1);
+        } else {
+            _ = try root.emitAbc(a, .call, cbase, 2, 8, 1);
+        }
         root_emit.slots.restore(mark);
     }
 

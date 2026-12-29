@@ -18,6 +18,64 @@ describe('ui.vex:', function()
     assert.is_table(bundle['plugins.permissions'].PermissionsPopup)
   end)
 
+  it('resumes suspended Vex tasks on the main loop', function()
+    local runtime = assert(vex.load_bundle())['std.async']
+    local task = runtime.spawn_task(function()
+      runtime.await_val(runtime.sleep_ms(5))
+      return not vim.in_fast_event()
+    end)
+    assert.are.equal('pending', task.state)
+    assert.is_true(runtime.run_sync(task))
+    assert.are.equal('resolved', task.state)
+  end)
+
+  it('cancels a superseded derive and publishes only the latest result', function()
+    local runtime = assert(vex.load_bundle())['std.async']
+    local updates = 0
+    local source = runtime.create_derive(function(selected)
+      return runtime.spawn_task(function()
+        runtime.await_val(runtime.sleep_ms(selected == 'old' and 60000 or 5))
+        return selected
+      end)
+    end, function()
+      updates = updates + 1
+    end, 2, 0, false)
+    runtime.select_key(source, 'old')
+    local old = source.pending
+    runtime.select_key(source, 'new')
+    assert.are.equal('cancelled', old.state)
+    assert.is_true(vim.wait(1000, function()
+      return source.phase == 'ready'
+    end, 1))
+    assert.are.equal('new', source.value)
+    assert.are.equal(3, updates)
+    runtime.unmount_derive(source)
+  end)
+
+  it('closes the pending timer when its parent task is cancelled', function()
+    local runtime = assert(vex.load_bundle())['std.async']
+    local event = require('core.event')
+    local defer = event.defer
+    local timer
+    event.defer = function(callback, ms)
+      timer = defer(callback, ms)
+      return timer
+    end
+    local ok, child = pcall(runtime.sleep_ms, 60000)
+    event.defer = defer
+    assert.is_true(ok)
+    assert.is_false(timer:is_closing())
+    local task = runtime.spawn_task(function()
+      runtime.await_val(child)
+    end)
+    runtime.cancel_task(task)
+    runtime.cancel_task(task)
+    assert.is_true(timer:is_closing())
+    assert.are.equal('cancelled', child.state)
+    assert.are.equal('cancelled', task.state)
+    assert.are.equal(0, #child.cancels)
+  end)
+
   it('activates and deactivates popup plugins and statusline cleanly', function()
     local activated, err = vex.activate_plugins()
     assert.is_nil(err)

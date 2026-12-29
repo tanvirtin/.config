@@ -139,7 +139,7 @@ pub const Parser = struct {
 
     fn isDeclStart(k: Kind) bool {
         return switch (k) {
-            .kw_export, .kw_use, .kw_fn, .kw_struct, .kw_enum, .kw_const, .kw_store, .kw_view, .kw_statusline, .kw_popup, .kw_panel, .kw_extern, .kw_test => true,
+            .kw_export, .kw_use, .kw_async, .kw_fn, .kw_struct, .kw_enum, .kw_const, .kw_store, .kw_view, .kw_statusline, .kw_popup, .kw_panel, .kw_extern, .kw_test => true,
             else => false,
         };
     }
@@ -319,6 +319,21 @@ pub const Parser = struct {
             .kw_popup => try self.parseViewDecl(start, is_exported, .popup),
             .kw_panel => try self.parseViewDecl(start, is_exported, .panel),
             .kw_test => try self.parseTestDecl(start, is_exported),
+            .kw_async => blk: {
+                _ = self.advance();
+                self.skipNewlines();
+                if (self.current().kind == .kw_fn) {
+                    var decl = try self.parseFnDecl(start, is_exported);
+                    decl.kind.fn_decl.is_async = true;
+                    break :blk decl;
+                }
+                if (self.current().kind == .kw_test) {
+                    var decl = try self.parseTestDecl(start, is_exported);
+                    decl.kind.test_decl.is_async = true;
+                    break :blk decl;
+                }
+                return self.failAt(self.current().span, "expected 'fn' or 'test' after 'async'");
+            },
             else => {
                 try self.diags.addErrorFmt(self.gpa, self.current().span, "expected top-level declaration, found '{s}'", .{
                     self.textOf(self.current()),
@@ -691,6 +706,21 @@ pub const Parser = struct {
                         } },
                     });
                 },
+                .kw_invariant => {
+                    _ = self.advance();
+                    const ltok = try self.expect(.string, "invariant label string");
+                    const label = try lexer.unescapeString(self.arena, self.textOf(ltok));
+                    self.skipNewlines();
+                    _ = try self.expect(.l_brace, "'{'");
+                    self.skipNewlines();
+                    const cond = try self.parseExpr();
+                    self.skipNewlines();
+                    const rb = try self.expect(.r_brace, "'}'");
+                    try members.append(self.arena, .{
+                        .span = mstart.join(rb.span),
+                        .kind = .{ .invariant_decl = .{ .label = label, .cond = cond } },
+                    });
+                },
                 .kw_fn => {
                     const fd = try self.parseFnDecl(mstart, false);
                     try members.append(self.arena, .{
@@ -698,7 +728,7 @@ pub const Parser = struct {
                         .kind = .{ .fn_decl = fd.kind.fn_decl },
                     });
                 },
-                else => return self.failAt(self.current().span, "expected 'state', 'derive', 'on', or 'fn' inside store"),
+                else => return self.failAt(self.current().span, "expected 'state', 'derive', 'on', 'invariant', or 'fn' inside store"),
             }
         }
         const close = try self.expect(.r_brace, "'}'");
@@ -1060,6 +1090,15 @@ pub const Parser = struct {
 
     fn parseDeferStmt(self: *Parser) ParseError!ast.Stmt {
         const kw = self.advance();
+        if (self.current().kind == .ident and std.mem.eql(u8, self.textOf(self.current()), "on_cancel")) {
+            _ = self.advance();
+            self.skipNewlines();
+            const blk = try self.parseBlock();
+            return .{
+                .span = kw.span.join(blk.span),
+                .kind = .{ .defer_cancel = blk },
+            };
+        }
         const inner = try self.arena.create(ast.Stmt);
         if (self.current().kind == .l_brace) {
             const blk = try self.parseBlock();

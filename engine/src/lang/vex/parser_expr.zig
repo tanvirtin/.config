@@ -157,6 +157,7 @@ fn parseUnary(self: *Parser) ParseError!*ast.Expr {
         .minus => .neg,
         .bang, .kw_not => .not,
         .kw_try => .try_op,
+        .kw_await => .await_op,
         else => null,
     };
     if (op) |uop| {

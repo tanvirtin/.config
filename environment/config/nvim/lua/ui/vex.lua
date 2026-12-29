@@ -1,5 +1,6 @@
 local lazy = require('core.lazy')
 
+local Timer = require('core.Timer')
 local event = require('core.event')
 local fs = require('core.system.fs')
 local process = require('core.system.process')
@@ -137,6 +138,22 @@ function vex._load_bundle_uncached(opts)
   if not ok then return nil, 'failed to execute vex bundle: ' .. tostring(loaded) end
 
   if type(loaded.__vex_hosts) ~= 'table' then return nil, 'Vex host manifest missing, rebuild the bundle' end
+  local runtime = loaded['std.async']
+  if runtime and runtime.install_host then
+    runtime.install_host({
+      schedule = Timer.schedule,
+      defer_ms = function(ms, callback)
+        local timer = event.defer(callback, ms)
+        return function()
+          if not timer:is_closing() then timer:close() end
+        end
+      end,
+      wait = function(done)
+        if Timer.fast() then error('cannot block on a Vex task in a fast event') end
+        Timer.wait(30000, done, 1)
+      end,
+    })
+  end
   vex._bundle = loaded
   if vex._last_build_error then
     event.run_after_startup(function()

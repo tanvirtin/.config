@@ -1,6 +1,7 @@
 const ErrCheckMatch = @import("lower_stmt.zig").ErrCheckMatch;
 const core = @import("lower.zig");
 const test_pass = @import("lower_test.zig");
+const async_pass = @import("lower_async.zig");
 const std = @import("std");
 const ast = @import("ast.zig");
 const types_mod = @import("types.zig");
@@ -15,6 +16,7 @@ const ResolvedIdent = core.ResolvedIdent;
 const LowerCtx = core.LowerCtx;
 
 pub fn checkCallReturnKind(self: *LowerCtx, expr: *const ast.Expr) LowerError!?types_mod.ReturnKind {
+    if (expr.kind == .unary and expr.kind.unary.op == .await_op) return async_pass.checkAwaitReturnKind(self, expr.kind.unary.operand);
     const call = switch (expr.kind) {
         .call => |c| c,
         else => return null,
@@ -51,6 +53,7 @@ pub fn checkCallReturnKind(self: *LowerCtx, expr: *const ast.Expr) LowerError!?t
 
 pub fn lowerCallRaw(self: *LowerCtx, expr: *const ast.Expr, ret_count: u8) LowerError!*const ir.Expr {
     const line = self.lineOf(expr.span);
+    if (expr.kind == .unary and expr.kind.unary.op == .await_op) return async_pass.lowerAwait(self, expr.kind.unary.operand, expr.span, line, ret_count);
     const call = switch (expr.kind) {
         .call => |c| c,
         else => return self.fail(expr.span, "expected function call"),
@@ -399,9 +402,7 @@ pub fn lowerUnary(self: *LowerCtx, op: ast.UnaryOp, operand: *ast.Expr, sp: Span
                 .fallible => |v| v != null,
                 else => return self.fail(sp, "'try' requires the enclosing function to return `..., Error?`"),
             };
-            const rk = (try self.checkCallReturnKind(operand)) orelse {
-                return self.fail(operand.span, "'try' requires a fallible function call");
-            };
+            const rk = (try self.checkCallReturnKind(operand)) orelse return self.fail(operand.span, "'try' requires a fallible function call");
             const out_ty: TypeId = switch (rk) {
                 .fallible => |v| v orelse types_mod.ty_void,
                 else => return self.fail(operand.span, "'try' target does not return `Error?`"),
@@ -410,12 +411,9 @@ pub fn lowerUnary(self: *LowerCtx, op: ast.UnaryOp, operand: *ast.Expr, sp: Span
             const call_ir = try self.lowerCallRaw(operand, ret_count);
             var defer_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
             try self.emitScopeDefers(0, &defer_stmts);
-            return self.makeExpr(line, out_ty, .{ .try_expr = .{
-                .call = call_ir,
-                .defers = try defer_stmts.toOwnedSlice(self.arena),
-                .ret_has_value = ret_has_value,
-            } });
+            return self.makeExpr(line, out_ty, .{ .try_expr = .{ .call = call_ir, .defers = try defer_stmts.toOwnedSlice(self.arena), .ret_has_value = ret_has_value } });
         },
+        .await_op => return async_pass.lowerAwait(self, operand, sp, line, 1),
     }
 }
 
@@ -654,6 +652,7 @@ pub fn lowerCall(
     if (callee.kind == .ident) {
         const name = callee.kind.ident;
         if (try test_pass.lowerTestCall(self, name, args, call_expr.span, line)) |tc| return tc;
+        if (try async_pass.lowerAsyncBuiltin(self, name, args, call_expr.span, line)) |ab| return ab;
         if (std.mem.eql(u8, name, "Error")) {
             if (args.len != 1) return self.fail(call_expr.span, "Error(message) expects 1 Text argument");
             const msg = try self.lowerExpr(args[0].value, types_mod.ty_text);

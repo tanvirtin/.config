@@ -129,6 +129,7 @@ fn writeType(writer: *std.Io.Writer, module: *const ir.Module, id: ir.TypeId) st
             try writeType(writer, module, pair.val);
             try writer.writeByte('>');
         },
+        .task => try writer.writeAll("Task"),
         .fn_ty => |func| {
             try writer.writeAll("fn(");
             for (func.params, 0..) |param, index| {

@@ -65,6 +65,7 @@ pub fn build(b: *std.Build) void {
     vex_exe.root_module.addImport("foundation", foundation);
     vex_exe.root_module.addAnonymousImport("vex_buffer_rt", .{ .root_source_file = b.path("../editor/hosts/nvim/buffer.vex") });
     vex_exe.root_module.addAnonymousImport("vex_view_rt", .{ .root_source_file = b.path("../editor/hosts/nvim/view.vex") });
+    vex_exe.root_module.addAnonymousImport("vex_async_rt", .{ .root_source_file = b.path("../editor/std/async.vex") });
     b.installArtifact(vex_exe);
     install_tin_step.dependOn(&b.addInstallArtifact(vex_exe, .{}).step);
 
@@ -172,6 +173,7 @@ pub fn build(b: *std.Build) void {
     vex_unit_test.root_module.addImport("foundation", foundation);
     vex_unit_test.root_module.addAnonymousImport("vex_buffer_rt", .{ .root_source_file = b.path("../editor/hosts/nvim/buffer.vex") });
     vex_unit_test.root_module.addAnonymousImport("vex_view_rt", .{ .root_source_file = b.path("../editor/hosts/nvim/view.vex") });
+    vex_unit_test.root_module.addAnonymousImport("vex_async_rt", .{ .root_source_file = b.path("../editor/std/async.vex") });
     const vex_unit_run = b.addRunArtifact(vex_unit_test);
 
     const vex_hardening_test = b.addTest(.{

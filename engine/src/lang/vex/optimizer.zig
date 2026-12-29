@@ -459,7 +459,7 @@ const HoistActionRewriter = struct {
 
     pub fn preExpr(_: *HoistActionRewriter, e: E) Failure!void {
         switch (e.kind) {
-            .number, .string, .bool_lit, .none_lit, .module_get, .store_get, .editor_read, .local, .field_get, .unary, .binary, .call, .store_action_call, .editor_action, .builtin_call => {},
+            .number, .string, .bool_lit, .none_lit, .module_get, .store_get, .editor_read, .local, .field_get, .unary, .binary, .call, .store_action_call, .editor_action, .async_op, .builtin_call => {},
             .upval => |uid| if (uid != 0) return error.Unsupported,
             else => return error.Unsupported,
         }

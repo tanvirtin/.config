@@ -259,6 +259,7 @@ const Checker = struct {
                 try self.writeType(writer, pair.val);
                 try writer.writeByte('>');
             },
+            .task => try writer.writeAll("Task"),
             .fn_ty => |func| {
                 try writer.writeAll("fn(");
                 for (func.params, 0..) |param, idx| {
@@ -266,14 +267,11 @@ const Checker = struct {
                     try self.writeType(writer, param);
                 }
                 try writer.writeByte(')');
+                if (func.ret != .void_ret) try writer.writeAll(" -> ");
                 switch (func.ret) {
                     .void_ret => {},
-                    .single => |ty| {
-                        try writer.writeAll(" -> ");
-                        try self.writeType(writer, ty);
-                    },
+                    .single => |ty| try self.writeType(writer, ty),
                     .fallible => |val| {
-                        try writer.writeAll(" -> ");
                         if (val) |ty| {
                             try self.writeType(writer, ty);
                             try writer.writeAll(", ");
@@ -626,7 +624,7 @@ const Checker = struct {
                                     },
                                 });
                             },
-                            .on_decl => {},
+                            .on_decl, .invariant_decl => {},
                         }
                     }
                     try self.stores.put(self.arena, sym, .{
@@ -755,6 +753,7 @@ const Checker = struct {
                                 }
                             },
                             .on_decl => |od| _ = try self.checkBlock(od.body),
+                            .invariant_decl => |inv| _ = try self.checkExpr(inv.cond),
                             .fn_decl => |fd| try self.checkFnBody(fd.params, fd.ret, fd.body),
                         }
                     }
@@ -860,6 +859,7 @@ const Checker = struct {
                 _ = try self.checkExpr(as.value);
             },
             .defer_stmt => |inner| try self.checkStmt(inner.*),
+            .defer_cancel => |blk| _ = try self.checkBlock(blk),
             .return_stmt => |r| {
                 if (r.first) |f| _ = try self.checkExpr(f);
                 if (r.second) |s| _ = try self.checkExpr(s);
@@ -1054,7 +1054,7 @@ const Checker = struct {
                 return switch (u.op) {
                     .neg => types.ty_number,
                     .not => types.ty_bool,
-                    .try_op => ty,
+                    .try_op, .await_op => ty,
                 };
             },
             .try_catch => |tc| {

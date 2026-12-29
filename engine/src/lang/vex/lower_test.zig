@@ -4,6 +4,7 @@ const ast = @import("ast.zig");
 const types = @import("types.zig");
 const ir = @import("ir.zig");
 const lower = @import("lower.zig");
+const async_pass = @import("lower_async.zig");
 
 const LowerCtx = lower.LowerCtx;
 const LowerError = lower.LowerError;
@@ -21,7 +22,10 @@ pub fn lowerTests(self: *LowerCtx, decls: []const ast.Decl) LowerError![]const i
         const fname = try std.fmt.allocPrint(self.arena, "$test_{d}", .{idx});
         idx += 1;
         try self.functions.resize(self.arena, self.next_func_id);
-        const ir_fn = try self.lowerFn(fid, fname, &.{}, &.{}, .void_ret, td.body, true, null);
+        const ir_fn = if (td.is_async)
+            try async_pass.lowerAsyncTest(self, fid, fname, td.body)
+        else
+            try self.lowerFn(fid, fname, &.{}, &.{}, .void_ret, td.body, true, null);
         self.functions.items[fid] = ir_fn;
         try out.append(self.arena, .{
             .name = td.name,

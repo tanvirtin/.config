@@ -189,6 +189,9 @@ fn walkExprInner(ctx: anytype, expr: ExprPtr) WalkError(@TypeOf(ctx))!void {
         .editor_action => |ea| {
             for (ea.args) |arg| try walkExprInner(ctx, arg);
         },
+        .async_op => |ao| {
+            for (ao.args) |arg| try walkExprInner(ctx, arg);
+        },
         .view_call => |vc| {
             for (vc.props) |p| try walkExprInner(ctx, p.value);
         },
@@ -490,6 +493,14 @@ pub fn rewriteExpr(a: std.mem.Allocator, ctx: anytype, expr: ExprPtr) RewriteErr
             if (args.ptr != ea.args.ptr) {
                 const ne = try a.create(ir.Expr);
                 ne.* = .{ .line = expr.line, .ty = expr.ty, .kind = .{ .editor_action = .{ .kind = ea.kind, .args = args } } };
+                rebuilt = ne;
+            }
+        },
+        .async_op => |ao| {
+            const args = try rewriteExprSlice(a, ctx, ao.args);
+            if (args.ptr != ao.args.ptr) {
+                const ne = try a.create(ir.Expr);
+                ne.* = .{ .line = expr.line, .ty = expr.ty, .kind = .{ .async_op = .{ .op = ao.op, .args = args, .ret_count = ao.ret_count } } };
                 rebuilt = ne;
             }
         },

@@ -193,6 +193,7 @@ pub fn verify(mod: *const ir.Module) VerifyError!void {
                 for (ft.params) |p| try checkTypeId(mod, p);
                 try checkReturnKind(mod, ft.ret);
             },
+            .task => |rk| try checkReturnKind(mod, rk),
         }
     }
 
@@ -258,6 +259,9 @@ pub fn verify(mod: *const ir.Module) VerifyError!void {
         }
         for (st.actions) |a| {
             if (a.func_id >= mod.functions.len) return error.FuncIdOutOfBounds;
+        }
+        for (st.invariants) |inv| {
+            if (inv.func_id >= mod.functions.len) return error.FuncIdOutOfBounds;
         }
     }
 

@@ -3021,7 +3021,35 @@
       "required": false,
       "types": [
         {
+          "type": "binary_expression",
+          "named": true
+        },
+        {
+          "type": "block",
+          "named": true
+        },
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "call_expression",
+          "named": true
+        },
+        {
+          "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "const_identifier",
+          "named": true
+        },
+        {
           "type": "derive_declaration",
+          "named": true
+        },
+        {
+          "type": "enum_shorthand",
           "named": true
         },
         {
@@ -3029,11 +3057,83 @@
           "named": true
         },
         {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "if_expression",
+          "named": true
+        },
+        {
+          "type": "index_expression",
+          "named": true
+        },
+        {
+          "type": "list_literal",
+          "named": true
+        },
+        {
+          "type": "match_expression",
+          "named": true
+        },
+        {
+          "type": "member_expression",
+          "named": true
+        },
+        {
+          "type": "none",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
           "type": "on_declaration",
           "named": true
         },
         {
+          "type": "paren_expression",
+          "named": true
+        },
+        {
           "type": "state_declaration",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "struct_literal",
+          "named": true
+        },
+        {
+          "type": "svg_element",
+          "named": true
+        },
+        {
+          "type": "svg_fragment",
+          "named": true
+        },
+        {
+          "type": "svg_self_closing",
+          "named": true
+        },
+        {
+          "type": "svg_text_element",
+          "named": true
+        },
+        {
+          "type": "try_catch_expression",
+          "named": true
+        },
+        {
+          "type": "type_identifier",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
           "named": true
         }
       ]
@@ -4459,6 +4559,14 @@
     "named": false
   },
   {
+    "type": "async",
+    "named": false
+  },
+  {
+    "type": "await",
+    "named": false
+  },
+  {
     "type": "break",
     "named": false
   },
@@ -4548,6 +4656,10 @@
     "named": false
   },
   {
+    "type": "invariant",
+    "named": false
+  },
+  {
     "type": "key",
     "named": false
   },
@@ -4581,6 +4693,10 @@
   },
   {
     "type": "on:",
+    "named": false
+  },
+  {
+    "type": "on_cancel",
     "named": false
   },
   {

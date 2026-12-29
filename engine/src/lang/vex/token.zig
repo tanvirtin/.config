@@ -16,6 +16,8 @@ pub const Kind = enum {
     // Keywords (38)
     kw_and,
     kw_as,
+    kw_async,
+    kw_await,
     kw_break,
     kw_checked,
     kw_const,
@@ -32,6 +34,7 @@ pub const Kind = enum {
     kw_for,
     kw_if,
     kw_in,
+    kw_invariant,
     kw_key,
     kw_let,
     kw_match,
@@ -107,6 +110,8 @@ pub fn lookupKeyword(text: []const u8) ?Kind {
     const map = std.StaticStringMap(Kind).initComptime(.{
         .{ "and", .kw_and },
         .{ "as", .kw_as },
+        .{ "async", .kw_async },
+        .{ "await", .kw_await },
         .{ "break", .kw_break },
         .{ "checked", .kw_checked },
         .{ "const", .kw_const },
@@ -123,6 +128,7 @@ pub fn lookupKeyword(text: []const u8) ?Kind {
         .{ "for", .kw_for },
         .{ "if", .kw_if },
         .{ "in", .kw_in },
+        .{ "invariant", .kw_invariant },
         .{ "key", .kw_key },
         .{ "let", .kw_let },
         .{ "match", .kw_match },

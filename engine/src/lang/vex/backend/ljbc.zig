@@ -21,18 +21,18 @@ pub const BundleEntry = struct {
     module: *const ir.Module,
 };
 
-pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module, views_mod: ?*const ir.Module) EmitError![]u8 {
+pub fn emit(allocator: std.mem.Allocator, mod: *const ir.Module, views_mod: ?*const ir.Module, async_mod: ?*const ir.Module) EmitError![]u8 {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
 
     const a = arena.allocator();
-    const root = try ljbc_host.compileModuleProto(a, mod, false, views_mod);
+    const root = try ljbc_host.compileModuleProto(a, mod, false, views_mod, async_mod);
 
     const chunkname = try std.fmt.allocPrint(a, "@{s}", .{mod.filename});
     return fmt.serializeDump(allocator, chunkname, root);
 }
 
-pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry, views_mod: ?*const ir.Module) EmitError![]u8 {
+pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry, views_mod: ?*const ir.Module, async_mod: ?*const ir.Module) EmitError![]u8 {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
 
@@ -46,13 +46,24 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry, vi
 
     var views_slot: ?u8 = null;
     if (views_mod) |vm| {
-        const vproto = try ljbc_host.compileModuleProto(a, vm, false, null);
+        const vproto = try ljbc_host.compileModuleProto(a, vm, false, null, null);
         const vpidx = try bundle_root.addChildConst(a, vproto);
         const vbase = try pool.allocCallFrame(0, 1);
         _ = try bundle_root.emitAd(a, .fnew, vbase, vpidx, 1);
         _ = try bundle_root.emitAbc(a, .call, vbase, 2, 1, 1);
         pool.restore(vbase + 1);
         views_slot = vbase;
+    }
+
+    var async_slot: ?u8 = null;
+    if (async_mod) |am| {
+        const aproto = try ljbc_host.compileModuleProto(a, am, false, null, null);
+        const apidx = try bundle_root.addChildConst(a, aproto);
+        const abase = try pool.allocCallFrame(0, 1);
+        _ = try bundle_root.emitAd(a, .fnew, abase, apidx, 1);
+        _ = try bundle_root.emitAbc(a, .call, abase, 2, 1, 1);
+        pool.restore(abase + 1);
+        async_slot = abase;
     }
 
     var linker = ljbc_host.RuntimeLinker{ .a = a, .root = bundle_root, .slots = &pool, .views_mod = views_mod, .views_slot = views_slot };
@@ -69,8 +80,16 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry, vi
                 continue;
             }
         }
-        const inject = runtime.needsRuntime(ent.module);
-        const mod_proto = try ljbc_host.compileModuleProto(a, ent.module, inject, null);
+        if (async_slot) |aslot| {
+            if (std.mem.eql(u8, ent.name, "std.async")) {
+                const k = try bundle_root.addStrConst(a, ent.name);
+                try linker.setString(out_tbl, k, aslot);
+                continue;
+            }
+        }
+        const need_rt = runtime.needsRuntime(ent.module);
+        const inject = need_rt or ent.module.uses_async;
+        const mod_proto = try ljbc_host.compileModuleProto(a, ent.module, inject, null, null);
         const pidx = try bundle_root.addChildConst(a, mod_proto);
         const mark = pool.mark();
         const cbase = try pool.allocCallFrame(0, 1);
@@ -80,7 +99,10 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry, vi
             // Pass the initialized module table as the initializer's first FR2 argument.
             const module = try pool.alloc();
             _ = try bundle_root.emitAd(a, .tnew, module, 0, 1);
-            try linker.initialize(ent.module, module);
+            if (need_rt) try linker.initialize(ent.module, module);
+            if (ent.module.uses_async) {
+                try linker.setString(module, try bundle_root.addStrConst(a, "__async"), async_slot.?);
+            }
         }
         _ = try bundle_root.emitAbc(a, .call, cbase, 2, if (inject) 2 else 1, 1);
         try linker.setString(out_tbl, k, cbase);

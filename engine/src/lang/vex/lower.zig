@@ -3,6 +3,7 @@ const expr_pass = @import("lower_expr.zig");
 const svg_pass = @import("lower_svg.zig");
 const stmt_pass = @import("lower_stmt.zig");
 const test_pass = @import("lower_test.zig");
+const async_pass = @import("lower_async.zig");
 const std = @import("std");
 const span_mod = @import("span.zig");
 const diag_mod = @import("diagnostic.zig");
@@ -67,6 +68,7 @@ const FnMeta = struct {
     type_id: TypeId,
     params: []const TypeId,
     ret: types_mod.ReturnKind,
+    inner_ret: types_mod.ReturnKind,
     decl: ast.FnDecl,
     is_exported: bool,
 };
@@ -164,6 +166,13 @@ pub const ViewMeta = struct {
     }
 };
 
+pub const StoreInvariantMeta = struct {
+    label: []const u8,
+    span: Span,
+    cond: *ast.Expr,
+    func_id: u32,
+};
+
 pub const StoreMeta = struct {
     id: u32,
     name: []const u8,
@@ -172,6 +181,7 @@ pub const StoreMeta = struct {
     derives: std.ArrayListUnmanaged(StoreDeriveMeta) = .empty,
     actions: std.ArrayListUnmanaged(StoreActionMeta) = .empty,
     handlers: std.ArrayListUnmanaged(StoreHandlerMeta) = .empty,
+    invariants: std.ArrayListUnmanaged(StoreInvariantMeta) = .empty,
 
     pub fn findState(self: *const StoreMeta, name: []const u8) ?*const StoreStateMeta {
         for (self.states.items) |*s| if (std.mem.eql(u8, s.name, name)) return s;
@@ -210,6 +220,7 @@ const VarEntry = struct {
 const Scope = struct {
     vars: std.ArrayListUnmanaged(VarEntry) = .empty,
     defers: std.ArrayListUnmanaged(*const ast.Stmt) = .empty,
+    cancel_pops: std.ArrayListUnmanaged(ir.Stmt) = .empty,
     err_pairs: std.ArrayListUnmanaged(ErrPair) = .empty,
     is_loop: bool = false,
     first_local_id: u32 = 0,
@@ -223,6 +234,7 @@ pub const FnBuild = struct {
     param_count: u8,
     ret: types_mod.ReturnKind,
     is_top_level: bool,
+    is_async: bool = false,
     uses_module: bool = false,
     in_defer: bool = false,
     in_struct_default: bool = false,
@@ -356,6 +368,7 @@ pub const LowerCtx = struct {
     types: *types_mod.TypeTable,
     dev_checks: bool = true,
     include_tests: bool = false,
+    uses_async: bool = false,
 
     struct_map: std.StringHashMapUnmanaged(StructMeta) = .empty,
     enum_map: std.StringHashMapUnmanaged(EnumMeta) = .empty,
@@ -613,7 +626,11 @@ pub const LowerCtx = struct {
                         try ptypes.append(self.arena, try self.resolveType(p.type_expr));
                     }
                     const params_slice = try ptypes.toOwnedSlice(self.arena);
-                    const ret = try self.resolveReturnSig(fd.ret);
+                    const inner_ret = try self.resolveReturnSig(fd.ret);
+                    const ret: types_mod.ReturnKind = if (fd.is_async)
+                        .{ .single = try self.types.makeTask(self.arena, inner_ret) }
+                    else
+                        inner_ret;
                     const fn_tid = try self.types.intern(self.arena, .{ .fn_ty = .{
                         .params = params_slice,
                         .ret = ret,
@@ -649,6 +666,7 @@ pub const LowerCtx = struct {
                         .type_id = fn_tid,
                         .params = params_slice,
                         .ret = ret,
+                        .inner_ret = inner_ret,
                         .decl = fd,
                         .is_exported = d.is_exported,
                     });
@@ -773,91 +791,7 @@ pub const LowerCtx = struct {
                         .events = try eevs.toOwnedSlice(self.arena),
                     });
                 },
-                .store_decl => |sd| {
-                    if (self.store_map.contains(sd.name)) {
-                        return self.failFmt(d.span, "duplicate store '{s}'", .{sd.name});
-                    }
-                    var sm = StoreMeta{
-                        .id = @intCast(self.store_order.items.len),
-                        .name = sd.name,
-                        .is_exported = d.is_exported,
-                    };
-                    var seen_members: std.StringHashMapUnmanaged(void) = .empty;
-                    for (sd.members) |m| {
-                        switch (m.kind) {
-                            .state_decl => |st| {
-                                if (isReservedStoreMember(st.name)) {
-                                    return self.failFmt(m.span, "store member '{s}' conflicts with reserved store method", .{st.name});
-                                }
-                                if (seen_members.contains(st.name)) {
-                                    return self.failFmt(m.span, "duplicate store member '{s}'", .{st.name});
-                                }
-                                try seen_members.put(self.arena, st.name, {});
-                                const sty = try self.resolveType(st.type_expr);
-                                try sm.states.append(self.arena, .{
-                                    .name = st.name,
-                                    .ty = sty,
-                                    .span = m.span,
-                                    .init = st.init,
-                                });
-                            },
-                            .derive_decl => |dv| {
-                                if (isReservedStoreMember(dv.name)) {
-                                    return self.failFmt(m.span, "store member '{s}' conflicts with reserved store method", .{dv.name});
-                                }
-                                if (seen_members.contains(dv.name)) {
-                                    return self.failFmt(m.span, "duplicate store member '{s}'", .{dv.name});
-                                }
-                                try seen_members.put(self.arena, dv.name, {});
-                                const dty: TypeId = if (dv.type_ann) |ta| try self.resolveType(ta) else types_mod.ty_void;
-                                const fid = self.next_func_id;
-                                self.next_func_id += 1;
-                                try sm.derives.append(self.arena, .{
-                                    .name = dv.name,
-                                    .ty = dty,
-                                    .has_ann = dv.type_ann != null,
-                                    .span = m.span,
-                                    .value = dv.value,
-                                    .func_id = fid,
-                                });
-                            },
-                            .fn_decl => |fd| {
-                                if (isReservedStoreMember(fd.name)) {
-                                    return self.failFmt(m.span, "store member '{s}' conflicts with reserved store method", .{fd.name});
-                                }
-                                if (seen_members.contains(fd.name)) {
-                                    return self.failFmt(m.span, "duplicate store member '{s}'", .{fd.name});
-                                }
-                                try seen_members.put(self.arena, fd.name, {});
-                                var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
-                                for (fd.params) |p| try ptypes.append(self.arena, try self.resolveType(p.type_expr));
-                                const pslice = try ptypes.toOwnedSlice(self.arena);
-                                const ret = try self.resolveReturnSig(fd.ret);
-                                const fid = self.next_func_id;
-                                self.next_func_id += 1;
-                                try sm.actions.append(self.arena, .{
-                                    .name = fd.name,
-                                    .func_id = fid,
-                                    .params = pslice,
-                                    .ret = ret,
-                                    .decl = fd,
-                                });
-                            },
-                            .on_decl => |od| {
-                                const fid = self.next_func_id;
-                                self.next_func_id += 1;
-                                try sm.handlers.append(self.arena, .{
-                                    .func_id = fid,
-                                    .triggers = od.triggers,
-                                    .body = od.body,
-                                    .span = m.span,
-                                });
-                            },
-                        }
-                    }
-                    try self.store_map.put(self.arena, sd.name, sm);
-                    try self.store_order.append(self.arena, sd.name);
-                },
+                .store_decl => |sd| try store_pass.registerStoreDecl(self, sd, d.span, d.is_exported),
                 .view_decl => |vd| {
                     if (self.view_map.contains(vd.name) or self.store_map.contains(vd.name)) {
                         return self.failFmt(d.span, "duplicate view/store '{s}'", .{vd.name});
@@ -949,16 +883,19 @@ pub const LowerCtx = struct {
         // Pass 6: lower top-level function bodies
         for (self.fn_order.items) |fname| {
             const fm = self.fn_map.get(fname).?;
-            const ir_fn = try self.lowerFn(
-                fm.func_id,
-                fname,
-                fm.decl.params,
-                fm.params,
-                fm.ret,
-                fm.decl.body,
-                true,
-                null,
-            );
+            const ir_fn = if (fm.decl.is_async)
+                try async_pass.lowerAsyncFn(self, fm.func_id, fname, fm.decl.params, fm.params, fm.inner_ret, fm.decl.body)
+            else
+                try self.lowerFn(
+                    fm.func_id,
+                    fname,
+                    fm.decl.params,
+                    fm.params,
+                    fm.ret,
+                    fm.decl.body,
+                    true,
+                    null,
+                );
             self.functions.items[fm.func_id] = ir_fn;
             if (fm.is_exported) {
                 try exports.append(self.arena, .{ .name = fname, .kind = .func, .func_id = fm.func_id });
@@ -990,6 +927,7 @@ pub const LowerCtx = struct {
             .functions = try self.functions.toOwnedSlice(self.arena),
             .exports = try exports.toOwnedSlice(self.arena),
             .tests = tests_ir,
+            .uses_async = self.uses_async,
         };
     }
 
@@ -1375,7 +1313,7 @@ pub const LowerCtx = struct {
 };
 
 pub fn isDirectGlobal(t: []const u8) bool {
-    const names = [_][]const u8{ "vim", "_G", "string", "math", "table", "bit", "jit" };
+    const names = [_][]const u8{ "vim", "_G", "string", "math", "table", "coroutine", "bit", "jit" };
     for (names) |n| if (std.mem.eql(u8, t, n)) return true;
     return std.mem.startsWith(u8, t, "vim.") or std.mem.startsWith(u8, t, "jit.");
 }

@@ -39,6 +39,7 @@ pub const Type = union(enum) {
         params: []const TypeId,
         ret: ReturnKind,
     },
+    task: ReturnKind,
 };
 
 pub const OpaqueDef = struct {
@@ -142,6 +143,10 @@ pub const TypeTable = struct {
         return self.intern(allocator, .{ .map = .{ .key = key, .val = val } });
     }
 
+    pub fn makeTask(self: *TypeTable, allocator: std.mem.Allocator, ret: ReturnKind) !TypeId {
+        return self.intern(allocator, .{ .task = ret });
+    }
+
     pub fn isOptional(self: *const TypeTable, id: TypeId) bool {
         return switch (self.get(id)) {
             .optional => true,
@@ -179,7 +184,7 @@ pub const TypeTable = struct {
         if (a == ty_never or b == ty_never) return true;
         if (a == b) {
             return switch (self.get(a)) {
-                .fn_ty, .list, .map, .void_ty, .opaque_ty => false,
+                .fn_ty, .list, .map, .void_ty, .opaque_ty, .task => false,
                 else => true,
             };
         }
@@ -202,6 +207,16 @@ fn typesEql(a: Type, b: Type) bool {
         .struct_ty => |s| s == b.struct_ty,
         .enum_ty => |e| e == b.enum_ty,
         .opaque_ty => |o| o == b.opaque_ty,
+        .task => |ra| blk: {
+            const rb = b.task;
+            const RTag = std.meta.Tag(ReturnKind);
+            if (@as(RTag, ra) != @as(RTag, rb)) break :blk false;
+            break :blk switch (ra) {
+                .void_ret => true,
+                .single => |sa| sa == rb.single,
+                .fallible => |oa| oa == rb.fallible,
+            };
+        },
         .fn_ty => |fa| blk: {
             const fb = b.fn_ty;
             if (fa.params.len != fb.params.len) break :blk false;

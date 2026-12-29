@@ -11,6 +11,62 @@ const StoreMeta = core.StoreMeta;
 const FnBuild = core.FnBuild;
 const LowerCtx = core.LowerCtx;
 
+pub fn registerStoreDecl(self: *LowerCtx, sd: ast.StoreDecl, span: core.Span, is_exported: bool) LowerError!void {
+    if (self.store_map.contains(sd.name)) {
+        return self.failFmt(span, "duplicate store '{s}'", .{sd.name});
+    }
+    var sm = StoreMeta{
+        .id = @intCast(self.store_order.items.len),
+        .name = sd.name,
+        .is_exported = is_exported,
+    };
+    var seen_members: std.StringHashMapUnmanaged(void) = .empty;
+    for (sd.members) |m| {
+        switch (m.kind) {
+            .state_decl => |st| {
+                if (core.isReservedStoreMember(st.name)) return self.failFmt(m.span, "store member '{s}' conflicts with reserved store method", .{st.name});
+                if (seen_members.contains(st.name)) return self.failFmt(m.span, "duplicate store member '{s}'", .{st.name});
+                try seen_members.put(self.arena, st.name, {});
+                const sty = try self.resolveType(st.type_expr);
+                try sm.states.append(self.arena, .{ .name = st.name, .ty = sty, .span = m.span, .init = st.init });
+            },
+            .derive_decl => |dv| {
+                if (core.isReservedStoreMember(dv.name)) return self.failFmt(m.span, "store member '{s}' conflicts with reserved store method", .{dv.name});
+                if (seen_members.contains(dv.name)) return self.failFmt(m.span, "duplicate store member '{s}'", .{dv.name});
+                try seen_members.put(self.arena, dv.name, {});
+                const dty: TypeId = if (dv.type_ann) |ta| try self.resolveType(ta) else types_mod.ty_void;
+                const fid = self.next_func_id;
+                self.next_func_id += 1;
+                try sm.derives.append(self.arena, .{ .name = dv.name, .ty = dty, .has_ann = dv.type_ann != null, .span = m.span, .value = dv.value, .func_id = fid });
+            },
+            .fn_decl => |fd| {
+                if (core.isReservedStoreMember(fd.name)) return self.failFmt(m.span, "store member '{s}' conflicts with reserved store method", .{fd.name});
+                if (seen_members.contains(fd.name)) return self.failFmt(m.span, "duplicate store member '{s}'", .{fd.name});
+                try seen_members.put(self.arena, fd.name, {});
+                var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
+                for (fd.params) |p| try ptypes.append(self.arena, try self.resolveType(p.type_expr));
+                const pslice = try ptypes.toOwnedSlice(self.arena);
+                const ret = try self.resolveReturnSig(fd.ret);
+                const fid = self.next_func_id;
+                self.next_func_id += 1;
+                try sm.actions.append(self.arena, .{ .name = fd.name, .func_id = fid, .params = pslice, .ret = ret, .decl = fd });
+            },
+            .on_decl => |od| {
+                const fid = self.next_func_id;
+                self.next_func_id += 1;
+                try sm.handlers.append(self.arena, .{ .func_id = fid, .triggers = od.triggers, .body = od.body, .span = m.span });
+            },
+            .invariant_decl => |inv| {
+                const fid = self.next_func_id;
+                self.next_func_id += 1;
+                try sm.invariants.append(self.arena, .{ .label = inv.label, .span = m.span, .cond = inv.cond, .func_id = fid });
+            },
+        }
+    }
+    try self.store_map.put(self.arena, sd.name, sm);
+    try self.store_order.append(self.arena, sd.name);
+}
+
 pub fn recordStoreDep(self: *LowerCtx, store_name: []const u8, field: []const u8) LowerError!void {
     const deps = self.cur_view_store_deps orelse return;
     var mask: u32 = effects.all;
@@ -440,6 +496,21 @@ pub fn lowerStore(self: *LowerCtx, sm: *StoreMeta) LowerError!ir.StoreInfo {
         });
     }
 
+    // Lower store invariants (checked in dev/test builds, erased to 0 bytes in release)
+    var invariants_ir: std.ArrayListUnmanaged(ir.StoreInvariant) = .empty;
+    for (sm.invariants.items, 0..) |inv, ii| {
+        self.in_derive = true;
+        defer self.in_derive = false;
+        const iblk = ast.Block{ .span = inv.cond.span, .stmts = &.{}, .tail = inv.cond };
+        const iname = try std.fmt.allocPrint(self.arena, "$inv_{d}", .{ii});
+        const ifn = try self.lowerFn(inv.func_id, iname, &.{}, &.{}, .{ .single = types_mod.ty_bool }, iblk, true, null);
+        self.functions.items[inv.func_id] = ifn;
+        if (self.dev_checks) {
+            const loc = try std.fmt.allocPrint(self.arena, "{s}:{d}", .{ self.filename, self.lineOf(inv.span) });
+            try invariants_ir.append(self.arena, .{ .label = inv.label, .loc = loc, .func_id = inv.func_id });
+        }
+    }
+
     return .{
         .id = sm.id,
         .name = sm.name,
@@ -448,6 +519,7 @@ pub fn lowerStore(self: *LowerCtx, sm: *StoreMeta) LowerError!ir.StoreInfo {
         .derives = try derives_ir.toOwnedSlice(self.arena),
         .handlers = try handlers_ir.toOwnedSlice(self.arena),
         .actions = try actions_ir.toOwnedSlice(self.arena),
+        .invariants = try invariants_ir.toOwnedSlice(self.arena),
     };
 }
 

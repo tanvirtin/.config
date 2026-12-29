@@ -26,6 +26,7 @@ pub const Module = struct {
     functions: []const Function,
     exports: []const ExportEntry,
     tests: []const TestEntry = &.{},
+    uses_async: bool = false,
 };
 
 pub const TestEntry = struct {
@@ -173,6 +174,12 @@ pub const StoreAction = struct {
     func_id: u32,
 };
 
+pub const StoreInvariant = struct {
+    label: []const u8,
+    loc: []const u8,
+    func_id: u32,
+};
+
 pub const StoreInfo = struct {
     id: u32,
     name: []const u8,
@@ -181,6 +188,7 @@ pub const StoreInfo = struct {
     derives: []const StoreDerive, // topologically sorted
     handlers: []const StoreHandler,
     actions: []const StoreAction,
+    invariants: []const StoreInvariant = &.{},
 };
 
 pub const EditorReadKind = enum {
@@ -389,6 +397,19 @@ pub const Stmt = struct {
     };
 };
 
+pub const AsyncOpKind = enum {
+    spawn_task,
+    spawn_pair_task,
+    await_val,
+    await_pair,
+    push_cancel,
+    pop_cancel,
+    cancel_task,
+    run_sync,
+    yield_now,
+    sleep_ms,
+};
+
 pub const Expr = struct {
     line: u32,
     ty: TypeId,
@@ -471,6 +492,11 @@ pub const Expr = struct {
         editor_action: struct {
             kind: EditorActionKind,
             args: []const *const Expr,
+        },
+        async_op: struct {
+            op: AsyncOpKind,
+            args: []const *const Expr,
+            ret_count: u8 = 1,
         },
         view_call: struct {
             view_name: []const u8,

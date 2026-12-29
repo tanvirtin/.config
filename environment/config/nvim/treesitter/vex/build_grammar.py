@@ -87,6 +87,7 @@ grammar = {
         ),
         "module_path": token(pat(r"(\./|(\.\./)+)?[A-Za-z_][A-Za-z0-9_/-]*(\.vex)?")),
         "test_declaration": seq(
+            optional(str_tok("async")),
             str_tok("test"),
             field("name", sym("string")),
             sym("block"),
@@ -132,6 +133,7 @@ grammar = {
         ),
         "fn_declaration": seq(
             optional(str_tok("export")),
+            optional(str_tok("async")),
             str_tok("fn"),
             choice(
                 seq(sym("type_identifier"), str_tok("."), field("name", sym("identifier"))),
@@ -201,6 +203,7 @@ grammar = {
                 sym("state_declaration"),
                 sym("derive_declaration"),
                 sym("on_declaration"),
+                seq(str_tok("invariant"), sym("string"), str_tok("{"), sym("_expression"), str_tok("}")),
                 sym("fn_declaration"),
             )),
             str_tok("}"),
@@ -254,10 +257,11 @@ grammar = {
             str_tok(":"),
             sym("_expression"),
         ),
-        "fn_type_return": prec_right(1, seq(
+        "fn_type_return": seq(
             str_tok("->"),
             sym("_type"),
-        )),
+            optional(seq(str_tok(","), sym("_type"))),
+        ),
         "_type": prec_right(1, seq(
             choice(
                 seq(
@@ -294,7 +298,7 @@ grammar = {
             choice(str_tok("="), str_tok("+="), str_tok("-="), str_tok("*="), str_tok("/=")),
             sym("_expression"),
         )),
-        "defer_statement": prec_right(1, seq(str_tok("defer"), sym("_statement"))),
+        "defer_statement": prec_right(1, seq(str_tok("defer"), choice(sym("_statement"), seq(str_tok("on_cancel"), sym("block"))))),
         "return_statement": prec_right(1, seq(
             str_tok("return"),
             optional(seq(sym("_expression"), optional(seq(str_tok(","), sym("_expression"))))),
@@ -397,7 +401,7 @@ grammar = {
             sym("block"),
         )),
         "unary_expression": prec_right(9, seq(
-            choice(str_tok("-"), str_tok("!"), str_tok("not"), str_tok("try")),
+            choice(str_tok("-"), str_tok("!"), str_tok("not"), str_tok("try"), str_tok("await")),
             sym("_expression"),
         )),
         "binary_expression": choice(
@@ -512,6 +516,7 @@ grammar = {
     },
     "conflicts": [
         ["enum_shorthand"],
+        ["fn_type_return"],
     ],
 }
 

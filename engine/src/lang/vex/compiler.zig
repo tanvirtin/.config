@@ -28,6 +28,33 @@ const vex_view_rt_combined = blk: {
     break :blk buf ++ "\n" ++ view[prefix.len..];
 };
 
+const vex_async_rt_src = @embedFile("vex_async_rt");
+
+const AsyncRuntime = struct {
+    parsed: ast.ParsedAst,
+    compiled: ir.CompiledIr,
+
+    fn compile(allocator: std.mem.Allocator) !AsyncRuntime {
+        var diags = diag_mod.Bag{};
+        defer diags.deinit(allocator);
+        var parsed = try parser.parse(allocator, vex_async_rt_src, &diags);
+        errdefer parsed.deinit();
+        var compiled = try lower_mod.lower(allocator, "std/async.vex", vex_async_rt_src, parsed.program, &diags);
+        errdefer compiled.deinit();
+        if (builtin.is_test or builtin.mode == .debug) {
+            ir_verify.verify(&compiled.module) catch |err| {
+                std.debug.panic("Vex async runtime IR verification failed: {s}", .{@errorName(err)});
+            };
+        }
+        return .{ .parsed = parsed, .compiled = compiled };
+    }
+
+    fn deinit(self: *AsyncRuntime) void {
+        self.compiled.deinit();
+        self.parsed.deinit();
+    }
+};
+
 const ViewRuntime = struct {
     parsed: ast.ParsedAst,
     compiled: ir.CompiledIr,
@@ -108,9 +135,13 @@ pub fn compileSource(
     defer if (view_rt) |*vr| vr.deinit();
     const views_ptr: ?*const ir.Module = if (view_rt) |*vr| &vr.compiled.module else null;
 
+    var async_rt: ?AsyncRuntime = if (compiled.module.uses_async) try AsyncRuntime.compile(allocator) else null;
+    defer if (async_rt) |*ar| ar.deinit();
+    const async_ptr: ?*const ir.Module = if (async_rt) |*ar| &ar.compiled.module else null;
+
     const bytes = switch (target) {
-        .ljbc => try ljbc.emit(allocator, &compiled.module, views_ptr),
-        .nvim => try nvim.emit(allocator, &compiled.module, views_ptr),
+        .ljbc => try ljbc.emit(allocator, &compiled.module, views_ptr, async_ptr),
+        .nvim => try nvim.emit(allocator, &compiled.module, views_ptr, async_ptr),
     };
     return .{
         .output = bytes,
@@ -432,6 +463,7 @@ pub fn moduleNeedsHost(mod: *const ir.Module) bool {
             std.mem.eql(u8, ext.target, "string") or
             std.mem.eql(u8, ext.target, "math") or
             std.mem.eql(u8, ext.target, "table") or
+            std.mem.eql(u8, ext.target, "coroutine") or
             std.mem.eql(u8, ext.target, "bit") or
             std.mem.eql(u8, ext.target, "jit") or
             std.mem.startsWith(u8, ext.target, "jit.");
@@ -473,9 +505,13 @@ pub fn compileFileForTest(
     defer if (view_rt) |*vr| vr.deinit();
     const views_ptr: ?*const ir.Module = if (view_rt) |*vr| &vr.compiled.module else null;
 
+    var async_rt: ?AsyncRuntime = if (compiled.module.uses_async) try AsyncRuntime.compile(allocator) else null;
+    defer if (async_rt) |*ar| ar.deinit();
+    const async_ptr: ?*const ir.Module = if (async_rt) |*ar| &ar.compiled.module else null;
+
     const bytes = switch (target) {
-        .ljbc => try ljbc.emit(allocator, &compiled.module, views_ptr),
-        .nvim => try nvim.emit(allocator, &compiled.module, views_ptr),
+        .ljbc => try ljbc.emit(allocator, &compiled.module, views_ptr, async_ptr),
+        .nvim => try nvim.emit(allocator, &compiled.module, views_ptr, async_ptr),
     };
     return .{
         .output = bytes,
@@ -506,9 +542,13 @@ pub fn compileFile(
     defer if (view_rt) |*vr| vr.deinit();
     const views_ptr: ?*const ir.Module = if (view_rt) |*vr| &vr.compiled.module else null;
 
+    var async_rt: ?AsyncRuntime = if (compiled.module.uses_async) try AsyncRuntime.compile(allocator) else null;
+    defer if (async_rt) |*ar| ar.deinit();
+    const async_ptr: ?*const ir.Module = if (async_rt) |*ar| &ar.compiled.module else null;
+
     const bytes = switch (target) {
-        .ljbc => try ljbc.emit(allocator, &compiled.module, views_ptr),
-        .nvim => try nvim.emit(allocator, &compiled.module, views_ptr),
+        .ljbc => try ljbc.emit(allocator, &compiled.module, views_ptr, async_ptr),
+        .nvim => try nvim.emit(allocator, &compiled.module, views_ptr, async_ptr),
     };
     return .{
         .output = bytes,
@@ -612,15 +652,18 @@ pub fn compileBundleWithRoot(
     }
 
     var any_views = false;
+    var any_async = false;
     for (compiled_list.items) |*ci| {
-        if (runtime.needsViews(&ci.module)) {
-            any_views = true;
-            break;
-        }
+        if (runtime.needsViews(&ci.module)) any_views = true;
+        if (ci.module.uses_async) any_async = true;
     }
     var view_rt: ?ViewRuntime = if (any_views) try ViewRuntime.compile(allocator) else null;
     defer if (view_rt) |*vr| vr.deinit();
     const views_ptr: ?*const ir.Module = if (view_rt) |*vr| &vr.compiled.module else null;
+
+    var async_rt: ?AsyncRuntime = if (any_async) try AsyncRuntime.compile(allocator) else null;
+    defer if (async_rt) |*ar| ar.deinit();
+    const async_ptr: ?*const ir.Module = if (async_rt) |*ar| &ar.compiled.module else null;
 
     const bytes = switch (target) {
         .ljbc => blk: {
@@ -629,7 +672,7 @@ pub fn compileBundleWithRoot(
             for (compiled_list.items, names.items, 0..) |*ci, nm, i| {
                 entries[i] = .{ .name = nm, .module = &ci.module };
             }
-            break :blk try ljbc.emitBundle(allocator, entries, views_ptr);
+            break :blk try ljbc.emitBundle(allocator, entries, views_ptr, async_ptr);
         },
         .nvim => blk: {
             var entries = try allocator.alloc(nvim.BundleEntry, compiled_list.items.len);
@@ -637,7 +680,7 @@ pub fn compileBundleWithRoot(
             for (compiled_list.items, names.items, 0..) |*ci, nm, i| {
                 entries[i] = .{ .name = nm, .module = &ci.module };
             }
-            break :blk try nvim.emitBundle(allocator, entries, views_ptr);
+            break :blk try nvim.emitBundle(allocator, entries, views_ptr, async_ptr);
         },
     };
     return .{

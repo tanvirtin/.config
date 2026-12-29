@@ -51,6 +51,7 @@ pub const Decl = struct {
 
 pub const TestDecl = struct {
     name: []const u8,
+    is_async: bool = false,
     body: Block,
 };
 
@@ -177,6 +178,10 @@ pub const StoreMember = struct {
             triggers: []const OnTrigger,
             body: Block,
         },
+        invariant_decl: struct {
+            label: []const u8,
+            cond: *Expr,
+        },
         fn_decl: FnDecl,
     };
 };
@@ -238,6 +243,7 @@ pub const ReturnSig = union(enum) {
 
 pub const FnDecl = struct {
     receiver: ?[]const u8 = null,
+    is_async: bool = false,
     name: []const u8,
     params: []const Param,
     ret: ReturnSig,
@@ -308,6 +314,7 @@ pub const Stmt = struct {
             value: *Expr,
         },
         defer_stmt: *Stmt,
+        defer_cancel: Block,
         return_stmt: struct {
             first: ?*Expr,
             second: ?*Expr,
@@ -344,6 +351,7 @@ pub const UnaryOp = enum {
     neg,
     not,
     try_op,
+    await_op,
 };
 
 pub const BinaryOp = enum {

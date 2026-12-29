@@ -176,6 +176,16 @@ pub fn emitExprInto(self: *FnEmitter, e: *const ir.Expr, dst: u8) EmitError!void
             _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_nil, line);
             self.slots.restore(mark);
         },
+        .async_op => |ao| {
+            const mark = self.slots.mark();
+            const cb = try emitCallExpr(self, e, if (ao.ret_count == 0) 0 else 1, line);
+            if (ao.ret_count == 0) {
+                _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_nil, line);
+            } else {
+                _ = try self.proto.emitAd(self.a, .mov, dst, cb, line);
+            }
+            self.slots.restore(mark);
+        },
         .view_call => |vc| {
             const mark = self.slots.mark();
             const cb = try self.slots.allocCallFrame(2, 1);
@@ -853,6 +863,18 @@ pub fn emitCallExpr(self: *FnEmitter, e: *const ir.Expr, ret_c: u8, line: u32) E
                 try emitExprInto(self, arg, recv_slot + 1 + @as(u8, @intCast(i)));
             }
             _ = try self.proto.emitAbc(self.a, .call, base, ret_c + 1, @intCast(em.args.len + 2), line);
+            return base;
+        },
+        .async_op => |ao| {
+            const base = try self.slots.allocCallFrame(@intCast(ao.args.len), ret_c);
+            const ar = try self.slots.alloc();
+            try emitGetModuleField(self, "__async", ar, line);
+            const fk = try self.proto.addStrConst(self.a, @tagName(ao.op));
+            _ = try self.proto.emitAbc(self.a, .tgets, base, ar, @intCast(fk), line);
+            for (ao.args, 0..) |arg, i| {
+                try emitExprInto(self, arg, base + SlotPool.fr2_call_header + @as(u8, @intCast(i)));
+            }
+            _ = try self.proto.emitAbc(self.a, .call, base, ret_c + 1, @intCast(ao.args.len + 1), line);
             return base;
         },
         else => unreachable,
