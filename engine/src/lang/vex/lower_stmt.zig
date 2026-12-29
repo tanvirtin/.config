@@ -932,3 +932,120 @@ pub fn firstCapturedLocalFrom(self: *const LowerCtx, scope_idx: usize) ?u32 {
     }
     return null;
 }
+
+pub fn lowerTryCatch(
+    self: *LowerCtx,
+    try_ast: *ast.Expr,
+    err_name: ?[]const u8,
+    catch_block: ast.Block,
+    expected: ?TypeId,
+    sp: Span,
+    line: u32,
+) LowerError!*const ir.Expr {
+    const fb = self.cur_fn orelse return self.fail(sp, "'try ... catch' can only be used inside a function");
+    if (fb.in_struct_default) return self.fail(sp, "'try ... catch' is not allowed inside a struct default expression");
+
+    const fid = self.next_func_id;
+    self.next_func_id += 1;
+    try self.functions.resize(self.arena, self.next_func_id);
+
+    var thunk = core.FnBuild{
+        .id = fid,
+        .name = "$try",
+        .line = self.lineOf(try_ast.span),
+        .end_line = self.endLineOf(try_ast.span),
+        .param_count = 0,
+        .ret = .void_ret,
+        .is_top_level = false,
+        .parent = fb,
+    };
+    try thunk.pushScope(self.arena, false);
+    const prev_fn = self.cur_fn;
+    self.cur_fn = &thunk;
+    const try_ir = blk: {
+        defer self.cur_fn = prev_fn;
+        break :blk try self.lowerExpr(try_ast, expected);
+    };
+    _ = thunk.popScope();
+
+    var thunk_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
+    const ret_has_value = try_ir.ty != types_mod.ty_void;
+    if (ret_has_value) {
+        try thunk_stmts.append(self.arena, .{ .line = try_ir.line, .kind = .{ .return_one = try_ir } });
+    } else {
+        try thunk_stmts.append(self.arena, .{ .line = try_ir.line, .kind = .{ .expr_stmt = try_ir } });
+        try thunk_stmts.append(self.arena, .{ .line = try_ir.line, .kind = .return_void });
+    }
+    self.functions.items[fid] = .{
+        .id = fid,
+        .name = "$try",
+        .line = thunk.line,
+        .end_line = thunk.end_line,
+        .param_count = 0,
+        .locals = try thunk.locals.toOwnedSlice(self.arena),
+        .upvalues = try thunk.upvalues.toOwnedSlice(self.arena),
+        .uses_module = thunk.uses_module,
+        .is_top_level = false,
+        .ret_is_fallible = false,
+        .ret_has_value = ret_has_value,
+        .body = try thunk_stmts.toOwnedSlice(self.arena),
+    };
+    if (thunk.uses_module) fb.uses_module = true;
+
+    try fb.pushScope(self.arena, false);
+    const sc_idx = fb.scopes.items.len - 1;
+    var err_lid: ?u32 = null;
+    if (err_name) |en| {
+        const lid = try fb.allocLocal(self.arena, en, true);
+        try fb.currentScope().vars.append(self.arena, .{
+            .name = en,
+            .local_id = lid,
+            .ty = types_mod.ty_error,
+            .is_const = true,
+        });
+        err_lid = lid;
+    }
+
+    var catch_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
+    for (catch_block.stmts) |s| try self.lowerStmt(s, &catch_stmts);
+
+    var catch_val: *const ir.Expr = undefined;
+    var result_ty: TypeId = try_ir.ty;
+    if (catch_block.tail) |tail| {
+        const tail_exp: ?TypeId = if (try_ir.ty == types_mod.ty_void) null else try_ir.ty;
+        const tail_ir = try self.lowerExpr(tail, tail_exp);
+        if (fb.scopes.items[sc_idx].defers.items.len > 0) {
+            const tmp = try fb.allocLocal(self.arena, "$catch", true);
+            try catch_stmts.append(self.arena, .{ .line = tail_ir.line, .kind = .{ .let_local = .{ .local_id = tmp, .value = tail_ir } } });
+            try self.emitScopeDefers(sc_idx, &catch_stmts);
+            catch_val = try self.makeExpr(tail_ir.line, tail_ir.ty, .{ .local = tmp });
+        } else {
+            catch_val = tail_ir;
+        }
+        if (try_ir.ty == types_mod.ty_void) {
+            if (tail_ir.ty != types_mod.ty_void and tail_ir.ty != types_mod.ty_never) {
+                _ = fb.popScope();
+                return self.fail(tail.span, "incompatible branch types");
+            }
+            result_ty = types_mod.ty_void;
+        } else {
+            result_ty = try self.unifyBranchTypes(try_ir.ty, tail_ir.ty, tail.span);
+        }
+    } else {
+        try self.emitScopeDefers(sc_idx, &catch_stmts);
+        const exits = core.stmtsAlwaysExit(catch_stmts.items);
+        if (!exits and try_ir.ty != types_mod.ty_void) {
+            _ = fb.popScope();
+            return self.fail(catch_block.span, "catch block must produce a value matching the try expression");
+        }
+        catch_val = try self.makeExpr(line, if (exits) types_mod.ty_never else types_mod.ty_void, .none_lit);
+    }
+    _ = fb.popScope();
+
+    return self.makeExpr(line, result_ty, .{ .try_catch = .{
+        .thunk_func_id = fid,
+        .err_local = err_lid,
+        .catch_stmts = try catch_stmts.toOwnedSlice(self.arena),
+        .catch_val = catch_val,
+    } });
+}

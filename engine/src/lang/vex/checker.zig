@@ -1056,6 +1056,14 @@ const Checker = struct {
                     .try_op => ty,
                 };
             },
+            .try_catch => |tc| {
+                const tty = try self.checkExpr(tc.try_expr);
+                try self.pushScope();
+                if (tc.err_name) |en| try self.defineLocal(en, nameSpanIn(self.cur_source, en), types.ty_error);
+                const cty = try self.checkBlock(tc.catch_block);
+                self.popScope();
+                return if (tty != types.ty_invalid) tty else cty;
+            },
             .binary => |b| {
                 const lt = try self.checkExpr(b.lhs);
                 const rt = try self.checkExpr(b.rhs);

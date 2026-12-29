@@ -114,6 +114,21 @@ const BodyChecker = struct {
                     }
                 }
             },
+            .try_catch => |tc| {
+                if (tc.thunk_func_id >= self.mod.functions.len) return error.FuncIdOutOfBounds;
+                const child = &self.mod.functions[tc.thunk_func_id];
+                for (child.upvalues) |uv| {
+                    if (uv.is_local) {
+                        const parent = self.func orelse return error.LocalOutsideFunction;
+                        if (uv.index >= parent.locals.len) return error.LocalIdOutOfBounds;
+                        if (!parent.locals[uv.index].is_captured) return error.UncapturedClosureUpvalue;
+                    } else {
+                        const parent = self.func orelse return error.UpvalueOutsideFunction;
+                        if (uv.index >= parent.upvalues.len) return error.UpvalueIndexOutOfBounds;
+                    }
+                }
+                if (tc.err_local) |el| try self.checkLocal(el);
+            },
             .extern_call => |ec| {
                 if (ec.extern_id >= self.mod.externs.len) return error.ExternIdOutOfBounds;
                 if (ec.fn_idx >= self.mod.externs[ec.extern_id].functions.len) return error.ExternFnIndexOutOfBounds;

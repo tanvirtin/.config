@@ -1334,6 +1334,7 @@ pub const LowerCtx = struct {
     pub const lowerForStmt = stmt_pass.lowerForStmt;
     pub const findEnclosingLoopScope = stmt_pass.findEnclosingLoopScope;
     pub const firstCapturedLocalFrom = stmt_pass.firstCapturedLocalFrom;
+    pub const lowerTryCatch = stmt_pass.lowerTryCatch;
 
     pub const checkCallReturnKind = expr_pass.checkCallReturnKind;
     pub const lowerCallRaw = expr_pass.lowerCallRaw;

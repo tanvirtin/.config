@@ -425,6 +425,12 @@ pub const Expr = struct {
             defers: []const Stmt,
             ret_has_value: bool,
         },
+        try_catch: struct {
+            thunk_func_id: u32,
+            err_local: ?u32,
+            catch_stmts: []const Stmt,
+            catch_val: *const Expr,
+        },
         call: struct {
             callee: *const Expr,
             args: []const *const Expr,

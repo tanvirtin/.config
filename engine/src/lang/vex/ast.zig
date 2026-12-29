@@ -471,6 +471,11 @@ pub const Expr = struct {
             op: UnaryOp,
             operand: *Expr,
         },
+        try_catch: struct {
+            try_expr: *Expr,
+            err_name: ?[]const u8,
+            catch_block: Block,
+        },
         binary: struct {
             op: BinaryOp,
             lhs: *Expr,

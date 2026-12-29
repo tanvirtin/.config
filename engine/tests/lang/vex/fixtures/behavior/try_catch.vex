@@ -1,0 +1,58 @@
+extern "vim.api" {
+  fn nvim_win_close(win: Number, force: Bool)
+}
+
+fn fallible_add(x: Number) -> Number, Error? {
+  if x < 0 {
+    return none, Error("neg")
+  }
+  return x + 10, none
+}
+
+fn propagate_ok(x: Number) -> Number, Error? {
+  const v = try fallible_add(x)
+  return v, none
+}
+
+fn safe_index_or_return(xs: List<Number>, idx: Number) -> Number {
+  const v = try xs[idx] catch {
+    return -99
+  }
+  return v + 1
+}
+
+export fn main() -> List<Number> {
+  const xs = [10, 20, 30]
+  const ok_v = try xs[1] catch { -1 }
+  const fallback_v = try xs[99] catch { 42 }
+
+  let saw_oob: Number = 0
+  const caught_v = try xs[99] catch err {
+    if contains(err.message, "out of bounds") {
+      saw_oob = 1
+    }
+    7
+  }
+
+  let closed_err: Number = 0
+  try nvim_win_close(999999, true) catch err {
+    if len(err.message) > 0 {
+      closed_err = 1
+    }
+  }
+  try nvim_win_close(999999, true) catch {}
+
+  let sum: Number = 0
+  for i in 0..4 {
+    const elem = try xs[i] catch { 100 }
+    sum = sum + elem
+  }
+
+  const r1 = safe_index_or_return(xs, 2)
+  const r2 = safe_index_or_return(xs, 5)
+  const pv, pe = propagate_ok(5)
+  const p_res = if pe == none { pv } else { -1 }
+  const catch: Number = 8
+  return [ok_v, fallback_v, saw_oob, caught_v, closed_err, sum, r1, r2, p_res, catch]
+}
+// expect: [20, 42, 1, 7, 1, 160, 31, -99, 15, 8]

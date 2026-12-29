@@ -96,6 +96,43 @@ pub fn emitExprInto(self: *FnEmitter, e: *const ir.Expr, dst: u8) EmitError!void
             }
             self.slots.restore(mark);
         },
+        .try_catch => |tc| {
+            const mark = self.slots.mark();
+            const cb = try self.slots.allocCallFrame(1, 2);
+            const pk = try self.proto.addStrConst(self.a, "pcall");
+            _ = try self.proto.emitAd(self.a, .gget, cb, pk, line);
+            const thunk_fn = &self.mod.functions[tc.thunk_func_id];
+            const child = try core.compileFunction(self.a, self.mod, thunk_fn, self);
+            const pidx = try self.proto.addChildConst(self.a, child);
+            _ = try self.proto.emitAd(self.a, .fnew, cb + SlotPool.fr2_call_header, pidx, line);
+            _ = try self.proto.emitAbc(self.a, .call, cb, 3, 2, line);
+            _ = try self.proto.emitAd(self.a, .isf, 0, cb, line);
+            const jmp_catch = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+            _ = try self.proto.emitAd(self.a, .mov, dst, cb + 1, line);
+            const jmp_done = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+
+            self.proto.patchJumpHere(jmp_catch);
+            if (tc.err_local) |el| {
+                const raw_err = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .mov, raw_err, cb + 1, line);
+                const tcb = try self.slots.allocCallFrame(1, 1);
+                const tk = try self.proto.addStrConst(self.a, "tostring");
+                _ = try self.proto.emitAd(self.a, .gget, tcb, tk, line);
+                _ = try self.proto.emitAd(self.a, .mov, tcb + SlotPool.fr2_call_header, raw_err, line);
+                _ = try self.proto.emitAbc(self.a, .call, tcb, 2, 2, line);
+                const tbl = try self.slots.alloc();
+                _ = try self.proto.emitAd(self.a, .tnew, tbl, fmt.tnewSize(0, 1), line);
+                const mk = try self.proto.addStrConst(self.a, "message");
+                _ = try self.proto.emitAbc(self.a, .tsets, tcb, tbl, @intCast(mk), line);
+                _ = try self.proto.emitAd(self.a, .mov, self.local_slots[el], tbl, line);
+            }
+            self.slots.restore(mark);
+            for (tc.catch_stmts) |cs| try self.emitStmt(cs);
+            if (self.mod.types[tc.catch_val.ty] != .never) {
+                try emitExprInto(self, tc.catch_val, dst);
+            }
+            self.proto.patchJumpHere(jmp_done);
+        },
         .call, .extern_call, .extern_method_call, .store_action_call => {
             const mark = self.slots.mark();
             const base = try emitCallExpr(self, e, 1, line);

@@ -168,6 +168,10 @@ fn walkExprInner(ctx: anytype, expr: ExprPtr) WalkError(@TypeOf(ctx))!void {
             try walkExprInner(ctx, te.call);
             try walkStmtsInner(ctx, te.defers);
         },
+        .try_catch => |tc| {
+            try walkStmtsInner(ctx, tc.catch_stmts);
+            try walkExprInner(ctx, tc.catch_val);
+        },
         .call => |c| {
             try walkExprInner(ctx, c.callee);
             for (c.args) |arg| try walkExprInner(ctx, arg);
@@ -416,6 +420,18 @@ pub fn rewriteExpr(a: std.mem.Allocator, ctx: anytype, expr: ExprPtr) RewriteErr
             const defers = try rewriteStmts(a, ctx, te.defers);
             const ne = try a.create(ir.Expr);
             ne.* = .{ .line = expr.line, .ty = expr.ty, .kind = .{ .try_expr = .{ .call = call, .defers = defers, .ret_has_value = te.ret_has_value } } };
+            rebuilt = ne;
+        },
+        .try_catch => |tc| {
+            const cstmts = try rewriteStmts(a, ctx, tc.catch_stmts);
+            const cval = try rewriteExpr(a, ctx, tc.catch_val);
+            const ne = try a.create(ir.Expr);
+            ne.* = .{ .line = expr.line, .ty = expr.ty, .kind = .{ .try_catch = .{
+                .thunk_func_id = tc.thunk_func_id,
+                .err_local = tc.err_local,
+                .catch_stmts = cstmts,
+                .catch_val = cval,
+            } } };
             rebuilt = ne;
         },
         .call => |c| {

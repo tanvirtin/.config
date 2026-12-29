@@ -163,6 +163,29 @@ fn parseUnary(self: *Parser) ParseError!*ast.Expr {
         if (self.current().kind == .minus or self.current().kind == .bang) self.tokens[self.pos].role = .prefix;
         const tok = self.advance();
         const operand = try parseUnary(self);
+        if (uop == .try_op and self.current().kind == .ident and std.mem.eql(u8, self.textOf(self.current()), "catch")) {
+            const k1 = self.peekKind(1);
+            if (k1 == .l_brace or (k1 == .ident and self.peekKind(2) == .l_brace)) {
+                _ = self.advance();
+                var err_name: ?[]const u8 = null;
+                if (self.current().kind == .ident) {
+                    const etok = self.advance();
+                    const raw = self.textOf(etok);
+                    if (!std.mem.eql(u8, raw, "_")) err_name = raw;
+                }
+                const catch_block = try self.parseBlock();
+                const node = try self.arena.create(ast.Expr);
+                node.* = .{
+                    .span = tok.span.join(catch_block.span),
+                    .kind = .{ .try_catch = .{
+                        .try_expr = operand,
+                        .err_name = err_name,
+                        .catch_block = catch_block,
+                    } },
+                };
+                return node;
+            }
+        }
         const node = try self.arena.create(ast.Expr);
         node.* = .{
             .span = tok.span.join(operand.span),

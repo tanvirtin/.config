@@ -281,6 +281,7 @@ pub fn lowerExpr(self: *LowerCtx, expr: *const ast.Expr, expected: ?TypeId) Lowe
         },
         .enum_shorthand => |es| return self.lowerEnumShorthand(es.variant, es.args, expected, expr.span, line),
         .unary => |u| return self.lowerUnary(u.op, u.operand, expr.span, line),
+        .try_catch => |tc| return self.lowerTryCatch(tc.try_expr, tc.err_name, tc.catch_block, expected, expr.span, line),
         .binary => |b| return self.lowerBinary(b.op, b.lhs, b.rhs, expr.span, line),
         .call => |c| return self.lowerCall(expr, c.callee, c.args, line),
         .field => |f| return self.lowerField(f.object, f.name, expr.span, line),

@@ -816,6 +816,39 @@ const LuaEmitter = struct {
                 try self.writeIndent();
                 try self.w.writeAll("end\n");
             },
+            .try_catch => |tc| {
+                const ok_r = self.freshTmp();
+                const res_r = self.freshTmp();
+                try self.writeIndent();
+                try self.w.print("local _t{d}, _t{d} = pcall(", .{ ok_r, res_r });
+                try self.emitFunctionExpr(&self.mod.functions[tc.thunk_func_id]);
+                try self.w.writeAll(")\n");
+                try self.writeIndent();
+                try self.w.print("local _t{d}\n", .{dst});
+                try self.writeIndent();
+                try self.w.print("if _t{d} then\n", .{ok_r});
+                self.indent += 1;
+                try self.writeIndent();
+                try self.w.print("_t{d} = _t{d}\n", .{ dst, res_r });
+                self.indent -= 1;
+                try self.writeIndent();
+                try self.w.writeAll("else\n");
+                self.indent += 1;
+                if (tc.err_local) |el| {
+                    try self.writeIndent();
+                    try self.writeLocal(el);
+                    try self.w.print(" = {{ message = tostring(_t{d}) }}\n", .{res_r});
+                }
+                for (tc.catch_stmts) |cs| try self.emitStmt(cs);
+                if (self.mod.types[tc.catch_val.ty] != .never) {
+                    const cr = try self.emitExpr(tc.catch_val);
+                    try self.writeIndent();
+                    try self.w.print("_t{d} = _t{d}\n", .{ dst, cr });
+                }
+                self.indent -= 1;
+                try self.writeIndent();
+                try self.w.writeAll("end\n");
+            },
             .call, .extern_call, .extern_method_call, .store_action_call => {
                 try self.emitCallAssign(e, dst, null, e.line);
             },
@@ -1197,6 +1230,7 @@ fn exprContainsClosure(e: *const ir.Expr, target_id: u32) bool {
         .enum_eq => |ee| exprContainsClosure(ee.lhs, target_id) or exprContainsClosure(ee.rhs, target_id),
         .coalesce => |c| exprContainsClosure(c.lhs, target_id) or exprContainsClosure(c.rhs, target_id),
         .try_expr => |te| exprContainsClosure(te.call, target_id) or fnContainsClosure(te.defers, target_id),
+        .try_catch => |tc| tc.thunk_func_id == target_id or fnContainsClosure(tc.catch_stmts, target_id) or exprContainsClosure(tc.catch_val, target_id),
         .call => |c| blk: {
             if (exprContainsClosure(c.callee, target_id)) break :blk true;
             for (c.args) |a| if (exprContainsClosure(a, target_id)) break :blk true;
