@@ -1,4 +1,4 @@
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local compact = require('compact')
 local glyph = require('ui.design.glyph')
 local events = require('agent_ui.types.events')
@@ -24,7 +24,6 @@ function ask._build_base(state, request, kind)
   local show_more = #(state.asks or {}) > 1
 
   return {
-    id = tostring(request.id or kind),
     kind = kind,
     icon = icon[1],
     icon_hl = icon[2] or 'UiWarn',
@@ -96,12 +95,10 @@ function ask._build_elicitation_model(state, request)
 end
 
 function ask._render_card(model)
-  local projected, err = pact.render('ask_card', 'AskCard', {
-    initial_ports = { ask = { card = model } },
-  })
+  local mod, err = vex.get_module('ask_card')
   if err then error(err) end
 
-  return pact.build_chunks(projected.plan)
+  return vex.build_chunks(mod.build_ask_card(model))
 end
 
 function ask.applies(state)

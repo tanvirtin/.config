@@ -1,4 +1,4 @@
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local theme = require('agent_ui.transcript.theme')
 
 local queue = {}
@@ -15,28 +15,13 @@ end
 
 function queue.held.lines()
   local icon = theme.WAITING_ICON
-  local projected, err = pact.render('status_line', 'StatusLine', {
-    initial_ports = {
-      status = {
-        model = {
-          id = 'status-held',
-          kind = 'held',
-          icon = icon[1],
-          icon_hl = icon[2] or 'UiWarn',
-          lead_spans = {},
-          has_mid_space = false,
-          mid_spans = {},
-          prompt_text = '',
-          separator = '',
-          interrupt_key = '',
-          tail_text = '',
-        },
-      },
-    },
+  local plan, err = vex.render_view('status_line', 'HeldStatus', {
+    icon = icon[1],
+    icon_hl = icon[2] or 'UiWarn',
   })
   if err then error(err) end
 
-  return pact.build_chunks(projected.plan)
+  return vex.build_chunks(plan)
 end
 
 return queue

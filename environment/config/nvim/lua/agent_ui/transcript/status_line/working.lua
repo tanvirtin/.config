@@ -1,5 +1,5 @@
 local hl = require('ui.hl')
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local compact = require('compact')
 local motion = require('ui.motion')
 local glyph = require('ui.design.glyph')
@@ -48,51 +48,35 @@ function working.lines(state, now)
   local mood = request and 'wait' or state.failed and 'fail' or 'work'
   local since = working._track_mood(state, mood == 'wait' and 'wait' or 'work', now)
   local interrupt_key = keymaps:get('transcript').interrupt
-  local model
+  local mod, err = vex.get_module('status_line')
+  if err then error(err) end
 
+  local plan
   if request then
     local waiting_chunks =
       working._fade_chunks({ { 'waiting for you: ', theme.breath('Warn', now, 'UiWarn') } }, since, now)
-    model = {
-      id = 'status-waiting',
-      kind = 'waiting',
-      icon = '',
-      icon_hl = '',
-      lead_spans = pact.build_spans(theme.working(now, state.started, 'wait', state.owner)),
-      has_mid_space = false,
-      mid_spans = pact.build_spans(waiting_chunks),
-      prompt_text = compact.line(request.title or request.tool or 'a tool', settings:get('request_preview')),
-      separator = '',
-      interrupt_key = interrupt_key,
-      tail_text = '',
-    }
+    plan = mod.build_waiting(
+      vex.build_spans(theme.working(now, state.started, 'wait', state.owner)),
+      vex.build_spans(waiting_chunks),
+      compact.line(request.title or request.tool or 'a tool', settings:get('request_preview')),
+      interrupt_key
+    )
   else
     local elapsed = state.started and now and theme.duration(now - state.started)
     local mid_chunks = mood == 'work'
         and working._fade_chunks(theme.shimmer('working', 'Accent', now, 'UiMuted'), since, now)
       or {}
-    model = {
-      id = 'status-working',
-      kind = 'working',
-      icon = '',
-      icon_hl = '',
-      lead_spans = pact.build_spans(theme.working(now, state.started, mood, state.owner)),
-      has_mid_space = mood == 'work',
-      mid_spans = pact.build_spans(mid_chunks),
-      prompt_text = '',
-      elapsed_text = elapsed and (glyph.SEPARATOR .. elapsed) or nil,
-      separator = glyph.SEPARATOR,
-      interrupt_key = interrupt_key,
-      tail_text = '',
-    }
+    plan = mod.build_working(
+      vex.build_spans(theme.working(now, state.started, mood, state.owner)),
+      mood == 'work',
+      vex.build_spans(mid_chunks),
+      elapsed and (glyph.SEPARATOR .. elapsed) or nil,
+      glyph.SEPARATOR,
+      interrupt_key
+    )
   end
 
-  local projected, err = pact.render('status_line', 'StatusLine', {
-    initial_ports = { status = { model = model } },
-  })
-  if err then error(err) end
-
-  return pact.build_chunks(projected.plan)
+  return vex.build_chunks(plan)
 end
 
 return working

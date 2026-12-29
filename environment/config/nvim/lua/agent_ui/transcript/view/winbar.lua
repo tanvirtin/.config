@@ -1,7 +1,7 @@
 local lazy = require('core.lazy')
 
+local vex = require('ui.vex')
 local compact = lazy('compact')
-local pact = require('ui.pact')
 local Timer = require('core.Timer')
 local core_text = lazy('core.text')
 local client = lazy('agent_ui.client')
@@ -36,10 +36,17 @@ function winbar._render_chunks(chunks)
 end
 
 function winbar._render_view(view_name, props)
-  local projected, err = pact.render('transcript_winbar', view_name, { props = props })
+  local plan, err = vex.render_view('transcript_winbar', view_name, props)
   if err then error(err) end
 
-  return winbar._render_chunks(pact.build_chunks(projected.plan)[1])
+  return winbar._render_chunks(vex.build_chunks(plan)[1])
+end
+
+function winbar._get_module()
+  local mod, err = vex.get_module('transcript_winbar')
+  if err then error(err) end
+
+  return mod
 end
 
 function winbar._get_prompts(session)
@@ -124,9 +131,9 @@ function winbar.turns(session, prompt)
 end
 
 function winbar.context(usage)
-  return winbar._render_view('WinbarContext', {
-    context = winbar._build_context_data(usage),
-  })
+  return winbar._render_chunks(
+    vex.build_chunks(winbar._get_module().build_context(winbar._build_context_data(usage)))[1]
+  )
 end
 
 function winbar._format_status(session, prompt, target)
@@ -152,23 +159,21 @@ function winbar._format_status(session, prompt, target)
   local usage = winbar._get_usage(session)
   local has_ctx = usage and usage.used and usage.size and usage.size > 0
 
-  return winbar._render_view('WinbarStatus', {
-    status = {
-      target_prefix = target and (glyph.STATUS.current .. ' selections go here  ') or nil,
-      external = session.external == true and client.following(session) == true,
-      state_kind = state_kind,
-      state_icon = state_icon,
-      state_icon_hl = state_icon_hl,
-      agents_text = agents_text,
-      waiting = #session:waiting() > 0,
-      turns_text = winbar.turns(session, prompt),
-      auto_edits = session.auto_edits == true,
-      mode_text = mode and theme.MODE_FORMAT:format(mode.name or mode.id) or nil,
-      model_text = model and (model.name or model.value) or nil,
-      context = has_ctx and winbar._build_context_data(usage) or nil,
-      cost_text = usage and usage.cost and string.format('  $%.2f', usage.cost) or nil,
-    },
-  })
+  return winbar._render_chunks(vex.build_chunks(winbar._get_module().build_status({
+    target_prefix = target and (glyph.STATUS.current .. ' selections go here  ') or nil,
+    external = session.external == true and client.following(session) == true,
+    state_kind = state_kind,
+    state_icon = state_icon,
+    state_icon_hl = state_icon_hl,
+    agents_text = agents_text,
+    waiting = #session:waiting() > 0,
+    turns_text = winbar.turns(session, prompt),
+    auto_edits = session.auto_edits == true,
+    mode_text = mode and theme.MODE_FORMAT:format(mode.name or mode.id) or nil,
+    model_text = model and (model.name or model.value) or nil,
+    context = has_ctx and winbar._build_context_data(usage) or nil,
+    cost_text = usage and usage.cost and string.format('  $%.2f', usage.cost) or nil,
+  }))[1])
 end
 
 function winbar.transcript(session, prompt, width, target)

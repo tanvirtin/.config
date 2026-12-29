@@ -1,4 +1,4 @@
-local pact = require('ui.pact')
+local vex = require('ui.vex')
 local glyph = require('ui.design.glyph')
 local theme = require('agent_ui.transcript.theme')
 
@@ -14,28 +14,12 @@ function loading.lines(_, now)
     lead[#lead + 1] = chunk
   end
 
-  local projected, err = pact.render('status_line', 'StatusLine', {
-    initial_ports = {
-      status = {
-        model = {
-          id = 'status-loading',
-          kind = 'loading',
-          icon = '',
-          icon_hl = '',
-          lead_spans = pact.build_spans(lead),
-          has_mid_space = false,
-          mid_spans = {},
-          prompt_text = '',
-          separator = '',
-          interrupt_key = '',
-          tail_text = glyph.SEPARATOR .. 'the agent is replaying this session',
-        },
-      },
-    },
-  })
+  local mod, err = vex.get_module('status_line')
   if err then error(err) end
 
-  return pact.build_chunks(projected.plan)
+  return vex.build_chunks(
+    mod.build_tail(vex.build_spans(lead), glyph.SEPARATOR .. 'the agent is replaying this session')
+  )
 end
 
 return loading

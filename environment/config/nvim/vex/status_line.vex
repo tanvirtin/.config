@@ -1,0 +1,110 @@
+use ./primitives { StyledSpan, TextSpan, TextPlan }
+
+fn make_span(col: Number, seg: Text, hl: Text?) -> TextSpan? {
+  let n = byte_len(seg)
+  if n == 0 {
+    return none
+  }
+  if let h = hl {
+    return TextSpan { line: 1, col_start: col, col_end: col + n, hl: h }
+  }
+  return none
+}
+
+export view HeldStatus(icon: Text, icon_hl: Text) {
+  <svg>
+    <text>
+      <tspan fill={icon_hl}>{icon}</tspan>
+      <tspan fill="UiWarn">{"waiting for a free turn: other sessions are running"}</tspan>
+      <tspan fill="UiMuted">{" (max_running)"}</tspan>
+    </text>
+  </svg>
+}
+
+export fn build_tail(lead_spans: List<StyledSpan>, tail_text: Text) -> TextPlan {
+  let spans: List<TextSpan> = []
+  let text = ""
+  let col = 0
+  for sp in lead_spans {
+    text = format("%s%s", text, sp.text)
+    if let s = make_span(col, sp.text, sp.hl) { spans.push(s) }
+    col += byte_len(sp.text)
+  }
+  text = format("%s%s", text, tail_text)
+  if let s = make_span(col, tail_text, "UiMuted") { spans.push(s) }
+  return TextPlan { lines: [text], spans: spans }
+}
+
+export fn build_waiting(
+  lead_spans: List<StyledSpan>,
+  mid_spans: List<StyledSpan>,
+  prompt_text: Text,
+  interrupt_key: Text,
+) -> TextPlan {
+  let spans: List<TextSpan> = []
+  let text = " "
+  let col = 1
+  for sp in lead_spans {
+    text = format("%s%s", text, sp.text)
+    if let s = make_span(col, sp.text, sp.hl) { spans.push(s) }
+    col += byte_len(sp.text)
+  }
+  text = format("%s ", text)
+  col += 1
+  for sp in mid_spans {
+    text = format("%s%s", text, sp.text)
+    if let s = make_span(col, sp.text, sp.hl) { spans.push(s) }
+    col += byte_len(sp.text)
+  }
+  const suffix = " · answer the prompt, or "
+  const tail = " to interrupt"
+  text = format("%s%s%s%s%s", text, prompt_text, suffix, interrupt_key, tail)
+  if let s = make_span(col, prompt_text, "UiPromptBar") { spans.push(s) }
+  col += byte_len(prompt_text)
+  if let s = make_span(col, suffix, "UiMuted") { spans.push(s) }
+  col += byte_len(suffix)
+  if let s = make_span(col, interrupt_key, "UiAccent") { spans.push(s) }
+  col += byte_len(interrupt_key)
+  if let s = make_span(col, tail, "UiMuted") { spans.push(s) }
+  return TextPlan { lines: [text], spans: spans }
+}
+
+export fn build_working(
+  lead_spans: List<StyledSpan>,
+  has_mid_space: Bool,
+  mid_spans: List<StyledSpan>,
+  elapsed_text: Text?,
+  separator: Text,
+  interrupt_key: Text,
+) -> TextPlan {
+  let spans: List<TextSpan> = []
+  let text = " "
+  let col = 1
+  for sp in lead_spans {
+    text = format("%s%s", text, sp.text)
+    if let s = make_span(col, sp.text, sp.hl) { spans.push(s) }
+    col += byte_len(sp.text)
+  }
+  if has_mid_space {
+    text = format("%s ", text)
+    col += 1
+  }
+  for sp in mid_spans {
+    text = format("%s%s", text, sp.text)
+    if let s = make_span(col, sp.text, sp.hl) { spans.push(s) }
+    col += byte_len(sp.text)
+  }
+  if let elapsed = elapsed_text {
+    text = format("%s%s", text, elapsed)
+    if let s = make_span(col, elapsed, "UiMuted") { spans.push(s) }
+    col += byte_len(elapsed)
+  }
+  const tail = " interrupt"
+  text = format("%s%s%s%s", text, separator, interrupt_key, tail)
+  if let s = make_span(col, separator, "UiMuted") { spans.push(s) }
+  col += byte_len(separator)
+  if let s = make_span(col, interrupt_key, "UiAccent") { spans.push(s) }
+  col += byte_len(interrupt_key)
+  if let s = make_span(col, tail, "UiMuted") { spans.push(s) }
+  return TextPlan { lines: [text], spans: spans }
+}

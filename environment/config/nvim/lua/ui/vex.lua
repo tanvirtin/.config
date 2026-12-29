@@ -175,6 +175,18 @@ function vex.build_extmarks(plan)
   return out
 end
 
+function vex.build_spans(chunks)
+  local out = {}
+  for _, chunk in ipairs(chunks or {}) do
+    local hl = chunk[2]
+    out[#out + 1] = {
+      text = tostring(chunk[1] or ''),
+      hl = (hl ~= nil and hl ~= '') and hl or nil,
+    }
+  end
+  return out
+end
+
 function vex.build_chunks(plan)
   local lines = plan and plan.lines or {}
   local by_row = {}
