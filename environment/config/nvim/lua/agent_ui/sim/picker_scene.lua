@@ -44,6 +44,7 @@ function Scene.open(look, size)
     height = height,
     cmds = {
       'set rtp^=' .. Scene.ROOT,
+      'lua require("ui.vex").install_loader()',
       'set termguicolors',
       'set background=' .. look.background,
       'colorscheme ' .. look.theme,

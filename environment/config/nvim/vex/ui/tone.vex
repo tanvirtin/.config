@@ -1,0 +1,39 @@
+extern "nvim" {
+  fn fail(msg: Text)
+}
+
+export const ACCENT: Text = "Accent"
+export const WARN: Text = "Warn"
+export const ERROR: Text = "Error"
+export const INFO: Text = "Info"
+
+export const ALL: List<Text> = ["Accent", "Warn", "Error", "Info"]
+
+export const SOURCE: Map<Text, Text> = Map {
+  "Accent": "UiAccent",
+  "Warn": "UiWarn",
+  "Error": "UiError",
+  "Info": "UiInfo",
+}
+
+fn known(name: Text) -> Text {
+  if let src = SOURCE[name] {
+    if byte_len(src) > 0 {
+      return name
+    }
+  }
+  fail(format("unknown tone: %s", name))
+  return ""
+}
+
+export fn surface(name: Text) -> Text {
+  return format("UiSurface%s", known(name))
+}
+
+export fn rail(name: Text) -> Text {
+  return format("UiRail%s", known(name))
+}
+
+export fn flash(name: Text, step: Number) -> Text {
+  return format("UiFlash%s%d", known(name), step)
+}

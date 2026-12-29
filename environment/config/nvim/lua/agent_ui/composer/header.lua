@@ -33,7 +33,7 @@ function header.build(session, chips, answering, anchored)
     mode and (theme.MODE_FORMAT:format(mode.name or mode.id) .. ' ') or nil,
     chip_items,
     queued > 0 and string.format('%s%d queued ', theme.QUEUE_ICON[1], queued) or nil,
-    session.external == true,
+    not not session.external,
     answering and (theme.WAITING_ICON[1] .. 'answering: ' .. answering .. ' ') or nil,
     show_waiting and (theme.WAITING_ICON[1] .. 'answer in the transcript ') or nil
   )

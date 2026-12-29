@@ -160,6 +160,7 @@ grammar = {
             seq(
                 str_tok("fn"),
                 sym("identifier"),
+                optional(sym("string")),
                 str_tok("("),
                 sep_by(sym("parameter"), str_tok(",")),
                 str_tok(")"),
@@ -301,7 +302,6 @@ grammar = {
             sym("type_identifier"),
             sym("enum_shorthand"),
             sym("list_literal"),
-            sym("map_literal"),
             sym("struct_literal"),
             sym("block"),
             sym("if_expression"),
@@ -322,16 +322,13 @@ grammar = {
             optional(seq(str_tok("("), sep_by(sym("_call_arg"), str_tok(",")), str_tok(")"))),
         )),
         "list_literal": seq(str_tok("["), sep_by(sym("_expression"), str_tok(",")), str_tok("]")),
-        "map_literal": seq(
-            str_tok("Map"),
-            str_tok("{"),
-            sep_by(seq(sym("_expression"), str_tok(":"), sym("_expression")), str_tok(",")),
-            str_tok("}"),
-        ),
         "struct_literal": prec(2, seq(
             sym("type_identifier"),
             str_tok("{"),
-            sep_by(seq(sym("identifier"), optional(seq(str_tok(":"), sym("_expression")))), str_tok(",")),
+            sep_by(choice(
+                seq(sym("identifier"), optional(seq(str_tok(":"), sym("_expression")))),
+                seq(choice(sym("string"), sym("number")), str_tok(":"), sym("_expression")),
+            ), str_tok(",")),
             str_tok("}"),
         )),
         "if_expression": prec_right(1, seq(

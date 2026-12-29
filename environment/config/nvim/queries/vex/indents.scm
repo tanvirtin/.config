@@ -9,7 +9,6 @@
   (svg_element)
   (svg_text_element)
   (list_literal)
-  (map_literal)
   (struct_literal)
 ] @indent.begin
 

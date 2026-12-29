@@ -1,0 +1,92 @@
+export struct FeatureFlags {
+  format_on_save: Bool
+  lint_on_save: Bool
+}
+
+export const colorscheme: Text = "monokai"
+
+export const lsp_servers: List<Text> = [
+  "ts_ls",
+  "eslint",
+  "html",
+  "cssls",
+  "lua_ls",
+  "basedpyright",
+  "rust_analyzer",
+  "gopls",
+  "jsonls",
+  "graphql",
+  "yamlls",
+  "bashls",
+  "zls",
+]
+
+export const mason_tools: List<Text> = [
+  "prettier",
+  "stylua",
+  "ruff",
+  "goimports",
+  "golangci-lint",
+  "stylelint",
+  "tree-sitter-cli",
+]
+
+export const treesitter_languages: List<Text> = [
+  "c",
+  "cpp",
+  "go",
+  "gomod",
+  "gowork",
+  "lua",
+  "python",
+  "rust",
+  "typescript",
+  "javascript",
+  "tsx",
+  "html",
+  "css",
+  "json",
+  "yaml",
+  "toml",
+  "markdown",
+  "markdown_inline",
+  "cmake",
+  "bash",
+  "vim",
+  "vimdoc",
+  "graphql",
+  "sql",
+  "dockerfile",
+  "zig",
+]
+
+export const formatters: Map<Text, List<Text>> = Map {
+  "lua": ["stylua"],
+  "python": ["ruff_format"],
+  "javascript": ["prettier"],
+  "javascriptreact": ["prettier"],
+  "typescript": ["prettier"],
+  "typescriptreact": ["prettier"],
+  "json": ["prettier"],
+  "jsonc": ["prettier"],
+  "html": ["prettier"],
+  "css": ["prettier"],
+  "scss": ["prettier"],
+  "markdown": ["prettier"],
+  "yaml": ["prettier"],
+  "rust": ["rustfmt"],
+  "go": ["goimports", "gofmt"],
+  "zig": ["zigfmt"],
+}
+
+export const linters: Map<Text, List<Text>> = Map {
+  "python": ["ruff"],
+  "go": ["golangcilint"],
+  "css": ["stylelint"],
+  "scss": ["stylelint"],
+}
+
+export const features: FeatureFlags = FeatureFlags {
+  format_on_save: true,
+  lint_on_save: true,
+}

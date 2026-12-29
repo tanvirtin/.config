@@ -480,6 +480,8 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\    cmd = function(s) vim.cmd(s) end,
         \\    jit_opt_start = function(a, b, c) if jit and jit.opt then jit.opt.start(a, b, c) end end,
         \\    sign_define = function(name, text, texthl) vim.fn.sign_define(name, { text = text, texthl = texthl }) end,
+        \\    fail = function(msg) error(tostring(msg), 2) end,
+        \\    lazy_mod = function(name) return require("core.lazy")(name) end,
         \\  }
         \\  return _RT._nvim_mod
         \\end
@@ -2014,6 +2016,22 @@ fn writeHost(w: *std.Io.Writer) !void {
         \\  function handle:get_lines()
         \\    if not vim.api.nvim_buf_is_valid(buf) then return {} end
         \\    return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+        \\  end
+        \\
+        \\  function handle:bind_keys(mappings)
+        \\    if not vim.api.nvim_buf_is_valid(buf) then return self end
+        \\    for lhs, spec in pairs(mappings or {}) do
+        \\      if type(spec) == "function" then
+        \\        vim.keymap.set("n", lhs, spec, { buffer = buf, silent = true, nowait = true })
+        \\      elseif type(spec) == "table" and type(spec[1]) == "function" then
+        \\        vim.keymap.set("n", lhs, spec[1], { buffer = buf, silent = true, nowait = true, desc = spec.desc or "" })
+        \\      elseif type(spec) == "string" then
+        \\        vim.keymap.set("n", lhs, function()
+        \\          if not handle.unmounted then handle:dispatch(spec) end
+        \\        end, { buffer = buf, silent = true, nowait = true })
+        \\      end
+        \\    end
+        \\    return self
         \\  end
         \\
         \\  function handle:is_valid()

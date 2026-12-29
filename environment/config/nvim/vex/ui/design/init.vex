@@ -1,0 +1,10 @@
+extern "nvim" {
+  opaque Module
+  fn lazy_mod(name: Text) -> Module
+}
+
+export const color: Module = lazy_mod("ui.design.color")
+export const glyph: Module = lazy_mod("ui.design.glyph")
+export const layer: Module = lazy_mod("ui.design.layer")
+export const motion: Module = lazy_mod("ui.design.motion")
+export const static: Module = lazy_mod("ui.design.static")

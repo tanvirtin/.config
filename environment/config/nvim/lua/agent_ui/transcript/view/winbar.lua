@@ -161,7 +161,7 @@ function winbar._format_status(session, prompt, target)
 
   return winbar._render_chunks(vex.build_chunks(winbar._get_module().build_status({
     target_prefix = target and (glyph.STATUS.current .. ' selections go here  ') or nil,
-    external = session.external == true and client.following(session) == true,
+    external = not not (session.external and client.following(session)),
     state_kind = state_kind,
     state_icon = state_icon,
     state_icon_hl = state_icon_hl,

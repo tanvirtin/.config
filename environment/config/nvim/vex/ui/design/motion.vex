@@ -1,0 +1,43 @@
+export struct DurationScale {
+  instant: Number
+  fast: Number
+  moderate: Number
+  slow: Number
+  deliberate: Number
+}
+
+export struct PeriodScale {
+  load: Number
+  breath: Number
+  shimmer: Number
+}
+
+export struct EasingScale {
+  standard: Text
+  emphasized: Text
+  linear: Text
+}
+
+export const STEP_MS: Number = 100
+export const FRAME_MS: Number = 16
+export const LOOP_STEPS: Number = 24
+
+export const DURATION: DurationScale = DurationScale {
+  instant: 0,
+  fast: 150,
+  moderate: 250,
+  slow: 450,
+  deliberate: 800,
+}
+
+export const PERIOD: PeriodScale = PeriodScale {
+  load: 1200,
+  breath: 2400,
+  shimmer: 1600,
+}
+
+export const EASING: EasingScale = EasingScale {
+  standard: "out_cubic",
+  emphasized: "in_out",
+  linear: "linear",
+}

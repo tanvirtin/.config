@@ -1,0 +1,132 @@
+export struct StatusGlyphs {
+  done: Text
+  failed: Text
+  pending: Text
+  partial: Text
+  running: Text
+  attention: Text
+  selected: Text
+  current: Text
+  more: Text
+  info: Text
+  hint: Text
+  warning: Text
+}
+
+export struct ActionGlyphs {
+  add: Text
+  back: Text
+}
+
+export struct TreeGlyphs {
+  gutter: Text
+  branch: Text
+  branch_end: Text
+}
+
+export struct FoldGlyphs {
+  open: Text
+  closed: Text
+}
+
+export struct LineGlyphs {
+  rule: Text
+  heavy: Text
+  dashed: Text
+  dotted: Text
+  rail: Text
+  bar: Text
+}
+
+export struct BoxGlyphs {
+  top_left: Text
+  top_right: Text
+  bottom_left: Text
+  bottom_right: Text
+  horizontal: Text
+  vertical: Text
+}
+
+export struct GridGlyphs {
+  top: List<Text>
+  middle: List<Text>
+  bottom: List<Text>
+  vertical: Text
+  horizontal: Text
+}
+
+export const SEPARATOR: Text = " · "
+export const DOT: Text = "·"
+export const PROMPT: Text = "❯"
+export const MAIL: Text = "✉"
+export const FILE: Text = "󰈔"
+
+export const STATUS: StatusGlyphs = StatusGlyphs {
+  done: "✓",
+  failed: "✗",
+  pending: "○",
+  partial: "◐",
+  running: "⠶",
+  attention: "◆",
+  selected: "◉",
+  current: "●",
+  more: "⋯",
+  info: "ℹ",
+  hint: "◇",
+  warning: "!",
+}
+
+export const BULLETS: List<Text> = ["•", "◦", "▪", "▫"]
+
+export const ACTION: ActionGlyphs = ActionGlyphs {
+  add: "+",
+  back: "←",
+}
+
+export const TREE: TreeGlyphs = TreeGlyphs {
+  gutter: "│",
+  branch: "├",
+  branch_end: "└",
+}
+
+export const FOLD: FoldGlyphs = FoldGlyphs {
+  open: "▾",
+  closed: "▸",
+}
+
+export const LINE: LineGlyphs = LineGlyphs {
+  rule: "─",
+  heavy: "━",
+  dashed: "┄",
+  dotted: "┈",
+  rail: "▎",
+  bar: "│",
+}
+
+export const BOX: BoxGlyphs = BoxGlyphs {
+  top_left: "╭",
+  top_right: "╮",
+  bottom_left: "╰",
+  bottom_right: "╯",
+  horizontal: "─",
+  vertical: "│",
+}
+
+export const GRID: GridGlyphs = GridGlyphs {
+  top: ["┌", "┬", "┐"],
+  middle: ["├", "┼", "┤"],
+  bottom: ["└", "┴", "┘"],
+  vertical: "│",
+  horizontal: "─",
+}
+
+export fn join(parts: List<Text>) -> Text {
+  let out = ""
+  for i, p in parts {
+    if i > 0 {
+      out = format("%s%s", out, SEPARATOR)
+    }
+    out = format("%s%s", out, p)
+  }
+  return out
+}

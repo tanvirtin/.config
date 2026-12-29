@@ -102,6 +102,7 @@ local function open(look)
     height = height,
     cmds = {
       'set rtp^=' .. ROOT,
+      'lua require("ui.vex").install_loader()',
       'set termguicolors',
       'set background=' .. look.background,
       'colorscheme ' .. look.theme,

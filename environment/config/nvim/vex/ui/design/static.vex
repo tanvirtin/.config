@@ -1,0 +1,31 @@
+extern "nvim" {
+  fn fail(msg: Text)
+}
+
+export const FRAME_MS: Number = 16
+export const AMBIENT_MS: Number = 100
+
+export const ORDER: List<Text> = ["whisper", "light", "medium", "heavy"]
+
+export const DENSITY: Map<Text, Number> = Map {
+  "whisper": 0.3,
+  "light": 0.45,
+  "medium": 0.6,
+  "heavy": 0.85,
+}
+
+export fn density(name: Text, fade: Number?) -> Number {
+  if let d = DENSITY[name] {
+    let f = fade ?? 1
+    return d * f
+  }
+  fail(format("unknown static preset %s", name))
+  return 0
+}
+
+export fn seed(now: Number?, ambient: Bool?) -> Number {
+  let t = now ?? 0
+  let is_amb = ambient ?? false
+  let step = if is_amb { AMBIENT_MS } else { FRAME_MS }
+  return div(t, step)
+}

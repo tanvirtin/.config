@@ -11,14 +11,14 @@ return {
     ['lua/plugins'] = 1,
     ['lua/sources'] = 2,
     ['lua/surfaces'] = 23,
-    ['lua/ui'] = 251,
+    ['lua/ui'] = 241,
   },
   MODULE_HELPERS = {
     ['lua/agent_ui'] = 222,
     ['lua/config'] = 3,
     ['lua/core'] = 35,
     ['lua/nvim_mcp'] = 71,
-    ['lua/ui'] = 70,
+    ['lua/ui'] = 69,
   },
   NESTED_HELPERS = {
     ['lua/agent'] = 10,

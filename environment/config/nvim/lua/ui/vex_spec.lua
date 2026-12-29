@@ -42,6 +42,7 @@ describe('ui.vex:', function()
   end)
 
   it('resolves hierarchical .vex modules via package.loaders without Lua files on disk', function()
+    local prev_clipboard = vim.o.clipboard
     vex.install_loader()
     vex._bundle = nil
     package.loaded['config.jit'] = nil
@@ -54,5 +55,6 @@ describe('ui.vex:', function()
     assert.is_table(require('config.options'))
     assert.are.equal(',', vim.g.mapleader)
     assert.are.equal(2, vim.o.tabstop)
+    vim.o.clipboard = prev_clipboard
   end)
 end)

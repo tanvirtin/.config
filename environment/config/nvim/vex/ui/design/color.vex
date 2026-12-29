@@ -1,0 +1,99 @@
+extern "nvim" {
+  fn fail(msg: Text)
+}
+
+export struct MixWeights {
+  surface: Number
+  elevated: Number
+  tint: Number
+  code: Number
+  selected: Number
+  border: Number
+  flash: Number
+  rule: Number
+  fade: Number
+  glint: Number
+  thought: Number
+  thought_stream: Number
+}
+
+export struct ShimmerRamp {
+  from: Text
+  to: Text
+  steps: Number
+}
+
+export struct BreathRamp {
+  floor: Number
+  steps: Number
+}
+
+export struct StepRamp {
+  steps: Number
+}
+
+export struct RampConfig {
+  shimmer: ShimmerRamp
+  breath: BreathRamp
+  pulse: StepRamp
+  tint: StepRamp
+  fade: StepRamp
+}
+
+export const ROLE: Map<Text, Text> = Map {
+  "text": "Normal",
+  "text.muted": "Comment",
+  "text.accent": "Special",
+  "text.match": "Special",
+  "text.title": "Title",
+  "text.path": "Directory",
+  "text.link": "Underlined",
+  "text.function": "Function",
+  "surface.background": "NormalFloat",
+  "element.selected": "CursorLine",
+  "border": "FloatBorder",
+  "line_number": "LineNr",
+  "success": "DiagnosticOk",
+  "error": "DiagnosticError",
+  "warning": "DiagnosticWarn",
+  "info": "DiagnosticInfo",
+  "hint": "DiagnosticHint",
+  "created": "Added",
+  "deleted": "Removed",
+}
+
+export const MIX: MixWeights = MixWeights {
+  surface: 0.05,
+  elevated: 0.09,
+  tint: 0.1,
+  code: 0.12,
+  selected: 0.14,
+  border: 0.16,
+  flash: 0.24,
+  rule: 0.3,
+  fade: 0.45,
+  glint: 0.6,
+  thought: 0.62,
+  thought_stream: 0.18,
+}
+
+export const THOUGHT_FADE: List<Number> = [0.65, 0.35]
+
+export const RAMP: RampConfig = RampConfig {
+  shimmer: ShimmerRamp { from: "text.muted", to: "text.accent", steps: 9 },
+  breath: BreathRamp { floor: 0.45, steps: 8 },
+  pulse: StepRamp { steps: 16 },
+  tint: StepRamp { steps: 8 },
+  fade: StepRamp { steps: 10 },
+}
+
+export const CONTRAST: Number = 3
+export const SELECTED_CONTRAST: Number = 1.25
+
+export fn source(role: Text) -> Text {
+  if let group = ROLE[role] {
+    return group
+  }
+  fail(format("unknown colour role %s", role))
+  return ""
+}
