@@ -1,5 +1,44 @@
 use ../../std/primitives { Card }
 
+use ../../hosts/nvim/display { cells, compact_line }
+use ../../std/test
+
+extern "math" {
+  fn round_down(n: Number) -> Number = "floor"
+}
+
+extern "string" {
+  fn repeat_text(text: Text, count: Number) -> Text = "rep"
+}
+
+export struct Entry {
+  content: Text?
+  status: Text?
+}
+
+export struct Progress {
+  done: Number
+  total: Number
+  width: Number
+}
+
+export fn progress(statuses: List<Text>) -> Progress {
+  let done = 0
+  for status in statuses {
+    if status == "completed" { done += 1 }
+  }
+  return Progress { done: done, total: statuses.len, width: 8 }
+}
+
+export fn bar(done: Number, total: Number, width: Number) -> Text {
+  const filled = if total > 0 { round_down(done / total * width + 0.5) } else { 0 }
+  return concat(repeat_text("▰", filled), repeat_text("▱", width - filled))
+}
+
+export fn mark(icons: Map<Text, List<Text>>, status: Text) -> List<Text> {
+  return icons[status] ?? icons["pending"] ?? ["○ ", "UiMuted"]
+}
+
 export struct PlanStep {
   prefix: Text
   prefix_hl: Text
@@ -8,8 +47,43 @@ export struct PlanStep {
 }
 
 export struct PlanPanelModel {
+  width: Number
+  height: Number
+  progress: Progress
+  bar_col: Number
   title: Text
   steps: List<PlanStep>
+}
+
+export fn project_plan(entries: List<Entry>?, icons: Map<Text, List<Text>>, pinned: Bool, dismissed: Bool) -> PlanPanelModel? {
+  if dismissed { return none }
+  const rows = entries ?? []
+  if rows.len == 0 { return none }
+  let statuses: List<Text> = []
+  for entry in rows { statuses.push(entry.status ?? "pending") }
+  const p = progress(statuses)
+  if not pinned and p.done == p.total { return none }
+  const head = format(" Plan  %d/%d ", p.done, p.total)
+  const title = concat(head, bar(p.done, p.total, p.width))
+  let width = cells(title)
+  let steps: List<PlanStep> = []
+  for entry in rows {
+    const status = entry.status ?? "pending"
+    const icon = mark(icons, status)
+    const prefix = concat(" ", icon[0])
+    const content = compact_line(entry.content ?? "", 50 - cells(prefix) - 1)
+    const size = cells(concat(prefix, content))
+    if size > width { width = size }
+    steps.push(PlanStep { prefix: prefix, prefix_hl: icon[1], content: content, completed: status == "completed" })
+  }
+  return PlanPanelModel {
+    title: title,
+    steps: steps,
+    progress: p,
+    bar_col: byte_len(head),
+    width: width + 1,
+    height: steps.len + 1,
+  }
 }
 
 export view PlanPanel(model: PlanPanelModel) {
@@ -27,4 +101,60 @@ export view PlanPanel(model: PlanPanelModel) {
       }
     </Card>
   </svg>
+}
+
+test "progress handles empty, partial and completed plans" {
+  eq("▱▱▱▱▱▱▱▱", bar(0, 0, 8))
+  eq("▱▱▱▱▱▱▱▱", bar(0, 4, 8))
+  eq("▰▰▰▰▱▱▱▱", bar(2, 4, 8))
+  eq("▰▰▰▰▰▰▰▰", bar(4, 4, 8))
+  eq("▰▰▱▱▱▱", bar(1, 3, 6))
+}
+
+test "visibility follows completion, pinning and dismissal" {
+  const icons: Map<Text, List<Text>> = Map {}
+  const done = [Entry { content: "read", status: "completed" }]
+  eq(true, project_plan(done, icons, false, false) == none)
+  eq(true, project_plan(done, icons, true, false) != none)
+  eq(true, project_plan(done, icons, true, true) == none)
+  eq(true, project_plan([], icons, true, false) == none)
+  eq(true, project_plan(none, icons, true, false) == none)
+}
+
+test "the panel and folded transcript agree on progress" {
+  let icons: Map<Text, List<Text>> = Map {}
+  icons["completed"] = ["✓ ", "UiMuted"]
+  icons["in_progress"] = ["◐ ", "UiAccent"]
+  const entries = [
+    Entry { content: "read", status: "completed" },
+    Entry { content: "edit", status: "in_progress" },
+    Entry { content: "test", status: "pending" },
+  ]
+  if let model = project_plan(entries, icons, false, false) {
+    eq(" Plan  1/3 ▰▰▰▱▱▱▱▱", model.title)
+    eq(byte_len(" Plan  1/3 "), model.bar_col)
+    eq(1, model.progress.done)
+    eq(3, model.progress.total)
+    eq(8, model.progress.width)
+    eq(cells(model.title) + 1, model.width)
+    eq(4, model.height)
+    eq(" ✓ ", model.steps[0].prefix)
+    eq(true, model.steps[0].completed)
+    eq(" ◐ ", model.steps[1].prefix)
+    eq("UiAccent", model.steps[1].prefix_hl)
+    eq(" ○ ", model.steps[2].prefix)
+  } else {
+    eq(true, false)
+  }
+}
+
+test "wide and unlabelled entries fit within the panel" {
+  const icons: Map<Text, List<Text>> = Map {}
+  const entries = [Entry { content: repeat_text("界", 200), status: none }]
+  if let model = project_plan(entries, icons, false, false) {
+    eq(true, model.width <= 50)
+    eq(true, cells(model.steps[0].content) <= 46)
+  } else {
+    eq(true, false)
+  }
 }

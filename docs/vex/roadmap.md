@@ -396,7 +396,30 @@ Every executing agent must guard the boundary between the **generic language/pla
 
 ### Milestone 7: Bottom-Up Lua Elimination & Multi-Host Portability
 
-**Objective:** Migrate all remaining Lua modules and `*_spec.lua` tests into `editor/` in strict dependency-ring order (pure leaves first, entrypoints last), leaving `editor/` clean and ready for future `--emit zig` / `wasm32` hosts.
+Move one observable behavior at a time into Vex, including its tests. Use
+the dependency waves below to find prerequisites. Several Lua modules can
+collapse into a single Vex feature. Delete intermediate models, adapters and
+caches when the feature no longer needs them. Keep host operations explicit
+so other targets can provide their own implementations.
+
+#### Design notes from the transcript
+
+The [plan panel](../../editor/agent_ui/transcript/plan_panel.vex) projects
+entries, theme icons and visibility preferences into an optional model.
+An absent model means the host should hide the window. The view and the
+overlay read the same model. The folded transcript uses the same progress
+calculation. The remaining Lua host owns event history, window lifetime
+and animation. Those are the next responsibilities to move.
+
+Record a friction point with the smallest failing example, its impact and
+the test that would show it is resolved. Distinguish a compiler issue from
+a missing library operation before adding syntax.
+
+| Observation | Current cost | How to verify an improvement |
+| --- | --- | --- |
+| Two modules privately declare `extern "math" { fn floor(n: Number) -> Number }`. Importing `cells` from the other module produced `duplicate function 'floor'` in the panel. | The panel aliases the binding to `round_down` to avoid a private name in another file. | Compile and run both modules with identical private names on both backends. Keep duplicate declarations within one scope diagnostic. |
+| Calling `PlanPanel.project(model)` in a same-file Vex test produced `undefined identifier 'PlanPanel'`. The host can project the exported view. | Inline tests cover the model. A Neovim integration test still checks the actual rows and highlight spans. | Provide a typed way to render a view in a Vex test and assert on lines and spans without mounting a window. Then move those assertions into the panel module. |
+| A character count cannot predict the screen width of a plan step. A wide glyph can occupy two cells and a combining mark can occupy none. | The old label clipping could exceed the panel width. | [Neovim display helpers](../../editor/hosts/nvim/display.vex) now measure cells and preserve combining marks. Keep wide, combining and whitespace cases in host tests. |
 
 | Wave | Scope | Migration Rule | Exit Gate |
 | --- | --- | --- | --- |

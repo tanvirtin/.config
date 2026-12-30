@@ -48,6 +48,15 @@ describe('agent_ui.transcript.view.PlanPanel:', function()
     )
   end)
 
+  it('renders the status icons and mutes completed text', function()
+    panel:update(history({ 'completed', 'in_progress', 'pending' }), window)
+    local plan = panel.handle.plan
+
+    eq({ ' Plan  1/3 ▰▰▰▱▱▱▱▱', ' ✓ step 1', ' ◐ step 2', ' ○ step 3' }, plan.lines)
+    eq('UiTitle', plan.spans[1].hl)
+    eq('UiMuted', plan.spans[3].hl)
+  end)
+
   it('hides once every entry is done, or there is no plan', function()
     panel:update(history({ 'pending' }), window)
     panel:update(history({ 'completed' }), window)

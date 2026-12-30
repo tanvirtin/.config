@@ -1,0 +1,46 @@
+use ../../std/test
+
+extern "vim.fn" {
+  fn measure(text: Text) -> Number = "strdisplaywidth"
+  fn char_count(text: Text, skip_combining: Bool) -> Number = "strchars"
+  fn chars(text: Text, start: Number, length: Number, skip_combining: Bool) -> Text = "strcharpart"
+}
+
+extern "math" {
+  fn floor(n: Number) -> Number
+}
+
+extern "string" {
+  fn replace(text: Text, pattern: Text, replacement: Text) -> Text = "gsub"
+}
+
+export fn cells(text: Text) -> Number {
+  return measure(text)
+}
+
+export fn compact_line(text: Text, limit: Number) -> Text {
+  if limit <= 0 { return "" }
+  const flat = replace(text, "%s+", " ")
+  const line = replace(replace(flat, "^ ", ""), " $", "")
+  if cells(line) <= limit { return line }
+  const room = limit - cells("─")
+  if room < 0 { return "" }
+  let low = 0
+  let high = char_count(line, true)
+  while low < high {
+    const mid = floor((low + high + 1) / 2)
+    if cells(chars(line, 0, mid, true)) <= room {
+      low = mid
+    } else {
+      high = mid - 1
+    }
+  }
+  return concat(chars(line, 0, low, true), "─")
+}
+
+test "single line labels fit display cells without splitting combining marks" {
+  eq("a b", compact_line("  a\n\t b ", 3))
+  eq("界─", compact_line("界界", 3))
+  eq("é─", compact_line("éxx", 2))
+  eq("", compact_line("word", 0))
+}

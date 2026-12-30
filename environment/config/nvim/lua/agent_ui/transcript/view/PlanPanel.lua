@@ -13,7 +13,7 @@ local Buffer = require('core.editor.Buffer')
 local theme = lazy('agent_ui.transcript.theme')
 local EVENT = require('agent_ui.types.events').KIND
 local Block = lazy('agent_ui.transcript.model.Block')
-local plan_summary = lazy('agent_ui.transcript.model.plan_summary')
+local plans = lazy('agent_ui.transcript.plan_panel')
 
 local PlanPanel = Object:extend()
 
@@ -32,7 +32,6 @@ function PlanPanel:constructor(animator)
     statuses = nil,
     flashes = {},
     flash_marks = {},
-    summary = nil,
     history = nil,
     scanned = 0,
     tail = nil,
@@ -72,33 +71,28 @@ function PlanPanel:is_shown()
   return self.handle ~= nil and self.handle:is_valid()
 end
 
-function PlanPanel:wanted(entries)
-  if not entries or #entries == 0 or self.dismissed then return false end
-
-  return self.pinned or plan_summary.unfinished(entries)
-end
-
-function PlanPanel:_plot(window, built)
-  local width = math.min(built.width, math.max(window:get_width() - 4, 10))
+function PlanPanel:_plot(window, model)
+  local width = math.min(model.width, math.max(window:get_width() - 4, 10))
 
   return {
     win = window.win_id,
     row = 0,
     col = window:get_width(),
     width = width,
-    height = built.height,
+    height = model.height,
   }
 end
 
-function PlanPanel:_apply_bar(bar)
-  local pixels = bar and theme.meter(bar.done, bar.total, bar.width, 'UiAccent')
+function PlanPanel:_apply_bar(model)
+  local bar = model.progress
+  local pixels = theme.meter(bar.done, bar.total, bar.width, 'UiAccent')
 
-  self.handle:set_overlay(bar and bar.row or 0, bar and bar.col or 0, pixels)
+  self.handle:set_overlay(0, model.bar_col, pixels)
 end
 
-function PlanPanel:_mount(window, built)
-  self.plotted = self:_plot(window, built)
-  local plan, plan_err = vex.render_view('agent_ui.transcript.plan_panel', 'PlanPanel', { model = built.model })
+function PlanPanel:_mount(window, model)
+  self.plotted = self:_plot(window, model)
+  local plan, plan_err = vex.render_view('agent_ui.transcript.plan_panel', 'PlanPanel', { model = model })
   if plan_err then error(plan_err) end
 
   local handle, err = vex.mount_plan(plan, {
@@ -120,14 +114,14 @@ function PlanPanel:_mount(window, built)
   self.handle = handle
   self.buffer = Buffer(handle:get_bufnr())
   self.anchor = window.win_id
-  self.model = built.model
-  self.summary = built
+  self.model = model
+
   self.flash_marks = {}
-  self:_apply_bar(built.bar)
+  self:_apply_bar(model)
 end
 
 function PlanPanel:_step(now)
-  if not self:is_shown() or not self.summary then
+  if not self:is_shown() or not self.model then
     self.flashes = {}
     self.flash_marks = {}
 
@@ -200,7 +194,7 @@ end
 function PlanPanel:hide()
   if self.handle then self.handle:unmount() end
 
-  self.handle, self.buffer, self.anchor, self.model, self.summary, self.plotted = nil, nil, nil, nil, nil, nil
+  self.handle, self.buffer, self.anchor, self.model, self.plotted = nil, nil, nil, nil, nil
   self.statuses, self.flashes, self.flash_marks = nil, {}, {}
 end
 
@@ -214,33 +208,34 @@ function PlanPanel:update(history, window)
   end
   if turn ~= nil then self.plan_turn = turn end
 
-  if not window or not window:is_valid() or not self:wanted(entries) then return self:hide() end
+  if not window or not window:is_valid() then return self:hide() end
 
-  local built = plan_summary.build_model(entries)
+  local model = plans.project_plan(entries, theme.PLAN_ICONS, self.pinned, self.dismissed)
+  if not model then return self:hide() end
 
   self:_watch(entries)
 
   if self:is_shown() and self.anchor ~= window.win_id then self:hide() end
 
   if self:is_shown() then
-    local plotted = self:_plot(window, built)
+    local plotted = self:_plot(window, model)
 
     if not object.deep_equal(plotted, self.plotted) then
       self.plotted = plotted
       self.handle:set_config(plotted)
     end
 
-    if not object.deep_equal(self.model, built.model) then
-      local plan, plan_err = vex.render_view('agent_ui.transcript.plan_panel', 'PlanPanel', { model = built.model })
+    if not object.deep_equal(self.model, model) then
+      local plan, plan_err = vex.render_view('agent_ui.transcript.plan_panel', 'PlanPanel', { model = model })
       if plan_err then error(plan_err) end
       self.handle:update(plan)
-      self.model = built.model
-      self.summary = built
+      self.model = model
+
       self.flash_marks = {}
-      self:_apply_bar(built.bar)
+      self:_apply_bar(model)
     end
   else
-    self:_mount(window, built)
+    self:_mount(window, model)
   end
 end
 

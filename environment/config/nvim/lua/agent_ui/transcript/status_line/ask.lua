@@ -6,7 +6,7 @@ local theme = require('agent_ui.transcript.theme')
 local keymaps = require('agent_ui.settings.keymaps')
 local settings = require('agent_ui.settings.transcript')
 local card = require('agent_ui.transcript.status_line.card')
-local plan_summary = require('agent_ui.transcript.model.plan_summary')
+local plans = require('agent_ui.transcript.plan_panel')
 
 local ask = { id = 'ask', order = 20, exclusive = true }
 
@@ -61,7 +61,7 @@ function ask._build_elicitation_model(state, request)
   if view.count > 1 then
     model.step = {
       text = string.format('  %d/%d', view.step, view.count),
-      bar = ' ' .. plan_summary.bar(view.step, view.count, 6),
+      bar = ' ' .. plans.bar(view.step, view.count, 6),
     }
   end
 
