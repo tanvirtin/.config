@@ -742,6 +742,37 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
     const bad_cases = [_]struct { src: []const u8, needle: []const u8 }{
         .{
             .src =
+            \\store Search {
+            \\  state query: Number = 0
+            \\  async derive result(term: query) -> Text { return term }
+            \\}
+            ,
+            .needle = "Text or Text?",
+        },
+        .{
+            .src =
+            \\store Search {
+            \\  state query: Text = "a"
+            \\  async derive result(term: query) -> Text {
+            \\    query = "changed"
+            \\    return term
+            \\  }
+            \\}
+            ,
+            .needle = "derive",
+        },
+        .{
+            .src =
+            \\store Search {
+            \\  state query: Text = "a"
+            \\  async derive result(term: query) -> Text { return term }
+            \\  fn reset() { result.invalidate(42) }
+            \\}
+            ,
+            .needle = "invalidate key must be Text",
+        },
+        .{
+            .src =
             \\fn f() {
             \\  const xs: List<Number> = [1, 2]
             \\  xs.push(3)
@@ -1006,6 +1037,119 @@ test "vex: test blocks add zero bytes to production output and reject export tes
 
     // Only chunkname differs (`@.../a.vex` vs `@.../b.vex`, identical byte length!)
     try std.testing.expectEqual(p_res.output.len, t_res.output.len);
+}
+
+test "checker resolves nested scopes, chained members, and broken buffers with zero leaks" {
+    const alloc = std.testing.allocator;
+    const src =
+        \\struct Leaf { label: Text }
+        \\struct Branch { leaf: Leaf }
+        \\struct Root { branch: Branch }
+        \\store Counter {
+        \\  state count: Number = 0
+        \\  fn bump(step: Number) { count += step }
+        \\}
+        \\export fn demo(r: Root, maybe: Root?) -> Text {
+        \\  if let inner = maybe {
+        \\    const text = inner.branch.leaf.label
+        \\    return text
+        \\  }
+        \\  Counter.bump(Counter.count)
+        \\  const broken =
+        \\  return r.branch.leaf.label
+        \\}
+    ;
+    var diags = DiagnosticBag{};
+    defer diags.deinit(alloc);
+    var parsed = try parser.parseRecovering(alloc, src, &diags);
+    defer parsed.deinit();
+    var info = try checker.analyze(alloc, &.{.{
+        .path = "demo.vex",
+        .source = src,
+        .program = parsed.program,
+        .is_entry = true,
+    }});
+    defer info.deinit();
+
+    // Chained member inside `if let` nested scope: `inner.branch.leaf.label`
+    const chain_pos: u32 = @intCast(std.mem.indexOf(u8, src, "inner.branch.leaf.label").?);
+    const hit_inner = info.hitAt(chain_pos + 1).?;
+    try std.testing.expectEqualStrings("inner: Root", hit_inner.label);
+    const hit_branch = info.hitAt(chain_pos + 7).?;
+    try std.testing.expectEqualStrings("branch: Branch", hit_branch.label);
+    const hit_leaf = info.hitAt(chain_pos + 14).?;
+    try std.testing.expectEqualStrings("leaf: Leaf", hit_leaf.label);
+    const hit_label = info.hitAt(chain_pos + 19).?;
+    try std.testing.expectEqualStrings("label: Text", hit_label.label);
+
+    // Store action + state
+    const store_pos: u32 = @intCast(std.mem.indexOf(u8, src, "Counter.bump").?);
+    const hit_bump = info.hitAt(store_pos + 9).?;
+    try std.testing.expect(std.mem.indexOf(u8, hit_bump.label, "fn bump(step: Number)") != null);
+
+    // Chained member after a broken statement (recovery!)
+    const after_pos: u32 = @intCast(std.mem.indexOf(u8, src, "r.branch.leaf.label").?);
+    const hit_after = info.hitAt(after_pos + 15).?;
+    try std.testing.expectEqualStrings("label: Text", hit_after.label);
+}
+
+test "action concurrency modes are restricted to store functions" {
+    const alloc = std.testing.allocator;
+    for ([_][]const u8{
+        "store S { async(parallel) fn run() {} }",
+        "async(queue) fn run() {}",
+        "store S { async(latest) derive x(k: query) -> Text { return k } }",
+    }) |source| {
+        var diagnostics = DiagnosticBag{};
+        defer diagnostics.deinit(alloc);
+        try std.testing.expectError(error.SyntaxError, parser.parse(alloc, source, &diagnostics));
+    }
+}
+
+test "checker distinguishes a pending task from the value after await" {
+    const alloc = std.testing.allocator;
+    const source =
+        \\store Search {
+        \\  state query: Text? = none
+        \\  async derive result(term: query) -> Text { return term }
+        \\  async(queue) fn save() -> Text { return "saved" }
+        \\  derive saving: Bool = save.pending
+        \\  derive failed: Bool = save.error != none
+        \\  derive label: Text = match result {
+        \\    .ready(answer) => answer,
+        \\    _ => "",
+        \\  }
+        \\}
+        \\async fn fetch() -> Text { return "done" }
+        \\async fn read() -> Text {
+        \\  const pending = fetch()
+        \\  const value = await pending
+        \\  return value
+        \\}
+    ;
+    var diagnostics = DiagnosticBag{};
+    defer diagnostics.deinit(alloc);
+    var parsed = try parser.parse(alloc, source, &diagnostics);
+    defer parsed.deinit();
+    var info = try checker.analyze(alloc, &.{.{
+        .path = "task.vex",
+        .source = source,
+        .program = parsed.program,
+        .is_entry = true,
+    }});
+    defer info.deinit();
+    const saving = std.mem.indexOf(u8, source, "save.pending").? + 5;
+    const failure = std.mem.indexOf(u8, source, "save.error").? + 5;
+    try std.testing.expectEqualStrings("pending: Bool", info.hitAt(@intCast(saving)).?.label);
+    try std.testing.expectEqualStrings("error: Error?", info.hitAt(@intCast(failure)).?.label);
+    const result = std.mem.lastIndexOf(u8, source, "result").?;
+    const answer = std.mem.lastIndexOf(u8, source, "answer").?;
+    try std.testing.expectEqualStrings("result: Async<Text>", info.hitAt(@intCast(result)).?.label);
+    try std.testing.expectEqualStrings("answer: Text", info.hitAt(@intCast(answer)).?.label);
+    const pending = std.mem.lastIndexOf(u8, source, "pending").?;
+    const value = std.mem.lastIndexOf(u8, source, "value").?;
+    try std.testing.expectEqualStrings("pending: Task", info.hitAt(@intCast(pending)).?.label);
+    try std.testing.expectEqualStrings("value: Text", info.hitAt(@intCast(value)).?.label);
 }
 
 test {

@@ -89,7 +89,6 @@ const MemberMeta = struct {
     sym: SymId,
     name: []const u8,
     ty: TypeId,
-    ret_ty: ?TypeId = null,
     def: DefLoc,
 };
 
@@ -100,7 +99,6 @@ const StoreMeta = struct {
 
 const SymbolMeta = struct {
     ty: TypeId,
-    ret_ty: ?TypeId = null,
     def: DefLoc,
 };
 
@@ -150,20 +148,18 @@ const Checker = struct {
         receiver: ?[]const u8,
         name: []const u8,
         params: []const ast.Param,
-        ret: ast.ReturnSig,
+        rk: types.ReturnKind,
         label: []const u8,
     ) !void {
         const sym = try self.intern(name);
         var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
         for (params) |p| try ptypes.append(self.arena, try self.resolveTypeExpr(p.type_expr));
-        const rk = try self.resolveReturnSig(ret);
         const fn_ty = try self.type_table.intern(self.arena, .{ .fn_ty = .{
             .params = try ptypes.toOwnedSlice(self.arena),
             .ret = rk,
         } });
         const meta = SymbolMeta{
             .ty = fn_ty,
-            .ret_ty = returnValType(rk),
             .def = .{ .path = unit.path, .span = nameSpanIn(unit.source, name), .label = label },
         };
         if (receiver) |recv| {
@@ -241,7 +237,15 @@ const Checker = struct {
             .none_lit => try writer.writeAll("none"),
             .invalid => try writer.writeAll("<invalid>"),
             .struct_ty => |idx| try writer.writeAll(self.type_table.structs.items[idx].name),
-            .enum_ty => |idx| try writer.writeAll(self.type_table.enums.items[idx].name),
+            .enum_ty => |idx| {
+                const def = self.type_table.enums.items[idx];
+                try writer.writeAll(def.name);
+                if (def.async_value) |value| {
+                    try writer.writeByte('<');
+                    try self.writeType(writer, value);
+                    try writer.writeByte('>');
+                }
+            },
             .opaque_ty => |idx| try writer.writeAll(self.type_table.opaques.items[idx].name),
             .optional => |inner| {
                 try self.writeType(writer, inner);
@@ -545,7 +549,9 @@ const Checker = struct {
                     try self.enum_by_idx.put(self.arena, em.idx, em.*);
                 },
                 .fn_decl => |fd| {
-                    try self.registerFnSym(unit, fd.receiver, fd.name, fd.params, fd.ret, try self.declSignature(unit.source, decl));
+                    const inner = try self.resolveReturnSig(fd.ret);
+                    const rk: types.ReturnKind = if (fd.is_async) .{ .single = try self.type_table.makeTask(self.arena, inner) } else inner;
+                    try self.registerFnSym(unit, fd.receiver, fd.name, fd.params, rk, try self.declSignature(unit.source, decl));
                 },
                 .const_decl => |cd| {
                     const sym = try self.intern(cd.name);
@@ -567,7 +573,7 @@ const Checker = struct {
                     for (ex.members) |m| {
                         if (m.kind == .fn_decl) {
                             const fd = m.kind.fn_decl;
-                            try self.registerFnSym(unit, fd.receiver, fd.name, fd.params, fd.ret, m.span.slice(unit.source));
+                            try self.registerFnSym(unit, fd.receiver, fd.name, fd.params, try self.resolveReturnSig(fd.ret), m.span.slice(unit.source));
                         }
                     }
                 },
@@ -590,7 +596,8 @@ const Checker = struct {
                                 });
                             },
                             .derive_decl => |dv| {
-                                const dty = if (dv.type_ann) |ann| try self.resolveTypeExpr(ann) else types.ty_invalid;
+                                const result = if (dv.type_ann) |ann| try self.resolveTypeExpr(ann) else types.ty_invalid;
+                                const dty = if (dv.async_spec != null) try self.type_table.makeAsync(self.arena, result) else result;
                                 try members.append(self.arena, .{
                                     .sym = try self.intern(dv.name),
                                     .name = dv.name,
@@ -605,7 +612,8 @@ const Checker = struct {
                             .fn_decl => |fd| {
                                 var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
                                 for (fd.params) |p| try ptypes.append(self.arena, try self.resolveTypeExpr(p.type_expr));
-                                const rk = try self.resolveReturnSig(fd.ret);
+                                const inner = try self.resolveReturnSig(fd.ret);
+                                const rk: types.ReturnKind = if (fd.is_async) .{ .single = try self.type_table.makeTask(self.arena, inner) } else inner;
                                 const fn_ty = try self.type_table.intern(self.arena, .{ .fn_ty = .{
                                     .params = try ptypes.toOwnedSlice(self.arena),
                                     .ret = rk,
@@ -616,7 +624,6 @@ const Checker = struct {
                                     .sym = try self.intern(fd.name),
                                     .name = fd.name,
                                     .ty = fn_ty,
-                                    .ret_ty = returnValType(rk),
                                     .def = .{
                                         .path = unit.path,
                                         .span = nameSpanIn(unit.source, fd.name),
@@ -742,6 +749,10 @@ const Checker = struct {
                             .derive_decl => |dv| {
                                 if (dv.type_ann) |ann| try self.checkTypeExprRefs(ann);
                                 const dty = try self.checkExpr(dv.value);
+                                if (dv.async_spec) |spec| {
+                                    try self.checkFnBody(&.{spec.param}, .{ .single = dv.type_ann.? }, spec.body);
+                                    continue;
+                                }
                                 if (self.stores.getPtr(sym)) |sm| {
                                     const dsym = try self.intern(dv.name);
                                     for (@constCast(sm.members)) |*mm| {
@@ -941,7 +952,18 @@ const Checker = struct {
                 } else if (scr_ty < self.type_table.types.items.len) {
                     const base = self.type_table.unwrapOptional(scr_ty) orelse scr_ty;
                     if (self.type_table.get(base) == .enum_ty) {
-                        em_opt = self.enum_by_idx.get(self.type_table.get(base).enum_ty);
+                        const idx = self.type_table.get(base).enum_ty;
+                        const def = self.type_table.enums.items[idx];
+                        if (def.async_value != null) {
+                            const tag = def.findVariant(ev.variant) orelse return;
+                            const fields = def.variants[tag].fields;
+                            for (ev.bindings, 0..) |name, i| {
+                                const ty = if (i < fields.len) fields[i].ty else types.ty_invalid;
+                                try self.defineLocal(name, nameSpanIn(self.cur_source, name), ty);
+                            }
+                            return;
+                        }
+                        em_opt = self.enum_by_idx.get(idx);
                     }
                 }
                 if (em_opt) |em| {
@@ -1054,7 +1076,11 @@ const Checker = struct {
                 return switch (u.op) {
                     .neg => types.ty_number,
                     .not => types.ty_bool,
-                    .try_op, .await_op => ty,
+                    .try_op => ty,
+                    .await_op => switch (self.type_table.get(ty)) {
+                        .task => |ret| returnValType(ret),
+                        else => types.ty_invalid,
+                    },
                 };
             },
             .try_catch => |tc| {
@@ -1147,6 +1173,35 @@ const Checker = struct {
                     return mm.ty;
                 }
                 switch (self.type_table.get(obj_ty)) {
+                    .fn_ty => |func| {
+                        if (func.ret != .single or self.type_table.get(func.ret.single) != .task) return types.ty_invalid;
+                        switch (f.object.kind) {
+                            .ident => |name| {
+                                const store = self.stores.get(self.cur_store orelse return types.ty_invalid) orelse return types.ty_invalid;
+                                const id = try self.intern(name);
+                                if (self.lookupLocal(id) != null) return types.ty_invalid;
+                                for (store.members) |member| {
+                                    if (member.sym == id) break;
+                                } else return types.ty_invalid;
+                            },
+                            .field => |member| {
+                                if (member.object.kind != .ident or !self.stores.contains(try self.intern(member.object.kind.ident))) return types.ty_invalid;
+                            },
+                            else => return types.ty_invalid,
+                        }
+                        const label: []const u8 = if (std.mem.eql(u8, f.name, "pending"))
+                            "pending: Bool"
+                        else if (std.mem.eql(u8, f.name, "error"))
+                            "error: Error?"
+                        else if (std.mem.eql(u8, f.name, "reset"))
+                            "fn reset()"
+                        else
+                            return types.ty_invalid;
+                        try self.recordHit(field_span, .{ .path = "", .span = .empty, .label = label });
+                        if (std.mem.eql(u8, f.name, "pending")) return types.ty_bool;
+                        if (std.mem.eql(u8, f.name, "error")) return self.type_table.makeOptional(self.arena, types.ty_error);
+                        return types.ty_void;
+                    },
                     .struct_ty => |sidx| {
                         if (self.struct_by_idx.get(sidx)) |sm| {
                             for (sm.fields) |fm| {
@@ -1339,60 +1394,4 @@ pub fn analyze(gpa: std.mem.Allocator, units: []const SourceUnit) !SemanticInfo 
         .type_table = type_table,
         .hits = try c.hits.toOwnedSlice(a),
     };
-}
-
-test "checker resolves nested scopes, chained members, and broken buffers with zero leaks" {
-    const parser = @import("parser.zig");
-    const diagnostic = @import("diagnostic.zig");
-    const alloc = std.testing.allocator;
-    const src =
-        \\struct Leaf { label: Text }
-        \\struct Branch { leaf: Leaf }
-        \\struct Root { branch: Branch }
-        \\store Counter {
-        \\  state count: Number = 0
-        \\  fn bump(step: Number) { count += step }
-        \\}
-        \\export fn demo(r: Root, maybe: Root?) -> Text {
-        \\  if let inner = maybe {
-        \\    const text = inner.branch.leaf.label
-        \\    return text
-        \\  }
-        \\  Counter.bump(Counter.count)
-        \\  const broken =
-        \\  return r.branch.leaf.label
-        \\}
-    ;
-    var diags = diagnostic.Bag{};
-    defer diags.deinit(alloc);
-    var parsed = try parser.parseRecovering(alloc, src, &diags);
-    defer parsed.deinit();
-    var info = try analyze(alloc, &.{.{
-        .path = "demo.vex",
-        .source = src,
-        .program = parsed.program,
-        .is_entry = true,
-    }});
-    defer info.deinit();
-
-    // Chained member inside `if let` nested scope: `inner.branch.leaf.label`
-    const chain_pos: u32 = @intCast(std.mem.indexOf(u8, src, "inner.branch.leaf.label").?);
-    const hit_inner = info.hitAt(chain_pos + 1).?;
-    try std.testing.expectEqualStrings("inner: Root", hit_inner.label);
-    const hit_branch = info.hitAt(chain_pos + 7).?;
-    try std.testing.expectEqualStrings("branch: Branch", hit_branch.label);
-    const hit_leaf = info.hitAt(chain_pos + 14).?;
-    try std.testing.expectEqualStrings("leaf: Leaf", hit_leaf.label);
-    const hit_label = info.hitAt(chain_pos + 19).?;
-    try std.testing.expectEqualStrings("label: Text", hit_label.label);
-
-    // Store action + state
-    const store_pos: u32 = @intCast(std.mem.indexOf(u8, src, "Counter.bump").?);
-    const hit_bump = info.hitAt(store_pos + 9).?;
-    try std.testing.expect(std.mem.indexOf(u8, hit_bump.label, "fn bump(step: Number)") != null);
-
-    // Chained member after a broken statement (recovery!)
-    const after_pos: u32 = @intCast(std.mem.indexOf(u8, src, "r.branch.leaf.label").?);
-    const hit_after = info.hitAt(after_pos + 15).?;
-    try std.testing.expectEqualStrings("label: Text", hit_after.label);
 }

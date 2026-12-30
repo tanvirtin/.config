@@ -155,7 +155,15 @@ pub const StoreState = struct {
     init: *const Expr,
 };
 
+pub const AsyncDerive = struct {
+    source: []const u8,
+    capacity: u32,
+    debounce: u32,
+    keep_previous: bool,
+};
+
 pub const StoreDerive = struct {
+    async_spec: ?AsyncDerive = null,
     read_mask: u32,
     name: []const u8,
     line: u32,
@@ -168,6 +176,7 @@ pub const StoreHandler = struct {
 };
 
 pub const StoreAction = struct {
+    status: ?struct { field: []const u8, policy: []const u8, mask: u32 } = null,
     can_throw: bool,
     write_mask: u32,
     name: []const u8,
@@ -398,6 +407,8 @@ pub const Stmt = struct {
 };
 
 pub const AsyncOpKind = enum {
+    submit_action,
+    reset_action,
     spawn_task,
     spawn_pair_task,
     await_val,

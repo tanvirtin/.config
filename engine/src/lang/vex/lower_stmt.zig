@@ -321,9 +321,6 @@ pub fn lowerAssign(
                     try out.append(self.arena, .{ .line = line, .kind = .{ .set_upval = .{ .upval_idx = uv.idx, .value = final_rhs } } });
                 },
                 .store_state => |ss| {
-                    if (self.in_derive) {
-                        return self.failFmt(target.span, "cannot mutate store state '{s}' inside 'derive'", .{ss.field});
-                    }
                     const rhs_base = try self.lowerExpr(value, if (op == .assign) ss.ty else types_mod.ty_number);
                     const lhs_ir = try self.makeExpr(line, ss.ty, .{ .store_get = .{ .store_name = ss.store_name, .field = ss.field } });
                     const final_rhs = try makeCompound(self, lhs_ir, rhs_base, op, line, span);
@@ -484,7 +481,7 @@ pub fn isTargetConst(self: *LowerCtx, expr: *const ast.Expr) LowerError!bool {
             break :blk switch (res) {
                 .local => |l| l.is_const,
                 .upval => |u| u.is_const,
-                .store_state => self.in_derive,
+                .store_state => if (self.in_derive) return self.failFmt(expr.span, "cannot mutate store state '{s}' inside 'derive'", .{name}) else false,
                 .view_state => !self.allow_view_mutation,
                 .store_derive, .view_prop, .module_const, .module_fn => true,
             };

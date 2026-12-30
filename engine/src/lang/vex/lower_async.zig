@@ -11,6 +11,33 @@ const FnBuild = lower.FnBuild;
 const Span = span.Span;
 const TypeId = types.TypeId;
 
+pub fn actionReceiver(self: *LowerCtx, object: *ast.Expr, line: u32) LowerError!?*const ir.Expr {
+    switch (object.kind) {
+        .ident => |name| {
+            const store = self.cur_store orelse return null;
+            var scope = self.cur_fn;
+            while (scope) |fb| : (scope = fb.parent) {
+                if (fb.lookupLocal(name) != null) return null;
+            }
+            return lowerActionStatus(self, store, name, line);
+        },
+        .field => |field| {
+            if (field.object.kind != .ident) return null;
+            const store = self.store_map.getPtr(field.object.kind.ident) orelse return null;
+            return lowerActionStatus(self, store, field.name, line);
+        },
+        else => return null,
+    }
+}
+
+fn lowerActionStatus(self: *LowerCtx, sm: *const lower.StoreMeta, name: []const u8, line: u32) LowerError!?*const ir.Expr {
+    const action = sm.findAction(name) orelse return null;
+    const status = action.status orelse return null;
+    if (self.cur_fn) |fb| fb.uses_module = true;
+    try self.recordStoreDep(sm.name, status.field);
+    return try self.makeExpr(line, status.ty, .{ .store_get = .{ .store_name = sm.name, .field = status.field } });
+}
+
 pub fn lowerAsyncFn(
     self: *LowerCtx,
     func_id: u32,
@@ -59,8 +86,16 @@ pub fn lowerAsyncFn(
 
     const clo_ty = try self.types.intern(self.arena, .{ .fn_ty = .{ .params = &.{}, .ret = inner_ret } });
     const clo_e = try self.makeExpr(outer.line, clo_ty, .{ .closure = thunk_id });
-    const spawn_op: ir.AsyncOpKind = if (inner_ret == .fallible) .spawn_pair_task else .spawn_task;
-    const args = try self.arena.dupe(*const ir.Expr, &.{clo_e});
+    const status = if (self.cur_store) |sm| try lowerActionStatus(self, sm, name, outer.line) else null;
+    const spawn_op: ir.AsyncOpKind = if (status != null) .submit_action else if (inner_ret == .fallible) .spawn_pair_task else .spawn_task;
+    const args = if (status) |controller|
+        try self.arena.dupe(*const ir.Expr, &.{
+            controller,
+            clo_e,
+            try self.makeExpr(outer.line, types.ty_bool, .{ .bool_lit = inner_ret == .fallible and inner_ret.fallible == null }),
+        })
+    else
+        try self.arena.dupe(*const ir.Expr, &.{clo_e});
     const spawn_e = try self.makeExpr(outer.line, task_ty, .{ .async_op = .{
         .op = spawn_op,
         .args = args,
@@ -297,6 +332,27 @@ pub fn lowerDeferCancel(self: *LowerCtx, blk: ast.Block, sp: Span, line: u32, ou
         .ret_count = 0,
     } });
     try fb.currentScope().cancel_pops.append(self.arena, .{ .line = line, .kind = .{ .expr_stmt = pop_e } });
+}
+
+pub fn lowerInvalidation(self: *LowerCtx, receiver: *const ir.Expr, args: []const ast.Arg, sp: Span, line: u32, ret_count: u8) LowerError!?*const ir.Expr {
+    if (receiver.kind != .store_get) return null;
+    const field = receiver.kind.store_get;
+    const store = self.store_map.getPtr(field.store_name) orelse return null;
+    const derive = store.findDerive(field.field) orelse return null;
+    if (derive.async_spec == null) return null;
+    if (self.in_derive) return self.fail(sp, "cannot invalidate a fetch inside a derive");
+    if (args.len > 1) return self.fail(sp, "invalidate expects at most one key");
+    const values = try self.arena.alloc(*const ir.Expr, args.len);
+    if (args.len == 1) {
+        values[0] = try self.lowerExpr(args[0].value, types.ty_text);
+        if (values[0].ty != types.ty_text) return self.fail(args[0].span, "invalidate key must be Text");
+    }
+    return try self.makeExpr(line, types.ty_void, .{ .store_action_call = .{
+        .store_name = field.store_name,
+        .action = try std.fmt.allocPrint(self.arena, "$invalidate:{s}", .{field.field}),
+        .args = values,
+        .ret_count = ret_count,
+    } });
 }
 
 pub fn lowerAsyncBuiltin(self: *LowerCtx, name: []const u8, args: []const ast.Arg, sp: Span, line: u32) LowerError!?*const ir.Expr {

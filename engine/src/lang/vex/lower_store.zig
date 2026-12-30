@@ -1,3 +1,4 @@
+const async_pass = @import("lower_async.zig");
 const core = @import("lower.zig");
 const std = @import("std");
 const ast = @import("ast.zig");
@@ -34,10 +35,11 @@ pub fn registerStoreDecl(self: *LowerCtx, sd: ast.StoreDecl, span: core.Span, is
                 if (core.isReservedStoreMember(dv.name)) return self.failFmt(m.span, "store member '{s}' conflicts with reserved store method", .{dv.name});
                 if (seen_members.contains(dv.name)) return self.failFmt(m.span, "duplicate store member '{s}'", .{dv.name});
                 try seen_members.put(self.arena, dv.name, {});
-                const dty: TypeId = if (dv.type_ann) |ta| try self.resolveType(ta) else types_mod.ty_void;
+                const result = if (dv.type_ann) |ta| try self.resolveType(ta) else types_mod.ty_void;
+                const dty = if (dv.async_spec != null) try self.types.makeAsync(self.arena, result) else result;
                 const fid = self.next_func_id;
                 self.next_func_id += 1;
-                try sm.derives.append(self.arena, .{ .name = dv.name, .ty = dty, .has_ann = dv.type_ann != null, .span = m.span, .value = dv.value, .func_id = fid });
+                try sm.derives.append(self.arena, .{ .name = dv.name, .ty = dty, .has_ann = dv.type_ann != null, .span = m.span, .value = dv.value, .async_spec = dv.async_spec, .func_id = fid });
             },
             .fn_decl => |fd| {
                 if (core.isReservedStoreMember(fd.name)) return self.failFmt(m.span, "store member '{s}' conflicts with reserved store method", .{fd.name});
@@ -46,10 +48,21 @@ pub fn registerStoreDecl(self: *LowerCtx, sd: ast.StoreDecl, span: core.Span, is
                 var ptypes: std.ArrayListUnmanaged(TypeId) = .empty;
                 for (fd.params) |p| try ptypes.append(self.arena, try self.resolveType(p.type_expr));
                 const pslice = try ptypes.toOwnedSlice(self.arena);
-                const ret = try self.resolveReturnSig(fd.ret);
+                const inner = try self.resolveReturnSig(fd.ret);
+                const ret: types_mod.ReturnKind = if (fd.is_async) .{ .single = try self.types.makeTask(self.arena, inner) } else inner;
                 const fid = self.next_func_id;
                 self.next_func_id += 1;
-                try sm.actions.append(self.arena, .{ .name = fd.name, .func_id = fid, .params = pslice, .ret = ret, .decl = fd });
+                try sm.actions.append(self.arena, .{
+                    .name = fd.name,
+                    .func_id = fid,
+                    .params = pslice,
+                    .ret = ret,
+                    .decl = fd,
+                    .status = if (fd.is_async) .{
+                        .field = try std.fmt.allocPrint(self.arena, "$action:{s}", .{fd.name}),
+                        .ty = try self.types.makeActionStatus(self.arena),
+                    } else null,
+                });
             },
             .on_decl => |od| {
                 const fid = self.next_func_id;
@@ -73,6 +86,10 @@ pub fn recordStoreDep(self: *LowerCtx, store_name: []const u8, field: []const u8
     for (self.stores_ir.items) |store| {
         if (std.mem.eql(u8, store.name, store_name)) {
             mask = effects.maskOf(store.states, store.derives, field);
+            for (store.actions) |action| {
+                const status = action.status orelse continue;
+                if (std.mem.eql(u8, status.field, field)) mask = status.mask;
+            }
             break;
         }
     }
@@ -384,6 +401,18 @@ pub fn lowerStore(self: *LowerCtx, sm: *StoreMeta) LowerError!ir.StoreInfo {
     for (dep_lists) |*dl| dl.* = .empty;
 
     for (sm.derives.items, 0..) |*dv, di| {
+        if (dv.async_spec) |spec| {
+            self.in_derive = true;
+            defer self.in_derive = false;
+            const source = sm.findState(dv.value.kind.ident) orelse return self.fail(dv.value.span, "async derive key must name a store state");
+            if ((self.types.unwrapOptional(source.ty) orelse source.ty) != types_mod.ty_text)
+                return self.fail(dv.value.span, "async derive key must be Text or Text?");
+            const result = self.types.enums.items[self.types.get(dv.ty).enum_ty].async_value.?;
+            const name = try std.fmt.allocPrint(self.arena, "$fetch_{s}_{s}", .{ sm.name, dv.name });
+            const fetch = try async_pass.lowerAsyncFn(self, dv.func_id, name, &.{spec.param}, &.{types_mod.ty_text}, .{ .single = result }, spec.body);
+            self.functions.items[dv.func_id] = fetch;
+            continue;
+        }
         self.in_derive = true;
         self.cur_derive_deps = &dep_lists[di];
         defer {
@@ -428,8 +457,21 @@ pub fn lowerStore(self: *LowerCtx, sm: *StoreMeta) LowerError!ir.StoreInfo {
         }
     }
     var derives_ir: std.ArrayListUnmanaged(ir.StoreDerive) = .empty;
+    var next_bit = states_ir.items.len;
     for (topo_order.items) |di| {
         const dv = sm.derives.items[di];
+        if (dv.async_spec) |spec| {
+            if (next_bit >= 32) return self.fail(dv.span, "async derive needs a free store field bit");
+            try derives_ir.append(self.arena, .{
+                .name = dv.name,
+                .line = self.lineOf(dv.span),
+                .func_id = dv.func_id,
+                .read_mask = @as(u32, 1) << @intCast(next_bit),
+                .async_spec = .{ .source = dv.value.kind.ident, .capacity = spec.capacity, .debounce = spec.debounce, .keep_previous = spec.keep_previous },
+            });
+            next_bit += 1;
+            continue;
+        }
         const info = effects.Analysis.analyze(states_ir.items, derives_ir.items, self.functions.items[dv.func_id]);
         try derives_ir.append(self.arena, .{
             .read_mask = info.reads,
@@ -485,6 +527,25 @@ pub fn lowerStore(self: *LowerCtx, sm: *StoreMeta) LowerError!ir.StoreInfo {
     // Lower store actions
     var actions_ir: std.ArrayListUnmanaged(ir.StoreAction) = .empty;
     for (sm.actions.items) |ac| {
+        if (ac.status) |status| {
+            if (next_bit >= 32) return self.fail(ac.decl.body.span, "async action needs a free store field bit");
+            const inner = self.types.get(ac.ret.single).task;
+            const action = try async_pass.lowerAsyncFn(self, ac.func_id, ac.name, ac.decl.params, ac.params, inner, ac.decl.body);
+            self.functions.items[ac.func_id] = action;
+            try actions_ir.append(self.arena, .{
+                .status = .{
+                    .field = status.field,
+                    .policy = @tagName(ac.decl.action_mode),
+                    .mask = @as(u32, 1) << @intCast(next_bit),
+                },
+                .name = ac.name,
+                .func_id = ac.func_id,
+                .can_throw = false,
+                .write_mask = 0,
+            });
+            next_bit += 1;
+            continue;
+        }
         const afn = try self.lowerFn(ac.func_id, ac.name, ac.decl.params, ac.params, ac.ret, ac.decl.body, true, null);
         self.functions.items[ac.func_id] = afn;
         const info = effects.Analysis.analyze(states_ir.items, derives_ir.items, afn);

@@ -84,6 +84,7 @@ pub const VariantDef = struct {
 };
 
 pub const EnumDef = struct {
+    async_value: ?TypeId = null,
     name: []const u8,
     backing: EnumBacking,
     is_tagged: bool,
@@ -98,6 +99,7 @@ pub const EnumDef = struct {
 };
 
 pub const TypeTable = struct {
+    action_status: ?TypeId = null,
     types: std.ArrayListUnmanaged(Type) = .empty,
     structs: std.ArrayListUnmanaged(StructDef) = .empty,
     enums: std.ArrayListUnmanaged(EnumDef) = .empty,
@@ -141,6 +143,46 @@ pub const TypeTable = struct {
 
     pub fn makeMap(self: *TypeTable, allocator: std.mem.Allocator, key: TypeId, val: TypeId) !TypeId {
         return self.intern(allocator, .{ .map = .{ .key = key, .val = val } });
+    }
+
+    pub fn makeActionStatus(self: *TypeTable, a: std.mem.Allocator) !TypeId {
+        if (self.action_status) |id| return id;
+        const idx: u32 = @intCast(self.structs.items.len);
+        const fields = try a.dupe(StructFieldDef, &.{
+            .{ .name = "pending", .ty = ty_bool, .has_default = false },
+            .{ .name = "error", .ty = try self.makeOptional(a, ty_error), .has_default = false },
+        });
+        try self.structs.append(a, .{ .name = "ActionStatus", .fields = fields });
+        const id = try self.intern(a, .{ .struct_ty = idx });
+        self.action_status = id;
+        return id;
+    }
+
+    pub fn makeAsync(self: *TypeTable, a: std.mem.Allocator, value: TypeId) !TypeId {
+        for (self.enums.items, 0..) |def, idx| {
+            if (def.async_value == value) return self.intern(a, .{ .enum_ty = @intCast(idx) });
+        }
+        const idx: u32 = @intCast(self.enums.items.len);
+        const fields = try a.alloc(VariantField, 3);
+        fields[0] = .{ .name = "value", .ty = value };
+        fields[1] = .{ .name = "err", .ty = ty_error };
+        fields[2] = .{ .name = "prev", .ty = try self.makeOptional(a, value) };
+        const variants = try a.alloc(VariantDef, 5);
+        for ([_][]const u8{ "idle", "loading", "refreshing", "ready", "failed" }, 0..) |name, tag| {
+            variants[tag] = .{
+                .name = name,
+                .tag = @intCast(tag),
+                .text_val = null,
+                .num_val = null,
+                .fields = switch (tag) {
+                    2, 3 => fields[0..1],
+                    4 => fields[1..],
+                    else => &.{},
+                },
+            };
+        }
+        try self.enums.append(a, .{ .name = "Async", .async_value = value, .backing = .none, .is_tagged = true, .variants = variants });
+        return self.intern(a, .{ .enum_ty = idx });
     }
 
     pub fn makeTask(self: *TypeTable, allocator: std.mem.Allocator, ret: ReturnKind) !TypeId {

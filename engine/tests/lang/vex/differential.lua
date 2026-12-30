@@ -637,6 +637,169 @@ export fn abs_sum(a: Number, b: Number) -> Number {
   assert_same('fabs(-3.5) + fabs(-1.5)', bc.abs_sum(-3.5, -1.5), lua.abs_sum(-3.5, -1.5), 5)
 end)
 
+local function run_async_case(name, source, verify)
+  local ok, err = pcall(function()
+    local root = tmp_dir .. '/' .. name
+    vim.fn.mkdir(root .. '/std', 'p')
+    local runtime = vim.fn.fnamemodify(arg[0], ':p:h') .. '/../../../../editor/std/async.vex'
+    assert(vim.uv.fs_copyfile(runtime, root .. '/std/async.vex'))
+    local src = root .. '/jobs.vex'
+    vim.fn.writefile(vim.split(source, '\n'), src)
+    for _, backend in ipairs({ 'ljbc', 'nvim' }) do
+      local out = root .. '/out.' .. backend
+      local proc = vim.system({ vex_bin, '--bundle', '--root', root, '--emit', backend, '-o', out,
+        src, root .. '/std/async.vex' }):wait()
+      assert(proc.code == 0, proc.stderr)
+      local bundle = dofile(out)
+      verify(bundle.jobs, bundle['std.async'])
+    end
+  end)
+  if ok then
+    pass(name)
+  else
+    fail(name, tostring(err))
+  end
+end
+
+run_async_case('async_derive_lifecycle', [[
+export store Search {
+  state query: Text? = none
+  async derive result(term: query, debounce: 1, cache: 2) -> Text {
+    await yield_now()
+    return term
+  }
+  derive label: Text = match result {
+    .idle => "idle",
+    .loading => "loading",
+    .refreshing(old) => old,
+    .ready(v) => v,
+    .failed(err, prev) => err.message,
+  }
+  fn reload() { result.invalidate() }
+  fn invalidate(q: Text) { result.invalidate(q) }
+  fn select(q: Text?) { query = q }
+}
+]], function(module, scheduler)
+  local store = module.Search
+  local changes = {}
+  local stop = store.subscribe(function() changes[#changes + 1] = store.label end)
+  store.select('a')
+  store.select('b')
+  scheduler.pump_queue()
+  assert(vim.deep_equal(changes, { 'idle', 'loading', 'loading', 'b' }), vim.inspect(changes))
+  store.reload()
+  assert(store.result._tag == 2 and store.label == 'b')
+  scheduler.pump_queue()
+  assert(store.result._tag == 3 and store.label == 'b')
+  store.invalidate('inactive')
+  assert(store.result._tag == 3)
+  store.select(nil)
+  assert(store.label == 'idle')
+  store.select('b')
+  assert(store.label == 'b')
+  store.select('c')
+  stop()
+  scheduler.pump_queue()
+  assert(store.label == 'idle')
+  local unsubscribe = store.subscribe(function() end)
+  assert(store.label == 'loading')
+  scheduler.pump_queue()
+  assert(store.label == 'c')
+  unsubscribe()
+end)
+
+run_async_case('async_action_modes', [[
+export store Jobs {
+  state total: Number = 0
+  state cleaned: Number = 0
+  state preview: Number = 0
+  async fn preview_save(n: Number) {
+    const previous = preview
+    preview = n
+    const _, err = await save(n)
+    if let failure = err { preview = previous }
+  }
+  async fn once(n: Number) -> Number {
+    await yield_now()
+    total = total * 10 + n
+    return n
+  }
+  async(queue) fn save(n: Number) -> Number, Error? {
+    await yield_now()
+    if n < 0 { return none, Error("negative") }
+    total = total * 10 + n
+    return n, none
+  }
+  async(latest) fn search(n: Number) {
+    defer on_cancel { cleaned += 1 }
+    await yield_now()
+    total = total * 10 + n
+  }
+  async(drop) fn verify() -> Error? {
+    await yield_now()
+    return Error("denied")
+  }
+  derive denied: Bool = verify.error != none
+  derive busy: Bool = once.pending or save.pending or search.pending
+  derive failed: Bool = save.error != none
+  fn reset() { save.reset() }
+}
+export async fn run(n: Number) -> Number {
+  return await Jobs.once(n)
+}
+export async fn save_result(n: Number) -> Number {
+  const value, err = await Jobs.save(n)
+  if let e = err { return -1 }
+  return value ?? 0
+}
+export fn busy() -> Bool { return Jobs.save.pending }
+export fn clear() { Jobs.save.reset() }
+]], function(module, scheduler)
+  local store = module.Jobs
+  local stop = store.subscribe(function() end)
+  local t = store.once(1)
+  assert(store.busy and t == store.once(9))
+  scheduler.pump_queue()
+  assert(not store.busy and store.total == 1 and t.val == 1)
+  local one = store.save(2)
+  local skipped = store.save(8)
+  local two = store.save(3)
+  scheduler.cancel_task(skipped)
+  local three = store.save(-1)
+  scheduler.pump_queue()
+  assert(store.total == 123 and one.val == 2 and two.val == 3)
+  assert(three.err_val.message == 'negative' and store.failed and not store.busy)
+  store.reset()
+  assert(not store.failed)
+  local first = store.search(4)
+  store.search(5)
+  assert(first.state == 'cancelled' and store.cleaned == 1)
+  scheduler.pump_queue()
+  assert(store.total == 1235 and not store.busy)
+  local single = module.run(6)
+  scheduler.pump_queue()
+  assert(single.val == 6)
+  local good = module.save_result(7)
+  local bad = module.save_result(-1)
+  assert(module.busy())
+  scheduler.pump_queue()
+  assert(good.val == 7 and bad.val == -1 and store.failed)
+  module.clear()
+  assert(not store.failed and not module.busy())
+  local failure = store.verify()
+  scheduler.pump_queue()
+  assert(failure.err_val.message == 'denied' and store.denied)
+  local trial = store.preview_save(-1)
+  assert(store.preview == -1)
+  scheduler.pump_queue()
+  assert(trial.state == 'resolved' and store.preview == 0)
+  local late = store.save(6)
+  local queued = store.save(7)
+  stop()
+  scheduler.pump_queue()
+  assert(late.state == 'cancelled' and queued.state == 'cancelled' and store.total == 123567)
+end)
+
 -- 10. Milestone 2: Built-in editor-agnostic `editor` store (`opaque BufferId`, diagnostics, jump, autocmd teardown)
 run_case('builtin_editor_store', [[
 export store DiagStore {

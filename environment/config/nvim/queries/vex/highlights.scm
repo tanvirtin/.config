@@ -86,6 +86,10 @@
 (fn_declaration
   name: (identifier) @function)
 
+(async_action_declaration
+  mode: _ @keyword.modifier
+  name: (identifier) @function)
+
 (const_identifier) @constant
 (type_identifier) @type
 

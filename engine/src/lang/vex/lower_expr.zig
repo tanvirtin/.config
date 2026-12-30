@@ -579,7 +579,7 @@ pub fn lowerCall(
     // Method calls on List (`list.push`, `list.pop`, `list.get`, `list.slice`)
     if (callee.kind == .field) {
         const fld = callee.kind.field;
-        const obj_ir = try self.lowerExpr(fld.object, null);
+        const obj_ir = try async_pass.actionReceiver(self, fld.object, line) orelse try self.lowerExpr(fld.object, null);
         switch (self.types.get(obj_ir.ty)) {
             .list => |elem_ty| {
                 if (std.mem.eql(u8, fld.name, "get")) {
@@ -729,6 +729,7 @@ pub fn lowerCall(
 }
 
 pub fn lowerField(self: *LowerCtx, obj_ast: *ast.Expr, field: []const u8, sp: Span, line: u32) LowerError!*const ir.Expr {
+    if (try async_pass.actionReceiver(self, obj_ast, line)) |status| return lowerFieldOnObj(self, status, field, sp, line);
     // Qualified enum unit variant, built-in `editor.*`, or `Store.field`
     if (obj_ast.kind == .ident) {
         const qname = obj_ast.kind.ident;

@@ -42,14 +42,14 @@ SVG_TAG     ::= [A-Za-z] [A-Za-z0-9_-]*
 ATTR_NAME   ::= [A-Za-z] [A-Za-z0-9_:-]*
 ```
 
-**Reserved keywords (38):**
+**Reserved keywords (45)**
 ```text
-and       as        break     checked   const     continue  defer     derive
-else      enum      event     export    extern    false     fn        for
-if        in        key       let       match     none      not       on
-opaque    or        panel     popup     port      return    state     statusline
-store     struct    timer     true      try       use       view      when
-while
+and        as         async      await      break      checked    const      continue
+defer      derive     else       enum       event      export     extern     false
+fn         for        if         in         invariant  key        let        match
+none       not        on         opaque     or         panel      popup      port
+return     state      statusline store      struct     test       timer      true
+try        use        view       when       while
 ```
 *(Lua 5.1 words like `end`, `local`, `goto`, `then`, `repeat`, `until`, `elseif`, `function`, `nil` are **not** reserved in Vex and are legal identifiers.)*
 
@@ -97,7 +97,7 @@ Item         ::= UseDecl
                | ExportMod? ( ConstDecl
                             | StructDecl
                             | EnumDecl
-                            | FnDecl
+                            | 'async'? FnDecl
                             | ExternDecl
                             | PortDecl
                             | StoreDecl
@@ -163,12 +163,20 @@ PortMember   ::= 'in' IDENT ':' Type
 StoreDecl    ::= 'store' TYPE_IDENT '{' StoreMember* '}'
 StoreMember  ::= StateDecl
                | DeriveDecl
+               | AsyncDerive
+               | AsyncAction
                | OnDecl
                | TimerDecl
                | FnDecl
 
 StateDecl    ::= 'state' IDENT ':' Type '=' Expr
 DeriveDecl   ::= 'derive' IDENT ( ':' Type )? '=' Expr
+AsyncAction  ::= 'async' ( '(' ActionMode ')' )? FnDecl
+ActionMode   ::= 'drop' | 'queue' | 'latest'
+AsyncDerive  ::= 'async' 'derive' IDENT '(' IDENT ':' IDENT
+                 ( ',' FetchOption )* ','? ')' '->' Type Block
+FetchOption  ::= ( 'cache' | 'debounce' ) ':' INT
+               | 'keep_previous' ':' ( 'true' | 'false' )
 OnDecl       ::= 'on' TriggerList Block
 TriggerList  ::= Trigger ( ',' Trigger )*
 Trigger      ::= 'mount'
@@ -177,6 +185,54 @@ Trigger      ::= 'mount'
 
 TimerDecl    ::= 'timer' IDENT ( 'every' | 'after' ) Expr ( 'when' Expr )? Block
 ```
+
+An async derive binds a local parameter to a store state of type `Text` or
+`Text?`. A missing key cancels pending work and selects `.idle`. The body
+returns the declared type `T`. Consumers match the inferred `Async<T>` result
+using `.idle`, `.loading`, `.refreshing(value)`, `.ready(value)`, or
+`.failed(err, prev)`.
+
+```vex
+store Search {
+  state query: Text? = none
+  async derive result(term: query, debounce: 30, cache: 8) -> Text {
+    await yield_now()
+    return term
+  }
+  fn refresh() { result.invalidate() }
+}
+```
+
+Each option may appear once. The defaults are one cached key, zero milliseconds
+of debounce, and `keep_previous: false`. A cache size of zero disables caching.
+Calling `result.invalidate(term)` marks that key stale. A mounted store refreshes
+its active key immediately, subject to debounce. Unmounting cancels pending work.
+
+Store async actions return awaitable tasks. Each action has its own concurrency
+mode. Plain `async fn` inside a store defaults to `drop`.
+
+| Mode | What happens when another call arrives |
+| --- | --- |
+| `drop` | The caller receives the active task. The new arguments are ignored. |
+| `queue` | Each call receives its own task. Calls start in submission order and skip cancelled entries. |
+| `latest` | The active task runs its cancellation handlers before the replacement starts. |
+
+```vex
+store Draft {
+  state saved: Text = ""
+  async(queue) fn save(text: Text) {
+    await yield_now()
+    saved = text
+  }
+  derive saving: Bool = save.pending
+}
+```
+
+Read `save.pending` and `save.error` in the store or use `Draft.save.pending`
+and `Draft.save.error` outside it. Pending stays true while queued work remains.
+`save.reset()` clears the recorded error without cancelling work. Unmounting
+cancels active and queued tasks. Store writes before suspension remain visible
+until the action or its cancellation handler changes them.
 
 ### 3.7 Reusable Views & Neovim Host Declarations
 ```ebnf
@@ -235,7 +291,7 @@ Stmt         ::= BindingStmt
                | WhileStmt
                | ExprStmt
 
-DeferStmt    ::= 'defer' ( Block | Stmt )
+DeferStmt    ::= 'defer' ( 'on_cancel' Block | Block | Stmt )
 
 BindingStmt  ::= ( 'const' | 'let' ) BindingPat '=' Expr
 BindingPat   ::= Pattern ( ',' Pattern )?    // e.g. const val, err = read(p)
@@ -278,7 +334,7 @@ Expressions are parsed with a **Pratt parser** using these exact precedence leve
 | 6 | Range | `..` `..=` | Non-assoc |
 | 7 | Additive | `+` `-` | Left |
 | 8 | Multiplicative | `*` `/` `%` | Left |
-| 9 | Unary prefix | `-` `!` `not` `try` | Right |
+| 9 | Unary prefix | `-` `!` `not` `try` `await` | Right |
 | 10 | Postfix | `expr(args)` `expr.field` `expr[idx]` | Left |
 | 11 | Primary | literals, `IDENT`, `.variant`, `(expr)`, blocks, `if`, `match`, closures, containers, `<svg>` | — |
 
@@ -288,7 +344,7 @@ Expr         ::= OrExpr
 
 // (Precedence 1..8 follow table above)
 
-UnaryExpr    ::= ( '-' | '!' | 'not' | 'try' ) UnaryExpr
+UnaryExpr    ::= ( '-' | '!' | 'not' | 'try' | 'await' ) UnaryExpr
                | PostfixExpr
 
 PostfixExpr  ::= PrimaryExpr PostfixOp*

@@ -159,6 +159,14 @@ pub const OnTrigger = union(enum) {
     },
 };
 
+pub const AsyncDerive = struct {
+    param: Param,
+    body: Block,
+    debounce: u32 = 0,
+    capacity: u32 = 1,
+    keep_previous: bool = false,
+};
+
 pub const StoreMember = struct {
     span: Span,
     kind: Kind,
@@ -173,6 +181,7 @@ pub const StoreMember = struct {
             name: []const u8,
             type_ann: ?TypeExpr,
             value: *Expr,
+            async_spec: ?AsyncDerive = null,
         },
         on_decl: struct {
             triggers: []const OnTrigger,
@@ -241,7 +250,10 @@ pub const ReturnSig = union(enum) {
     fallible: ?TypeExpr, // `-> T, Error?` (non-null) or `-> Error?` (null)
 };
 
+pub const ActionMode = enum { drop, queue, latest };
+
 pub const FnDecl = struct {
+    action_mode: ActionMode = .drop,
     receiver: ?[]const u8 = null,
     is_async: bool = false,
     name: []const u8,

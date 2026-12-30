@@ -2,6 +2,8 @@ extern "_G" {
   opaque AsyncAny
   opaque Coroutine
   fn box_text(idx: Number, value: Text) -> AsyncAny = "select"
+  fn as_error(value: AsyncAny) -> Error = "assert"
+  fn same_task(left: AsyncTask?, right: AsyncTask) -> Bool = "rawequal"
   fn a_error(msg: Text, level: Number) = "error"
 }
 
@@ -33,6 +35,7 @@ export struct AsyncTask {
   fail_msg: Text? = none
   cancelled: Bool = false
   awaited: AsyncTask? = none
+  owner: AsyncAction? = none
   waiters: List<fn()>
   cancels: List<CancelEntry>
   next_cancel_id: Number = 1
@@ -96,6 +99,10 @@ fn run_cancels_lifo(task: AsyncTask) {
 
 fn wake_waiters(task: AsyncTask) {
   let t = task
+  if let action = t.owner {
+    t.owner = none
+    finish_action(action, t)
+  }
   const list = t.waiters
   t.waiters = []
   for w in list {
@@ -178,6 +185,11 @@ export fn spawn_task(thunk: fn() -> AsyncAny?) -> AsyncTask {
 
 export fn spawn_pair_task(thunk: fn() -> AsyncAny, Error?) -> AsyncTask {
   const task = create_pending()
+  start_pair(task, thunk, false)
+  return task
+}
+
+fn start_pair(task: AsyncTask, thunk: fn() -> AsyncAny, Error?, error_only: Bool) {
   const co = co_create(fn() {
     let failed = false
     let fail_msg: Text = ""
@@ -188,6 +200,11 @@ export fn spawn_pair_task(thunk: fn() -> AsyncAny, Error?) -> AsyncTask {
       const v, e = invoke()
       res_v = v
       res_e = e
+      if error_only {
+        if let failure = v {
+          res_e = as_error(failure)
+        }
+      }
     } catch err_txt {
       failed = true
       fail_msg = err_txt.message
@@ -201,7 +218,6 @@ export fn spawn_pair_task(thunk: fn() -> AsyncAny, Error?) -> AsyncTask {
     }
   })
   resume_task_co(task, co)
-  return task
 }
 
 export fn cancel_task(task: AsyncTask) {
@@ -217,6 +233,119 @@ export fn cancel_task(task: AsyncTask) {
   }
   run_cancels_lifo(t)
   wake_waiters(t)
+}
+
+struct ActionRequest {
+  next: ActionRequest? = none
+  task: AsyncTask
+  start: fn()
+}
+
+export struct AsyncAction {
+  mode: Text
+  pending: Bool = false
+  error: Error? = none
+  active: AsyncTask? = none
+  head: ActionRequest? = none
+  tail: ActionRequest? = none
+  notify: fn()
+}
+
+export fn create_action(mode: Text, notify: fn()) -> AsyncAction {
+  return AsyncAction { mode: mode, notify: notify }
+}
+
+export fn reset_action(action: AsyncAction) {
+  if action.error != none {
+    let a = action
+    a.error = none
+    a.notify()
+  }
+}
+
+fn finish_action(action: AsyncAction, task: AsyncTask) {
+  let a = action
+  if not same_task(a.active, task) {
+    return
+  }
+  a.active = none
+  a.error = task.err_val
+  if let msg = task.fail_msg {
+    a.error = Error(msg)
+  }
+  while a.head != none {
+    if let request = a.head {
+      a.head = request.next
+      if a.head == none {
+        a.tail = none
+      }
+      if request.task.state == "pending" {
+        a.active = request.task
+        schedule_cb(request.start)
+        a.notify()
+        return
+      }
+    }
+  }
+  a.pending = false
+  a.notify()
+}
+
+export fn stop_action(action: AsyncAction) {
+  let a = action
+  const active = a.active
+  let waiting = a.head
+  a.active = none
+  a.head = none
+  a.tail = none
+  a.pending = false
+  while waiting != none {
+    if let request = waiting {
+      waiting = request.next
+      cancel_task(request.task)
+    }
+  }
+  if let task = active {
+    cancel_task(task)
+    a.notify()
+  }
+}
+
+export fn submit_action(action: AsyncAction, thunk: fn() -> AsyncAny, Error?, error_only: Bool) -> AsyncTask {
+  let a = action
+  const previous = a.active
+  if let current = previous {
+    if a.mode == "drop" {
+      return current
+    }
+  }
+  let task = create_pending()
+  task.owner = a
+  const start = fn() {
+    if same_task(a.active, task) and task.state == "pending" {
+      start_pair(task, thunk, error_only)
+    }
+  }
+  if previous != none and a.mode == "queue" {
+    const request = ActionRequest { task: task, start: start }
+    if let last = a.tail {
+      let tail = last
+      tail.next = request
+    } else {
+      a.head = request
+    }
+    a.tail = request
+    return task
+  }
+  a.active = task
+  a.pending = true
+  a.error = none
+  if let old = previous {
+    cancel_task(old)
+  }
+  a.notify()
+  start()
+  return task
 }
 
 export fn push_cancel(cb: fn()) -> Number {
@@ -353,6 +482,30 @@ export fn create_derive(fetch: fn(Text) -> AsyncTask, notify: fn(), capacity: Nu
   }
 }
 
+export enum AsyncSnapshot {
+  idle,
+  loading,
+  refreshing(value: AsyncAny?),
+  ready(value: AsyncAny?),
+  failed(err: Error, prev: AsyncAny?),
+}
+
+export fn snapshot_derive(source: AsyncDerive) -> AsyncSnapshot {
+  if source.phase == "failed" {
+    return .failed(source.failure ?? Error("async derive failed"), source.value)
+  }
+  if source.phase == "ready" {
+    return .ready(source.value)
+  }
+  if source.phase == "refreshing" {
+    return .refreshing(source.value)
+  }
+  if source.phase == "loading" {
+    return .loading
+  }
+  return .idle
+}
+
 fn supersede(source: AsyncDerive) {
   let d = source
   d.generation = d.generation + 1
@@ -375,7 +528,7 @@ fn find_entry(source: AsyncDerive, selected: Text) -> Number {
 
 fn finish_fetch(source: AsyncDerive, selected: Text, generation: Number, task: AsyncTask) {
   let d = source
-  if generation != d.generation or not d.subscribed or d.pending != task {
+  if generation != d.generation or not d.subscribed or not same_task(d.pending, task) {
     return
   }
   d.pending = none
@@ -482,7 +635,13 @@ export fn select_key(source: AsyncDerive, selected: Text?) {
   refresh_derive(d)
 }
 
-export fn invalidate_key(source: AsyncDerive, selected: Text) {
+export fn invalidate_key(source: AsyncDerive, requested: Text?) {
+  if let selected = requested {
+    invalidate_selected(source, selected)
+  }
+}
+
+fn invalidate_selected(source: AsyncDerive, selected: Text) {
   const idx = find_entry(source, selected)
   if idx >= 0 {
     let entry = source.entries[idx]

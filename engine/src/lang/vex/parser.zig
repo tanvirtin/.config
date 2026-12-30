@@ -617,6 +617,78 @@ pub const Parser = struct {
         };
     }
 
+    fn parseAsyncMember(self: *Parser) ParseError!ast.StoreMember {
+        const start = self.advance().span;
+        if (self.current().kind != .kw_derive) {
+            var mode: ast.ActionMode = .drop;
+            if (self.current().kind == .l_paren) {
+                _ = self.advance();
+                const mode_tok = try self.expectIdent("async action mode");
+                mode = std.meta.stringToEnum(ast.ActionMode, self.textOf(mode_tok)) orelse
+                    return self.failAt(mode_tok.span, "expected 'drop', 'queue', or 'latest'");
+                _ = try self.expect(.r_paren, "')'");
+            }
+            const decl = try self.parseFnDecl(start, false);
+            var action = decl.kind.fn_decl;
+            if (action.receiver != null) return self.failAt(decl.span, "store actions cannot have a receiver");
+            action.is_async = true;
+            action.action_mode = mode;
+            return .{ .span = decl.span, .kind = .{ .fn_decl = action } };
+        }
+        _ = try self.expect(.kw_derive, "'derive' after 'async' in store");
+        const name = try self.expectIdent("async derive name");
+        _ = try self.expect(.l_paren, "'('");
+        self.skipNewlines();
+        const param = try self.expectIdent("key parameter");
+        _ = try self.expect(.colon, "':'");
+        const source = try self.expectIdent("store state key");
+        const expr = try self.arena.create(ast.Expr);
+        expr.* = .{ .span = source.span, .kind = .{ .ident = self.textOf(source) } };
+        var capacity: ?u32 = null;
+        var debounce: ?u32 = null;
+        var keep: ?bool = null;
+        while (self.current().kind == .comma) {
+            _ = self.advance();
+            self.skipNewlines();
+            if (self.current().kind == .r_paren) break;
+            const option = try self.expectIdent("async derive option");
+            const label = self.textOf(option);
+            _ = try self.expect(.colon, "':'");
+            if (std.mem.eql(u8, label, "keep_previous")) {
+                if (keep != null) return self.failAt(option.span, "duplicate keep_previous");
+                keep = switch (self.current().kind) {
+                    .kw_true => true,
+                    .kw_false => false,
+                    else => return self.failAt(self.current().span, "expected boolean for keep_previous"),
+                };
+                _ = self.advance();
+            } else {
+                const slot = if (std.mem.eql(u8, label, "cache")) &capacity else if (std.mem.eql(u8, label, "debounce")) &debounce else return self.failAt(option.span, "unknown async derive option");
+                if (slot.* != null) return self.failAt(option.span, "duplicate async derive option");
+                const number = try self.expect(.number, "nonnegative integer");
+                slot.* = std.fmt.parseInt(u32, self.textOf(number), 10) catch return self.failAt(number.span, "expected nonnegative integer");
+            }
+        }
+        self.skipNewlines();
+        _ = try self.expect(.r_paren, "')'");
+        _ = try self.expect(.arrow, "'->'");
+        const result = try self.parseType();
+        self.skipNewlines();
+        const body = try self.parseBlock();
+        return .{ .span = start.join(body.span), .kind = .{ .derive_decl = .{
+            .name = self.textOf(name),
+            .type_ann = result,
+            .value = expr,
+            .async_spec = .{
+                .param = .{ .name = self.textOf(param), .span = param.span, .type_expr = .{ .span = param.span, .kind = .{ .named = "Text" } }, .default = null },
+                .body = body,
+                .capacity = capacity orelse 1,
+                .debounce = debounce orelse 0,
+                .keep_previous = keep orelse false,
+            },
+        } } };
+    }
+
     fn parseStoreDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
         _ = try self.expect(.kw_store, "'store'");
         const name_tok = try self.expectIdent("store name");
@@ -666,6 +738,7 @@ pub const Parser = struct {
                         } },
                     });
                 },
+                .kw_async => try members.append(self.arena, try self.parseAsyncMember()),
                 .kw_on => {
                     _ = self.advance();
                     var triggers: std.ArrayListUnmanaged(ast.OnTrigger) = .empty;
@@ -728,7 +801,7 @@ pub const Parser = struct {
                         .kind = .{ .fn_decl = fd.kind.fn_decl },
                     });
                 },
-                else => return self.failAt(self.current().span, "expected 'state', 'derive', 'on', 'invariant', or 'fn' inside store"),
+                else => return self.failAt(self.current().span, "expected 'state', 'derive', 'async', 'on', 'invariant', or 'fn' inside store"),
             }
         }
         const close = try self.expect(.r_brace, "'}'");

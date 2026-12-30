@@ -54,13 +54,31 @@ pub fn storeMetadata(a: std.mem.Allocator, store: ir.StoreInfo) !Metadata {
     var reads = Metadata.object();
     var writes = Metadata.object();
     for (store.states) |st| try fields.put(a, st.name, .{ .mask = st.mask });
-    for (store.derives) |d| try reads.put(a, d.name, .{ .mask = d.read_mask });
+    var fetches = Metadata.object();
+    for (store.derives) |d| {
+        try reads.put(a, d.name, .{ .mask = d.read_mask });
+        if (d.async_spec) |spec| {
+            var config = Metadata.object();
+            try config.put(a, "source", Metadata.text(spec.source));
+            try config.put(a, "capacity", .{ .mask = spec.capacity });
+            try config.put(a, "debounce", .{ .mask = spec.debounce });
+            if (spec.keep_previous) try config.put(a, "keep", .yes);
+            try fetches.put(a, d.name, config);
+        }
+    }
+    var modes = Metadata.object();
     for (store.actions) |action| {
+        if (action.status) |mode| {
+            try modes.put(a, mode.field, Metadata.text(mode.policy));
+            try reads.put(a, mode.field, .{ .mask = mode.mask });
+        }
         if (action.can_throw) try writes.put(a, action.name, .{ .mask = action.write_mask });
     }
     var result = Metadata.object();
     try result.put(a, "fields", fields);
     try result.put(a, "reads", reads);
+    if (fetches.table.items.len > 0) try result.put(a, "fetches", fetches);
+    if (modes.table.items.len > 0) try result.put(a, "modes", modes);
     try result.put(a, "writes", writes);
     return result;
 }
@@ -460,24 +478,29 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\end
         \\
         \\function _RT.create_store(mod_tbl, name, init_state, derives, handlers, actions, effects, invs)
-        \\  local state_map = {}
-        \\  local subs, unsubs = {}, {}
-        \\  local augroup = nil
-        \\  local batch, changed_mask = 0, 0
-        \\  local dirty = {}
+        \\  local state_map, subs, unsubs = {}, {}, {}
+        \\  local augroup, publish
+        \\  local batch, changed_mask, dirty = 0, 0, {}
         \\  local band, bor = bit.band, bit.bor
-        \\  local st = {
-        \\    _mounted = false,
-        \\  }
+        \\  local st, rt = { _mounted = false }, mod_tbl.__async
         \\  mod_tbl[name] = st
-        \\  for k, v in pairs(init_state) do
-        \\    state_map[k] = v
-        \\    st[k] = v
+        \\  if effects.modes then
+        \\    for field, mode in pairs(effects.modes) do
+        \\      st[field] = rt.create_action(mode, function() publish(field, st[field]) end)
+        \\    end
         \\  end
+        \\  for k, v in pairs(init_state) do state_map[k], st[k] = v, v end
         \\  local function recompute_derives(mask)
-        \\    for i = 1, #derives do
-        \\      local d = derives[i]
-        \\      if not mask or band(mask, effects.reads[d.name]) ~= 0 then
+        \\    local fetches = effects.fetches
+        \\    for _, d in ipairs(derives) do
+        \\      local cfg = fetches and fetches[d.name]
+        \\      if cfg then
+        \\        if not d.task then
+        \\          d.task = rt.create_derive(d.fn, function() publish(d.name, rt.snapshot_derive(d.task)) end, cfg.capacity, cfg.debounce, cfg.keep or false)
+        \\          st[d.name] = rt.snapshot_derive(d.task)
+        \\          st["$invalidate:" .. d.name] = function(k) rt.invalidate_key(d.task, k or st[cfg.source]) end
+        \\        end
+        \\      elseif not mask or band(mask, effects.reads[d.name]) ~= 0 then
         \\        st[d.name] = d.fn()
         \\      end
         \\    end
@@ -491,16 +514,22 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\  recompute_derives()
         \\  check_invariants()
         \\  local function notify_subs(list, mask, changed)
-        \\    for i = 1, #list do
-        \\      local sub = list[i]
+        \\    for _, sub in ipairs(list) do
         \\      if band(mask, sub.mask) ~= 0 then sub.cb(changed) end
         \\    end
         \\  end
-        \\  local function commit()
-        \\    local mask = changed_mask
-        \\    if mask == 0 then return end
+        \\  local function commit(mounting)
+        \\    if effects.fetches and st._mounted then
+        \\      batch = batch + 1
+        \\      for _, d in ipairs(derives) do
+        \\        local cfg = effects.fetches[d.name]
+        \\        if cfg and (mounting or band(changed_mask, effects.fields[cfg.source]) ~= 0) then rt.select_key(d.task, st[cfg.source]) end
+        \\      end
+        \\      batch = batch - 1
+        \\    end
+        \\    if changed_mask == 0 then return end
+        \\    local mask, changed = changed_mask, dirty
         \\    changed_mask = 0
-        \\    local changed = dirty
         \\    if #subs > 0 then dirty = {} end
         \\    recompute_derives(mask)
         \\    check_invariants()
@@ -515,12 +544,15 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\      end
         \\    end
         \\  end
-        \\  function st._set(field, val)
-        \\    state_map[field] = val
+        \\  function publish(field, val)
         \\    st[field] = val
-        \\    changed_mask = bor(changed_mask, effects.fields[field])
+        \\    changed_mask = bor(changed_mask, effects.fields[field] or effects.reads[field])
         \\    if #subs > 0 then dirty[field] = true end
         \\    if batch == 0 then commit() end
+        \\  end
+        \\  function st._set(field, val)
+        \\    state_map[field] = val
+        \\    publish(field, val)
         \\  end
         \\  local function snapshot(mask)
         \\    if mask == nil or mask == 4294967295 then return _deep_copy(state_map) end
@@ -539,12 +571,10 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\      if snap then
         \\        for k, bits in pairs(effects.fields) do
         \\          if not mask or band(bits, mask) ~= 0 then
-        \\            state_map[k] = snap[k]
-        \\            st[k] = snap[k]
+        \\            state_map[k], st[k] = snap[k], snap[k]
         \\          end
         \\        end
-        \\        dirty = {}
-        \\        changed_mask = 0
+        \\        dirty, changed_mask = {}, 0
         \\        recompute_derives()
         \\      end
         \\      error(r1, 0)
@@ -566,14 +596,20 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\      end
         \\    end
         \\  end
+        \\  local function lifecycle(kind)
+        \\    for _, h in ipairs(handlers) do
+        \\      for _, tr in ipairs(h.triggers) do
+        \\        if tr.kind == kind then run_batched(h.fn) end
+        \\      end
+        \\    end
+        \\  end
         \\  function st.mount()
         \\    if st._mounted then return end
         \\    st._mounted = true
+        \\    if effects.fetches then commit(true) end
         \\    local ed_events = {}
-        \\    for i = 1, #handlers do
-        \\      local h = handlers[i]
-        \\      for j = 1, #h.triggers do
-        \\        local tr = h.triggers[j]
+        \\    for _, h in ipairs(handlers) do
+        \\      for _, tr in ipairs(h.triggers) do
         \\        if tr.kind == "extern" then
         \\          local mod = _RT.load_extern(tr.extern_id)
         \\          local sub = mod[tr.sub_fn]
@@ -590,9 +626,7 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\          for ai = 1, #tr.sub_args do args[ai] = tr.sub_args[ai] end
         \\          args[#args + 1] = on_ev
         \\          local unsub = sub(unpack(args))
-        \\          if type(unsub) == "function" then
-        \\            unsubs[#unsubs + 1] = unsub
-        \\          end
+        \\          if type(unsub) == "function" then unsubs[#unsubs + 1] = unsub end
         \\        elseif tr.kind == "editor" then
         \\          ed_events[#ed_events + 1] = { event = tr.event, fn = h.fn }
         \\        end
@@ -614,25 +648,20 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\        end
         \\      end
         \\    end
-        \\    for i = 1, #handlers do
-        \\      local h = handlers[i]
-        \\      for j = 1, #h.triggers do
-        \\        if h.triggers[j].kind == "mount" then run_batched(h.fn) end
-        \\      end
-        \\    end
+        \\    lifecycle("mount")
         \\  end
         \\  function st.unmount()
         \\    if not st._mounted then return end
-        \\    for i = 1, #handlers do
-        \\      local h = handlers[i]
-        \\      for j = 1, #h.triggers do
-        \\        if h.triggers[j].kind == "unmount" then run_batched(h.fn) end
-        \\      end
-        \\    end
+        \\    lifecycle("unmount")
         \\    st._mounted = false
-        \\    for i = 1, #unsubs do
-        \\      pcall(unsubs[i])
+        \\    if effects.modes then for field in pairs(effects.modes) do rt.stop_action(st[field]) end end
+        \\    if effects.fetches then
+        \\      for _, d in ipairs(derives) do
+        \\        if d.task then rt.unmount_derive(d.task); st[d.name] = rt.snapshot_derive(d.task) end
+        \\      end
+        \\      recompute_derives()
         \\    end
+        \\    for i = 1, #unsubs do pcall(unsubs[i]) end
         \\    unsubs = {}
         \\    if augroup and vim and vim.api then
         \\      pcall(vim.api.nvim_del_augroup_by_id, augroup)
@@ -640,9 +669,7 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\    end
         \\  end
         \\  function st.subscribe(cb, mask)
-        \\    for i = 1, #subs do
-        \\      if subs[i].cb == cb then return subs[i].stop end
-        \\    end
+        \\    for _, sub in ipairs(subs) do if sub.cb == cb then return sub.stop end end
         \\    local entry = { cb = cb, mask = mask or -1 }
         \\    function entry.stop()
         \\      local keep = {}
@@ -654,7 +681,7 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\      if #subs == 0 then st.unmount() end
         \\    end
         \\    local next_subs = {}
-        \\    for i = 1, #subs do next_subs[i] = subs[i] end
+        \\    for i, sub in ipairs(subs) do next_subs[i] = sub end
         \\    next_subs[#next_subs + 1] = entry
         \\    subs = next_subs
         \\    if #subs == 1 then st.mount() end

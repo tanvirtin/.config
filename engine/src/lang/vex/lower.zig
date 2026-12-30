@@ -104,6 +104,7 @@ const StoreStateMeta = struct {
 };
 
 const StoreDeriveMeta = struct {
+    async_spec: ?ast.AsyncDerive = null,
     name: []const u8,
     ty: TypeId,
     has_ann: bool,
@@ -113,6 +114,7 @@ const StoreDeriveMeta = struct {
 };
 
 pub const StoreActionMeta = struct {
+    status: ?struct { field: []const u8, ty: TypeId } = null,
     name: []const u8,
     func_id: u32,
     params: []const TypeId,
@@ -1009,6 +1011,20 @@ pub const LowerCtx = struct {
         sp: Span,
         line: u32,
     ) LowerError!?*const ir.Expr {
+        if (self.types.action_status == recv_ir.ty and std.mem.eql(u8, method_name, "reset")) {
+            if (self.in_derive) return self.fail(sp, "cannot reset an action inside a derive");
+            if (args.len != 0) return self.fail(sp, "reset() takes no arguments");
+            self.uses_async = true;
+            if (self.cur_fn) |fb| fb.uses_module = true;
+            return try self.makeExpr(line, types_mod.ty_void, .{ .async_op = .{
+                .op = .reset_action,
+                .args = try self.arena.dupe(*const ir.Expr, &.{recv_ir}),
+                .ret_count = 0,
+            } });
+        }
+        if (std.mem.eql(u8, method_name, "invalidate")) {
+            if (try async_pass.lowerInvalidation(self, recv_ir, args, sp, line, ret_count)) |result| return result;
+        }
         return self.lowerMethodDispatch(recv_ir.ty, recv_ir, method_name, args, ret_count, sp, line);
     }
 
