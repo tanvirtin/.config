@@ -736,6 +736,19 @@ test "vex: compiles core language to valid LuaJIT 2.1 FR2 header and Lua oracle"
     try std.testing.expect(std.mem.indexOf(u8, lua.output, "return _E") != null);
 }
 
+test "vex: emit module exports and stores beyond the byte-sized field index" {
+    const allocator = std.testing.allocator;
+    var src: std.Io.Writer.Allocating = .init(allocator);
+    defer src.deinit();
+    for (0..300) |i| try src.writer.print("export fn f{d}() -> Number {{ return {d} }}\n", .{ i, i });
+    try src.writer.writeAll("export store Wide { state count: Number = 0 fn bump() { count += 1 } }\n");
+    var diags = diag_mod.Bag{};
+    defer diags.deinit(allocator);
+    var result = try compileSource(allocator, "wide.vex", src.written(), .ljbc, &diags);
+    defer result.deinit();
+    try std.testing.expect(result.output.len > 16);
+}
+
 test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaustive match" {
     const allocator = std.testing.allocator;
 
