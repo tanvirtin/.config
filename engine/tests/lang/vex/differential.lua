@@ -783,6 +783,124 @@ export async fn run() -> Text {
   package.loaded.vex_worker = nil
 end
 
+local protocol = {}
+
+function protocol.check_derive(rt, row)
+  local tasks, deliver, observers = {}, {}, {}
+  local source = rt.create_derive(function(key)
+    local id = tonumber(key)
+    tasks[id] = rt.from_callback(function(done)
+      deliver[id] = done
+      return function() end
+    end)
+    return tasks[id]
+  end, function() end, 0, 0, false)
+  for event in row[2]:gmatch('.') do
+    if event == 'm' or event == 'n' then
+      local id = #tasks + 1
+      rt.select_key(source, tostring(id))
+      observers[id] = assert(tasks[id].waiters[1])
+    elseif event == 'u' then
+      rt.unmount_derive(source)
+    elseif event == 'c' then
+      rt.cancel_task(tasks[#tasks])
+      rt.pump_queue()
+    elseif event == 'p' then
+      rt.pump_queue()
+    else
+      local id = tonumber(event)
+      deliver[id](event)
+      if source.pending ~= tasks[id] then observers[id]() end
+    end
+  end
+  local resolved = 0
+  for id, task in ipairs(tasks) do
+    if task.state == 'resolved' then
+      resolved = resolved + 2 ^ (id - 1)
+    elseif id == #tasks and row[3] == 'loading' then
+      assert(task.state == 'pending')
+    else
+      assert(task.state == 'cancelled')
+    end
+  end
+  assert(source.phase == row[3] and (source.value or '0') == row[4] and resolved == tonumber(row[5]),
+    ('got %s %s %d'):format(source.phase, tostring(source.value), resolved))
+  rt.unmount_derive(source)
+  rt.pump_queue()
+end
+
+function protocol.check_queue(module, rt, row)
+  local store = module.Draft(row[2])
+  local stop = store.subscribe(function() end)
+  local tasks = {}
+  for event in row[2]:gmatch('.') do
+    if event == 's' then
+      tasks[#tasks + 1] = store.save(#tasks + 1)
+    elseif event == 'u' then
+      stop()
+      stop = store.subscribe(function() end)
+    elseif event == 'r' or event == 'f' then
+      protocol.finish(event)
+    else
+      rt.cancel_task(tasks[tonumber(event)])
+    end
+    rt.pump_queue()
+  end
+  local mask = 0
+  for id, task in ipairs(tasks) do
+    if task.state == 'pending' then mask = mask + 2 ^ (id - 1) end
+  end
+  assert(store.saved == tonumber(row[3]) and store.preview == tonumber(row[4])
+    and mask == tonumber(row[5]) and store.busy == (mask ~= 0),
+    ('got %d %d %d %s'):format(store.saved, store.preview, mask, tostring(store.busy)))
+  stop()
+  rt.pump_queue()
+end
+
+function protocol.start(done)
+  protocol.finish = done
+  return function() end
+end
+
+if arg[4] then
+  package.loaded.vex_protocol = protocol
+  run_async_case('async_protocol_bfs', [[
+extern "vex_protocol" {
+  fn start(done: fn(Text)) -> fn()
+}
+export store Draft(id: Text) {
+  state saved: Number = 0
+  state preview: Number = 0
+  derive busy: Bool = save.pending
+  async(queue) fn save(n: Number) -> Error? {
+    preview = n
+    defer on_cancel { preview = saved }
+    const result = await from_callback(fn(done: fn(Text)) -> fn() { return start(done) })
+    if result == "f" {
+      preview = saved
+      return Error("write failed")
+    }
+    saved = n
+    return none
+  }
+}
+]], function(module, rt)
+    local counts = { D = 0, Q = 0 }
+    for line in io.lines(arg[4]) do
+      local row = vim.split(line, ' ', { plain = true })
+      local ok, err = pcall(function()
+        if row[1] == 'D' then protocol.check_derive(rt, row)
+        else protocol.check_queue(module, rt, row) end
+      end)
+      assert(ok, line .. ': ' .. tostring(err))
+      counts[row[1]] = counts[row[1]] + 1
+    end
+    assert(counts.D == 3783 and counts.Q == 121, 'unexpected protocol coverage')
+    print(('  BFS: %d derive, %d queue transitions'):format(counts.D, counts.Q))
+  end)
+  package.loaded.vex_protocol = nil
+end
+
 run_async_case('keyed_store_lifecycle', [[
 export store Session(id: Text) {
   state label: Text = id

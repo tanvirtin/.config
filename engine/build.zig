@@ -216,6 +216,15 @@ pub fn build(b: *std.Build) void {
     boot.addDirectoryArg(b.path("../editor"));
     vex_step.dependOn(&boot.step);
 
+    const protocol = b.addExecutable(.{
+        .name = "vex_protocol_bfs",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/lang/vex/async_protocol_bfs.zig"),
+            .target = b.graph.host,
+            .optimize = optimize,
+        }),
+    });
+    const traces = b.addRunArtifact(protocol).captureStdOut(.{});
     const worker = b.addLibrary(.{
         .name = "vex_test_worker",
         .linkage = .dynamic,
@@ -231,6 +240,7 @@ pub fn build(b: *std.Build) void {
         differential.addArtifactArg(vex_exe);
         differential.addArg(mode);
         differential.addArtifactArg(worker);
+        differential.addFileArg(traces);
         vex_step.dependOn(&differential.step);
 
         const lifecycle = b.addSystemCommand(&.{ "nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l" });
