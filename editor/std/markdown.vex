@@ -42,6 +42,17 @@ export fn complete(lines: List<Text>) -> List<Text> {
 }
 
 export struct MarkOptions {
+  line_hl_group: Text? = none
+  conceal: Text? = none
+  conceal_lines: Text? = none
+  virt_lines: List<List<List<Text>>>? = none
+  virt_lines_above: Bool? = none
+  virt_text_win_col: Number? = none
+  virt_text: List<List<Text>>? = none
+  virt_text_pos: Text? = none
+  hl_group: Text? = none
+  priority: Number? = none
+  strict: Bool? = none
   end_row: Number? = none
   end_col: Number? = none
 }

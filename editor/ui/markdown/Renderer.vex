@@ -1,0 +1,136 @@
+use ../../hosts/nvim/api
+
+struct Options {
+  hidden_labels: Map<Text, Bool>?
+  code_hl: Map<Text, Any>?
+  resolve: Any?
+  defer_callouts: Bool?
+}
+
+struct Instance {
+  bufnr: Number
+  buffer: Any
+  hidden_labels: Map<Text, Bool>
+  code_hl: Map<Text, Any>
+  resolve: Any?
+  defer_callouts: Bool
+}
+
+struct Object {
+  extend: fn(Object) -> Map<Text, Any>
+}
+
+struct SyntaxModule {
+  create: fn(Number, Number) -> Map<Text, Any>
+}
+
+struct Layers {
+  of: fn(Text) -> Number
+}
+
+extern "_G" {
+  fn require_object(name: Text) -> Object = "require"
+  fn require_module(name: Text) -> Map<Text, Any> = "require"
+  fn require_syntax(name: Text) -> SyntaxModule = "require"
+  fn require_layers(name: Text) -> Layers = "require"
+  fn require_buffer(name: Text) -> fn(Number) -> Any = "require"
+  fn constructor_value(i: Number, create: fn(Any, Number, Options?) -> Instance) -> Any = "select"
+  fn alias_value(i: Number, register: fn(Text) -> Any) -> Any = "select"
+  fn scan_value(i: Number, scan: fn(List<Text>)) -> Any = "select"
+  fn as_renderer(value: Map<Text, Any>) -> fn(Number, Options) -> Any = "assert"
+  fn as_annotate(value: Any) -> fn(Any, List<Text>, Number) = "assert"
+  fn as_enum(value: Any) -> fn(List<Text>) -> Any = "assert"
+}
+
+extern "vim.treesitter.language" {
+  fn add_language(lang: Text) = "add"
+  fn register_language(lang: Text, label: Text) = "register"
+}
+
+extern "vim.treesitter.query" {
+  fn parse_query(lang: Text, source: Text) -> Any = "parse"
+}
+
+fn construct(cls: Any, buf: Number, opts: Options?) -> Instance {
+  const options = opts ?? Options { hidden_labels: none, code_hl: none, resolve: none, defer_callouts: none }
+  return Instance {
+    bufnr: buf,
+    buffer: require_buffer("core.editor.Buffer")(buf),
+    hidden_labels: options.hidden_labels ?? Map {},
+    code_hl: options.code_hl ?? Map {},
+    resolve: options.resolve,
+    defer_callouts: options.defer_callouts ?? false,
+  }
+}
+
+fn copy_methods(target: Map<Text, Any>, module_name: Text, names: List<Text>) {
+  let cls = target
+  const methods = require_module(module_name)
+  for name in names {
+    if let method = methods[name] { cls[name] = method }
+  }
+}
+
+export fn __init() -> Map<Text, Any> {
+  require_void("ui.hl")
+  const base = require_object("core.Object")
+  let cls = base.extend(base)
+  const layers = require_layers("ui.design.layer")
+  cls["constructor"] = constructor_value(1, construct)
+  cls["NAMESPACE"] = any_num(nvim_create_namespace("ui.markdown"))
+  if let make_enum = require_module("core.dataclass")["enum"] {
+    cls["INLINE"] = as_enum(make_enum)(["link", "code"])
+  }
+  copy_methods(cls, "ui.markdown.nodes", ["HEADING_ICONS", "BULLETS", "CALLOUTS", "RULE_WIDTH", "NODES"])
+  copy_methods(cls, "std.markdown", ["reaches", "closers", "complete", "clamp", "source_lines", "render"])
+  copy_methods(cls, "hosts.nvim.markdown", ["annotate", "inline_at", "clear", "apply"])
+  const rank = layers.of("highlight")
+  cls["HIGHLIGHT_PRIORITY"] = any_num(rank)
+  cls["LINK_PRIORITY"] = any_num(layers.of("link"))
+  cls["SURFACE_PRIORITY"] = any_num(layers.of("surface"))
+  cls["SYNTAX_PRIORITY"] = any_num(layers.of("syntax"))
+  cls["SYNTAX_MAX"] = any_num(1000)
+  const highlighter = require_syntax("hosts.nvim.syntax").create(rank, 1000)
+  for name, method in highlighter {
+    if name == "highlight_trees" { cls["_highlight_trees"] = method } else { cls[name] = method }
+  }
+  cls["QUERY"] = parse_query("markdown", table_concat([
+    "(atx_heading) @heading",
+    "(fenced_code_block) @code",
+    "[(list_marker_minus) (list_marker_plus) (list_marker_star)] @bullet",
+    "(task_list_marker_checked) @checked",
+    "(task_list_marker_unchecked) @unchecked",
+    "(block_quote) @quote",
+    "(thematic_break) @rule",
+    "(pipe_table) @table",
+  ], "\n"))
+  cls["INLINE_QUERY"] = parse_query("markdown_inline", "(inline_link (link_destination) @link)\n(code_span) @code")
+  let aliases: Map<Text, Any> = Map {}
+  const register = fn(label: Text) -> Any {
+    if let known = aliases[label] { return known }
+    aliases[label] = any_bool(false)
+    if let lang = str_match(label, "^%w+_(%w+)$") {
+      try add_language(lang) catch { return any_bool(false) }
+      register_language(lang, label)
+      aliases[label] = any_text(lang)
+      return any_text(lang)
+    }
+    return any_bool(false)
+  }
+  cls["alias"] = alias_value(1, register)
+  cls["_register_aliases"] = scan_value(1, fn(lines: List<Text>) {
+    for line in lines {
+      if let label = str_match(line, "^%s*```+(%w+_%w+)%s*$") { const _ = register(label) }
+    }
+  })
+  const sample = ["# a", "> [!note]", "> b", "", "- c `d` [e](f)", "", "```lua", "local x = 1", "```", "", "| a |", "| - |"]
+  cls["WARM_SAMPLE"] = box_list_text(1, sample)
+  cls["warm"] = box_fn0(1, fn() {
+    if let annotate = cls["annotate"] {
+      const opts = Options { hidden_labels: none, code_hl: none, resolve: box_fn0(1, fn() {}), defer_callouts: none }
+      const renderer = try as_renderer(cls)(0, opts) catch { return }
+      try as_annotate(annotate)(renderer, sample, 0) catch {}
+    }
+  })
+  return cls
+}

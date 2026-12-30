@@ -6,6 +6,10 @@ struct Options {
   live: Bool?
 }
 
+struct Decoration {
+  icon: List<Text>
+}
+
 struct Source {
   text: Text
   offset: Number
@@ -18,7 +22,10 @@ struct BlockRenderer {
   NODES: Map<Text, fn(List<Mark>, Node, Source, BlockRenderer)>
   _register_aliases: fn(List<Text>)
   _highlight_trees: fn(List<Mark>, Parser, Source, Number, Number)
-  _inline: fn(BlockRenderer, List<Mark>, Parser, Source, Number, Number)
+  resolve: Any?
+  INLINE_QUERY: Query
+  LINK_PRIORITY: Number
+  SYNTAX_PRIORITY: Number
 }
 
 struct Query {
@@ -55,6 +62,7 @@ extern "vim" {
 }
 
 extern "vim.treesitter" {
+  fn node_range(node: Node, text: Text) -> List<Number> = "get_range"
   fn get_node_text(node: Node, text: Text) -> Text
   fn string_parser(text: Text, language: Text) -> Parser = "get_string_parser"
 }
@@ -97,7 +105,7 @@ export fn annotate(renderer: BlockRenderer, input: List<Text>, offset_in: Number
     }
   })
   renderer._highlight_trees(marks, parser, src, first, lines.len)
-  renderer._inline(renderer, marks, parser, src, first, lines.len)
+  draw_inline(renderer, marks, parser, src, first, lines.len)
   if first == 0 { return clamp(marks, last_row, last_col) }
   let kept: List<Mark> = []
   for mark in marks {
@@ -184,4 +192,46 @@ test "inline navigation resolves link targets and code without delimiters" {
   eq("docs/page.md", if let target = link { target.text } else { "" })
   eq("example", if let target = code { target.text } else { "" })
   eq(true, find_target("plain", 1) == none)
+}
+
+extern "_G" {
+  fn as_resolver(value: Any) -> fn(Text, Text) -> Decoration? = "assert"
+}
+
+fn draw_inline(renderer: BlockRenderer, marks: List<Mark>, parser: Parser, src: Source, first: Number, last: Number) {
+  let out = marks
+  if let callback = renderer.resolve {
+    const resolve = as_resolver(callback)
+    if let child = parser.children()["markdown_inline"] {
+      const query = renderer.INLINE_QUERY
+      for index, tree in child.trees() {
+        const stream = iterate(query.iter_captures(query, tree.root(), src.text, first, last))
+        stream.each(fn(id: Number, node: Node) {
+          const kind = query.captures[id - 1]
+          const text = extract_inline_text(get_node_text(node, src.text), kind)
+          if let decoration = resolve(kind, text) {
+            const target = if kind == "link" { node.parent() ?? node } else { node }
+            const range = node_range(target, src.text)
+            const row = range[0] + src.offset
+            const col = range[1]
+            const icon = MarkOptions {
+              virt_text: [decoration.icon],
+              virt_text_pos: "inline",
+              strict: false,
+              priority: renderer.SYNTAX_PRIORITY,
+            }
+            const link = MarkOptions {
+              end_row: range[3] + src.offset,
+              end_col: range[4],
+              hl_group: "UiMarkdownLink",
+              priority: renderer.LINK_PRIORITY,
+              strict: false,
+            }
+            out.push(Mark { row: row, col: col, opts: icon })
+            out.push(Mark { row: row, col: col, opts: link })
+          }
+        })
+      }
+    }
+  }
 }

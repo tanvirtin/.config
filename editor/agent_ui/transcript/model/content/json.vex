@@ -1,0 +1,19 @@
+extern "_G" {
+  fn load_registry(name: Text) -> Registry = "require"
+  opaque Block
+  opaque Token
+  fn load_renderer(name: Text) -> Renderer = "require"
+}
+
+struct Renderer {
+  json_hit: fn(Block, Number, Number) -> Token?
+}
+
+struct Registry {
+  bind: fn(Text, fn(Block, Number, Number) -> Token?)
+}
+
+export fn __init() {
+  const registry = load_registry("agent_ui.transcript.model.content.hit_test")
+  registry.bind("json", load_renderer("ui.markdown.Renderer").json_hit)
+}

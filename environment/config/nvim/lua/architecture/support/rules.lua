@@ -110,10 +110,7 @@ rules.NAMESPACE_ROOTS = {
 
 rules.NAMESPACE_OUTSIDE = { 'config', 'plugins', 'agent_ui' }
 
-rules.NO_EXPORT = {
-  ['agent_ui.transcript.model.content.json'] = 'binds a hit test on load',
-  ['agent_ui.transcript.model.content.markdown'] = 'binds a hit test on load',
-}
+rules.NO_EXPORT = {}
 
 rules.LAYERS = {
   { 'agent_ui.types', 1 },

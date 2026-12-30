@@ -2,7 +2,7 @@ return {
   FUNCTION_NAMES = {
     ['lua/acp'] = 6,
     ['lua/agent'] = 6,
-    ['lua/agent_ui'] = 844,
+    ['lua/agent_ui'] = 843,
     ['lua/compact.lua'] = 9,
     ['lua/config'] = 2,
     ['lua/core'] = 206,
@@ -11,14 +11,14 @@ return {
     ['lua/plugins'] = 1,
     ['lua/sources'] = 2,
     ['lua/surfaces'] = 18,
-    ['lua/ui'] = 222,
+    ['lua/ui'] = 198,
   },
   MODULE_HELPERS = {
-    ['lua/agent_ui'] = 222,
+    ['lua/agent_ui'] = 221,
     ['lua/config'] = 3,
     ['lua/core'] = 35,
     ['lua/nvim_mcp'] = 71,
-    ['lua/ui'] = 69,
+    ['lua/ui'] = 65,
   },
   NESTED_HELPERS = {
     ['lua/agent'] = 10,

@@ -186,7 +186,7 @@ function vex._resolve_loader(modname, opts)
   if mod == nil then return nil end
 
   return function()
-    if type(mod) == 'table' and type(mod.__init) == 'function' then mod.__init() end
+    if type(mod) == 'table' and type(mod.__init) == 'function' then return mod.__init() or mod end
     return mod
   end
 end
