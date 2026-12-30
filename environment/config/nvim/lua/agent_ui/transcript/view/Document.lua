@@ -1,4 +1,3 @@
-local text = require('core.text')
 local Timer = require('core.Timer')
 local Object = require('core.Object')
 local MarkSpec = require('ui.MarkSpec')
@@ -299,57 +298,9 @@ function Document:toggle_reveal(block)
   return open
 end
 
-function Document:_has_cursor_or_anchor_below(row)
-  for _, window in ipairs(self.buffer:get_windows()) do
-    if window:get_cursor()[1] > row + 1 then return true end
-  end
+local writer = require('agent_ui.transcript.view.document_edits').create(Document, Following.ANCHOR)
 
-  return #self.buffer:get_extmarks(Following.ANCHOR, { row, 0 }, -1, { limit = 1 }) > 0
-end
-
-function Document.edits(old, new, offset, splice)
-  if not splice and #old + #new < Document.SPLICE_LINES then
-    return { { lines = new, from = offset, to = offset + #old } }
-  end
-
-  local out = {}
-  local hunks = text.hunks(old, new)
-
-  for h = #hunks, 1, -1 do
-    local old_start, old_count, new_start, new_count = unpack(hunks[h])
-    local from = offset + (old_count == 0 and old_start or old_start - 1)
-
-    out[#out + 1] = {
-      lines = new_count == 0 and {} or core_list.slice(new, new_start, new_start + new_count - 1),
-      from = from,
-      to = from + old_count,
-    }
-  end
-
-  return out
-end
-
-function Document:_set_lines(lines, from, to, old_lines)
-  local buffer = self.buffer
-  local modifiable = buffer:get_option('modifiable')
-
-  buffer:set_option('modifiable', true)
-
-  if to then
-    buffer:set_lines(lines, from, to)
-  else
-    local current = old_lines or self.buffer:get_lines(from, -1)
-
-    for _, edit in ipairs(Document.edits(current, lines, from, self:_has_cursor_or_anchor_below(from))) do
-      buffer:set_lines(edit.lines, edit.from, edit.to)
-    end
-
-    if buffer:get_line_count() ~= from + #lines then buffer:set_lines(lines, from, -1) end
-  end
-
-  buffer:set_option('modifiable', modifiable)
-  buffer:set_option('modified', false)
-end
+Document.edits = writer.edits
 
 function Document:folded(block)
   if #block.lines < 2 then return false end
@@ -657,62 +608,7 @@ function Document:write(list, state, opts)
 
     local from = keep > 0 and list[keep].finish or 0
     local tail = Layout.place(list, changed, from)
-    local old_len = #self.lines - from
-    local new_len = #tail
-    local first
-
-    for j = 1, math.max(new_len, old_len) do
-      if self.lines[from + j] ~= tail[j] then
-        first = j
-        break
-      end
-    end
-
-    if first then
-      local tail_same = 0
-      local max_same = math.min(old_len - first + 1, new_len - first + 1)
-
-      while tail_same < max_same and self.lines[from + old_len - tail_same] == tail[new_len - tail_same] do
-        tail_same = tail_same + 1
-      end
-
-      local had_lines = from + old_len > 0
-      local row = from + first - 1
-      local old_end = from + old_len - tail_same
-      local new_end = new_len - tail_same
-      local new_slice = first <= new_end and core_list.slice(tail, first, new_end) or {}
-      local direct = had_lines
-        and ((old_end - row <= 1 and #new_slice <= 1) or (tail_same == 0 and old_end == row and row == from + old_len))
-      local old_slice
-
-      if had_lines and not direct then old_slice = core_list.slice(self.lines, row + 1, old_end) end
-
-      for j = first, math.max(new_len, old_len) do
-        self.lines[from + j] = tail[j]
-      end
-
-      if not had_lines then
-        self:_set_lines(tail, 0, -1)
-      elseif direct then
-        self:_set_lines(new_slice, row, old_end)
-      elseif tail_same == 0 then
-        self:_set_lines(new_slice, row, nil, old_slice)
-      else
-        local buffer = self.buffer
-        local modifiable = buffer:get_option('modifiable')
-
-        buffer:set_option('modifiable', true)
-
-        for _, edit in ipairs(Document.edits(old_slice, new_slice, row, self:_has_cursor_or_anchor_below(row))) do
-          buffer:set_lines(edit.lines, edit.from, edit.to)
-        end
-
-        if buffer:get_line_count() ~= #self.lines then buffer:set_lines(tail, from, -1) end
-
-        buffer:set_option('modifiable', modifiable)
-        buffer:set_option('modified', false)
-      end
-    end
+    local first = writer.write_tail(self, from, tail)
 
     self.touched = first and { from = from + first - 1, to = #self.lines - 1 } or nil
 

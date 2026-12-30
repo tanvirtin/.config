@@ -2,7 +2,7 @@ return {
   FUNCTION_NAMES = {
     ['lua/acp'] = 6,
     ['lua/agent'] = 6,
-    ['lua/agent_ui'] = 843,
+    ['lua/agent_ui'] = 824,
     ['lua/compact.lua'] = 9,
     ['lua/config'] = 2,
     ['lua/core'] = 206,

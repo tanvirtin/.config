@@ -1,0 +1,232 @@
+use ../../../hosts/nvim/api
+use ../../../std/test
+
+extern "vim.api" {
+  fn get_marks(buf: Number, ns: Number, start: List<Number>, stop: Number, opts: Map<Text, Number>) -> List<List<Number>> = "nvim_buf_get_extmarks"
+  fn mark_position(buf: Number, ns: Number, id: Number, opts: Map<Text, Number>) -> List<Number> = "nvim_buf_get_extmark_by_id"
+  fn get_bool(name: Text, scope: OptScope) -> Bool = "nvim_get_option_value"
+}
+
+struct HunkOptions {
+  result_type: Text = "indices"
+}
+
+extern "vim.text" {
+  fn diff(before: Text, after: Text, opts: HunkOptions) -> List<List<Number>>?
+}
+
+extern "table" {
+  fn pop_line(lines: List<Text>) = "remove"
+  fn join_lines(lines: List<Text>, separator: Text) -> Text = "concat"
+}
+
+extern "_G" {
+  fn raise_error(message: Text, level: Number) = "error"
+}
+
+struct Reader {
+  get_cursor: fn(Reader) -> List<Number>
+}
+
+struct Buffer {
+  get_windows: fn(Buffer) -> List<Reader>
+}
+
+struct Document {
+  bufnr: Number
+  buffer: Buffer
+  lines: List<Text>
+}
+
+struct Edit {
+  lines: List<Text>
+  from: Number
+  to: Number
+}
+
+struct Fallback {
+  lines: List<Text>
+  from: Number
+}
+
+fn joined(lines: List<Text>) -> Text {
+  if lines.len == 0 { return "" }
+  return concat(join_lines(lines, "\n"), "\n")
+}
+
+fn plan(old: List<Text>, new: List<Text>, offset: Number, splice: Bool, limit: Number) -> List<Edit> {
+  if !splice and old.len + new.len < limit {
+    return [Edit { lines: new, from: offset, to: offset + old.len }]
+  }
+  let out: List<Edit> = []
+  const hunks: List<List<Number>> = diff(joined(old), joined(new), HunkOptions {}) ?? []
+  let i = hunks.len
+  while i > 0 {
+    i -= 1
+    const hunk = hunks[i]
+    const start = offset + hunk[0] - (if hunk[1] == 0 { 0 } else { 1 })
+    let replacement: List<Text> = []
+    let j = 0
+    while j < hunk[3] {
+      replacement.push(new[hunk[2] - 1 + j])
+      j += 1
+    }
+    out.push(Edit { lines: replacement, from: start, to: start + hunk[1] })
+  }
+  return out
+}
+
+fn anchored(doc: Document, row: Number, ns: Number) -> Bool {
+  for win in doc.buffer.get_windows(doc.buffer) {
+    if win.get_cursor(win)[0] > row + 1 { return true }
+  }
+  const marks = get_marks(doc.bufnr, ns, [row, 0], -1, Map { "limit": 1 })
+  return marks.len > 0
+}
+
+fn apply(buf: Number, edits: List<Edit>, fallback: Fallback?) {
+  const scope = OptScope { buf: buf }
+  const modifiable = get_bool("modifiable", scope)
+  nvim_set_option_bool("modifiable", true, scope)
+  const write = fn() {
+    for edit in edits { nvim_buf_set_lines(buf, edit.from, edit.to, false, edit.lines) }
+    if let tail = fallback {
+      if nvim_buf_line_count(buf) != tail.from + tail.lines.len {
+        nvim_buf_set_lines(buf, tail.from, -1, false, tail.lines)
+      }
+    }
+  }
+  try write() catch err {
+    nvim_set_option_bool("modifiable", modifiable, scope)
+    raise_error(err.message, 0)
+  }
+  nvim_set_option_bool("modifiable", modifiable, scope)
+  nvim_set_option_bool("modified", false, scope)
+}
+
+fn slice(lines: List<Text>, start: Number, stop: Number) -> List<Text> {
+  let out: List<Text> = []
+  let i = start
+  while i < stop {
+    out.push(lines[i])
+    i += 1
+  }
+  return out
+}
+
+fn write_tail(doc: Document, base: Number, tail: List<Text>, limit: Number, ns: Number) -> Number? {
+  let lines = doc.lines
+  const old_len = lines.len - base
+  let first = 0
+  while first < old_len and first < tail.len and lines[base + first] == tail[first] {
+    first += 1
+  }
+  if first == old_len and first == tail.len { return none }
+
+  let stop = lines.len
+  let end_new = tail.len
+  const row = base + first
+  while stop > row and end_new > first and lines[stop - 1] == tail[end_new - 1] {
+    stop -= 1
+    end_new -= 1
+  }
+
+  if lines.len == 0 {
+    apply(doc.bufnr, [Edit { lines: tail, from: 0, to: -1 }], none)
+  } else {
+    const replacement = slice(tail, first, end_new)
+    if (stop - row <= 1 and replacement.len <= 1) or row == lines.len {
+      apply(doc.bufnr, [Edit { lines: replacement, from: row, to: stop }], none)
+    } else {
+      const old = slice(lines, row, stop)
+      const edits = plan(old, replacement, row, anchored(doc, row, ns), limit)
+      apply(doc.bufnr, edits, Fallback { lines: tail, from: base })
+    }
+  }
+
+  let i = first
+  while i < tail.len {
+    if base + i < lines.len { lines[base + i] = tail[i] } else { lines.push(tail[i]) }
+    i += 1
+  }
+  while lines.len > base + tail.len { pop_line(lines) }
+  return first + 1
+}
+
+struct Config {
+  SPLICE_LINES: Number
+}
+
+struct Writer {
+  edits: fn(List<Text>, List<Text>, Number, Bool?) -> List<Edit>
+  write_tail: fn(Document, Number, List<Text>) -> Number?
+}
+
+export fn create(config: Config, ns: Number) -> Writer {
+  return Writer {
+    edits: fn(old: List<Text>, new: List<Text>, offset: Number, splice: Bool?) -> List<Edit> {
+      return plan(old, new, offset, splice ?? false, config.SPLICE_LINES)
+    },
+    write_tail: fn(doc: Document, base: Number, tail: List<Text>) -> Number? {
+      return write_tail(doc, base, tail, config.SPLICE_LINES, ns)
+    },
+  }
+}
+
+test "splices preserve unchanged middle lines and apply from the bottom" {
+  const edits = plan(["a", "b", "c", "d"], ["a", "B", "c", "d", "e"], 3, true, 400)
+  eq(2, edits.len)
+  eq(7, edits[0].from)
+  eq(7, edits[0].to)
+  eq("e", edits[0].lines[0])
+  eq(4, edits[1].from)
+  eq(5, edits[1].to)
+  eq("B", edits[1].lines[0])
+}
+
+test "empty tails and blank lines have distinct edit ranges" {
+  const insert = plan([], [""], 2, true, 400)
+  eq(2, insert[0].from)
+  eq(1, insert[0].lines.len)
+  const remove = plan([""], [], 2, true, 400)
+  eq(3, remove[0].to)
+  eq(0, remove[0].lines.len)
+  eq(0, plan(["a"], ["a"], 0, true, 400).len)
+}
+
+test "a rejected buffer edit restores the read-only transcript" {
+  const buf = nvim_create_buf(false, true)
+  const scope = OptScope { buf: buf }
+  nvim_set_option_bool("modifiable", false, scope)
+  let failed = false
+  const invalid = Edit { lines: ["bad\nline"], from: 0, to: -1 }
+  try apply(buf, [invalid], none) catch { failed = true }
+  const modifiable = get_bool("modifiable", scope)
+  nvim_buf_delete(buf, BufDeleteOpts {})
+  eq(true, failed)
+  eq(false, modifiable)
+}
+
+test "stream updates preserve a held row and keep the document cache in sync" {
+  const buf = nvim_create_buf(false, true)
+  const ns = nvim_create_namespace("agent_ui.transcript.write_test")
+  const scope = OptScope { buf: buf }
+  const doc = Document {
+    bufnr: buf,
+    lines: [],
+    buffer: Buffer {
+      get_windows: fn(self: Buffer) -> List<Reader> { return [] },
+    },
+  }
+  nvim_set_option_bool("modifiable", false, scope)
+  eq(1, write_tail(doc, 0, ["prefix", "first", "held", "last"], 400, ns))
+  const mark = nvim_buf_set_extmark(buf, ns, 2, 0, ExtmarkOpts {})
+  eq(1, write_tail(doc, 1, ["FIRST", "held", "LAST", "new"], 400, ns))
+  eq(2, mark_position(buf, ns, mark, Map {})[0])
+  eq(true, write_tail(doc, 1, ["FIRST", "held", "LAST", "new"], 400, ns) == none)
+  eq(3, write_tail(doc, 1, ["FIRST", "held"], 400, ns))
+  eq(3, doc.lines.len)
+  eq(joined(doc.lines), joined(nvim_buf_get_lines(buf, 0, -1, false)))
+  eq(false, get_bool("modifiable", scope))
+  nvim_buf_delete(buf, BufDeleteOpts {})
+}
