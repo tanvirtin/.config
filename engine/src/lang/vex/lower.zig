@@ -176,6 +176,9 @@ pub const StoreInvariantMeta = struct {
 };
 
 pub const StoreMeta = struct {
+    key: ?[]const u8 = null,
+    instance_ty: ?TypeId = null,
+    factory_ty: ?TypeId = null,
     id: u32,
     name: []const u8,
     is_exported: bool,
@@ -405,6 +408,7 @@ pub const LowerCtx = struct {
     next_func_id: u32 = 0,
     cur_fn: ?*FnBuild = null,
     cur_store: ?*const StoreMeta = null,
+    store_key: ?[]const u8 = null,
     cur_view: ?*const ViewMeta = null,
     in_derive: bool = false,
     allow_view_mutation: bool = false,
@@ -948,6 +952,14 @@ pub const LowerCtx = struct {
     }
 
     pub fn lookupMethodReturnKind(self: *const LowerCtx, recv_ty: TypeId, method_name: []const u8) ?types_mod.ReturnKind {
+        if (self.types.get(recv_ty) == .struct_ty) {
+            const def = self.types.structs.items[self.types.get(recv_ty).struct_ty];
+            if (def.is_store) {
+                const idx = def.findField(method_name) orelse return null;
+                const ty = self.types.get(def.fields[idx].ty);
+                if (ty == .fn_ty) return ty.fn_ty.ret;
+            }
+        }
         const mkey = MethodKey{ .receiver_ty = recv_ty, .name = method_name };
         if (self.extern_method_map.get(mkey)) |em| return em.ret;
         if (self.method_map.get(mkey)) |mangled| {
@@ -1295,7 +1307,42 @@ pub const LowerCtx = struct {
     pub const firstCapturedLocalFrom = stmt_pass.firstCapturedLocalFrom;
     pub const lowerTryCatch = stmt_pass.lowerTryCatch;
 
-    pub const checkCallReturnKind = expr_pass.checkCallReturnKind;
+    pub fn checkCallReturnKind(self: *LowerCtx, expr: *const ast.Expr) LowerError!?types_mod.ReturnKind {
+        if (expr.kind == .unary and expr.kind.unary.op == .await_op) return async_pass.checkAwaitReturnKind(self, expr.kind.unary.operand);
+        const call = switch (expr.kind) {
+            .call => |c| c,
+            else => return null,
+        };
+        if (call.callee.kind == .ident) {
+            const name = call.callee.kind.ident;
+            if (self.store_map.getPtr(name)) |sm| if (sm.instance_ty) |ty| return .{ .single = ty };
+            if (self.cur_store) |sm| {
+                if (sm.findAction(name)) |ac| return ac.ret;
+            }
+            if (self.fn_map.get(name)) |fm| return fm.ret;
+            if (self.extern_fn_map.get(name)) |em| return em.ret;
+            if (self.cur_fn) |fb| {
+                if (fb.lookupLocal(name)) |v| {
+                    if (self.types.get(v.ty) == .fn_ty) return self.types.get(v.ty).fn_ty.ret;
+                }
+            }
+        } else if (call.callee.kind == .field) {
+            const fld = call.callee.kind.field;
+            if (fld.object.kind == .ident) {
+                const qname = fld.object.kind.ident;
+                if (self.store_map.getPtr(qname)) |sm| {
+                    if (sm.findAction(fld.name)) |ac| return ac.ret;
+                }
+                if (self.resolveReceiverType(qname)) |rty| {
+                    if (self.lookupMethodReturnKind(rty, fld.name)) |rk| return rk;
+                }
+            }
+            if (self.inferExprTypeQuick(fld.object)) |rty| {
+                if (self.lookupMethodReturnKind(rty, fld.name)) |rk| return rk;
+            }
+        }
+        return null;
+    }
     pub const lowerCallRaw = expr_pass.lowerCallRaw;
     pub const lowerStoreActionCall = expr_pass.lowerStoreActionCall;
     pub const resolveIdent = expr_pass.resolveIdent;

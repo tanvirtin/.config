@@ -692,6 +692,10 @@ pub const Parser = struct {
     fn parseStoreDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
         _ = try self.expect(.kw_store, "'store'");
         const name_tok = try self.expectIdent("store name");
+        const params = if (self.current().kind == .l_paren) try self.parseParamList() else null;
+        if (params) |ps| {
+            if (ps.len != 1 or ps[0].default != null) return self.failAt(name_tok.span, "keyed store expects one required parameter");
+        }
         self.skipNewlines();
         _ = try self.expect(.l_brace, "'{'");
 
@@ -810,6 +814,7 @@ pub const Parser = struct {
             .is_exported = is_exported,
             .kind = .{ .store_decl = .{
                 .name = self.textOf(name_tok),
+                .key = if (params) |ps| ps[0] else null,
                 .members = try members.toOwnedSlice(self.arena),
             } },
         };

@@ -198,6 +198,7 @@ grammar = {
             optional(str_tok("export")),
             str_tok("store"),
             field("name", sym("type_identifier")),
+            optional(seq(str_tok("("), sym("parameter"), str_tok(")"))),
             str_tok("{"),
             repeat(choice(
                 sym("state_declaration"),

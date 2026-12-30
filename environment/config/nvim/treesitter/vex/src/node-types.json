@@ -3219,6 +3219,10 @@
           "named": true
         },
         {
+          "type": "parameter",
+          "named": true
+        },
+        {
           "type": "paren_expression",
           "named": true
         },

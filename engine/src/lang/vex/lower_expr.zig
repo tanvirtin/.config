@@ -15,42 +15,6 @@ const FnBuild = core.FnBuild;
 const ResolvedIdent = core.ResolvedIdent;
 const LowerCtx = core.LowerCtx;
 
-pub fn checkCallReturnKind(self: *LowerCtx, expr: *const ast.Expr) LowerError!?types_mod.ReturnKind {
-    if (expr.kind == .unary and expr.kind.unary.op == .await_op) return async_pass.checkAwaitReturnKind(self, expr.kind.unary.operand);
-    const call = switch (expr.kind) {
-        .call => |c| c,
-        else => return null,
-    };
-    if (call.callee.kind == .ident) {
-        const name = call.callee.kind.ident;
-        if (self.cur_store) |sm| {
-            if (sm.findAction(name)) |ac| return ac.ret;
-        }
-        if (self.fn_map.get(name)) |fm| return fm.ret;
-        if (self.extern_fn_map.get(name)) |em| return em.ret;
-        if (self.cur_fn) |fb| {
-            if (fb.lookupLocal(name)) |v| {
-                if (self.types.get(v.ty) == .fn_ty) return self.types.get(v.ty).fn_ty.ret;
-            }
-        }
-    } else if (call.callee.kind == .field) {
-        const fld = call.callee.kind.field;
-        if (fld.object.kind == .ident) {
-            const qname = fld.object.kind.ident;
-            if (self.store_map.getPtr(qname)) |sm| {
-                if (sm.findAction(fld.name)) |ac| return ac.ret;
-            }
-            if (self.resolveReceiverType(qname)) |rty| {
-                if (self.lookupMethodReturnKind(rty, fld.name)) |rk| return rk;
-            }
-        }
-        if (self.inferExprTypeQuick(fld.object)) |rty| {
-            if (self.lookupMethodReturnKind(rty, fld.name)) |rk| return rk;
-        }
-    }
-    return null;
-}
-
 pub fn lowerCallRaw(self: *LowerCtx, expr: *const ast.Expr, ret_count: u8) LowerError!*const ir.Expr {
     const line = self.lineOf(expr.span);
     if (expr.kind == .unary and expr.kind.unary.op == .await_op) return async_pass.lowerAwait(self, expr.kind.unary.operand, expr.span, line, ret_count);
@@ -62,6 +26,13 @@ pub fn lowerCallRaw(self: *LowerCtx, expr: *const ast.Expr, ret_count: u8) Lower
     // Direct extern function call
     if (call.callee.kind == .ident) {
         const name = call.callee.kind.ident;
+        if (self.store_map.getPtr(name)) |sm| {
+            if (sm.factory_ty) |factory_ty| {
+                if (self.cur_fn) |fb| fb.uses_module = true;
+                const factory = try self.makeExpr(line, factory_ty, .{ .module_get = try std.fmt.allocPrint(self.arena, "$factory:{s}", .{name}) });
+                return lowerCalleeCall(self, factory, call.callee.span, call.args, ret_count, expr.span, line);
+            }
+        }
         if (self.extern_fn_map.getPtr(name)) |efm| {
             if (efm.direct) |binding| {
                 if (efm.binding == null) {
@@ -116,6 +87,7 @@ pub fn lowerCallRaw(self: *LowerCtx, expr: *const ast.Expr, ret_count: u8) Lower
         if (fld.object.kind == .ident) {
             const qname = fld.object.kind.ident;
             if (self.store_map.getPtr(qname)) |sm| {
+                if (sm.key != null and sm != self.cur_store) return self.fail(call.callee.span, "select a store key before calling an action");
                 const aname = fld.name;
                 const ac = sm.findAction(aname) orelse return self.failFmt(call.callee.span, "unknown action '{s}' on store '{s}'", .{ aname, qname });
                 if (self.in_derive) return self.failFmt(expr.span, "cannot call store action '{s}.{s}' inside 'derive'", .{ qname, aname });
@@ -208,6 +180,12 @@ pub fn resolveIdent(self: *LowerCtx, name: []const u8, sp: Span) LowerError!Reso
         }
         if (try self.resolveUpvalue(fb, name)) |uv| {
             return .{ .upval = .{ .idx = uv.idx, .ty = uv.ty, .is_const = uv.is_const } };
+        }
+    }
+    if (self.store_key) |key| {
+        if (std.mem.eql(u8, name, key)) {
+            if (self.cur_fn) |fb| fb.uses_module = true;
+            return .{ .module_const = .{ .name = "$key", .ty = types_mod.ty_text } };
         }
     }
     if (self.cur_store) |sm| {
@@ -580,6 +558,8 @@ pub fn lowerCall(
     if (callee.kind == .field) {
         const fld = callee.kind.field;
         const obj_ir = try async_pass.actionReceiver(self, fld.object, line) orelse try self.lowerExpr(fld.object, null);
+        if (self.in_derive and self.types.get(obj_ir.ty) == .struct_ty and self.types.structs.items[self.types.get(obj_ir.ty).struct_ty].is_store)
+            return self.fail(call_expr.span, "cannot call a store action inside a derive");
         switch (self.types.get(obj_ir.ty)) {
             .list => |elem_ty| {
                 if (std.mem.eql(u8, fld.name, "get")) {
@@ -757,6 +737,7 @@ pub fn lowerField(self: *LowerCtx, obj_ast: *ast.Expr, field: []const u8, sp: Sp
         }
         if (self.store_map.getPtr(qname)) |sm| {
             if (self.cur_fn) |fb| fb.uses_module = true;
+            if (sm.key != null and sm != self.cur_store) return self.fail(sp, "select a store key before reading its fields");
             try self.recordStoreDep(sm.name, field);
             if (sm.findState(field)) |st| {
                 return self.makeExpr(line, st.ty, .{ .store_get = .{ .store_name = sm.name, .field = st.name } });

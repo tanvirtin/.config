@@ -708,6 +708,47 @@ export store Search {
   unsubscribe()
 end)
 
+run_async_case('keyed_store_lifecycle', [[
+export store Session(id: Text) {
+  state label: Text = id
+  state count: Number = 0
+  state mounts: Number = 0
+  state stops: Number = 0
+  derive doubled = count * 2
+  on mount { mounts += 1 }
+  on unmount { stops += 1 }
+  fn bump() { count += 1 }
+  async fn later() {
+    await yield_now()
+    count += 10
+  }
+}
+export fn busy(id: Text) -> Bool { return Session(id).later.pending }
+export fn bump_key(id: Text) -> Number {
+  Session(id).bump()
+  return Session(id).doubled
+}
+]], function(module, scheduler)
+  local a = module.Session('a')
+  local b = module.Session('b')
+  assert(a == module.Session('a') and a.label == 'a' and b.label == 'b')
+  local first = a.subscribe(function() end)
+  local second = a.subscribe(function() end)
+  local other = b.subscribe(function() end)
+  assert(a.mounts == 1 and b.mounts == 1)
+  assert(module.bump_key('a') == 2 and b.count == 0)
+  first()
+  assert(a.stops == 0)
+  a.later()
+  assert(module.busy('a') and not module.busy('b'))
+  b.later()
+  second()
+  scheduler.pump_queue()
+  assert(a.stops == 1 and a.count == 1 and b.count == 10 and b.stops == 0)
+  other()
+  assert(b.stops == 1)
+end)
+
 run_async_case('async_action_modes', [[
 export store Jobs {
   state total: Number = 0

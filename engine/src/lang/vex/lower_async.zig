@@ -22,9 +22,21 @@ pub fn actionReceiver(self: *LowerCtx, object: *ast.Expr, line: u32) LowerError!
             return lowerActionStatus(self, store, name, line);
         },
         .field => |field| {
-            if (field.object.kind != .ident) return null;
-            const store = self.store_map.getPtr(field.object.kind.ident) orelse return null;
-            return lowerActionStatus(self, store, field.name, line);
+            if (field.object.kind == .ident) {
+                if (self.store_map.getPtr(field.object.kind.ident)) |store| {
+                    if (store.key != null and store != self.cur_store) return self.fail(object.span, "select a store key before accessing an action");
+                    return lowerActionStatus(self, store, field.name, line);
+                }
+            }
+            const ty = self.types.get(self.inferExprTypeQuick(field.object) orelse return null);
+            if (ty != .struct_ty) return null;
+            const def = self.types.structs.items[ty.struct_ty];
+            if (!def.is_store) return null;
+            const store = self.store_map.getPtr(def.name) orelse return null;
+            const action = store.findAction(field.name) orelse return null;
+            const status = action.status orelse return null;
+            const instance = try self.lowerExpr(field.object, null);
+            return try self.makeExpr(line, status.ty, .{ .field_get = .{ .object = instance, .field = status.field } });
         },
         else => return null,
     }

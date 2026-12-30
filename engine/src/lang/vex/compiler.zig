@@ -740,6 +740,10 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
     const allocator = std.testing.allocator;
 
     const bad_cases = [_]struct { src: []const u8, needle: []const u8 }{
+        .{ .src = "store Session(id: Text) { state n: Number = 0 } fn bad() { let s = Session(\"a\") s.n = 1 }", .needle = "deeply immutable" },
+        .{ .src = "store Session(id: Text) { state n: Number = 0 } fn bad() { const s = Session(1) }", .needle = "argument type mismatch" },
+        .{ .src = "store Session(id: Number) { state n: Number = 0 }", .needle = "store key must be Text" },
+        .{ .src = "store Session(id: Text) { state n: Number = 0 } fn read() -> Number { return Session.n }", .needle = "select a store key" },
         .{
             .src =
             \\store Search {

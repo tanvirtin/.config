@@ -22,6 +22,17 @@ pub fn registerStoreDecl(self: *LowerCtx, sd: ast.StoreDecl, span: core.Span, is
         .is_exported = is_exported,
     };
     var seen_members: std.StringHashMapUnmanaged(void) = .empty;
+    if (sd.key) |param| {
+        if (try self.resolveType(param.type_expr) != types_mod.ty_text) return self.fail(param.span, "store key must be Text");
+        if (core.isReservedStoreMember(param.name)) return self.fail(param.span, "store key conflicts with reserved store method");
+        try seen_members.put(self.arena, param.name, {});
+        sm.key = param.name;
+        self.uses_async = true;
+        const idx: u32 = @intCast(self.types.structs.items.len);
+        try self.types.structs.append(self.arena, .{ .name = sd.name, .is_store = true, .fields = &.{} });
+        sm.instance_ty = try self.types.intern(self.arena, .{ .struct_ty = idx });
+        sm.factory_ty = try self.types.intern(self.arena, .{ .fn_ty = .{ .params = &.{types_mod.ty_text}, .ret = .{ .single = sm.instance_ty.? } } });
+    }
     for (sd.members) |m| {
         switch (m.kind) {
             .state_decl => |st| {
@@ -376,7 +387,26 @@ pub fn lowerViewHelperBlock(self: *LowerCtx, vm: *const ViewMeta, blk: ast.Block
     return fid;
 }
 
+fn defineInstanceFields(self: *LowerCtx, sm: *StoreMeta, instance: TypeId) LowerError!void {
+    var fields: std.ArrayListUnmanaged(types_mod.StructFieldDef) = .empty;
+    for (sm.states.items) |s| try fields.append(self.arena, .{ .name = s.name, .ty = s.ty, .has_default = false });
+    for (sm.derives.items) |d| try fields.append(self.arena, .{ .name = d.name, .ty = d.ty, .has_default = false });
+    for (sm.actions.items) |action| {
+        const ty = try self.types.intern(self.arena, .{ .fn_ty = .{ .params = action.params, .ret = action.ret } });
+        try fields.append(self.arena, .{ .name = action.name, .ty = ty, .has_default = false });
+    }
+    const callback = try self.types.intern(self.arena, .{ .fn_ty = .{ .params = &.{}, .ret = .void_ret } });
+    const subscribe = try self.types.intern(self.arena, .{ .fn_ty = .{
+        .params = try self.arena.dupe(TypeId, &.{callback}),
+        .ret = .{ .single = callback },
+    } });
+    try fields.append(self.arena, .{ .name = "subscribe", .ty = subscribe, .has_default = false });
+    self.types.structs.items[self.types.get(instance).struct_ty].fields = try fields.toOwnedSlice(self.arena);
+}
+
 pub fn lowerStore(self: *LowerCtx, sm: *StoreMeta) LowerError!ir.StoreInfo {
+    self.store_key = sm.key;
+    defer self.store_key = null;
     var states_ir: std.ArrayListUnmanaged(ir.StoreState) = .empty;
     for (sm.states.items, 0..) |st, index| {
         const init_ir = try self.lowerExpr(st.init, st.ty);
@@ -481,6 +511,8 @@ pub fn lowerStore(self: *LowerCtx, sm: *StoreMeta) LowerError!ir.StoreInfo {
         });
     }
 
+    if (sm.instance_ty) |instance| try defineInstanceFields(self, sm, instance);
+
     // Lower lifecycle & event handlers
     var handlers_ir: std.ArrayListUnmanaged(ir.StoreHandler) = .empty;
     for (sm.handlers.items) |h| {
@@ -574,6 +606,7 @@ pub fn lowerStore(self: *LowerCtx, sm: *StoreMeta) LowerError!ir.StoreInfo {
 
     return .{
         .id = sm.id,
+        .keyed = sm.key != null,
         .name = sm.name,
         .is_exported = sm.is_exported,
         .states = try states_ir.toOwnedSlice(self.arena),

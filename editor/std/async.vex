@@ -1,10 +1,27 @@
 extern "_G" {
   opaque AsyncAny
+  fn inherit_module(scope: Map<Text, AsyncAny>, parent: ModuleParent) -> Map<Text, AsyncAny> = "setmetatable"
+  fn weak_instances(values: Map<Text, AsyncAny>, mode: WeakValues) -> Map<Text, AsyncAny> = "setmetatable"
   opaque Coroutine
   fn box_text(idx: Number, value: Text) -> AsyncAny = "select"
   fn as_error(value: AsyncAny) -> Error = "assert"
   fn same_task(left: AsyncTask?, right: AsyncTask) -> Bool = "rawequal"
   fn a_error(msg: Text, level: Number) = "error"
+}
+
+struct ModuleParent { __index: Map<Text, AsyncAny> }
+struct WeakValues { __mode: Text }
+
+export fn create_keyed(parent: Map<Text, AsyncAny>, build: fn(Map<Text, AsyncAny>) -> AsyncAny) -> fn(Text) -> AsyncAny {
+  let instances: Map<Text, AsyncAny> = Map {}
+  let cache = weak_instances(instances, WeakValues { __mode: "v" })
+  return fn(id: Text) -> AsyncAny {
+    if let live = cache[id] { return live }
+    const scope: Map<Text, AsyncAny> = Map { "$key": box_text(1, id) }
+    const instance = build(inherit_module(scope, ModuleParent { __index: parent }))
+    cache[id] = instance
+    return instance
+  }
 }
 
 extern "coroutine" {

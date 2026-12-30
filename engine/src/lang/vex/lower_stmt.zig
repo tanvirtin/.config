@@ -486,7 +486,13 @@ pub fn isTargetConst(self: *LowerCtx, expr: *const ast.Expr) LowerError!bool {
                 .store_derive, .view_prop, .module_const, .module_fn => true,
             };
         },
-        .field => |f| try self.isTargetConst(f.object),
+        .field => |f| blk: {
+            if (self.inferExprTypeQuick(f.object)) |ty| {
+                const t = self.types.get(ty);
+                if (t == .struct_ty and self.types.structs.items[t.struct_ty].is_store) break :blk true;
+            }
+            break :blk try self.isTargetConst(f.object);
+        },
         .index => |i| try self.isTargetConst(i.object),
         else => true,
     };

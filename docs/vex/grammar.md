@@ -160,7 +160,7 @@ PortMember   ::= 'in' IDENT ':' Type
 
 ### 3.6 Reactive Data Layer (`store`)
 ```ebnf
-StoreDecl    ::= 'store' TYPE_IDENT '{' StoreMember* '}'
+StoreDecl    ::= 'store' TYPE_IDENT ( '(' IDENT ':' 'Text' ')' )? '{' StoreMember* '}'
 StoreMember  ::= StateDecl
                | DeriveDecl
                | AsyncDerive
@@ -185,6 +185,29 @@ Trigger      ::= 'mount'
 
 TimerDecl    ::= 'timer' IDENT ( 'every' | 'after' ) Expr ( 'when' Expr )? Block
 ```
+
+A keyed store takes one immutable `Text` parameter. Select an instance before
+reading fields or calling actions. Each key has its own state, derives, action
+status and subscribers.
+
+```vex
+store Session(id: Text) {
+  state label: Text = id
+  fn rename(value: Text) { label = value }
+}
+
+fn rename_session(id: Text, value: Text) -> Text {
+  const session = Session(id)
+  session.rename(value)
+  return session.label
+}
+```
+
+The first subscriber mounts the instance. Call the function returned by
+`session.subscribe(fn() {})` to unsubscribe. Removing the last subscriber
+unmounts that key and cancels its pending work. The cache holds weak references.
+Keep an instance or its subscription handle alive to preserve state across calls.
+After collection, the next lookup starts from the initial state.
 
 An async derive binds a local parameter to a store state of type `Text` or
 `Text?`. A missing key cancels pending work and selects `.idle`. The body

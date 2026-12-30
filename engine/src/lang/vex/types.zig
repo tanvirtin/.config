@@ -53,6 +53,7 @@ pub const StructFieldDef = struct {
 };
 
 pub const StructDef = struct {
+    is_store: bool = false,
     name: []const u8,
     fields: []const StructFieldDef,
 

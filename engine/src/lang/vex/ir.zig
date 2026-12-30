@@ -190,6 +190,7 @@ pub const StoreInvariant = struct {
 };
 
 pub const StoreInfo = struct {
+    keyed: bool = false,
     id: u32,
     name: []const u8,
     is_exported: bool,

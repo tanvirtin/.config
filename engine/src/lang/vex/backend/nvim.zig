@@ -216,6 +216,7 @@ const LuaEmitter = struct {
         }
 
         for (self.mod.stores) |st| {
+            if (st.keyed) try self.w.print("_M[\"{s}\"] = _M.__async.create_keyed(_M, function(_M)\n", .{st.name});
             const init_r = self.freshTmp();
             try self.w.print("local _t{d} = {{}}\n", .{init_r});
             for (st.states) |sf| {
@@ -280,6 +281,7 @@ const LuaEmitter = struct {
             }
             try self.w.writeAll("}\n");
 
+            if (st.keyed) try self.w.writeAll("return ");
             try self.w.writeAll("_M.__rt.create_store(_M, ");
             try writeLuaString(self.w, st.name);
             try self.w.print(", _t{d}, _t{d}, _t{d}, _t{d}, ", .{ init_r, der_r, hdl_r, act_r });
@@ -301,6 +303,7 @@ const LuaEmitter = struct {
                 try self.w.writeAll("}");
             }
             try self.w.writeAll(")\n");
+            if (st.keyed) try self.w.print("end)\n_M[\"$factory:{s}\"] = _M[\"{s}\"]\n", .{ st.name, st.name });
         }
 
         for (self.mod.views) |vw| {

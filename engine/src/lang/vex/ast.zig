@@ -196,6 +196,7 @@ pub const StoreMember = struct {
 };
 
 pub const StoreDecl = struct {
+    key: ?Param = null,
     name: []const u8,
     members: []const StoreMember,
 };
