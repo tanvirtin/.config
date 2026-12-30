@@ -708,6 +708,81 @@ export store Search {
   unsubscribe()
 end)
 
+local worker = { completed = 0, cancelled = 0 }
+
+function worker.start_work(done)
+  local thread, wake
+  local cancelled = false
+  wake = assert(vim.uv.new_async(function(value)
+    assert(thread:join())
+    wake:close()
+    vim.schedule(function()
+      worker.completed = worker.completed + 1
+      if not cancelled then done(value) end
+    end)
+  end))
+  thread = vim.uv.new_thread(function(lib, data, handle)
+    local ok, result = pcall(function()
+      local ffi = require('ffi')
+      ffi.cdef('size_t count_lines(const char *data, size_t len);')
+      local native = ffi.load(lib)
+      return tostring(tonumber(native.count_lines(data, #data)))
+    end)
+    handle:send(ok and result or tostring(result))
+  end, arg[3], 'first\nsecond\nthird', wake)
+  if not thread then
+    wake:close()
+    error('worker launch failed')
+  end
+  return function()
+    cancelled = true
+    worker.cancelled = worker.cancelled + 1
+  end
+end
+
+if arg[3] then
+  package.loaded.vex_worker = worker
+  run_async_case('zig_worker_wakeup', [[
+extern "vex_worker" {
+  fn start_work(done: fn(Text)) -> fn()
+}
+export async fn run() -> Text {
+  return await from_callback(fn(done: fn(Text)) -> fn() {
+    return start_work(done)
+  })
+}
+]], function(module, scheduler)
+    scheduler.install_host({ schedule = vim.schedule })
+    local immediate = scheduler.from_callback(function(done)
+      done('first')
+      done('duplicate')
+      return function() error('cancelled after completion') end
+    end)
+    scheduler.cancel_task(immediate)
+    assert(immediate.state == 'resolved' and immediate.val == 'first')
+    local deliver
+    local delayed = scheduler.from_callback(function(done)
+      deliver = done
+      return function() end
+    end)
+    scheduler.cancel_task(delayed)
+    deliver('late')
+    assert(delayed.state == 'cancelled' and delayed.val == nil)
+    local completed, cancelled = worker.completed, worker.cancelled
+    local task = module.run()
+    local abandoned = module.run()
+    assert(task.state == 'pending' and abandoned.state == 'pending')
+    scheduler.cancel_task(abandoned)
+    scheduler.cancel_task(abandoned)
+    assert(vim.wait(5000, function()
+      return worker.completed == completed + 2 and task.state ~= 'pending'
+    end, 1))
+    assert(task.state == 'resolved' and task.val == '3', vim.inspect(task))
+    assert(abandoned.state == 'cancelled' and worker.cancelled == cancelled + 1)
+  end)
+  package.loaded.vex_worker = nil
+end
+
 run_async_case('keyed_store_lifecycle', [[
 export store Session(id: Text) {
   state label: Text = id

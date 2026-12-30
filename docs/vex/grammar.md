@@ -257,6 +257,37 @@ and `Draft.save.error` outside it. Pending stays true while queued work remains.
 cancels active and queued tasks. Store writes before suspension remain visible
 until the action or its cancellation handler changes them.
 
+#### Awaiting a native worker
+
+`from_callback(start)` creates an awaitable task that returns `Text`.
+The host receives a completion callback and returns a cancellation function.
+Only the first completion counts, including when it happens during registration.
+Cancellation calls the stop function once and ignores late results.
+
+```vex
+extern "vex_worker" {
+  fn start_work(done: fn(Text)) -> fn()
+}
+export async fn run() -> Text {
+  return await from_callback(fn(done: fn(Text)) -> fn() {
+    return start_work(done)
+  })
+}
+```
+
+The [worker fixture](../../engine/tests/lang/vex/worker.zig) exports a C ABI
+function that borrows a byte pointer and length for the duration of the call.
+The [Neovim host test](../../engine/tests/lang/vex/differential.lua) runs it
+with LuaJIT FFI inside `vim.uv.new_thread`. Pass the library path and input
+string to the worker. Load the library in the worker's Lua state and send
+a copied result through a per-request `vim.uv.new_async` handle.
+
+Send once per handle because libuv can coalesce wakeups. On the main loop,
+join the finished worker, close the handle and use `vim.schedule` to deliver
+the result outside the fast event. Cancellation in this example suppresses
+delivery while the native operation finishes. Keep the handle open until the
+worker has sent its final wakeup, even if the caller has cancelled.
+
 ### 3.7 Reusable Views & Neovim Host Declarations
 ```ebnf
 ViewDecl     ::= 'view' TYPE_IDENT '(' ParamList? ')' ViewBody

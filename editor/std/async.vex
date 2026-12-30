@@ -445,6 +445,17 @@ export fn yield_now() -> AsyncTask {
   return task
 }
 
+export fn from_callback(start: fn(fn(Text)) -> fn()) -> AsyncTask {
+  let task = create_pending()
+  const stop = start(fn(value: Text) {
+    settle_resolved(task, box_text(1, value), none)
+  })
+  if task.state == "pending" {
+    task.cancels = [CancelEntry { id: 0, cb: stop }]
+  }
+  return task
+}
+
 export fn sleep_ms(ms: Number) -> AsyncTask {
   return create_delay(ms)
 }

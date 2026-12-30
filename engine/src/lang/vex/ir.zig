@@ -420,6 +420,7 @@ pub const AsyncOpKind = enum {
     run_sync,
     yield_now,
     sleep_ms,
+    from_callback,
 };
 
 pub const Expr = struct {
