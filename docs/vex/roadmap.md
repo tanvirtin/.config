@@ -408,8 +408,11 @@ The [plan panel](../../editor/agent_ui/transcript/plan_panel.vex) projects
 entries, theme icons and visibility preferences into an optional model.
 An absent model means the host should hide the window. The view and the
 overlay read the same model. The folded transcript uses the same progress
-calculation. The remaining Lua host owns event history, window lifetime
-and animation. Those are the next responsibilities to move.
+calculation. Vex reads raw events incrementally or consumes the session's
+indexed plan. It scopes visibility to the plan's turn, places the window
+and computes completion highlights. The remaining Lua host mounts and
+updates the window, schedules frames and paints extmarks. Move those
+operations behind Vex host bindings and keep the real-window tests.
 
 Track compiler, testing and library findings in the [Vex issue log](issues.md).
 Record the affected behavior, the current workaround and a regression test

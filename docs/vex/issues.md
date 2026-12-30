@@ -4,9 +4,9 @@ Use this log for the next language and standard library review. The
 [migration roadmap](roadmap.md) tracks which editor behaviors still need
 to move.
 
-**No known blocker for the next transcript work.** Neither open issue
-prevents work on event handling, window lifetime or animation. Testing the rendered output still depends on a host
-test, so retiring that test requires equivalent coverage first.
+**No known blocker for the next transcript work.** Rendered output still
+depends on a host test, so retiring that test requires equivalent coverage
+first.
 
 ## Open issues
 
@@ -55,6 +55,30 @@ checks the rendered checklist, title highlight and muted completed text.
 spans without opening a window on either backend. The eventual API can
 differ from the attempted call above. Move the rendering assertions into
 Vex and retain host coverage for actual window behavior.
+
+### VEX-004 — A mutable local can change an immutable parameter
+
+**Deferred · Mutation semantics · Needs a language decision**
+
+In [read_events](../../editor/agent_ui/transcript/plan_panel.vex), assigning
+`state_in.cursor = cursor` directly produced `cannot mutate 'const' binding
+or deeply immutable value`. These lines compile and update the caller's
+state on both backends.
+
+```vex
+let owner = state_in
+owner.cursor = cursor
+```
+
+The panel and [scroll tracking](../../editor/agent_ui/transcript/view/Following.vex)
+both use this pattern. The spelling leaves readers unsure whether the local
+is a copy or a shared reference. Decide what an immutable parameter
+guarantees before changing the checker.
+
+**Close when** the language guide specifies how a function can update
+caller-owned state, and tests verify direct assignment, assignment through
+an alias and the value observed by the caller on both backends. Preserve
+per-panel state isolation and incremental history reads.
 
 ## Resolved in the host library
 

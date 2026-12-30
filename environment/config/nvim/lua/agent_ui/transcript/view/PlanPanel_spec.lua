@@ -137,27 +137,6 @@ describe('agent_ui.transcript.view.PlanPanel:', function()
   end)
 
   describe('finding the latest plan', function()
-    it('scans only the events it has not seen, and starts over when the history is replaced', function()
-      local events = { { kind = 'message' }, { kind = 'plan', entries = { { content = 'a', status = 'pending' } } } }
-
-      eq(1, #(panel:_latest(events) or {}).entries)
-
-      events[3] = { kind = 'message' }
-      eq(1, #(panel:_latest(events) or {}).entries)
-
-      events[4] = { kind = 'plan', entries = { { content = 'a' }, { content = 'b' } } }
-      eq(2, #(panel:_latest(events) or {}).entries)
-
-      eq(nil, (panel:_latest({ { kind = 'message' } }) or {}).entries)
-
-      local rewritten = { { kind = 'plan', entries = { { content = 'z' } } } }
-
-      eq(1, #(panel:_latest(rewritten) or {}).entries)
-      rewritten[1] = { kind = 'message' }
-      rewritten[2] = { kind = 'message' }
-      eq(nil, (panel:_latest(rewritten) or {}).entries)
-    end)
-
     it('clears prior dismissal when a new turn emits a new plan', function()
       local History = require('agent_ui.session.history.History')
       local log = History()
