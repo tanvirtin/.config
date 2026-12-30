@@ -14,18 +14,13 @@
   at their boundary, including test doubles for those APIs.
 - Check the return contract with `make architecture` in `environment/config/nvim`.
 
-- Do not add explanatory comments. Code has to be self-explanatory. The
-  architecture suite rejects prose comments; only Lua annotations (`---@`) and
+- Do not add explanatory comments. Code has to be self-explanatory. Only Lua annotations (`---@`) and
   tool directives (`-- luacheck:`, `-- stylua:`) are allowed.
 - Start named Lua functions and methods with an action such as `find_image_output`
   or `build_request`. Predicates such as `is_ready` and metamethods are fine.
-  See `nvim/lua/architecture/support/rules.lua` for accepted names.
 - Define helpers before their callers. Put private helpers on the owning class
   (`Class:_name`) or module (`store._get_dir`). Keep related operations together.
 - Run `make architecture` from `environment/config/nvim` after changing Lua structure.
-  The directory budgets in `nvim/lua/architecture/support/budgets.lua` and the
-  class helper baseline are shrink-only. Reduce them when fixing existing
-  violations. Never trade a removed violation for a new one.
 
 ## Reading and refining Neovim code
 

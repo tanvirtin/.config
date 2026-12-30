@@ -73,42 +73,6 @@ function identifiers.collect_vim_accesses(root, text)
   return out
 end
 
-function identifiers.collect_private_accesses(root, text)
-  local out = {}
-
-  ast.walk_nodes(root, function(node, ancestors)
-    local kind = node:type()
-
-    if kind ~= 'method_index_expression' and kind ~= 'dot_index_expression' then return end
-
-    local parent = node:parent()
-
-    if parent and parent:type() == 'function_declaration' and ast.get_first(parent, 'name') == node then return end
-
-    local field = ast.get_first(node, kind == 'method_index_expression' and 'method' or 'field')
-    local name = field and ast.get_text(field, text)
-
-    if not name or not name:match('^_[%a]') then return end
-
-    local constructor = false
-
-    for _, ancestor in ipairs(ancestors) do
-      local declared = ancestor:type() == 'function_declaration' and ast.get_first(ancestor, 'name')
-
-      if declared and ast.get_text(declared, text):match(':constructor$') then constructor = true end
-    end
-
-    out[#out + 1] = {
-      owner = ast.get_text(ast.get_first(node, 'table'), text),
-      name = name,
-      line = ast.get_line(node),
-      constructor = constructor,
-    }
-  end)
-
-  return out
-end
-
 function identifiers.collect_assigned_strings(root, text, target)
   local out = {}
 

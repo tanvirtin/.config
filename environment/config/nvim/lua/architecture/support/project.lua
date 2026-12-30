@@ -70,16 +70,6 @@ function project.collect_names(modules)
   return out
 end
 
-function project.collect_class_modules(modules)
-  local out = {}
-
-  for _, module in ipairs(modules) do
-    if source.defines_class(module.root, module.source) then out[#out + 1] = module end
-  end
-
-  return out
-end
-
 function project._visit_cycle(name, path, graph, state)
   if state.done[name] then return end
 
@@ -128,7 +118,6 @@ end
 project.name = project.get_name
 project.agent_ui = project.collect_agent_ui
 project.names = project.collect_names
-project.class_modules = project.collect_class_modules
 project.cycles = project.find_cycles
 
 return project

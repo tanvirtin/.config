@@ -48,12 +48,6 @@ function imports.collect_string_arguments(call, text)
   return out
 end
 
-function imports.get_first_argument(call, text)
-  local first_argument = call.arguments and call.arguments:named_child(0)
-
-  return first_argument and ast.get_text(first_argument, text)
-end
-
 function imports.collect_requires(root, text)
   local out = {}
 
@@ -102,58 +96,6 @@ function imports.collect_require_aliases(root, text)
   end)
 
   return out
-end
-
-function imports.collect_require_declarations(root, text)
-  local requires = imports.collect_requires(root, text)
-  local lines = vim.split(text, '\n', { plain = true })
-  local out = {}
-
-  ast.walk_nodes(root, function(node, ancestors)
-    if node:type() ~= 'variable_declaration' or #ancestors ~= 1 then return end
-
-    local assignment = ast.find_child(node, 'assignment_statement')
-
-    if not assignment then return end
-
-    local sides = ast.get_assignment_sides(assignment)
-    local values = sides.expressions
-    local value = values and values:named_child(0)
-
-    if not value then return end
-
-    for _, entry in ipairs(requires) do
-      if ast.has_node(value, entry.node) then
-        local start_row = (node:range())
-
-        out[#out + 1] = {
-          line = start_row + 1,
-          end_line = select(3, node:range()) + 1,
-          length = #(lines[start_row + 1] or ''),
-          name = entry.name,
-        }
-
-        return
-      end
-    end
-  end)
-
-  table.sort(out, function(a, b)
-    return a.line < b.line
-  end)
-
-  local blocks, block = {}, nil
-
-  for _, declaration in ipairs(out) do
-    if block and declaration.line == block[#block].end_line + 1 then
-      block[#block + 1] = declaration
-    else
-      block = { declaration }
-      blocks[#blocks + 1] = block
-    end
-  end
-
-  return blocks
 end
 
 return imports
