@@ -1,0 +1,186 @@
+use ../../std/primitives { InteractivePlan }
+use ../../surfaces/panel { panel_lines, panel_rows, write_markdown }
+use ./api
+use ./host
+use ./window
+
+struct PanelOptions {
+  title: Text?
+  owner: Text?
+  markdown: Text?
+  lines: List<Text>?
+  filetype: Text?
+  width: Any?
+  height: Any?
+}
+
+struct SurfaceOptions {
+  kind: Text = "panel"
+  title: Text
+  owner: Text?
+}
+
+struct Panel {
+  id: Text
+  title: Text
+  state: Text
+  _lines: List<Text>
+  _filetype: Text
+  _width: Any
+  _height: Any?
+  _view: PlanHandle?
+  _body: PlanHandle?
+  _handle: PlanHandle?
+  close: fn(Panel)
+  set_state: fn(Panel, Text)
+}
+
+struct PanelWindow {
+  width: Any
+  height: Any
+  border: Text = "rounded"
+  wrap: Bool = true
+  cursorline: Bool = false
+  conceallevel: Number = 2
+  concealcursor: Text = "nc"
+  linebreak: Bool = true
+}
+
+struct MountOptions {
+  filetype: Text
+  window: PanelWindow
+  on_close: fn()
+}
+
+struct WriteArgs {
+  markdown: Text
+  append: Bool?
+}
+
+struct FieldSchema {
+  str: fn() -> Any
+  bool: fn() -> Any
+}
+
+struct WriteCommand {
+  summary: Text
+  params: List<Map<Text, Any>>
+  run: fn(Panel, WriteArgs)
+}
+
+struct PanelClass {
+  MARKDOWN: Text
+  HEADER_LINES: Number
+  constructor: fn(Any, PanelOptions) -> Panel
+  open: fn(Panel) -> Panel
+  set_markdown: fn(Panel, List<Text>) -> Panel
+  snapshot: fn(Panel, Number?) -> Text
+  COMMANDS: Map<Text, WriteCommand>
+}
+
+struct BaseClass {
+  extend: fn(BaseClass) -> PanelClass
+  constructor: fn(Any, SurfaceOptions) -> Panel
+}
+
+extern "_G" {
+  opaque MarkdownRenderer
+  fn MarkdownRenderer.render(self: MarkdownRenderer, row: Number)
+  fn require_renderer(name: Text) -> fn(Number) -> MarkdownRenderer = "require"
+  fn require_schema(name: Text) -> FieldSchema = "require"
+  fn require_base(name: Text) -> BaseClass = "require"
+  fn box_options(idx: Number, options: MountOptions) -> Any = "select"
+  fn box_content(idx: Number, plan: InteractivePlan) -> Any = "select"
+}
+
+extern "compact" {
+  fn compact_text(body: Text, budget: Number?) -> Text = "text"
+}
+
+export fn constructor(cls: Any, opts: PanelOptions) -> Panel {
+  const base = require_base("surfaces.Surface")
+  let item = base.constructor(cls, SurfaceOptions { title: opts.title ?? "Panel", owner: opts.owner })
+  item._lines = opts.lines ?? panel_rows([opts.markdown ?? ""])
+  item._filetype = opts.filetype ?? "markdown_surface"
+  item._width = opts.width ?? any_text("70vw")
+  item._height = opts.height
+  return item
+}
+
+fn build_plan(item: Panel) -> InteractivePlan {
+  return InteractivePlan { lines: panel_lines(item.title, item._lines), hits: [], spans: [] }
+}
+
+fn render_body(item: Panel, handle: PlanHandle) {
+  if item._filetype == "markdown_surface" and handle.is_valid(handle) {
+    const renderer = require_renderer("ui.markdown.Renderer")(handle.bufnr)
+    renderer.render(0)
+  }
+}
+
+export fn open_panel(item: Panel) -> Panel {
+  let instance = item
+  const plan = build_plan(item)
+  const limit = div(screen_lines() * 7, 10)
+  const rows = if plan.lines.len + 2 > limit { limit } else { plan.lines.len + 2 }
+  const dismiss = fn() { item.close(item) }
+  const options = MountOptions {
+    filetype: item._filetype,
+    window: PanelWindow { width: item._width, height: item._height ?? any_num(rows) },
+    on_close: dismiss,
+  }
+  const handle = mount_plan(box_content(1, plan), box_options(1, options))
+  instance._handle = handle
+  instance._view = handle
+  instance._body = handle
+  const keys = KeymapOpts { buffer: handle.bufnr, desc: "Close", nowait: true }
+  set_keymap("n", "q", dismiss, keys)
+  set_keymap("n", "<Esc>", dismiss, keys)
+  render_body(item, handle)
+  item.set_state(item, "ready")
+  return item
+}
+
+export fn set_markdown(item: Panel, lines: List<Text>) -> Panel {
+  let instance = item
+  instance._lines = lines
+  if let handle = item._handle {
+    if handle.is_valid(handle) {
+      const _ = update_interactive(handle, build_plan(item))
+      render_body(item, handle)
+    }
+  }
+  return item
+}
+
+export fn write(item: Panel, args: WriteArgs) {
+  const _ = set_markdown(item, write_markdown(item._lines, args.markdown, args.append))
+}
+
+export fn snapshot(item: Panel, budget: Number?) -> Text {
+  const body = compact_text(table_concat(item._lines, "\n"), budget)
+  return format("%s: panel \"%s\" [%s]\n%s", item.id, item.title, item.state, body)
+}
+
+export fn create_class() -> PanelClass {
+  const base = require_base("surfaces.Surface")
+  const schema = require_schema("core.schema")
+  let cls = base.extend(base)
+  cls.MARKDOWN = "markdown_surface"
+  cls.HEADER_LINES = 2
+  cls.constructor = constructor
+  cls.open = open_panel
+  cls.set_markdown = set_markdown
+  cls.snapshot = snapshot
+  cls.COMMANDS = Map {
+    "write": WriteCommand {
+      summary: "Replace the text with markdown, or add it at the end with append.",
+      params: [
+        Map { "name": any_text("markdown"), "type": schema.str() },
+        Map { "name": any_text("append"), "type": schema.bool(), "optional": any_bool(true) },
+      ],
+      run: write,
+    },
+  }
+  return cls
+}

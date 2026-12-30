@@ -4,12 +4,12 @@ local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
 local Picker = lazy('surfaces.Picker')
 local List = lazy('surfaces.List')
-local Panel = lazy('surfaces.Panel')
 local InfoLens = lazy('hosts.nvim.info_popup')
 local Scene = lazy('surfaces.Scene')
 local Canvas = lazy('surfaces.Canvas')
 
 local surfaces = require('surfaces.registry').create()
+surfaces.Panel = require('hosts.nvim.panel').create_class()
 
 function surfaces.jump(item, how, win)
   local origin = Window.find(win)
@@ -44,7 +44,7 @@ function surfaces.list(opts)
 end
 
 function surfaces.panel(opts)
-  return surfaces.add(Panel(opts)):open()
+  return surfaces.add(surfaces.Panel(opts)):open()
 end
 
 function surfaces.info(opts)

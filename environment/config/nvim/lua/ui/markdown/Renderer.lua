@@ -1,5 +1,5 @@
-local list = require('core.utils.list')
-local fences = require('core.fences')
+local markdown = require('std.markdown')
+local blocks = require('hosts.nvim.markdown')
 local Buffer = require('core.editor.Buffer')
 local Timer = require('core.Timer')
 local text_utils = require('core.text')
@@ -25,7 +25,7 @@ Renderer.NODES = nodes.NODES
 Renderer.HIGHLIGHT_PRIORITY = layer.of('highlight')
 Renderer.LINK_PRIORITY = layer.of('link')
 
-local QUERY = treesitter.parse_query(
+Renderer.QUERY = treesitter.parse_query(
   'markdown',
   [[
   (atx_heading) @heading
@@ -60,11 +60,7 @@ function Renderer:constructor(bufnr, opts)
   }
 end
 
-function Renderer._extract_inline_text(text, kind)
-  if kind == Renderer.INLINE.code then return (text:gsub('^`+%s?', ''):gsub('%s?`+$', '')) end
-
-  return text
-end
+Renderer._extract_inline_text = blocks.extract_inline_text
 
 local queries = {}
 
@@ -298,123 +294,12 @@ function Renderer:_inline(out, parser, src, first, last)
   end
 end
 
-function Renderer.reaches(row, opts, from)
-  if row >= from then return true end
+Renderer.reaches = markdown.reaches
+Renderer.closers = markdown.closers
+Renderer.complete = markdown.complete
+Renderer.clamp = markdown.clamp
 
-  return opts.end_row ~= nil and opts.end_row >= from
-end
-
-function Renderer._count_marker(line, marker)
-  local n, at = 0, 1
-
-  while true do
-    at = line:find(marker, at, true)
-
-    if not at then break end
-    if at == 1 or line:sub(at - 1, at - 1) ~= '\\' then n = n + 1 end
-
-    at = at + #marker
-  end
-
-  return n
-end
-
-function Renderer.closers(line)
-  local tick = string.char(96)
-
-  if Renderer._count_marker(line, tick) % 2 == 1 then return tick end
-  if line:find('%]%(%s*[^)]*$') then return ')' end
-  if Renderer._count_marker(line, '**') % 2 == 1 then return '**' end
-  if Renderer._count_marker((line:gsub('%*%*', ''):gsub('\\*', '')), '*') % 2 == 1 then return '*' end
-  if Renderer._count_marker(line, '__') % 2 == 1 then return '__' end
-  if Renderer._count_marker(line, '[') > Renderer._count_marker(line, ']') then return '](about:blank)' end
-
-  return ''
-end
-
-function Renderer.complete(lines)
-  local last = lines[#lines]
-
-  if not last or last == '' then return lines end
-
-  local closers = Renderer.closers(last)
-
-  if closers == '' then return lines end
-
-  local out = list.slice(lines)
-
-  out[#out] = last .. closers
-
-  return out
-end
-
-function Renderer.clamp(marks, last_row, last_col)
-  if not last_row then return marks end
-
-  local out = {}
-
-  for _, mark in ipairs(marks) do
-    if mark.row <= last_row then
-      if mark.row == last_row then
-        if mark.col > last_col then mark.col = last_col end
-
-        if mark.opts.end_row == nil or mark.opts.end_row == last_row then
-          if mark.opts.end_col and mark.opts.end_col > last_col then mark.opts.end_col = last_col end
-        elseif mark.opts.end_row > last_row then
-          mark.opts.end_row, mark.opts.end_col = last_row, last_col
-        end
-      elseif mark.opts.end_row and mark.opts.end_row > last_row then
-        mark.opts.end_row, mark.opts.end_col = last_row, last_col
-      end
-
-      out[#out + 1] = mark
-    end
-  end
-
-  return out
-end
-
-function Renderer:annotate(lines, offset, from, opts)
-  local out = {}
-
-  offset = offset or 0
-
-  Renderer._register_aliases(lines)
-  local last_row, last_col
-
-  if opts and opts.live and not fences.fenced_at(lines, #lines) then
-    last_row, last_col = offset + #lines - 1, #(lines[#lines] or '')
-    lines = Renderer.complete(lines)
-  end
-
-  local src = nodes.source(lines, offset)
-  local ok, parser = pcall(treesitter.string_parser, src.text, 'markdown')
-
-  if not ok or not parser then return out end
-
-  local first = from and from > offset and from - offset or 0
-  local last = #lines
-  local tree = parser:parse(first > 0 and { first, last } or true)[1]
-
-  if not tree then return out end
-
-  for id, node in QUERY:iter_captures(tree:root(), src.text, first, last) do
-    nodes.NODES[QUERY.captures[id]](out, node, src, self)
-  end
-
-  Renderer._highlight_trees(out, parser, src, first, last)
-  self:_inline(out, parser, src, first, last)
-
-  if first == 0 then return Renderer.clamp(out, last_row, last_col) end
-
-  local kept = {}
-
-  for _, mark in ipairs(out) do
-    if Renderer.reaches(mark.row, mark.opts, offset + first) then kept[#kept + 1] = mark end
-  end
-
-  return Renderer.clamp(kept, last_row, last_col)
-end
+Renderer.annotate = blocks.annotate
 
 Renderer.WARM_SAMPLE = {
   '# a',
@@ -437,97 +322,10 @@ function Renderer.warm()
   end)
 end
 
-function Renderer:inline_at(row, col)
-  local line = self.buffer:get_lines(row, row + 1)[1]
-
-  if not line or line == '' then return nil end
-
-  local parser = treesitter.string_parser(line, 'markdown')
-
-  parser:parse(true)
-
-  local child = parser:children().markdown_inline
-
-  if not child then return nil end
-
-  for _, tree in pairs(child:trees()) do
-    local node = tree:root():named_descendant_for_range(0, col, 0, col)
-
-    while node do
-      local type = node:type()
-
-      if type == 'inline_link' then
-        for part in node:iter_children() do
-          if part:type() == 'link_destination' then
-            return {
-              kind = Renderer.INLINE.link,
-              text = Renderer._extract_inline_text(treesitter.node_text(part, line), Renderer.INLINE.link),
-            }
-          end
-        end
-      elseif type == 'code_span' then
-        return {
-          kind = Renderer.INLINE.code,
-          text = Renderer._extract_inline_text(treesitter.node_text(node, line), Renderer.INLINE.code),
-        }
-      end
-
-      node = node:parent()
-    end
-  end
-end
-
-function Renderer:clear(from_row, to_row)
-  from_row = from_row or 0
-  self.buffer:clear_namespace(Renderer.NAMESPACE, from_row, to_row or -1)
-
-  if from_row == 0 then return end
-
-  local above = from_row - 1
-
-  for _, mark in ipairs(self.buffer:get_extmarks(Renderer.NAMESPACE, { above, 0 }, { above, -1 }, { details = true })) do
-    if mark[4].virt_lines and not mark[4].virt_lines_above then self.buffer:del_extmark(Renderer.NAMESPACE, mark[1]) end
-  end
-end
-
-function Renderer:apply(marks)
-  MarkSpec.apply(self.buffer, Renderer.NAMESPACE, marks)
-end
-
-function Renderer:source_lines(from_row, to_row, context_row)
-  local buffer = self.buffer
-
-  if context_row < from_row - 1 then
-    local lines = buffer:get_lines(from_row - 1, to_row)
-
-    if lines[1] and lines[1]:find('^[%s>]*$') then
-      table.insert(lines, 1, buffer:get_lines(context_row, context_row + 1)[1] or '')
-
-      return { lines = lines, offset = from_row - 2 }
-    end
-  end
-
-  return { lines = buffer:get_lines(context_row, to_row), offset = context_row }
-end
-
-function Renderer:render(from_row, to_row, context_row, opts)
-  if not self.buffer:is_valid() then return end
-
-  to_row = to_row or self.buffer:get_line_count()
-  context_row = math.min(context_row or from_row, from_row)
-  self:clear(from_row, to_row)
-
-  local rendered = self:source_lines(from_row, to_row, context_row)
-  local lines, offset = rendered.lines, rendered.offset
-  local marks = self:annotate(lines, offset, from_row, opts)
-
-  if offset ~= context_row then
-    for _, mark in ipairs(marks) do
-      if mark.row == offset then mark.row = context_row end
-    end
-  end
-
-  self:apply(marks)
-end
+Renderer.inline_at = blocks.inline_at
+Renderer.clear = blocks.clear
+Renderer.apply = blocks.apply
+Renderer.source_lines = markdown.source_lines
+Renderer.render = markdown.render
 
 return Renderer

@@ -6,13 +6,13 @@ local Timer = lazy('core.Timer')
 local surfaces = lazy('surfaces')
 local str = lazy('core.utils.str')
 local client = lazy('agent_ui.client')
-local Panel = require('surfaces.Panel')
 local mail = lazy('agent_ui.types.mail')
 local Window = lazy('core.editor.Window')
 local format = lazy('agent_ui.picker.format')
 local threads = lazy('agent_ui.picker.threads')
 local transcript = lazy('agent_ui.transcript.view')
 
+local Panel = surfaces.Panel
 local ThreadPanel = Panel:extend()
 
 ThreadPanel.EMPTY = 'No mail yet. Sessions write to each other with session_message.'

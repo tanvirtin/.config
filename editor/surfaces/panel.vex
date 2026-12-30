@@ -57,11 +57,23 @@ test "writing replaces or appends markdown without changing the input" {
   eq("", replaced[0])
 }
 
+export fn panel_lines(title: Text, body: List<Text>) -> List<Text> {
+  let lines = [format("# %s", title), ""]
+  for row in panel_rows(body) { lines.push(row) }
+  return lines
+}
+
+test "panel headers keep the first body row two lines below the title" {
+  const lines = panel_lines("Notes", ["first\nsecond"])
+  eq("# Notes", lines[0])
+  eq("", lines[1])
+  eq("first", lines[2])
+  eq("second", lines[3])
+}
+
 export view PanelView(title: Text, body_lines: List<Text>) {
   <svg>
-    <text>{format("# %s", title)}</text>
-    <text />
-    for row in panel_rows(body_lines) {
+    for row in panel_lines(title, body_lines) {
       <text>{row}</text>
     }
   </svg>

@@ -1,0 +1,153 @@
+use ./test
+
+extern "string" {
+  fn find_marker(line: Text, pattern: Text, start: Number, plain: Bool) -> Number? = "find"
+  fn slice(line: Text, start: Number, finish: Number) -> Text = "sub"
+  fn strip(line: Text, pattern: Text, replacement: Text) -> Text = "gsub"
+}
+
+fn count_marker(line: Text, marker: Text) -> Number {
+  let count = 0
+  let start = 1
+  while true {
+    if let pos = find_marker(line, marker, start, true) {
+      if pos == 1 or slice(line, pos - 1, pos - 1) != "\\" { count += 1 }
+      start = pos + byte_len(marker)
+    } else { break }
+  }
+  return count
+}
+
+export fn closers(line: Text) -> Text {
+  if count_marker(line, "`") % 2 == 1 { return "`" }
+  if find_marker(line, "%]%(%s*[^)]*$", 1, false) != none { return ")" }
+  if count_marker(line, "**") % 2 == 1 { return "**" }
+  const single = strip(line, "%*%*", "")
+  if count_marker(single, "*") % 2 == 1 { return "*" }
+  if count_marker(line, "__") % 2 == 1 { return "__" }
+  if count_marker(line, "[") > count_marker(line, "]") { return "](about:blank)" }
+  return ""
+}
+
+export fn complete(lines: List<Text>) -> List<Text> {
+  if lines.len == 0 { return lines }
+  const last = lines[lines.len - 1]
+  if last == "" { return lines }
+  const suffix = closers(last)
+  if suffix == "" { return lines }
+  let out: List<Text> = []
+  for line in lines { out.push(line) }
+  out[out.len - 1] = concat(last, suffix)
+  return out
+}
+
+export struct MarkOptions {
+  end_row: Number? = none
+  end_col: Number? = none
+}
+
+export struct Mark {
+  row: Number
+  col: Number
+  opts: MarkOptions
+}
+
+export fn reaches(row: Number, opts: MarkOptions, first: Number) -> Bool {
+  return row >= first or (opts.end_row ?? row) >= first
+}
+
+export fn clamp(marks: List<Mark>, last_row: Number?, last_col: Number) -> List<Mark> {
+  if let limit = last_row {
+    let out: List<Mark> = []
+    for item in marks {
+      if item.row <= limit {
+        let mark = item
+        if mark.row == limit and mark.col > last_col { mark.col = last_col }
+        const finish = mark.opts.end_row ?? mark.row
+        if finish > limit {
+          mark.opts.end_row = limit
+          mark.opts.end_col = last_col
+        } else if mark.row == limit and finish == limit and (mark.opts.end_col ?? 0) > last_col {
+          mark.opts.end_col = last_col
+        }
+        out.push(mark)
+      }
+    }
+    return out
+  }
+  return marks
+}
+
+test "streaming completion preserves the source and escaped markers" {
+  const lines = ["intro", "**λ"]
+  eq("**λ**", complete(lines)[1])
+  eq("**λ", lines[1])
+  eq("", closers("\\*literal"))
+  eq(")", closers("[link](url"))
+  eq("](about:blank)", closers("[link"))
+}
+
+test "clip synthetic Markdown highlights to real buffer bytes" {
+  const marks = [
+    Mark { row: 0, col: 0, opts: MarkOptions { end_row: 3, end_col: 9 } },
+    Mark { row: 1, col: 7, opts: MarkOptions { end_col: 8 } },
+    Mark { row: 2, col: 0, opts: MarkOptions {} },
+  ]
+  const clipped = clamp(marks, 1, 4)
+  eq(2, clipped.len)
+  eq(1, clipped[0].opts.end_row)
+  eq(4, clipped[0].opts.end_col)
+  eq(4, clipped[1].col)
+  eq(4, clipped[1].opts.end_col)
+}
+
+extern "_G" {
+  opaque RenderOptions
+  opaque MarkdownBuffer
+  fn MarkdownBuffer.get_lines(self: MarkdownBuffer, first: Number, last: Number) -> List<Text>
+  fn MarkdownBuffer.is_valid(self: MarkdownBuffer) -> Bool
+  fn MarkdownBuffer.get_line_count(self: MarkdownBuffer) -> Number
+}
+
+struct SourceLines {
+  lines: List<Text>
+  offset: Number
+}
+
+struct Renderer {
+  buffer: MarkdownBuffer
+  clear: fn(Renderer, Number, Number)
+  annotate: fn(Renderer, List<Text>, Number, Number, RenderOptions?) -> List<Mark>
+  apply: fn(Renderer, List<Mark>)
+}
+
+export fn source_lines(renderer: Renderer, first: Number, last: Number, context: Number) -> SourceLines {
+  const buf = renderer.buffer
+  if context < first - 1 {
+    const tail = buf.get_lines(first - 1, last)
+    if tail.len > 0 and find_marker(tail[0], "^[%s>]*$", 1, false) != none {
+      const prefix = buf.get_lines(context, context + 1)
+      let lines = [if prefix.len > 0 { prefix[0] } else { "" }]
+      for line in tail { lines.push(line) }
+      return SourceLines { lines: lines, offset: first - 2 }
+    }
+  }
+  return SourceLines { lines: buf.get_lines(context, last), offset: context }
+}
+
+export fn render(renderer: Renderer, first: Number, last: Number?, context: Number?, opts: RenderOptions?) {
+  if !renderer.buffer.is_valid() { return }
+  const stop = last ?? renderer.buffer.get_line_count()
+  const requested = context ?? first
+  const start = if requested < first { requested } else { first }
+  renderer.clear(renderer, first, stop)
+  const src = source_lines(renderer, first, stop, start)
+  const marks = renderer.annotate(renderer, src.lines, src.offset, first, opts)
+  if src.offset != start {
+    for item in marks {
+      let mark = item
+      if mark.row == src.offset { mark.row = start }
+    }
+  }
+  renderer.apply(renderer, marks)
+}
