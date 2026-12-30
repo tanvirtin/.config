@@ -1,6 +1,69 @@
+use ../../std/primitives { InteractivePlan, RowHit }
+use ../../std/test
 use ./api
 use ./pane
 use ./window
+
+export struct PopupWindow {
+  relative: Text = "editor"
+  win: Number? = none
+  bufpos: List<Number>? = none
+  anchor: Text = "NW"
+  row: Number = 0
+  col: Number = 0
+  width: Number
+  height: Number
+  border: Text = "none"
+  focus: Bool = true
+  wrap: Bool = true
+  linebreak: Bool = true
+  conceallevel: Number = 2
+  concealcursor: Text = "nc"
+  number: Bool = false
+  relativenumber: Bool = false
+  signcolumn: Text = "no"
+  cursorline: Bool = false
+  winhl: Text = "Normal:UiComposer,EndOfBuffer:UiComposer"
+}
+
+export struct PopupPosition {
+  win: Number
+  bufpos: List<Number>
+  width: Number
+  relative: Text = "win"
+  anchor: Text = "NW"
+  row: Number = 0
+  col: Number = 0
+}
+
+export struct VirtualLines {
+  virt_lines: List<List<List<Text>>>
+  virt_lines_above: Bool = false
+  priority: Number = 100
+}
+
+export extern checked "vim.api" {
+  fn position_popup(win: Number, position: PopupPosition) = "nvim_win_set_config"
+  fn set_virtual_lines(buf: Number, ns: Number, row: Number, col: Number, opts: VirtualLines) -> Number = "nvim_buf_set_extmark"
+}
+
+export struct PopupOptions {
+  window: PopupWindow
+  on_close: fn()? = none
+  on_hit: fn(RowHit, Text)? = none
+}
+
+struct PaintSpan {
+  hl: Text?
+  line: Number?
+  col_start: Number?
+  col_end: Number?
+}
+
+struct PaintInput {
+  lines: List<Text>?
+  spans: List<PaintSpan>?
+}
 
 export struct PlanHandle {
   bufnr: Number
@@ -29,9 +92,70 @@ export struct PlanHandle {
 }
 
 extern "_G" {
+  fn box_interactive(idx: Number, plan: InteractivePlan) -> Any = "select"
+  fn box_popup(idx: Number, opts: PopupOptions) -> Any = "select"
+  fn read_paint_input(value: Any) -> PaintInput = "assert"
   fn box_plan_handle(idx: Number, v: PlanHandle) -> Any = "select"
   fn set_plan_bool(h: PlanHandle, k: Text, v: Bool) = "rawset"
   fn set_plan_any(h: PlanHandle, k: Text, v: Any?) = "rawset"
+}
+
+export fn mount_interactive(plan: InteractivePlan, opts: PopupOptions) -> PlanHandle {
+  return mount_plan(box_interactive(1, plan), box_popup(1, opts))
+}
+
+export fn update_interactive(handle: PlanHandle, plan: InteractivePlan) -> PlanHandle {
+  return handle.update(handle, box_interactive(1, plan), none)
+}
+
+fn paint_plan(buf: Number, ns: Number, value: Any?) -> Number {
+  if !nvim_buf_is_valid(buf) { return 0 }
+  let lines: List<Text> = [""]
+  let spans: List<PaintSpan> = []
+  if let raw = value {
+    const input = read_paint_input(raw)
+    if let content = input.lines {
+      if content.len > 0 { lines = content }
+    }
+    if let marks = input.spans { spans = marks }
+  }
+  const scope = OptScope { buf: buf }
+  nvim_set_option_bool("modifiable", true, scope)
+  nvim_buf_set_lines(buf, 0, -1, false, lines)
+  nvim_set_option_bool("modifiable", false, scope)
+  nvim_buf_clear_namespace(buf, ns, 0, -1)
+  for span in spans {
+    const hl = span.hl ?? ""
+    const first = span.col_start ?? 0
+    const last = span.col_end ?? 0
+    if byte_len(hl) > 0 and last > first {
+      const _ = try nvim_buf_set_extmark(buf, ns, (span.line ?? 1) - 1, first, ExtmarkOpts {
+        end_col: last,
+        hl_group: hl,
+      }) catch { 0 }
+    }
+  }
+  return lines.len
+}
+
+test "interactive popup dispatches matching hits and releases the window" {
+  let selected = ""
+  const hit = RowHit { row: 0, trigger: "open", action: "jump", value: "target", index: 1 }
+  const plan = InteractivePlan { lines: ["one"], spans: [], hits: [hit] }
+  const handle = mount_interactive(plan, PopupOptions {
+    window: PopupWindow { width: 12, height: 1 },
+    on_hit: fn(item: RowHit, trigger: Text) { selected = item.value },
+  })
+  eq("one", handle.get_lines(handle)[0])
+  eq(false, handle.dispatch(handle, "other", 0))
+  eq("", selected)
+  eq(true, handle.dispatch(handle, "open", 0))
+  eq("target", selected)
+  const _ = update_interactive(handle, InteractivePlan { lines: ["two"], spans: [], hits: [] })
+  eq("two", handle.get_lines(handle)[0])
+  eq(false, handle.dispatch(handle, "open", 0))
+  handle.unmount(handle)
+  eq(false, handle.is_valid(handle))
 }
 
 export fn mount_plan(initial_plan: Any?, opts_in: Any?) -> PlanHandle {
@@ -52,50 +176,7 @@ export fn mount_plan(initial_plan: Any?, opts_in: Any?) -> PlanHandle {
     }
   }
 
-  const paint_plan = fn(plan_in: Any?) {
-    if !nvim_buf_is_valid(buf) {
-      return
-    }
-    let lines: List<Text> = [""]
-    if let pm = any_as_map(plan_in) {
-      if let pl = any_as_list_text(pm["lines"]) {
-        if pl.len > 0 {
-          lines = pl
-        }
-      }
-    }
-    nvim_set_option_bool("modifiable", true, bscope)
-    nvim_buf_set_lines(buf, 0, -1, false, lines)
-    nvim_set_option_bool("modifiable", false, bscope)
-    nvim_buf_clear_namespace(buf, ns, 0, -1)
-    if let pm = any_as_map(plan_in) {
-      if let spans = any_as_list(pm["spans"]) {
-        for sp_any in spans {
-          if let sp = any_as_map(sp_any) {
-            if let hl = any_as_text(sp["hl"]) {
-              const col_start = any_as_num(sp["col_start"]) ?? 0
-              const col_end = any_as_num(sp["col_end"]) ?? 0
-              const line = any_as_num(sp["line"]) ?? 1
-              if byte_len(hl) > 0 and col_end > col_start {
-                const _ = try nvim_buf_set_extmark(buf, ns, line - 1, col_start, ExtmarkOpts {
-                  end_col: col_end,
-                  hl_group: hl,
-                }) catch { 0 }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  paint_plan(initial_plan)
-  let init_line_count: Number = 1
-  if let pm = any_as_map(initial_plan) {
-    if let pl = any_as_list_text(pm["lines"]) {
-      init_line_count = pl.len
-    }
-  }
+  const init_line_count = paint_plan(buf, ns, initial_plan)
   const win_spec: Map<Text, Any> = any_as_map(opts["window"]) ?? Map { "mode": any_text("popup") }
   const win = open_window(buf, win_spec, init_line_count)
   let ttl_timer: UvTimer? = none
@@ -345,7 +426,7 @@ export fn mount_plan(initial_plan: Any?, opts_in: Any?) -> PlanHandle {
     dispatch: dispatch_fn,
     update: fn(self: PlanHandle, new_plan: Any?, new_ttl_ms: Number?) -> PlanHandle {
       set_plan_any(self, "plan", new_plan)
-      paint_plan(new_plan)
+      const _ = paint_plan(buf, ns, new_plan)
       if new_ttl_ms != none {
         arm_ttl(new_ttl_ms)
       }

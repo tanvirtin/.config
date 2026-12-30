@@ -3,7 +3,6 @@ local Lens = require('ui.Lens')
 local lsp = vim.lsp
 local surfaces = require('surfaces')
 local Window = require('core.editor.Window')
-local InfoLens = require('surfaces.InfoLens')
 
 local eq = assert.are.same
 
@@ -12,48 +11,8 @@ local function press(keys)
 end
 
 describe('surfaces.InfoLens:', function()
-  describe('compose', function()
-    it('should trim a long hover and list a few places of use, with the rest counted', function()
-      local hover, refs = {}, {}
-
-      for i = 1, 10 do
-        hover[i] = 'doc ' .. i
-      end
-
-      for i = 1, 7 do
-        refs[i] = { path = '/w/a.lua', line = i }
-      end
-
-      local composed = InfoLens.compose(hover, refs)
-
-      eq('doc 8', composed.lines[InfoLens.MAX_HOVER])
-      eq('…', composed.lines[InfoLens.MAX_HOVER + 1])
-      assert.is_truthy(vim.tbl_contains(composed.lines, '**Used in 7 places**'))
-      eq('… 2 more', composed.lines[#composed.lines])
-
-      local rows = vim.tbl_keys(composed.targets)
-
-      eq(InfoLens.MAX_REFS, #rows)
-      eq({ path = '/w/a.lua', line = 1 }, composed.targets[math.min(unpack(rows))])
-    end)
-
-    it('should say so when there is no hover or no use', function()
-      local composed = InfoLens.compose({}, {})
-
-      eq({ '*No hover information*', '', '*Not used anywhere else*' }, composed.lines)
-      eq({}, composed.targets)
-    end)
-
-    it('should singularise one use', function()
-      assert.is_truthy(
-        vim.tbl_contains(InfoLens.compose({ 'x' }, { { path = '/w/a.lua', line = 1 } }).lines, '**Used in 1 place**')
-      )
-    end)
-  end)
-
   describe('opening', function()
     local original, window, buffer, other, columns, lines
-    local wait_ms = InfoLens.WAIT_MS
 
     local function float_of(surface)
       return surface._element:get_window().win_id
@@ -123,7 +82,6 @@ describe('surfaces.InfoLens:', function()
 
     after_each(function()
       surfaces.close_all()
-      InfoLens.WAIT_MS = wait_ms
 
       lsp.get_clients = original.get_clients
       lsp.get_client_by_id = original.get_client_by_id
@@ -226,9 +184,8 @@ describe('surfaces.InfoLens:', function()
     end)
 
     it('keeps partial results at the deadline and cancels only the pending request', function()
-      InfoLens.WAIT_MS = 30
       local requests = capture_requests()
-      local surface = surfaces.info()
+      local surface = surfaces.info({ timeout = 30 })
       local hover = requests['textDocument/hover']
       local refs = requests['textDocument/references']
       hover.finish({ [1] = { result = { contents = 'Partial' } } })

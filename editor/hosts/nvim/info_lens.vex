@@ -1,6 +1,77 @@
 use ../../std/time { sleep }
 use ./lsp { LensReference, request_hover, request_references, has_clients }
 
+use ../../std/primitives { InteractivePlan, format_count }
+use ../../std/test
+use ../../surfaces/info_lens { ReferenceRow, InfoLensModel, build_info_lens }
+
+extern "vim.fn" {
+  fn display_path(path: Text, modifiers: Text) -> Text = "fnamemodify"
+}
+
+export struct LensContent {
+  model: InfoLensModel
+  plan: InteractivePlan
+  height: Number
+}
+
+export fn compose(hover: List<Text>, refs: List<LensReference>) -> LensContent {
+  let lines: List<Text> = []
+  let rows: List<ReferenceRow> = []
+  while lines.len < hover.len and lines.len < 8 {
+    lines.push(hover[lines.len])
+  }
+  while rows.len < refs.len and rows.len < 5 {
+    const ref = refs[rows.len]
+    rows.push(ReferenceRow {
+      ref_index: rows.len + 1,
+      line: format("- %s:%d", display_path(ref.path, ":~:."), ref.line),
+    })
+  }
+  let more: Text? = none
+  if refs.len > rows.len { more = format("… %d more", refs.len - rows.len) }
+  const model = InfoLensModel {
+    has_hover: hover.len > 0,
+    hover_lines: lines,
+    hover_truncated: hover.len > lines.len,
+    has_refs: refs.len > 0,
+    refs_heading: concat("**Used in ", format_count(refs.len, "place", "places"), "**"),
+    refs: rows,
+    more_refs_text: more,
+  }
+  const plan = build_info_lens(model)
+  return LensContent { model: model, plan: plan, height: if plan.lines.len > 15 { 15 } else { plan.lines.len } }
+}
+
+test "trim long hover and count remaining references" {
+  let refs: List<LensReference> = []
+  while refs.len < 7 {
+    refs.push(LensReference { path: "/w/a.lua", line: refs.len + 1 })
+  }
+  const content = compose(["1", "2", "3", "4", "5", "6", "7", "8", "9"], refs)
+  eq("8", content.plan.lines[7])
+  eq("…", content.plan.lines[8])
+  eq("**Used in 7 places**", content.plan.lines[10])
+  eq("… 2 more", content.plan.lines[16])
+  eq(5, content.plan.hits.len)
+  eq(11, content.plan.hits[0].row)
+  eq(1, content.plan.hits[0].index)
+  eq(15, content.height)
+}
+
+test "empty lens has no navigation targets" {
+  const content = compose([], [])
+  eq("*No hover information*", content.plan.lines[0])
+  eq("", content.plan.lines[1])
+  eq("*Not used anywhere else*", content.plan.lines[2])
+  eq(0, content.plan.hits.len)
+}
+
+test "singular reference heading" {
+  const content = compose(["x"], [LensReference { path: "/w/a.lua", line: 1 }])
+  eq("**Used in 1 place**", content.plan.lines[2])
+}
+
 export fn can_request(win: Number) -> Bool {
   return has_clients(win)
 }

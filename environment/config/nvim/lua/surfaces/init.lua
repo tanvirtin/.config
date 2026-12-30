@@ -6,7 +6,7 @@ local Window = require('core.editor.Window')
 local Picker = lazy('surfaces.Picker')
 local List = lazy('surfaces.List')
 local Panel = lazy('surfaces.Panel')
-local InfoLens = lazy('surfaces.InfoLens')
+local InfoLens = lazy('hosts.nvim.info_popup')
 local Scene = lazy('surfaces.Scene')
 local Canvas = lazy('surfaces.Canvas')
 
@@ -116,7 +116,7 @@ function surfaces.panel(opts)
 end
 
 function surfaces.info(opts)
-  return surfaces.add(InfoLens(opts or {})):begin()
+  return surfaces.add(InfoLens.create(opts or {}, surfaces.panel)):begin()
 end
 
 function surfaces.scene(opts)
