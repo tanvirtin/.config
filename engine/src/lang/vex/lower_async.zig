@@ -375,25 +375,6 @@ pub fn lowerAsyncBuiltin(self: *LowerCtx, name: []const u8, args: []const ast.Ar
         const task_ty = try self.types.makeTask(self.arena, .void_ret);
         return try self.makeExpr(line, task_ty, .{ .async_op = .{ .op = .yield_now, .args = &.{}, .ret_count = 1 } });
     }
-    if (std.mem.eql(u8, name, "from_callback")) {
-        if (args.len != 1) return self.fail(sp, "from_callback(start) expects one function");
-        const done = try self.types.intern(self.arena, .{ .fn_ty = .{ .params = &.{types.ty_text}, .ret = .void_ret } });
-        const stop = try self.types.intern(self.arena, .{ .fn_ty = .{ .params = &.{}, .ret = .void_ret } });
-        const start_ty = try self.types.intern(self.arena, .{ .fn_ty = .{
-            .params = try self.arena.dupe(TypeId, &.{done}),
-            .ret = .{ .single = stop },
-        } });
-        const start = try self.lowerExpr(args[0].value, start_ty);
-        if (start.ty != start_ty) return self.fail(args[0].span, "from_callback expects fn(fn(Text)) -> fn()");
-        self.uses_async = true;
-        if (self.cur_fn) |fb| fb.uses_module = true;
-        const task_ty = try self.types.makeTask(self.arena, .{ .single = types.ty_text });
-        return try self.makeExpr(line, task_ty, .{ .async_op = .{
-            .op = .from_callback,
-            .args = try self.arena.dupe(*const ir.Expr, &.{start}),
-            .ret_count = 1,
-        } });
-    }
     if (std.mem.eql(u8, name, "sleep_ms")) {
         if (args.len != 1) return self.fail(sp, "sleep_ms(ms) expects 1 Number argument");
         const ms = try self.lowerExpr(args[0].value, types.ty_number);

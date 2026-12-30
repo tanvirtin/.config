@@ -1,0 +1,11 @@
+struct InputOptions {
+  prompt: Text
+}
+
+extern "vim.ui" {
+  async fn request_input(options: InputOptions) -> Text? = "input"
+}
+
+export async fn input(prompt: Text) -> Text? {
+  return await request_input(InputOptions { prompt: prompt })
+}

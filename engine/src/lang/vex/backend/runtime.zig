@@ -344,21 +344,11 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\local _ext_cache = {}
         \\local function _check_val(v, schema, path, label, loc)
         \\  if schema == "any" or schema == "void" or schema == nil then return end
-        \\  if schema == "number" then
-        \\    if type(v) ~= "number" then
-        \\      error("extern " .. label .. ": expected Number for " .. path .. ", got " .. type(v) .. " (" .. loc .. ")")
+        \\  if schema == "number" or schema == "boolean" or schema == "string" then
+        \\    if type(v) ~= schema then
+        \\      local expected = schema == "number" and "Number" or schema == "boolean" and "Bool" or "Text"
+        \\      error("extern " .. label .. ": expected " .. expected .. " for " .. path .. ", got " .. type(v) .. " (" .. loc .. ")")
         \\    end
-        \\    return
-        \\  elseif schema == "boolean" then
-        \\    if type(v) ~= "boolean" then
-        \\      error("extern " .. label .. ": expected Bool for " .. path .. ", got " .. type(v) .. " (" .. loc .. ")")
-        \\    end
-        \\    return
-        \\  elseif schema == "string" then
-        \\    if type(v) ~= "string" then
-        \\      error("extern " .. label .. ": expected Text for " .. path .. ", got " .. type(v) .. " (" .. loc .. ")")
-        \\    end
-        \\    return
         \\  elseif schema == "opaque" then
         \\    if v == nil then
         \\      error("extern " .. label .. ": expected opaque handle for " .. path .. ", got nil (" .. loc .. ")")
@@ -404,16 +394,8 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\    local ffi = require("ffi")
         \\    pcall(ffi.cdef, spec.cdef)
         \\    mod = (spec.target == "" or spec.target == "C") and ffi.C or ffi.load(spec.target)
-        \\  elseif spec.target == "_G" then
-        \\    mod = _G
-        \\  elseif spec.target == "math" then
-        \\    mod = math
-        \\  elseif spec.target == "string" then
-        \\    mod = string
-        \\  elseif spec.target == "table" then
-        \\    mod = table
-        \\  elseif spec.target == "bit" then
-        \\    mod = bit
+        \\  elseif spec.target == "_G" or spec.target == "math" or spec.target == "string" or spec.target == "table" or spec.target == "bit" then
+        \\    mod = _G[spec.target]
         \\  elseif spec.target == "vim" or spec.target:sub(1, 4) == "vim." or spec.target == "jit" or spec.target:sub(1, 4) == "jit." then
         \\    local cur = _G
         \\    for seg in spec.target:gmatch("[^.]+") do
@@ -428,6 +410,24 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\  return mod
         \\end
         \\
+        \\function _RT.async_call(id, idx, async, loc, ...)
+        \\  local spec = _ext_specs[id].fns[idx]
+        \\  local fn = _RT.load_extern(id)[spec.sym]
+        \\  if not fn then error("extern " .. spec.label .. ": missing symbol '" .. spec.sym .. "' (" .. loc .. ")") end
+        \\  local args, n = {...}, select("#", ...) + 1
+        \\  return async.start_extern(function(done)
+        \\    args[n] = function(v, e)
+        \\      if spec.rk == "fallible_err_only" then e = v elseif spec.rk ~= "fallible_val" then e = nil end
+        \\      if type(e) == "string" then e = { message = e } end
+        \\      if e ~= nil then v = nil end
+        \\      local ok, msg = pcall(_check_val, e or v, e ~= nil and "error" or spec.schema, e ~= nil and "err" or "return", spec.label, loc)
+        \\      if spec.rk == "fallible_err_only" then v = e end
+        \\      done(v, e, msg)
+        \\    end
+        \\    local stop = fn(unpack(args, 1, n))
+        \\    if type(stop) == "function" then return stop end
+        \\  end)
+        \\end
         \\function _RT.extern_call(id, fn_idx, check, loc, ...)
         \\  local mod = _RT.load_extern(id)
         \\  local fspec = _ext_specs[id].fns[fn_idx]

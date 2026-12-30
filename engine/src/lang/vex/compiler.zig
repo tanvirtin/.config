@@ -740,6 +740,8 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
     const allocator = std.testing.allocator;
 
     const bad_cases = [_]struct { src: []const u8, needle: []const u8 }{
+        .{ .src = "extern \"c\" \"git\" { async fn diff() -> Text }", .needle = "async extern requires a Lua host function" },
+        .{ .src = "extern \"git\" { async fn diff(repo: Text) -> Text } async fn bad() { const task = diff(1) }", .needle = "argument type mismatch" },
         .{ .src = "store Session(id: Text) { state n: Number = 0 } fn bad() { let s = Session(\"a\") s.n = 1 }", .needle = "deeply immutable" },
         .{ .src = "store Session(id: Text) { state n: Number = 0 } fn bad() { const s = Session(1) }", .needle = "argument type mismatch" },
         .{ .src = "store Session(id: Number) { state n: Number = 0 }", .needle = "store key must be Text" },

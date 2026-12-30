@@ -643,6 +643,12 @@ local function run_async_case(name, source, verify)
     vim.fn.mkdir(root .. '/std', 'p')
     local runtime = vim.fn.fnamemodify(arg[0], ':p:h') .. '/../../../../editor/std/async.vex'
     assert(vim.uv.fs_copyfile(runtime, root .. '/std/async.vex'))
+    if name == 'async_extern' then
+      local dir = vim.fn.fnamemodify(runtime, ':h')
+      vim.fn.mkdir(root .. '/hosts/nvim', 'p')
+      assert(vim.uv.fs_copyfile(dir .. '/../hosts/nvim/ui.vex', root .. '/hosts/nvim/ui.vex'))
+      assert(vim.uv.fs_copyfile(dir .. '/time.vex', root .. '/std/time.vex'))
+    end
     local src = root .. '/jobs.vex'
     vim.fn.writefile(vim.split(source, '\n'), src)
     for _, backend in ipairs({ 'ljbc', 'nvim' }) do
@@ -708,6 +714,76 @@ export store Search {
   unsubscribe()
 end)
 
+local host = { stops = 0 }
+
+function host.fetch(repo, optional, done)
+  assert(optional == nil)
+  host.done = done
+  if repo == 'bad' then done(nil, 'missing') end
+  return function() host.stops = host.stops + 1 end
+end
+
+function host.save(done)
+  done('denied')
+end
+
+package.loaded.vex_async_host = host
+local original_input = vim.ui.input
+vim.ui.input = function(opts, done)
+  if opts.prompt == 'cancel' then done(nil) else done(opts.prompt) end
+end
+run_async_case('async_extern', [[
+use ./hosts/nvim/ui { input }
+use ./std/time { sleep }
+extern "vex_async_host" {
+  async fn diff(repo: Text, optional: Text?) -> Text, Error? = "fetch"
+  async fn save() -> Error?
+}
+export async fn read(repo: Text) -> Text {
+  const value, err = await diff(repo, none)
+  if let failure = err { return failure.message }
+  return value ?? "missing value"
+}
+export async fn write() -> Text {
+  const err = await save()
+  if let failure = err { return failure.message }
+  return "ok"
+}
+export async fn ask(prompt: Text) -> Text? { return await input(prompt) }
+export async fn delay() -> Number {
+  await sleep(1)
+  return 42
+}
+]], function(module, scheduler)
+  local delayed = module.delay()
+  assert(delayed.state == 'pending')
+  scheduler.pump_queue()
+  assert(delayed.val == 42)
+  assert(module.ask('hello').val == 'hello')
+  local dismissed = module.ask('cancel')
+  assert(dismissed.state == 'resolved' and dismissed.val == nil)
+  assert(module.read('bad').val == 'missing' and module.write().val == 'denied')
+  local task = module.read('ok')
+  assert(task.state == 'pending')
+  host.done('value')
+  host.done('duplicate')
+  scheduler.pump_queue()
+  assert(task.val == 'value')
+  local invalid = module.read('invalid')
+  host.done(42)
+  scheduler.pump_queue()
+  assert(invalid.state == 'rejected' and invalid.fail_msg:find('expected Text', 1, true))
+  local before = host.stops
+  local cancelled = module.read('cancel')
+  scheduler.cancel_task(cancelled)
+  scheduler.cancel_task(cancelled)
+  host.done('too late')
+  scheduler.pump_queue()
+  assert(host.stops == before + 1 and cancelled.state == 'cancelled')
+end)
+vim.ui.input = original_input
+package.loaded.vex_async_host = nil
+
 local worker = { completed = 0, cancelled = 0 }
 
 function worker.start_work(done)
@@ -744,16 +820,14 @@ if arg[3] then
   package.loaded.vex_worker = worker
   run_async_case('zig_worker_wakeup', [[
 extern "vex_worker" {
-  fn start_work(done: fn(Text)) -> fn()
+  async fn start_work() -> Text
 }
 export async fn run() -> Text {
-  return await from_callback(fn(done: fn(Text)) -> fn() {
-    return start_work(done)
-  })
+  return await start_work()
 }
 ]], function(module, scheduler)
     scheduler.install_host({ schedule = vim.schedule })
-    local immediate = scheduler.from_callback(function(done)
+    local immediate = scheduler.start_extern(function(done)
       done('first')
       done('duplicate')
       return function() error('cancelled after completion') end
@@ -761,7 +835,7 @@ export async fn run() -> Text {
     scheduler.cancel_task(immediate)
     assert(immediate.state == 'resolved' and immediate.val == 'first')
     local deliver
-    local delayed = scheduler.from_callback(function(done)
+    local delayed = scheduler.start_extern(function(done)
       deliver = done
       return function() end
     end)
@@ -789,7 +863,7 @@ function protocol.check_derive(rt, row)
   local tasks, deliver, observers = {}, {}, {}
   local source = rt.create_derive(function(key)
     local id = tonumber(key)
-    tasks[id] = rt.from_callback(function(done)
+    tasks[id] = rt.start_extern(function(done)
       deliver[id] = done
       return function() end
     end)
@@ -866,7 +940,7 @@ if arg[4] then
   package.loaded.vex_protocol = protocol
   run_async_case('async_protocol_bfs', [[
 extern "vex_protocol" {
-  fn start(done: fn(Text)) -> fn()
+  async fn start() -> Text
 }
 export store Draft(id: Text) {
   state saved: Number = 0
@@ -875,7 +949,7 @@ export store Draft(id: Text) {
   async(queue) fn save(n: Number) -> Error? {
     preview = n
     defer on_cancel { preview = saved }
-    const result = await from_callback(fn(done: fn(Text)) -> fn() { return start(done) })
+    const result = await start()
     if result == "f" {
       preview = saved
       return Error("write failed")

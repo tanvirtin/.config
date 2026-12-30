@@ -146,7 +146,7 @@ ExternTarget ::= STRING                      // Lua module path: "agent_ui.permi
                | '"c"' STRING                // Native C/Zig dylib: "c" "libtin_raster"
 
 ExternMember ::= 'opaque' TYPE_IDENT
-               | 'fn' IDENT '(' ParamList? ')' ReturnSig? ( '=' STRING )?
+               | 'async'? 'fn' IDENT '(' ParamList? ')' ReturnSig? ( '=' STRING )?
                | 'event' IDENT '(' ParamList? ')' '=' ExternSubscribe
 ExternSubscribe ::= IDENT '(' ArgList? ')'   // e.g. subscribe("changed")
 ```
@@ -216,11 +216,14 @@ using `.idle`, `.loading`, `.refreshing(value)`, `.ready(value)`, or
 `.failed(err, prev)`.
 
 ```vex
+extern "search" {
+  async fn lookup(term: Text) -> Text
+}
+
 store Search {
   state query: Text? = none
   async derive result(term: query, debounce: 30, cache: 8) -> Text {
-    await yield_now()
-    return term
+    return await lookup(term)
   }
   fn refresh() { result.invalidate() }
 }
@@ -241,10 +244,14 @@ mode. Plain `async fn` inside a store defaults to `drop`.
 | `latest` | The active task runs its cancellation handlers before the replacement starts. |
 
 ```vex
+extern "drafts" {
+  async fn persist(text: Text)
+}
+
 store Draft {
   state saved: Text = ""
   async(queue) fn save(text: Text) {
-    await yield_now()
+    await persist(text)
     saved = text
   }
   derive saving: Bool = save.pending
@@ -257,21 +264,63 @@ and `Draft.save.error` outside it. Pending stays true while queued work remains.
 cancels active and queued tasks. Store writes before suspension remain visible
 until the action or its cancellation handler changes them.
 
-#### Awaiting a native worker
+#### Async modules
 
-`from_callback(start)` creates an awaitable task that returns `Text`.
-The host receives a completion callback and returns a cancellation function.
-Only the first completion counts, including when it happens during registration.
-Cancellation calls the stop function once and ignores late results.
+Use the same `await` expression for standard library functions and host operations.
+From a module in the editor root, import the names you need.
+
+```vex
+use ./std/time { sleep }
+use ./hosts/nvim/ui { input }
+
+export async fn ask_name() -> Text? {
+  await sleep(100)
+  return await input("Name: ")
+}
+```
+
+`sleep` uses the scheduler's timer. In the pure test scheduler it completes on
+the next queue drain. `input` returns `none` if the user dismisses the prompt.
+
+#### Declaring an async host function
+
+Declare the arguments and result seen by Vex. For example, a Git adapter could
+expose a fallible operation like this.
+
+```vex
+extern "tin.git" {
+  async fn diff(repo: Text) -> Text, Error?
+}
+
+export async fn preview(repo: Text) -> Text {
+  const patch, err = await diff(repo)
+  if let failure = err { return failure.message }
+  return patch ?? ""
+}
+```
+
+The compiler supplies the final callback to the Lua host. The host receives
+the declared arguments in order, followed by `done`. Call `done()` for a void
+result, `done(value)` for a single result, `done(value, err)` for a fallible
+result, or `done(err)` for an error-only result. Errors may be strings or
+tables with a text `message`. The runtime validates the result before resuming
+the caller and accepts only the first completion.
+
+A host may return a cleanup function. Cancelling a pending operation invokes
+it once and ignores late results. Without a cleanup function cancellation
+stops delivery while the underlying operation can continue. Async externs
+support Lua module functions. Native C operations need a host adapter to
+marshal completion back to the event loop.
+
+#### Awaiting a native worker
 
 ```vex
 extern "vex_worker" {
-  fn start_work(done: fn(Text)) -> fn()
+  async fn start_work() -> Text
 }
+
 export async fn run() -> Text {
-  return await from_callback(fn(done: fn(Text)) -> fn() {
-    return start_work(done)
-  })
+  return await start_work()
 }
 ```
 

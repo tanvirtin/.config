@@ -716,6 +716,9 @@ pub const LowerCtx = struct {
                                 }
                                 const pslice = try ptypes.toOwnedSlice(self.arena);
                                 const ret = try self.resolveReturnSig(fd.ret);
+                                if (fd.is_async and (ex.kind != .lua or fd.receiver != null))
+                                    return self.fail(m.span, "async extern requires a Lua host function");
+                                if (fd.is_async) self.uses_async = true;
                                 if (fd.receiver) |recv_name| {
                                     const recv_ty = self.resolveReceiverType(recv_name) orelse {
                                         return self.failFmt(m.span, "extern method receiver '{s}' must be a struct or opaque type", .{recv_name});
@@ -738,7 +741,7 @@ pub const LowerCtx = struct {
                                     return self.failFmt(m.span, "duplicate function '{s}'", .{fd.name});
                                 }
                                 const fn_idx: u32 = @intCast(efns.items.len);
-                                const direct = is_direct_global and !ex.checked and ret != .fallible;
+                                const direct = is_direct_global and !fd.is_async and !ex.checked and ret != .fallible;
                                 try efns.append(self.arena, .{
                                     .direct = direct,
                                     .name = fd.name,
@@ -761,7 +764,7 @@ pub const LowerCtx = struct {
                                     .fn_idx = fn_idx,
                                     .checked = ex.checked or self.dev_checks,
                                     .params = pslice,
-                                    .ret = ret,
+                                    .ret = if (fd.is_async) .{ .single = try self.types.makeTask(self.arena, ret) } else ret,
                                 });
                             },
                             .event_decl => |ev| {

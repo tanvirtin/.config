@@ -169,6 +169,7 @@ grammar = {
         "_extern_member": choice(
             seq(str_tok("opaque"), sym("type_identifier")),
             seq(
+                optional(str_tok("async")),
                 str_tok("fn"),
                 choice(
                     seq(sym("type_identifier"), str_tok("."), sym("identifier")),

@@ -506,11 +506,8 @@ pub const Parser = struct {
 
     fn parseExternDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
         _ = try self.expect(.kw_extern, "'extern'");
-        var checked = false;
-        if (self.current().kind == .kw_checked) {
-            _ = self.advance();
-            checked = true;
-        }
+        const checked = self.current().kind == .kw_checked;
+        if (checked) _ = self.advance();
         const first_str = try self.expect(.string, "module path or \"c\"");
         const first_val = try lexer.unescapeString(self.arena, self.textOf(first_str));
         var kind: ast.ExternKind = .lua;
@@ -537,8 +534,9 @@ pub const Parser = struct {
                         .kind = .{ .opaque_type = self.textOf(tname) },
                     });
                 },
-                .kw_fn => {
-                    _ = self.advance();
+                .kw_fn, .kw_async => {
+                    const is_async = self.advance().kind == .kw_async;
+                    if (is_async) _ = try self.expect(.kw_fn, "'fn'");
                     const first = try self.expectIdent("extern function name");
                     var receiver: ?[]const u8 = null;
                     var fname = first;
@@ -563,6 +561,7 @@ pub const Parser = struct {
                         .kind = .{ .fn_decl = .{
                             .receiver = receiver,
                             .name = self.textOf(fname),
+                            .is_async = is_async,
                             .symbol = symbol,
                             .params = params,
                             .ret = ret,

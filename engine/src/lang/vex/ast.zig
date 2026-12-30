@@ -131,6 +131,7 @@ pub const ExternMember = struct {
         fn_decl: struct {
             receiver: ?[]const u8 = null,
             name: []const u8,
+            is_async: bool = false,
             symbol: ?[]const u8,
             params: []const Param,
             ret: ReturnSig,

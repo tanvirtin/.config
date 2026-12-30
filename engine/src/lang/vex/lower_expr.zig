@@ -70,6 +70,7 @@ pub fn lowerCallRaw(self: *LowerCtx, expr: *const ast.Expr, ret_count: u8) Lower
                 .ret_count = ret_count,
                 .binding = efm.binding,
                 .check_boundary = efm.direct == null and efm.checked,
+                .is_async = self.types.get(out_ty) == .task,
             } });
         }
         // Bare store action call inside the store

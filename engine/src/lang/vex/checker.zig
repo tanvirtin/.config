@@ -573,7 +573,9 @@ const Checker = struct {
                     for (ex.members) |m| {
                         if (m.kind == .fn_decl) {
                             const fd = m.kind.fn_decl;
-                            try self.registerFnSym(unit, fd.receiver, fd.name, fd.params, try self.resolveReturnSig(fd.ret), m.span.slice(unit.source));
+                            const inner = try self.resolveReturnSig(fd.ret);
+                            const rk: types.ReturnKind = if (fd.is_async) .{ .single = try self.type_table.makeTask(self.arena, inner) } else inner;
+                            try self.registerFnSym(unit, fd.receiver, fd.name, fd.params, rk, m.span.slice(unit.source));
                         }
                     }
                 },

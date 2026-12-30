@@ -1264,7 +1264,9 @@ const LuaEmitter = struct {
                     try self.w.writeAll(")\n");
                     return;
                 }
-                if (r2) |b| {
+                if (ec.is_async) {
+                    try self.w.print("local _t{d} = _M.__rt.async_call({d}, {d}, _M.__async, ", .{ r1, ec.extern_id, ec.fn_idx });
+                } else if (r2) |b| {
                     try self.w.print("local _t{d}, _t{d} = _M.__rt.extern_call({d}, {d}, {s}, ", .{
                         r1,
                         b,

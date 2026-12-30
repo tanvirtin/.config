@@ -420,7 +420,6 @@ pub const AsyncOpKind = enum {
     run_sync,
     yield_now,
     sleep_ms,
-    from_callback,
 };
 
 pub const Expr = struct {
@@ -483,6 +482,7 @@ pub const Expr = struct {
             args: []const *const Expr,
             ret_count: u8,
             check_boundary: bool,
+            is_async: bool = false,
             binding: ?u8 = null,
         },
         extern_method_call: struct {

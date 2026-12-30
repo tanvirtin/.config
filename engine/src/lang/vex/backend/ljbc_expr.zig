@@ -831,11 +831,15 @@ pub fn emitCallExpr(self: *FnEmitter, e: *const ir.Expr, ret_c: u8, line: u32) E
             const base = try self.slots.allocCallFrame(@intCast(ec.args.len + 4), ret_c);
             const rt_r = try self.slots.alloc();
             try emitGetModuleField(self, "__rt", rt_r, line);
-            const fk = try self.proto.addStrConst(self.a, "extern_call");
+            const fk = try self.proto.addStrConst(self.a, if (ec.is_async) "async_call" else "extern_call");
             _ = try self.proto.emitAbc(self.a, .tgets, base, rt_r, @intCast(fk), line);
             _ = try self.proto.emitAd(self.a, .kshort, base + 2, @intCast(ec.extern_id), line);
             _ = try self.proto.emitAd(self.a, .kshort, base + 3, @intCast(ec.fn_idx), line);
-            _ = try self.proto.emitAd(self.a, .kpri, base + 4, if (ec.check_boundary) fmt.pri_true else fmt.pri_false, line);
+            if (ec.is_async) {
+                try emitGetModuleField(self, "__async", base + 4, line);
+            } else {
+                _ = try self.proto.emitAd(self.a, .kpri, base + 4, if (ec.check_boundary) fmt.pri_true else fmt.pri_false, line);
+            }
             const loc_str = try std.fmt.allocPrint(self.a, "{s}:{d}", .{ self.mod.filename, line });
             const lk = try self.proto.addStrConst(self.a, loc_str);
             _ = try self.proto.emitAd(self.a, .kstr, base + 5, lk, line);

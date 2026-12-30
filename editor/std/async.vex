@@ -445,13 +445,19 @@ export fn yield_now() -> AsyncTask {
   return task
 }
 
-export fn from_callback(start: fn(fn(Text)) -> fn()) -> AsyncTask {
+export fn start_extern(start: fn(fn(AsyncAny?, Error?, Text?)) -> fn()?) -> AsyncTask {
   let task = create_pending()
-  const stop = start(fn(value: Text) {
-    settle_resolved(task, box_text(1, value), none)
+  const cleanup = start(fn(value: AsyncAny?, err: Error?, failure: Text?) {
+    if let message = failure {
+      settle_rejected(task, message)
+    } else {
+      settle_resolved(task, value, err)
+    }
   })
   if task.state == "pending" {
-    task.cancels = [CancelEntry { id: 0, cb: stop }]
+    if let stop = cleanup {
+      task.cancels = [CancelEntry { id: 0, cb: stop }]
+    }
   }
   return task
 }
