@@ -174,6 +174,7 @@ pub fn build(b: *std.Build) void {
     vex_unit_test.root_module.addAnonymousImport("vex_buffer_rt", .{ .root_source_file = b.path("../editor/hosts/nvim/buffer.vex") });
     vex_unit_test.root_module.addAnonymousImport("vex_view_rt", .{ .root_source_file = b.path("../editor/hosts/nvim/view.vex") });
     vex_unit_test.root_module.addAnonymousImport("vex_async_rt", .{ .root_source_file = b.path("../editor/std/async.vex") });
+    architecture_test.root_module.addImport("vex", vex_unit_test.root_module);
     const vex_unit_run = b.addRunArtifact(vex_unit_test);
 
     const vex_hardening_test = b.addTest(.{

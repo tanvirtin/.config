@@ -5,7 +5,7 @@ return {
     ['lua/agent_ui'] = 844,
     ['lua/compact.lua'] = 9,
     ['lua/config'] = 2,
-    ['lua/core'] = 207,
+    ['lua/core'] = 206,
     ['lua/features'] = 5,
     ['lua/nvim_mcp'] = 76,
     ['lua/plugins'] = 1,

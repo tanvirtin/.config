@@ -311,6 +311,24 @@ export async fn ask_name() -> Text? {
 `sleep` uses the scheduler's timer. In the pure test scheduler it completes on
 the next queue drain. `input` returns `none` if the user dismisses the prompt.
 
+#### Direct Neovim bindings
+
+Write new editor integrations in `editor/hosts/nvim` and bind the existing
+Neovim API directly. Keep the portable standard library independent of Neovim.
+If an API needs a calling convention Vex cannot express, extend the shared
+compiler or runtime before adding the feature.
+
+For example, [the LSP module](../../editor/hosts/nvim/lsp.vex) binds
+`vim.lsp.buf_request_all` with two typed signatures. Vex builds the position
+for each client's encoding and converts the replies into hover lines or
+reference locations. The runtime uses Neovim's returned cancellation function
+when the lens closes. [InfoLens](../../editor/hosts/nvim/info_lens.vex)
+consumes these operations with `await`.
+
+`zig build architecture` checks editor extern declarations against local Lua
+modules. Existing bindings are listed by file and symbol. Remove the matching
+entry when migrating one to Vex.
+
 #### Declaring an async host function
 
 Declare the arguments and result seen by Vex. For example, a Git adapter could

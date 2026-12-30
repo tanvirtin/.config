@@ -1,6 +1,6 @@
 local fs = require('core.system.fs')
 local Lens = require('ui.Lens')
-local lsp = require('core.editor.lsp')
+local lsp = vim.lsp
 local surfaces = require('surfaces')
 local Window = require('core.editor.Window')
 local InfoLens = require('surfaces.InfoLens')
@@ -92,25 +92,23 @@ describe('surfaces.InfoLens:', function()
       other = vim.fn.tempname() .. '.lua'
       vim.fn.writefile({ 'one', 'two', 'three', 'four' }, other)
 
-      original = {}
+      original = {
+        get_clients = lsp.get_clients,
+        get_client_by_id = lsp.get_client_by_id,
+        buf_request_all = lsp.buf_request_all,
+        locations_to_items = lsp.util.locations_to_items,
+      }
 
-      for _, name in ipairs({ 'request_all', 'clients', 'client', 'position_params', 'locations_to_items' }) do
-        original[name] = lsp[name]
-      end
-
-      lsp.clients = function()
+      lsp.get_clients = function()
         return { { name = 'fake' } }
       end
-      lsp.client = function()
+      lsp.get_client_by_id = function()
         return { offset_encoding = 'utf-16' }
       end
-      lsp.position_params = function()
-        return { textDocument = { uri = 'file:///x' }, position = { line = 19, character = 15 } }
+      lsp.util.locations_to_items = function()
+        return { { filename = other, lnum = 4 }, { filename = other, lnum = 3 }, { filename = other, lnum = 3 } }
       end
-      lsp.locations_to_items = function()
-        return { { filename = other, lnum = 3 }, { filename = other, lnum = 4 } }
-      end
-      lsp.request_all = function(_, method, build, handler)
+      lsp.buf_request_all = function(_, method, build, handler)
         build({ offset_encoding = 'utf-16' })
 
         if method == 'textDocument/hover' then
@@ -127,9 +125,10 @@ describe('surfaces.InfoLens:', function()
       surfaces.close_all()
       InfoLens.WAIT_MS = wait_ms
 
-      for name, fn in pairs(original) do
-        lsp[name] = fn
-      end
+      lsp.get_clients = original.get_clients
+      lsp.get_client_by_id = original.get_client_by_id
+      lsp.buf_request_all = original.buf_request_all
+      lsp.util.locations_to_items = original.locations_to_items
 
       vim.o.columns, vim.o.lines = columns, lines
       vim.fn.delete(other)
@@ -137,7 +136,7 @@ describe('surfaces.InfoLens:', function()
 
     local function capture_requests()
       local requests = {}
-      lsp.request_all = function(buf, method, build, handler)
+      lsp.buf_request_all = function(buf, method, build, handler)
         local request = { params = build({ offset_encoding = 'utf-16' }), finish = handler, cancelled = 0, buf = buf }
         requests[method] = request
         return function()
@@ -170,6 +169,36 @@ describe('surfaces.InfoLens:', function()
       eq('Documentation', surface._model.hover_lines[1])
       eq(2, #surface._refs)
       eq(0, refs.cancelled + hover.cancelled)
+    end)
+
+    it('combines clients using their encodings and drops duplicate and detached locations', function()
+      local requests = capture_requests()
+      local surface = surfaces.info()
+      lsp.get_client_by_id = function(id)
+        if id == 3 then return nil end
+        return { offset_encoding = id == 1 and 'utf-8' or 'utf-16' }
+      end
+      lsp.util.locations_to_items = function(_, encoding)
+        if encoding == 'utf-8' then return { { filename = 'b', lnum = 4 } } end
+        return { { filename = 'a', lnum = 2 }, { filename = 'b', lnum = 4 } }
+      end
+      requests['textDocument/hover'].finish({
+        [1] = { err = { message = 'unavailable' } },
+        [2] = { result = { contents = '\n\nDocumentation\n\n' } },
+      })
+      requests['textDocument/references'].finish({
+        [1] = { result = {} },
+        [2] = { result = {} },
+        [3] = { result = {} },
+      })
+      eq(
+        true,
+        vim.wait(500, function()
+          return surface:is_open()
+        end)
+      )
+      eq({ 'Documentation' }, surface._model.hover_lines)
+      eq({ { path = 'a', line = 2 }, { path = 'b', line = 4 } }, surface._refs)
     end)
 
     it('cancels both requests on close and ignores responses from a previous lens', function()
@@ -279,7 +308,7 @@ describe('surfaces.InfoLens:', function()
     end)
 
     it('says when no language server is attached, and opens nothing', function()
-      lsp.clients = function()
+      lsp.get_clients = function()
         return {}
       end
 

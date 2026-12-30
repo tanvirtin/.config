@@ -1,13 +1,8 @@
 use ../../std/time { sleep }
+use ./lsp { LensReference, request_hover, request_references, has_clients }
 
-struct LensReference {
-  path: Text
-  line: Number
-}
-
-extern "surfaces.InfoLens" {
-  async fn request_hover(window: Text) -> List<Text>
-  async fn request_references(window: Text) -> List<LensReference>
+export fn can_request(win: Number) -> Bool {
+  return has_clients(win)
 }
 
 export store LensRequests(id: Text) {

@@ -1,0 +1,124 @@
+export struct LensReference {
+  path: Text
+  line: Number
+}
+
+struct LspClient { offset_encoding: Text }
+struct LspFilter { bufnr: Number }
+struct LspContext { includeDeclaration: Bool }
+struct LspPosition {
+  textDocument: LspData
+  position: LspData
+  context: LspContext? = none
+}
+struct HoverContent { contents: LspData? }
+struct HoverReply { result: HoverContent? }
+struct ReferenceReply { result: List<LspData>? }
+struct LocationItem {
+  filename: Text
+  lnum: Number
+}
+
+extern "vim.api" {
+  fn lsp_buffer(win: Number) -> Number = "nvim_win_get_buf"
+}
+
+extern checked "vim.lsp" {
+  opaque LspData
+  fn lsp_clients(filter: LspFilter) -> List<LspData> = "get_clients"
+  fn lsp_client(id: Number) -> LspClient? = "get_client_by_id"
+  async fn fetch_hover(buf: Number, method: Text, params: fn(LspClient) -> LspPosition) -> Map<Number, HoverReply> = "buf_request_all"
+  async fn fetch_refs(buf: Number, method: Text, params: fn(LspClient) -> LspPosition) -> Map<Number, ReferenceReply> = "buf_request_all"
+}
+
+extern checked "vim.lsp.util" {
+  fn make_position(win: Number, encoding: Text) -> LspPosition = "make_position_params"
+  fn markdown_lines(value: LspData) -> List<Text> = "convert_input_to_markdown_lines"
+  fn location_items(locations: List<LspData>, encoding: Text) -> List<LocationItem> = "locations_to_items"
+}
+
+extern "_G" {
+  fn next_hover(results: Map<Number, HoverReply>, id: Number?) -> Number? = "next"
+  fn next_ref(results: Map<Number, ReferenceReply>, id: Number?) -> Number? = "next"
+  fn line_text(n: Number) -> Text = "tostring"
+  fn window_number(value: Text) -> Number = "tonumber"
+}
+
+extern "table" {
+  fn sort_refs(rows: List<LensReference>, less: fn(LensReference, LensReference) -> Bool) = "sort"
+}
+
+extern "string" {
+  fn blank_line(line: Text, pattern: Text) -> Text? = "match"
+}
+
+export fn has_clients(win: Number) -> Bool {
+  return lsp_clients(LspFilter { bufnr: lsp_buffer(win) }).len > 0
+}
+
+fn trim_hover(lines: List<Text>) -> List<Text> {
+  let first = 0
+  let end_index = lines.len
+  while first < end_index and blank_line(lines[first], "^%s*$") != none { first += 1 }
+  while first < end_index and blank_line(lines[end_index - 1], "^%s*$") != none { end_index -= 1 }
+  let trimmed: List<Text> = []
+  while first < end_index {
+    trimmed.push(lines[first])
+    first += 1
+  }
+  return trimmed
+}
+
+export async fn request_hover(window: Text) -> List<Text> {
+  const win = window_number(window)
+  const results = await fetch_hover(lsp_buffer(win), "textDocument/hover", fn(client: LspClient) -> LspPosition {
+    return make_position(win, client.offset_encoding)
+  })
+  let cursor = next_hover(results, none)
+  while cursor != none {
+    if let id = cursor {
+      if let reply = results[id] {
+        if let result = reply.result {
+          if let contents = result.contents { return trim_hover(markdown_lines(contents)) }
+        }
+      }
+      cursor = next_hover(results, id)
+    }
+  }
+  return []
+}
+
+export async fn request_references(window: Text) -> List<LensReference> {
+  const win = window_number(window)
+  const results = await fetch_refs(lsp_buffer(win), "textDocument/references", fn(client: LspClient) -> LspPosition {
+    let params = make_position(win, client.offset_encoding)
+    params.context = LspContext { includeDeclaration: false }
+    return params
+  })
+  let rows: List<LensReference> = []
+  let seen: Map<Text, Bool> = Map {}
+  let cursor = next_ref(results, none)
+  while cursor != none {
+    if let id = cursor {
+      if let reply = results[id] {
+        if let locations = reply.result {
+          if let client = lsp_client(id) {
+            for item in location_items(locations, client.offset_encoding) {
+              const identity = concat(item.filename, ":", line_text(item.lnum))
+              if seen[identity] == none {
+                seen[identity] = true
+                rows.push(LensReference { path: item.filename, line: item.lnum })
+              }
+            }
+          }
+        }
+      }
+      cursor = next_ref(results, id)
+    }
+  }
+  sort_refs(rows, fn(a: LensReference, b: LensReference) -> Bool {
+    if a.path != b.path { return a.path < b.path }
+    return a.line < b.line
+  })
+  return rows
+}

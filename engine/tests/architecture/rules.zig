@@ -631,6 +631,76 @@ test "architecture: bound Vex compiler files and freeze embedded Lua bridges" {
     try c.verify(&.{});
 }
 
+fn isLocalLuaModule(allocator: std.mem.Allocator, target: []const u8) !bool {
+    const path = try allocator.dupe(u8, target);
+    defer allocator.free(path);
+    std.mem.replaceScalar(u8, path, '.', '/');
+    for ([_][]const u8{ ".lua", "/init.lua" }) |suffix| {
+        const file = try std.fmt.allocPrint(allocator, "../environment/config/nvim/lua/{s}{s}", .{ path, suffix });
+        defer allocator.free(file);
+        std.Io.Dir.cwd().access(std.testing.io, file, .{}) catch |err| switch (err) {
+            error.FileNotFound => continue,
+            else => return err,
+        };
+        return true;
+    }
+    return false;
+}
+
+test "architecture: Vex features bind host APIs without new local Lua externs" {
+    const vex = @import("vex");
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var c = Collector.init(allocator);
+    defer c.deinit();
+    var dir = try std.Io.Dir.cwd().openDir(io, "../editor", .{ .iterate = true });
+    defer dir.close(io);
+    var walker = try dir.walk(allocator);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".vex")) continue;
+        const src = try dir.readFileAlloc(io, entry.path, allocator, .limited(4 * 1024 * 1024));
+        defer allocator.free(src);
+        var diagnostics = vex.DiagnosticBag{};
+        defer diagnostics.deinit(allocator);
+        var parsed = try vex.parser.parse(allocator, src, &diagnostics);
+        defer parsed.deinit();
+        for (parsed.program.decls) |decl| {
+            if (decl.kind != .extern_decl) continue;
+            const ext = decl.kind.extern_decl;
+            if (ext.kind != .lua or !try isLocalLuaModule(allocator, ext.target)) continue;
+            for (ext.members) |member| {
+                const symbol = switch (member.kind) {
+                    .opaque_type => continue,
+                    .fn_decl => |f| f.symbol orelse f.name,
+                    .event_decl => |event| event.subscribe.func_name,
+                };
+                const key = try std.fmt.allocPrint(allocator, "{s}:{s}.{s}", .{ entry.path, ext.target, symbol });
+                defer allocator.free(key);
+                const line = 1 + std.mem.countScalar(u8, src[0..member.span.start], '\n');
+                try c.reportFmt(entry.path, line, "bind the host API in Vex instead of adding {s}.{s}", .{ ext.target, symbol }, key);
+            }
+        }
+    }
+    try c.verify(&.{
+        .{ .key = "hosts/nvim/autocmds.vex:core.system.shutdown.setup" },
+        .{ .key = "hosts/nvim/autocmds.vex:ui.vex.register_commands" },
+        .{ .key = "hosts/nvim/autocmds.vex:ui.vex.activate_plugins" },
+        .{ .key = "hosts/nvim/composer.vex:agent_ui.compose" },
+        .{ .key = "hosts/nvim/pane.vex:core.editor.Window.border_sides" },
+        .{ .key = "hosts/nvim/pane.vex:core.editor.Window.screen_width" },
+        .{ .key = "hosts/nvim/pane.vex:core.editor.Window.screen_height" },
+        .{ .key = "hosts/nvim/pane.vex:core.editor.Window.stop_insert" },
+        .{ .key = "hosts/nvim/pane.vex:ui.pixel.Backdrop.available" },
+        .{ .key = "hosts/nvim/pane.vex:ui.pixel.surface.resolve" },
+        .{ .key = "hosts/nvim/pane.vex:ui.pixel.surface.winhl" },
+        .{ .key = "hosts/nvim/pane.vex:ui.pixel.surface.window_border" },
+        .{ .key = "hosts/nvim/pane.vex:ui.pixel.surface.draw" },
+        .{ .key = "hosts/nvim/pane.vex:core.event.async" },
+        .{ .key = "hosts/nvim/pane.vex:core.editor.mouse.attach" },
+    });
+}
+
 test "architecture: editor/std/ stays host-agnostic (no hosts/ imports or vim.* externs)" {
     const allocator = std.testing.allocator;
     const io = std.testing.io;

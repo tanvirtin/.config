@@ -3,7 +3,6 @@ local lazy = require('core.lazy')
 local fs = require('core.system.fs')
 local Lens = require('ui.Lens')
 local Timer = require('core.Timer')
-local lsp = require('core.editor.lsp')
 local Window = require('core.editor.Window')
 local console = require('core.console')
 local compact = require('compact')
@@ -77,72 +76,6 @@ function InfoLens.compose(hover, refs)
   end
 
   return { lines = plan.lines, targets = targets, model = model, plan = plan }
-end
-
-function InfoLens._extract_hover(results)
-  for _, response in pairs(results or {}) do
-    local result = response.result
-
-    if result and result.contents then return lsp.markdown_lines(result.contents) end
-  end
-
-  return {}
-end
-
-function InfoLens._collect_references(results)
-  local seen, refs = {}, {}
-
-  for client_id, response in pairs(results or {}) do
-    local client = lsp.client(client_id)
-
-    if response.result and client then
-      for _, entry in ipairs(lsp.locations_to_items(response.result, client.offset_encoding)) do
-        local key = entry.filename .. ':' .. entry.lnum
-
-        if not seen[key] then
-          seen[key] = true
-          refs[#refs + 1] = { path = entry.filename, line = entry.lnum }
-        end
-      end
-    end
-  end
-
-  table.sort(refs, function(a, b)
-    if a.path ~= b.path then return a.path < b.path end
-
-    return a.line < b.line
-  end)
-
-  return refs
-end
-
-function InfoLens._request_lsp(win, method, decode, done)
-  local window = Window.find(tonumber(win))
-  if not window then
-    done({})
-    return
-  end
-
-  local bufnr = window:get_buffer().bufnr
-  local cancel
-  window:call(function()
-    cancel = lsp.request_all(bufnr, method, function(client)
-      local params = lsp.position_params(client.offset_encoding)
-      if method == 'textDocument/references' then params.context = { includeDeclaration = false } end
-      return params
-    end, function(results)
-      done(decode(results))
-    end)
-  end)
-  return cancel
-end
-
-function InfoLens.request_hover(win, done)
-  return InfoLens._request_lsp(win, 'textDocument/hover', InfoLens._extract_hover, done)
-end
-
-function InfoLens.request_references(win, done)
-  return InfoLens._request_lsp(win, 'textDocument/references', InfoLens._collect_references, done)
 end
 
 function InfoLens:_stop_loading()
@@ -283,14 +216,14 @@ end
 function InfoLens:begin()
   local window = self._window
 
-  if #lsp.clients({ bufnr = window:get_buffer().bufnr }) == 0 then
+  local mod, err = vex.get_module('hosts.nvim.info_lens')
+  if err then error(err) end
+  if not mod.can_request(window.win_id) then
     console.notify_now('Info lens: no language server is attached to this buffer', 'info')
 
     return self:close()
   end
 
-  local mod, err = vex.get_module('hosts.nvim.info_lens')
-  if err then error(err) end
   local requests = mod.LensRequests(self.id)
   self:set_state('loading')
   self._stop_requests = requests.subscribe(function()
