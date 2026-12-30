@@ -1,5 +1,3 @@
-local list = require('core.utils.list')
-local str = require('core.utils.str')
 local Window = require('core.editor.Window')
 local Surface = require('surfaces.Surface')
 local Renderer = require('ui.markdown.Renderer')
@@ -7,6 +5,7 @@ local vex = require('ui.vex')
 local compact = require('compact')
 local schema = require('core.schema')
 
+local content = assert(vex.get_module('surfaces.panel'))
 local Panel = Surface:extend()
 
 Panel.MARKDOWN = 'markdown_surface'
@@ -15,7 +14,7 @@ Panel.HEADER_LINES = 2
 function Panel:constructor(opts)
   local instance = Surface.constructor(self, { kind = 'panel', title = opts.title or 'Panel', owner = opts.owner })
 
-  instance._lines = opts.lines or str.split(opts.markdown or '', '\n', { plain = true })
+  instance._lines = opts.lines or content.panel_rows({ opts.markdown or '' })
   instance._filetype = opts.filetype or Panel.MARKDOWN
   instance._width = opts.width or '70vw'
   instance._height = opts.height
@@ -25,17 +24,9 @@ function Panel:constructor(opts)
 end
 
 function Panel:_build_plan()
-  local rows = {}
-
-  for _, raw in ipairs(self._lines) do
-    for _, piece in ipairs(str.split(tostring(raw or ''), '\n', { plain = true })) do
-      rows[#rows + 1] = piece
-    end
-  end
-
   local plan, err = vex.render_view('surfaces.panel', 'PanelView', {
     title = self.title,
-    body_lines = rows,
+    body_lines = self._lines,
   })
   if err then error(err) end
 
@@ -115,9 +106,7 @@ Panel.COMMANDS = {
       { name = 'append', type = schema.bool(), optional = true },
     },
     run = function(self, args)
-      local lines = str.split(args.markdown, '\n', { plain = true })
-
-      self:set_markdown(args.append and list.extend(self._lines, lines) or lines)
+      self:set_markdown(content.write_markdown(self._lines, args.markdown, args.append))
     end,
   },
 }

@@ -1,6 +1,5 @@
 local lazy = require('core.lazy')
 
-local object = require('core.utils.object')
 local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
 local Picker = lazy('surfaces.Picker')
@@ -10,74 +9,7 @@ local InfoLens = lazy('hosts.nvim.info_popup')
 local Scene = lazy('surfaces.Scene')
 local Canvas = lazy('surfaces.Canvas')
 
-local surfaces = {}
-
-local open = {}
-local order = {}
-local recent = {}
-local next_id = 0
-
-local RECENT = 20
-
-function surfaces.add(surface)
-  next_id = next_id + 1
-  surface.id = 'u' .. next_id
-  open[surface.id] = surface
-  order[#order + 1] = surface.id
-
-  surface:on('close', function()
-    open[surface.id] = nil
-    for i = #order, 1, -1 do
-      if order[i] == surface.id then table.remove(order, i) end
-    end
-    table.insert(recent, 1, surface)
-    recent[RECENT + 1] = nil
-  end)
-
-  return surface
-end
-
-function surfaces.get(id)
-  local surface = open[id]
-
-  if surface and surface.state ~= 'loading' and not surface:is_open() then
-    open[id] = nil
-    return nil
-  end
-
-  return surface
-end
-
-function surfaces.find(id)
-  local surface = surfaces.get(id)
-
-  if surface then return surface end
-
-  for _, closed in ipairs(recent) do
-    if closed.id == id then return closed end
-  end
-end
-
-function surfaces.all()
-  local out = {}
-
-  for _, id in ipairs(order) do
-    local surface = surfaces.get(id)
-    if surface then out[#out + 1] = surface end
-  end
-
-  order = object.map(function(surface)
-    return surface.id
-  end, out)
-
-  return out
-end
-
-function surfaces.close_all()
-  for _, surface in ipairs(surfaces.all()) do
-    surface:close()
-  end
-end
+local surfaces = require('surfaces.registry').create()
 
 function surfaces.jump(item, how, win)
   local origin = Window.find(win)

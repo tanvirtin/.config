@@ -10,7 +10,7 @@ return {
     ['lua/nvim_mcp'] = 76,
     ['lua/plugins'] = 1,
     ['lua/sources'] = 2,
-    ['lua/surfaces'] = 22,
+    ['lua/surfaces'] = 21,
     ['lua/ui'] = 227,
   },
   MODULE_HELPERS = {

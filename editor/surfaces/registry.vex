@@ -1,0 +1,150 @@
+use ../std/test
+
+export struct Surface {
+  id: Text = ""
+  state: Text
+  is_open: fn(Surface) -> Bool
+  close: fn(Surface)
+  subscribe_close: fn(Surface, fn())? = none
+}
+
+extern "_G" {
+  fn clear_entry(items: Map<Text, Surface>, id: Text, value: Surface?) = "rawset"
+  fn require_listener(value: fn(Surface, Text, fn())?) -> fn(Surface, Text, fn()) = "assert"
+  fn listeners(item: Surface) -> Map<Text, fn(Surface, Text, fn())> = "assert"
+}
+
+export struct Registry {
+  add: fn(Surface) -> Surface
+  get: fn(Text) -> Surface?
+  find: fn(Text) -> Surface?
+  all: fn() -> List<Surface>
+  close_all: fn()
+}
+
+fn subscribe(item: Surface, callback: fn()) {
+  if let connect = item.subscribe_close {
+    connect(item, callback)
+    return
+  }
+  const listen = require_listener(listeners(item)["on"])
+  listen(item, "close", callback)
+}
+
+export fn create() -> Registry {
+  let next_id = 0
+  let active: Map<Text, Surface> = Map {}
+  let order: List<Text> = []
+  let recent: List<Surface> = []
+
+  const forget = fn(id: Text) {
+    clear_entry(active, id, none)
+    let kept: List<Text> = []
+    for current in order {
+      if current != id { kept.push(current) }
+    }
+    order = kept
+  }
+
+  const add = fn(item: Surface) -> Surface {
+    let entry = item
+    next_id += 1
+    const id = format("u%d", next_id)
+    entry.id = id
+    let closed = false
+    subscribe(entry, fn() {
+      if closed { return }
+      closed = true
+      forget(id)
+      let history = [entry]
+      for previous in recent {
+        if history.len < 20 { history.push(previous) }
+      }
+      recent = history
+    })
+    if closed { return entry }
+    active[id] = entry
+    order.push(id)
+    return entry
+  }
+
+  const get = fn(id: Text) -> Surface? {
+    if let item = active[id] {
+      if item.state == "loading" or item.is_open(item) { return item }
+      forget(id)
+    }
+    return none
+  }
+
+  const find = fn(id: Text) -> Surface? {
+    if let item = get(id) { return item }
+    for item in recent {
+      if item.id == id { return item }
+    }
+    return none
+  }
+
+  const all = fn() -> List<Surface> {
+    let items: List<Surface> = []
+    const snapshot = order
+    for id in snapshot {
+      if let item = get(id) { items.push(item) }
+    }
+    return items
+  }
+
+  return Registry {
+    add: add,
+    get: get,
+    find: find,
+    all: all,
+    close_all: fn() {
+      for item in all() { item.close(item) }
+    },
+  }
+}
+
+fn make_surface(status: Text) -> Surface {
+  let notify = fn() {}
+  const item = Surface {
+    state: status,
+    is_open: fn(s: Surface) -> Bool { return s.state == "ready" },
+    close: fn(s: Surface) { notify() },
+    subscribe_close: fn(s: Surface, callback: fn()) { notify = callback },
+  }
+  return item
+}
+
+test "surface registry keeps loading entries and closes a stable snapshot" {
+  const registry = create()
+  const first = registry.add(make_surface("loading"))
+  const second = registry.add(make_surface("ready"))
+  const stale = registry.add(make_surface("gone"))
+  eq("u1", first.id)
+  eq("u2", second.id)
+  eq(true, registry.get(first.id) != none)
+  eq(true, registry.get(stale.id) == none)
+  eq(2, registry.all().len)
+  eq(second.id, registry.all()[1].id)
+  registry.close_all()
+  eq(0, registry.all().len)
+  eq(true, registry.find(first.id) != none)
+  eq(true, registry.find(second.id) != none)
+  eq(true, registry.find(stale.id) == none)
+  stale.close(stale)
+  eq(true, registry.find(stale.id) != none)
+}
+
+test "surface history keeps the last twenty closed entries" {
+  const registry = create()
+  let i = 0
+  while i < 21 {
+    const item = registry.add(make_surface("ready"))
+    item.close(item)
+    item.close(item)
+    i += 1
+  }
+  eq(true, registry.find("u1") == none)
+  eq(true, registry.find("u2") != none)
+  eq(true, registry.find("u21") != none)
+}

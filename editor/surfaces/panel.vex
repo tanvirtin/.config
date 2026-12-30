@@ -1,8 +1,67 @@
+use ../std/test
+
+extern "string" {
+  fn find_break(text: Text, pattern: Text, start: Number, plain: Bool) -> Number? = "find"
+  fn slice_text(text: Text, start: Number, finish: Number?) -> Text = "sub"
+}
+
+extern "_G" {
+  fn stringify(value: Text) -> Text = "tostring"
+}
+
+export fn panel_rows(lines: List<Text>) -> List<Text> {
+  let rows: List<Text> = []
+  for raw in lines {
+    const line = stringify(raw)
+    let start = 1
+    while true {
+      if let pos = find_break(line, "\n", start, true) {
+        rows.push(slice_text(line, start, pos - 1))
+        start = pos + 1
+      } else {
+        rows.push(slice_text(line, start, none))
+        break
+      }
+    }
+  }
+  return rows
+}
+
+export fn write_markdown(lines: List<Text>, markdown: Text, append: Bool?) -> List<Text> {
+  let result: List<Text> = []
+  if append ?? false {
+    for line in lines { result.push(line) }
+  }
+  result.push(markdown)
+  return panel_rows(result)
+}
+
+test "panel rows preserve blank lines and UTF-8 text" {
+  const rows = panel_rows(["a\n\nb", "λ\n"])
+  eq(5, rows.len)
+  eq("", rows[1])
+  eq("b", rows[2])
+  eq("λ", rows[3])
+  eq("", rows[4])
+}
+
+test "writing replaces or appends markdown without changing the input" {
+  const before = ["first"]
+  const after = write_markdown(before, "second\nthird", true)
+  eq(1, before.len)
+  eq(3, after.len)
+  eq("second", after[1])
+  eq("third", after[2])
+  const replaced = write_markdown(after, "", none)
+  eq(1, replaced.len)
+  eq("", replaced[0])
+}
+
 export view PanelView(title: Text, body_lines: List<Text>) {
   <svg>
     <text>{format("# %s", title)}</text>
     <text />
-    for row in body_lines {
+    for row in panel_rows(body_lines) {
       <text>{row}</text>
     }
   </svg>

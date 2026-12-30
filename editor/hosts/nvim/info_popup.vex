@@ -42,6 +42,7 @@ export struct InfoSurface {
   _refs: List<LensReference>
   stop: fn()? = none
   listeners: Map<Text, List<fn(Text?)>>
+  subscribe_close: fn(InfoSurface, fn())
   begin: fn(InfoSurface) -> InfoSurface
   is_open: fn(InfoSurface) -> Bool
   close: fn(InfoSurface) -> InfoSurface
@@ -323,6 +324,9 @@ export fn create(opts: LensOptions, fallback: fn(PanelContent)) -> InfoSurface {
     source: nvim_win_get_buf(win),
     line: opts.line ?? nvim_win_get_cursor(win)[0],
     listeners: Map {},
+    subscribe_close: fn(s: InfoSurface, callback: fn()) {
+      const _ = register_listener(s, "close", fn(value: Text?) { callback() })
+    },
     _refs: [],
     begin: fn(s: InfoSurface) -> InfoSurface { return begin_lens(s, timeout, fallback) },
     close: close_lens,
