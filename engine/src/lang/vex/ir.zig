@@ -30,6 +30,7 @@ pub const Module = struct {
 };
 
 pub const TestEntry = struct {
+    is_async: bool,
     name: []const u8,
     line: u32,
     func_id: u32,

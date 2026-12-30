@@ -25,6 +25,8 @@ pub fn main(init: std.process.Init) !void {
     var testing = false;
     var pure_only = false;
     var differential = false;
+    var rattle: u32 = 0;
+    var first_seed: u32 = 1;
     var filter: ?[]const u8 = null;
     var bundle_mode = false;
     var json = false;
@@ -44,6 +46,16 @@ pub fn main(init: std.process.Init) !void {
             pure_only = true;
         } else if (testing and std.mem.eql(u8, arg, "--differential")) {
             differential = true;
+        } else if (testing and (std.mem.eql(u8, arg, "--rattle") or std.mem.eql(u8, arg, "--rattle-seed"))) {
+            const value = std.fmt.parseInt(u32, args_it.next() orelse "", 10) catch 0;
+            if (value == 0 or value > 2147483646 or rattle != 0) {
+                try writeErr(io, "vex test: supply either --rattle N or --rattle-seed N (1..2147483646)\n");
+                std.process.exit(2);
+            }
+            if (std.mem.eql(u8, arg, "--rattle-seed")) {
+                first_seed = value;
+                rattle = 1;
+            } else rattle = value;
         } else if (testing and std.mem.eql(u8, arg, "--filter")) {
             filter = args_it.next() orelse {
                 try writeErr(io, "vex test: --filter requires a pattern\n");
@@ -112,6 +124,8 @@ pub fn main(init: std.process.Init) !void {
             .filter = filter,
             .pure_only = pure_only,
             .differential = differential,
+            .rattle = rattle,
+            .first_seed = first_seed,
             .inputs = inputs.items,
         });
         if (!ok) std.process.exit(1);
@@ -119,7 +133,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (inputs.items.len == 0) {
-        try writeErr(io, "usage: vex lsp\n       vex test [paths...] [--root dir] [--filter substr] [--pure] [--differential]\n       vex fmt [--check] (--root dir | <file.vex>...)\n       vex check [--json] (--root dir | <file.vex>...)\n       vex [--bundle] [--root dir] [--emit ljbc|nvim] [--check] [-o out] <file.vex>...\n");
+        try writeErr(io, "usage: vex lsp\n       vex test [paths...] [--root dir] [--filter substr] [--pure] [--differential] [--rattle N | --rattle-seed N]\n       vex fmt [--check] (--root dir | <file.vex>...)\n       vex check [--json] (--root dir | <file.vex>...)\n       vex [--bundle] [--root dir] [--emit ljbc|nvim] [--check] [-o out] <file.vex>...\n");
         std.process.exit(2);
     }
 

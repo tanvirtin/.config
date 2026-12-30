@@ -1,0 +1,14 @@
+store Probe {
+  state failed: Bool = false
+  invariant "rollback required" { not failed }
+  fn record_failure() { failed = true }
+}
+
+async fn fetch() -> Text, Error? {
+  return "ok", none
+}
+
+async test "injected failure" {
+  const _, err = await fetch()
+  if err != none { Probe.record_failure() }
+}

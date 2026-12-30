@@ -264,6 +264,35 @@ and `Draft.save.error` outside it. Pending stays true while queued work remains.
 cancels active and queued tasks. Store writes before suspension remain visible
 until the action or its cancellation handler changes them.
 
+#### Testing async schedules
+
+```sh
+vex test --rattle 500 --differential engine/tests/lang/vex/rattle.vex
+vex test --rattle-seed 9 engine/tests/lang/vex/rattle.vex
+```
+
+`--rattle N` runs each `async test` with seeds 1 through N. Synchronous
+tests run once. Each trial loads a fresh module. Seed 1 uses FIFO order.
+Later seeds shuffle callbacks ready at the same virtual time and may repeat
+store action submissions or unmount and remount an observed store mid-flight.
+The scheduler checks store invariants after each step and drains queued work
+after the test returns. Each trial is limited to 10,000 scheduler steps.
+
+For each seed, the runner also replays the test with one fault at a time
+at each await reached in the original run. A fallible pair receives an error.
+A single-value await raises an injected failure. Propagation of that specific
+injected failure is expected. Broken invariants and failed assertions still
+fail the test.
+
+To reproduce a failure, use `--rattle-seed N` with the same file and filter.
+The diagnostic includes the scheduler step, the fault position when applicable,
+and a trace reduced by dropping choices that preserve the failure. For example,
+`duplicate1=8` means the first decision triggered an extra action submission.
+
+Use deterministic test doubles for host operations. The virtual scheduler
+controls Vex callbacks and timers. External I/O and host side effects remain
+real and may repeat during replay.
+
 #### Async modules
 
 Use the same `await` expression for standard library functions and host operations.

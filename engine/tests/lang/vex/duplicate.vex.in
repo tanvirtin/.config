@@ -1,0 +1,11 @@
+store Counter {
+  state total: Number = 0
+  invariant "no duplicate" { total <= 1 }
+  async(queue) fn bump() {
+    await yield_now()
+    total += 1
+  }
+}
+async test "duplicate trigger" {
+  await Counter.bump()
+}

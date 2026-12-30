@@ -385,7 +385,6 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\    end
         \\  end
         \\end
-        \\
         \\function _RT.load_extern(id)
         \\  local mod = _ext_cache[id]
         \\  if mod ~= nil then return mod end
@@ -511,6 +510,7 @@ fn writeCore(w: *std.Io.Writer) !void {
         \\      if not invs[i].fn() then error(invs[i].loc .. ": invariant '" .. invs[i].label .. "' violated", 0) end
         \\    end
         \\  end
+        \\  if invs then st["$check"] = check_invariants end
         \\  recompute_derives()
         \\  check_invariants()
         \\  local function notify_subs(list, mask, changed)

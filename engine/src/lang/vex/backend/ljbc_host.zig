@@ -566,6 +566,7 @@ pub fn compileModuleProto(
     if (mod.tests.len > 0) {
         var tlinker = RuntimeLinker{ .a = a, .root = root, .slots = &root_emit.slots };
         const tmark = root_emit.slots.mark();
+        try tlinker.setString(exp_slot, try root.addStrConst(a, "__vex_module"), mod_slot);
         const tlist = try root_emit.slots.alloc();
         _ = try root.emitAd(a, .tnew, tlist, fmt.tnewSize(@intCast(mod.tests.len), 0), 1);
         for (mod.tests, 0..) |t, ti| {
@@ -575,6 +576,10 @@ pub fn compileModuleProto(
             const tmp = try root_emit.slots.alloc();
             _ = try root.emitAd(a, .kstr, tmp, try root.addStrConst(a, t.name), t.line);
             try tlinker.setString(entry, try root.addStrConst(a, "name"), tmp);
+            if (t.is_async) {
+                _ = try root.emitAd(a, .kpri, tmp, fmt.pri_true, t.line);
+                try tlinker.setString(entry, try root.addStrConst(a, "async"), tmp);
+            }
             _ = try root.emitAd(a, .knum, tmp, try root.addNumConst(a, @floatFromInt(t.line)), t.line);
             try tlinker.setString(entry, try root.addStrConst(a, "line"), tmp);
             try tlinker.getString(tmp, mod_slot, try root.addStrConst(a, mod.functions[t.func_id].name));

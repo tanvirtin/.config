@@ -216,6 +216,32 @@ pub fn build(b: *std.Build) void {
     boot.addDirectoryArg(b.path("../editor"));
     vex_step.dependOn(&boot.step);
 
+    const rattle = b.addRunArtifact(vex_exe);
+    rattle.addArgs(&.{ "test", "--rattle", "500", "--differential" });
+    rattle.addFileArg(b.path("tests/lang/vex/rattle.vex"));
+    rattle.expectStdOutMatch("seeds=1..500 fault-probes=2749");
+    rattle.expectStdOutMatch("2 passed, 0 failed");
+    vex_step.dependOn(&rattle.step);
+
+    const duplicate = b.addWriteFiles().addCopyFile(b.path("tests/lang/vex/duplicate.vex.in"), "duplicate.vex");
+    for ([_][]const u8{ "--rattle", "--rattle-seed" }) |option| {
+        const replay = b.addRunArtifact(vex_exe);
+        replay.addArgs(&.{ "test", option, "9" });
+        replay.addFileArg(duplicate);
+        replay.expectExitCode(1);
+        replay.expectStdErrMatch("replay --rattle-seed 9 step=6 trace=[duplicate1=8]");
+        replay.expectStdErrMatch("invariant 'no duplicate' violated");
+        vex_step.dependOn(&replay.step);
+    }
+
+    const fault = b.addRunArtifact(vex_exe);
+    fault.addArgs(&.{ "test", "--rattle", "1" });
+    fault.addFileArg(b.addWriteFiles().addCopyFile(b.path("tests/lang/vex/fault.vex.in"), "fault.vex"));
+    fault.expectExitCode(1);
+    fault.expectStdErrMatch("replay --rattle-seed 1 fault@await1");
+    fault.expectStdErrMatch("invariant 'rollback required' violated");
+    vex_step.dependOn(&fault.step);
+
     const protocol = b.addExecutable(.{
         .name = "vex_protocol_bfs",
         .root_module = b.createModule(.{

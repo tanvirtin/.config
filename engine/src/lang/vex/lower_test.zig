@@ -29,6 +29,7 @@ pub fn lowerTests(self: *LowerCtx, decls: []const ast.Decl) LowerError![]const i
         self.functions.items[fid] = ir_fn;
         try out.append(self.arena, .{
             .name = td.name,
+            .is_async = td.is_async,
             .line = self.lineOf(d.span),
             .func_id = fid,
         });

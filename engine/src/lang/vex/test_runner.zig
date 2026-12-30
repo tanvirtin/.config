@@ -9,6 +9,8 @@ pub const Options = struct {
     filter: ?[]const u8 = null,
     pure_only: bool = false,
     differential: bool = false,
+    rattle: u32 = 0,
+    first_seed: u32 = 1,
     inputs: []const []const u8 = &.{},
 };
 
@@ -20,7 +22,7 @@ const CompiledArtifact = struct {
     needs_host: bool,
 };
 
-const runner_lua =
+const runner_lua = @embedFile("rattle.lua") ++ "\n" ++
     \\local manifest_path = arg[1]
     \\local filter = arg[2] or ""
     \\local mode = arg[3] or "pure"
@@ -87,11 +89,18 @@ const runner_lua =
     \\      io.stderr:write(string.format("FAIL [%s/%s] %s :: <init>\n  %s\n", mode, label, src_path, tostring(mod)))
     \\    else
     \\      local tests = type(mod) == "table" and mod.__vex_tests or {}
-    \\      for _, t in ipairs(tests) do
+    \\      for index, t in ipairs(tests) do
     \\        local full = src_path .. " :: " .. t.name
     \\        if filter == "" or full:find(filter, 1, true) then
     \\          local t0 = now_ms()
-    \\          local ok_t, terr = pcall(t.fn)
+    \\          local count = tonumber(arg[4]) or 0
+    \\          local ok_t, terr
+    \\          if count > 0 and t.async then
+    \\            ok_t, terr = pcall(Rattle.run, chunk, index, tonumber(arg[5]), count, teardown_host)
+    \\            if ok_t then io.stdout:write("RATTLE " .. full .. " " .. terr .. "\n") end
+    \\          else
+    \\            ok_t, terr = pcall(t.fn)
+    \\          end
     \\          local dt = now_ms() - t0
     \\          teardown_host()
     \\          if ok_t then
@@ -136,10 +145,11 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, opts: Options) !bool {
         return false;
     }
 
-    const stamp = @as(u64, @intCast(@max(0, std.Io.Clock.real.now(io).toMilliseconds())));
-    const tmp_dir = try std.fmt.allocPrint(allocator, "/tmp/vex_test_{d}", .{stamp});
+    var nonce: [16]u8 = undefined;
+    io.random(&nonce);
+    const tmp_dir = try std.fmt.allocPrint(allocator, "/tmp/vex_test_{s}", .{std.fmt.bytesToHex(nonce, .lower)});
     defer allocator.free(tmp_dir);
-    try std.Io.Dir.cwd().createDirPath(io, tmp_dir);
+    try std.Io.Dir.createDirAbsolute(io, tmp_dir, .default_dir);
     defer removeTmpTree(io, tmp_dir);
 
     const runner_path = try std.fs.path.join(allocator, &.{ tmp_dir, "runner.lua" });
@@ -234,13 +244,17 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, opts: Options) !bool {
 
         const filter_arg = opts.filter orelse "";
         const mode_arg = if (want_host) "host" else "pure";
+        var count_buf: [12]u8 = undefined;
+        var seed_buf: [12]u8 = undefined;
+        const runs = try std.fmt.bufPrint(&count_buf, "{d}", .{opts.rattle});
+        const first = try std.fmt.bufPrint(&seed_buf, "{d}", .{opts.first_seed});
         const result = if (want_host)
             try std.process.run(allocator, io, .{
-                .argv = &.{ "nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l", runner_path, mpath, filter_arg, mode_arg },
+                .argv = &.{ "nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l", runner_path, mpath, filter_arg, mode_arg, runs, first },
             })
         else
             try std.process.run(allocator, io, .{
-                .argv = &.{ "luajit", runner_path, mpath, filter_arg, mode_arg },
+                .argv = &.{ "luajit", runner_path, mpath, filter_arg, mode_arg, runs, first },
             });
         defer allocator.free(result.stdout);
         defer allocator.free(result.stderr);
