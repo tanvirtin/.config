@@ -1,0 +1,116 @@
+use ../std/test
+
+extern "string" {
+  fn find_run(text: Text, pattern: Text) -> Text? = "match"
+  fn repeat_tick(text: Text, count: Number) -> Text = "rep"
+  fn substring(text: Text, first: Number, last: Number?) -> Text = "sub"
+}
+
+export struct Opening {
+  row: Number
+  marker: Text
+}
+
+export struct Parsed {
+  spans: List<List<Number>>
+  unfinished: Opening?
+}
+
+export struct Body {
+  first: Number
+  last: Number
+}
+
+export fn fence_for(lines: List<Text>) -> Text {
+  let size = 3
+  for line in lines {
+    if let run = find_run(line, "^ ? ? ?(`+)") {
+      if byte_len(run) >= size { size = byte_len(run) + 1 }
+    }
+  }
+  return repeat_tick("`", size)
+}
+
+export fn wrap(body: List<Text>, language: Text?) -> List<Text> {
+  const marker = fence_for(body)
+  let out = [concat(marker, language ?? "")]
+  for line in body { out.push(line) }
+  out.push(marker)
+  return out
+}
+
+export fn fences(lines: List<Text>, first: Number?) -> Parsed {
+  let spans: List<List<Number>> = []
+  let active: Opening? = none
+  let i = (first ?? 1) - 1
+  while i < lines.len {
+    const line = lines[i]
+    i += 1
+    let run = find_run(line, "^ ? ? ?(```+)")
+    if run == none { run = find_run(line, "^ ? ? ?(~~~+)") }
+    if let marker = run {
+      if let opened = active {
+        if byte_len(marker) >= byte_len(opened.marker) and substring(marker, 1, 1) == substring(opened.marker, 1, 1) {
+          if find_run(line, concat("^ ? ? ?", marker, "%s*$")) != none {
+            spans.push([opened.row, i])
+            active = none
+          }
+        }
+      } else {
+        active = Opening { row: i, marker: marker }
+      }
+    }
+  }
+  return Parsed { spans: spans, unfinished: active }
+}
+
+export fn fenced_at(lines: List<Text>, index: Number) -> Body? {
+  const parsed = fences(lines, none)
+  for span in parsed.spans {
+    if index > span[0] and index < span[1] { return Body { first: span[0] + 1, last: span[1] - 1 } }
+  }
+  if let opened = parsed.unfinished {
+    if index > opened.row and index <= lines.len { return Body { first: opened.row + 1, last: lines.len } }
+  }
+  return none
+}
+
+export fn open(lines: List<Text>) -> Text? {
+  if let opened = fences(lines, none).unfinished { return opened.marker }
+  return none
+}
+
+test "only a matching bare delimiter closes a streaming fence" {
+  const lines = ["````md", "```", "~~~~", "````suffix", "  ````  ", "~~~", "x"]
+  const parsed = fences(lines, none)
+  eq(1, parsed.spans.len)
+  eq(5, parsed.spans[0][1])
+  eq("~~~", open(lines))
+  eq(true, fenced_at(lines, 5) == none)
+  eq(true, fenced_at(lines, 7) != none)
+}
+
+test "wrapping uses a longer marker than every backtick run" {
+  eq("```", fence_for(["plain"]))
+  eq("````", fence_for(["a", "```lua", "b", "```"]))
+  eq("`````", fence_for(["  ````"]))
+  eq("````", fence_for([" ```", "+x"]))
+}
+
+test "body bounds exclude the markers and include unfinished text" {
+  const lines = ["intro", "````md", "```lua", "x", "```", "````", "~~~", "y"]
+  for row in [3, 4, 8] {
+    if let body = fenced_at(lines, row) {
+      eq(if row == 8 { 8 } else { 3 }, body.first)
+      eq(if row == 8 { 8 } else { 5 }, body.last)
+    } else {
+      eq(true, false)
+    }
+  }
+  eq(true, fenced_at(lines, 1) == none)
+}
+
+test "open returns the unfinished marker" {
+  eq("````", open(["````md", "```lua"]))
+  eq(true, open(["```", "x", "```"]) == none)
+}

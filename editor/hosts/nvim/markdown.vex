@@ -1,3 +1,4 @@
+use ../../core/fences { fenced_at }
 use ../../std/markdown { Mark, MarkOptions, complete, clamp, reaches }
 use ../../std/test
 use ./api
@@ -65,10 +66,6 @@ extern "vim.treesitter" {
   fn node_range(node: Node, text: Text) -> List<Number> = "get_range"
   fn get_node_text(node: Node, text: Text) -> Text
   fn string_parser(text: Text, language: Text) -> Parser = "get_string_parser"
-}
-
-extern "core.fences" {
-  fn fenced_at(lines: List<Text>, row: Number) -> Any?
 }
 
 extern "ui.markdown.nodes" {

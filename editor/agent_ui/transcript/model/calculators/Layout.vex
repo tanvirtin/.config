@@ -1,0 +1,208 @@
+use ../../../../core/fences { fences }
+use ../../../../std/test
+
+extern "_G" {
+  opaque Value
+  fn same(a: Block, b: Block) -> Bool = "rawequal"
+  fn stringify(value: Value?) -> Text = "tostring"
+  fn fields(block: Block) -> Map<Text, Value> = "assert"
+}
+
+extern "string" {
+  fn match_text(line: Text, pattern: Text) -> Text? = "match"
+  fn strip_quote(line: Text, pattern: Text, replacement: Text) -> Text = "gsub"
+}
+
+extern "table" {
+  fn join_parts(parts: List<Text>, separator: Text) -> Text = "concat"
+}
+
+struct Block {
+  kind: Text
+  lines: List<Text>
+  start: Number = 0
+  finish: Number = 0
+  index: Number? = none
+  steered: Bool? = none
+  statuses: List<Text>? = none
+  links: List<Value>? = none
+}
+
+export fn block_at(list: List<Block>, row: Number) -> Block? {
+  let low = 0
+  let high = list.len
+  while low < high {
+    const mid = div(low + high, 2)
+    const block = list[mid]
+    if row < block.start {
+      high = mid
+    } else if row >= block.finish {
+      low = mid + 1
+    } else {
+      return block
+    }
+  }
+  if list.len == 0 { return none }
+  return list[list.len - 1]
+}
+
+fn same_lines(a: List<Text>, b: List<Text>) -> Bool {
+  if a.len != b.len { return false }
+  for i, line in a {
+    if line != b[i] { return false }
+  }
+  return true
+}
+
+export fn streaming(list: List<Block>, i: Number) -> Bool {
+  return i > 0 and i == list.len and list[i - 1].kind == "message"
+}
+
+export fn first_changed(old: List<Block>, new: List<Block>) -> Number? {
+  let i = 0
+  while i < old.len and i < new.len {
+    const a = old[i]
+    const b = new[i]
+    if !same(a, b) and (a.kind != b.kind or !same_lines(a.lines, b.lines)) { return i + 1 }
+    if streaming(old, i + 1) != streaming(new, i + 1) { return i + 1 }
+    i += 1
+  }
+  if old.len != new.len { return i + 1 }
+  return none
+}
+
+export fn place(list: List<Block>, from: Number, row: Number) -> List<Text> {
+  if streaming(list, from) {
+    let block = list[from - 1]
+    block.start = row
+    block.finish = row + block.lines.len
+    return block.lines
+  }
+  let out: List<Text> = []
+  let i = from - 1
+  while i < list.len {
+    let block = list[i]
+    block.start = row + out.len
+    for line in block.lines { out.push(line) }
+    if !streaming(list, i + 1) { out.push("") }
+    block.finish = row + out.len
+    i += 1
+  }
+  return out
+}
+
+fn unquote(lines: List<Text>) -> List<Text> {
+  let out: List<Text> = []
+  for line in lines {
+    if match_text(line, "^>") == none { return lines }
+    out.push(strip_quote(line, "^> ?", ""))
+  }
+  return out
+}
+
+fn boundary(line: Text) -> Bool {
+  return line != "" and match_text(line, "^[%s|]") == none
+}
+
+export fn settled(input: List<Text>, limit: Number, previous: Number?) -> Number {
+  if input.len < 2 { return 0 }
+  let first = 0
+  if let known = previous {
+    if known > 0 and known < limit and known < input.len and match_text(input[0], "^>") == none and boundary(input[known]) {
+      first = known
+    }
+  }
+  const lines = unquote(input)
+  const parsed = fences(lines, first + 1)
+  let stop = if limit < lines.len { limit } else { lines.len }
+  if let opened = parsed.unfinished {
+    if opened.row < stop { stop = opened.row }
+  }
+  let remaining = parsed.spans.len
+  while stop > first and stop > 1 {
+    if remaining > 0 {
+      const span = parsed.spans[remaining - 1]
+      if stop <= span[1] {
+        if stop > span[0] { stop = span[0] }
+        remaining -= 1
+        continue
+      }
+    }
+    if lines[stop - 2] == "" and boundary(lines[stop - 1]) { return stop - 1 }
+    stop -= 1
+  }
+  return 0
+}
+
+export fn prompt_above(list: List<Block>, row: Number) -> Block? {
+  if row <= 0 { return none }
+  if let block = block_at(list, row) {
+    let i = block.index ?? 0
+    while i > 0 {
+      i -= 1
+      const candidate = list[i]
+      if candidate.kind == "prompt" and !(candidate.steered ?? false) {
+        if candidate.start < row { return candidate }
+        return none
+      }
+    }
+  }
+  return none
+}
+
+const DECORATION_FIELDS: List<Text> = [
+  "status",
+  "finished",
+  "live",
+  "added",
+  "removed",
+  "nested",
+  "first_child",
+  "last_child",
+  "tight",
+  "frame_top",
+  "frame_bottom",
+  "denied",
+  "interrupted",
+  "open_parent",
+  "sibling",
+  "siblings",
+  "digest",
+  "steered",
+  "steer_waiting",
+  "from",
+  "lead",
+  "selections",
+  "label",
+  "reason",
+  "duration",
+  "tools",
+  "files",
+  "grouped",
+  "attached",
+  "whole",
+]
+
+export fn signature(block: Block) -> Text {
+  const values = fields(block)
+  let parts = [block.kind]
+  for name in DECORATION_FIELDS { parts.push(stringify(values[name])) }
+  parts.push(if let statuses = block.statuses { join_parts(statuses, ",") } else { "" })
+  parts.push(if let links = block.links { format("%d", links.len) } else { "" })
+  return join_parts(parts, ":")
+}
+
+test "a streaming message gains a separator when the next block arrives" {
+  const reply = Block { kind: "message", lines: ["a"] }
+  const prompt = Block { kind: "prompt", lines: ["b"] }
+  const blocks = [reply, prompt]
+  eq(1, first_changed([reply], blocks))
+  eq(4, place(blocks, 1, 0).len)
+  eq(2, prompt.start)
+  eq("prompt", if let hit = block_at(blocks, 2) { hit.kind } else { "" })
+}
+
+test "streaming redraw avoids fenced lines and tables inside quoted replies" {
+  eq(2, settled(["> hi", ">", "> ~~~", ">", "> body", "> ~~~", ">", "> | a |"], 8, none))
+  eq(0, settled(["```", "", "inside"], 3, none))
+}

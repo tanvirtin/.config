@@ -1,0 +1,155 @@
+use ../../../core/fences { fences }
+use ../../../std/test
+
+extern "string" {
+  fn match_text(line: Text, pattern: Text) -> Text? = "match"
+  fn drop_indent(line: Text, start: Number) -> Text = "sub"
+}
+
+extern "table" {
+  fn sort_spans(items: List<Span>, less: fn(Span, Span) -> Bool) = "sort"
+}
+
+struct Block {
+  kind: Text
+  start: Number?
+  lines: List<Text>
+}
+
+export struct Span {
+  start: Number
+  finish: Number
+  body_start: Number
+  body_finish: Number
+  language: Text
+  lines: List<Text>
+}
+
+fn indent(line: Text) -> Number {
+  return byte_len(match_text(line, "^ *") ?? "")
+}
+
+fn build_span(lines: List<Text>, base: Number, first: Number, last: Number, unfinished: Bool) -> Span {
+  const opening = lines[first - 1]
+  const spaces = indent(opening)
+  let body: List<Text> = []
+  let i = first
+  while i < last - 1 {
+    const line = lines[i]
+    const leading = indent(line)
+    const remove = if leading < spaces { leading } else { spaces }
+    body.push(drop_indent(line, remove + 1))
+    i += 1
+  }
+  return Span {
+    start: base + first - 1,
+    finish: base + last - (if unfinished { 2 } else { 1 }),
+    body_start: base + first,
+    body_finish: base + last - 2,
+    language: match_text(opening, "^%s*[`~]+%s*([%w_.+-]*)") ?? "",
+    lines: body,
+  }
+}
+
+export fn list(blocks: List<Block>) -> List<Span> {
+  let out: List<Span> = []
+  for block in blocks {
+    if block.kind == "message" {
+      if let base = block.start {
+        const parsed = fences(block.lines, none)
+        for span in parsed.spans {
+          out.push(build_span(block.lines, base, span[0], span[1], false))
+        }
+        if let opened = parsed.unfinished {
+          out.push(build_span(block.lines, base, opened.row, block.lines.len + 1, true))
+        }
+      }
+    }
+  }
+  sort_spans(out, fn(a: Span, b: Span) -> Bool { return a.start < b.start })
+  return out
+}
+
+export fn at(items: List<Span>, row: Number) -> Span? {
+  for span in items {
+    if row >= span.start and row <= span.finish { return span }
+  }
+  return none
+}
+
+export fn next(items: List<Span>, row: Number, count: Number?) -> Span? {
+  let remaining = count ?? 1
+  for span in items {
+    if span.start > row {
+      remaining -= 1
+      if remaining == 0 { return span }
+    }
+  }
+  return none
+}
+
+export fn previous(items: List<Span>, row: Number, count: Number?) -> Span? {
+  let remaining = count ?? 1
+  let i = items.len
+  while i > 0 {
+    i -= 1
+    if items[i].body_start < row {
+      remaining -= 1
+      if remaining == 0 { return items[i] }
+    }
+  }
+  return none
+}
+
+test "navigate sorted code spans including an unfinished indented reply" {
+  const spans = list([
+    Block { kind: "message", start: 20, lines: ["  ~~~c++", "   x"] },
+    Block { kind: "message", start: 4, lines: ["```", "a", "```"] },
+  ])
+  eq(4, spans[0].start)
+  eq(21, spans[1].finish)
+  eq("c++", spans[1].language)
+  eq(" x", spans[1].lines[0])
+  eq(true, at(spans, 22) == none)
+  eq(20, if let hit = next(spans, 0, 2) { hit.start } else { -1 })
+  eq(4, if let hit = previous(spans, 21, none) { hit.start } else { -1 })
+}
+
+test "reply spans preserve buffer rows and language and skip tool output" {
+  const items = list([
+    Block { kind: "prompt", start: 0, lines: ["> show me"] },
+    Block { kind: "message", start: 2, lines: ["Here:", "```lua", "local x = 1", "```", "and", "```", "plain", "```"] },
+    Block { kind: "tool", start: 11, lines: ["-> Bash ls", "```output", "a.txt", "```"] },
+    Block { kind: "message", start: 16, lines: ["  ```py", "  print(1)", "  ```"] },
+  ])
+  eq(3, items.len)
+  eq(3, items[0].start)
+  eq(5, items[0].finish)
+  eq(4, items[0].body_start)
+  eq(4, items[0].body_finish)
+  eq("lua", items[0].language)
+  eq(["local x = 1"], items[0].lines)
+  eq(7, items[1].start)
+  eq(9, items[1].finish)
+  eq("", items[1].language)
+  eq("py", items[2].language)
+  eq(["print(1)"], items[2].lines)
+  eq(3, if let hit = at(items, 4) { hit.start } else { -1 })
+  eq(3, if let hit = next(items, 0, none) { hit.start } else { -1 })
+  eq(16, if let hit = next(items, 0, 3) { hit.start } else { -1 })
+  eq(7, if let hit = next(items, 4, none) { hit.start } else { -1 })
+  eq(7, if let hit = previous(items, 17, none) { hit.start } else { -1 })
+  eq(3, if let hit = previous(items, 17, 2) { hit.start } else { -1 })
+  eq(true, at(items, 6) == none)
+  eq(true, previous(items, 4, none) == none)
+  eq(true, next(items, 16, none) == none)
+}
+
+test "streaming spans include the last reply line" {
+  const items = list([Block { kind: "message", start: 0, lines: ["x", "```lua", "a", "b"] }])
+  eq(1, items[0].start)
+  eq(3, items[0].finish)
+  eq(2, items[0].body_start)
+  eq(3, items[0].body_finish)
+  eq(["a", "b"], items[0].lines)
+}
