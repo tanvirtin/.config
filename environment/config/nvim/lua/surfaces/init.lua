@@ -40,7 +40,7 @@ end
 function surfaces.get(id)
   local surface = open[id]
 
-  if surface and not surface:is_open() then
+  if surface and surface.state ~= 'loading' and not surface:is_open() then
     open[id] = nil
     return nil
   end

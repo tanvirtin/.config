@@ -1,0 +1,49 @@
+use ../../std/time { sleep }
+
+struct LensReference {
+  path: Text
+  line: Number
+}
+
+extern "surfaces.InfoLens" {
+  async fn request_hover(window: Text) -> List<Text>
+  async fn request_references(window: Text) -> List<LensReference>
+}
+
+export store LensRequests(id: Text) {
+  state source: Text? = none
+  state expired: Bool = false
+
+  async derive documentation(win: source, cache: 0) -> List<Text> {
+    return await request_hover(win)
+  }
+
+  async derive locations(win: source, cache: 0) -> List<LensReference> {
+    return await request_references(win)
+  }
+
+  derive hover: List<Text>? = match documentation {
+    .idle => none,
+    .loading => none,
+    .refreshing(old) => old,
+    .ready(lines) => lines,
+    .failed(err, prev) => [],
+  }
+
+  derive refs: List<LensReference>? = match locations {
+    .idle => none,
+    .loading => none,
+    .refreshing(old) => old,
+    .ready(items) => items,
+    .failed(err, prev) => [],
+  }
+
+  derive ready: Bool = expired or (hover != none and refs != none)
+  invariant "a lens needs a source before publishing" { not ready or source != none }
+
+  async (queue) fn load(window: Text, timeout: Number) {
+    source = window
+    await sleep(timeout)
+    expired = true
+  }
+}

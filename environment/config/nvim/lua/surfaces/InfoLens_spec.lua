@@ -53,6 +53,7 @@ describe('surfaces.InfoLens:', function()
 
   describe('opening', function()
     local original, window, buffer, other, columns, lines
+    local wait_ms = InfoLens.WAIT_MS
 
     local function float_of(surface)
       return surface._element:get_window().win_id
@@ -124,6 +125,7 @@ describe('surfaces.InfoLens:', function()
 
     after_each(function()
       surfaces.close_all()
+      InfoLens.WAIT_MS = wait_ms
 
       for name, fn in pairs(original) do
         lsp[name] = fn
@@ -131,6 +133,87 @@ describe('surfaces.InfoLens:', function()
 
       vim.o.columns, vim.o.lines = columns, lines
       vim.fn.delete(other)
+    end)
+
+    local function capture_requests()
+      local requests = {}
+      lsp.request_all = function(buf, method, build, handler)
+        local request = { params = build({ offset_encoding = 'utf-16' }), finish = handler, cancelled = 0, buf = buf }
+        requests[method] = request
+        return function()
+          request.cancelled = request.cancelled + 1
+        end
+      end
+      return requests
+    end
+
+    it('waits for hover when references finish first and ignores duplicate completions', function()
+      local requests = capture_requests()
+      local surface = surfaces.info()
+      local hover = requests['textDocument/hover']
+      local refs = requests['textDocument/references']
+      eq(buffer.bufnr, hover.buf)
+      eq(false, refs.params.context.includeDeclaration)
+      refs.finish({ [1] = { result = { { uri = 'file:///o' } } } })
+      refs.finish({})
+      vim.wait(10, function()
+        return surface:is_open()
+      end)
+      eq('loading', surface.state)
+      hover.finish({ [1] = { result = { contents = 'Documentation' } } })
+      eq(
+        true,
+        vim.wait(500, function()
+          return surface:is_open()
+        end)
+      )
+      eq('Documentation', surface._model.hover_lines[1])
+      eq(2, #surface._refs)
+      eq(0, refs.cancelled + hover.cancelled)
+    end)
+
+    it('cancels both requests on close and ignores responses from a previous lens', function()
+      local old = capture_requests()
+      local first = surfaces.info()
+      eq(first.id, surfaces.get(first.id).id)
+      surfaces.close_all()
+      eq('closed', first.state)
+      local current = capture_requests()
+      local second = surfaces.info()
+      for _, request in pairs(old) do
+        eq(1, request.cancelled)
+        request.finish({})
+      end
+      current['textDocument/hover'].finish({ [1] = { result = { contents = 'New' } } })
+      current['textDocument/references'].finish({})
+      eq(
+        true,
+        vim.wait(500, function()
+          return second:is_open()
+        end)
+      )
+      eq('New', second._model.hover_lines[1])
+      eq(false, first:is_open())
+    end)
+
+    it('keeps partial results at the deadline and cancels only the pending request', function()
+      InfoLens.WAIT_MS = 30
+      local requests = capture_requests()
+      local surface = surfaces.info()
+      local hover = requests['textDocument/hover']
+      local refs = requests['textDocument/references']
+      hover.finish({ [1] = { result = { contents = 'Partial' } } })
+      eq(
+        true,
+        vim.wait(500, function()
+          return surface:is_open()
+        end)
+      )
+      eq('Partial', surface._model.hover_lines[1])
+      eq(0, hover.cancelled)
+      eq(1, refs.cancelled)
+      refs.finish({ [1] = { result = { { uri = 'file:///o' } } } })
+      eq(0, #surface._refs)
     end)
 
     it('opens over reserved room above the cursor line, with a header, hover and the uses', function()

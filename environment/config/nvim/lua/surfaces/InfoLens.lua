@@ -35,7 +35,7 @@ function InfoLens:constructor(opts)
   instance._lens = nil
   instance._element = nil
   instance._contained = nil
-  instance._arrived = false
+  instance._stop_requests = nil
 
   return instance
 end
@@ -116,18 +116,39 @@ function InfoLens._collect_references(results)
   return refs
 end
 
-function InfoLens._request_lsp(window, method, extend, handler)
+function InfoLens._request_lsp(win, method, decode, done)
+  local window = Window.find(tonumber(win))
+  if not window then
+    done({})
+    return
+  end
+
   local bufnr = window:get_buffer().bufnr
-
+  local cancel
   window:call(function()
-    lsp.request_all(bufnr, method, function(client)
+    cancel = lsp.request_all(bufnr, method, function(client)
       local params = lsp.position_params(client.offset_encoding)
-
-      if extend then extend(params) end
-
+      if method == 'textDocument/references' then params.context = { includeDeclaration = false } end
       return params
-    end, handler)
+    end, function(results)
+      done(decode(results))
+    end)
   end)
+  return cancel
+end
+
+function InfoLens.request_hover(win, done)
+  return InfoLens._request_lsp(win, 'textDocument/hover', InfoLens._extract_hover, done)
+end
+
+function InfoLens.request_references(win, done)
+  return InfoLens._request_lsp(win, 'textDocument/references', InfoLens._collect_references, done)
+end
+
+function InfoLens:_stop_loading()
+  local stop = self._stop_requests
+  self._stop_requests = nil
+  if stop then stop() end
 end
 
 function InfoLens:is_open()
@@ -139,6 +160,7 @@ function InfoLens:close()
 
   local was_open = self:is_open()
   self:set_state('closed')
+  self:_stop_loading()
 
   if self._contained then self._contained.dispose() end
   if self._element then self._element:unmount() end
@@ -237,9 +259,9 @@ function InfoLens:open()
 end
 
 function InfoLens:_ready(hover, refs)
-  if self._arrived or self.state == 'closed' then return end
+  if self.state ~= 'loading' then return end
 
-  self._arrived = true
+  self:_stop_loading()
 
   if not self._window:is_valid() then return self:close() end
 
@@ -258,12 +280,6 @@ function InfoLens:_ready(hover, refs)
   return self:open()
 end
 
-function InfoLens:_complete_lsp_request(state)
-  state.pending = state.pending - 1
-
-  if state.pending == 0 then self:_ready(state.hover, state.refs) end
-end
-
 function InfoLens:begin()
   local window = self._window
 
@@ -273,29 +289,14 @@ function InfoLens:begin()
     return self:close()
   end
 
-  local state = { hover = {}, refs = {}, pending = 2 }
-
+  local mod, err = vex.get_module('hosts.nvim.info_lens')
+  if err then error(err) end
+  local requests = mod.LensRequests(self.id)
   self:set_state('loading')
-
-  InfoLens._request_lsp(window, 'textDocument/hover', nil, function(results)
-    state.hover = InfoLens._extract_hover(results)
-    self:_complete_lsp_request(state)
+  self._stop_requests = requests.subscribe(function()
+    if requests.ready then self:_ready(requests.hover or {}, requests.refs or {}) end
   end)
-
-  InfoLens._request_lsp(window, 'textDocument/references', function(params)
-    params.context = { includeDeclaration = false }
-  end, function(results)
-    state.refs = InfoLens._collect_references(results)
-    self:_complete_lsp_request(state)
-  end)
-
-  Timer.defer(InfoLens.WAIT_MS, function()
-    if state.pending > 0 then
-      state.pending = 0
-      self:_ready(state.hover, state.refs)
-    end
-  end)
-
+  requests.load(tostring(window.win_id), InfoLens.WAIT_MS)
   return self
 end
 
