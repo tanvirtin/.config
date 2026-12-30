@@ -30,7 +30,7 @@ local bindings = lazy('agent_ui.transcript.view.bindings')
 local WaitingNotice = require('agent_ui.asks.WaitingNotice')
 local Document = require('agent_ui.transcript.view.Document')
 local FoldText = require('agent_ui.transcript.view.FoldText')
-local PlanPanel = require('agent_ui.transcript.view.PlanPanel')
+local plans = require('agent_ui.transcript.view.plan_window')
 local Following = require('agent_ui.transcript.view.Following')
 local Animator = require('agent_ui.transcript.effects.Animator')
 local FleetMember = require('agent_ui.transcript.model.FleetMember')
@@ -107,7 +107,7 @@ function TranscriptView:constructor(session, opts)
     live = false,
     pacer = Timer(),
     animator = animator,
-    plan = PlanPanel(animator),
+    plan = plans.create(animator),
     notice = WaitingNotice(session, buffer.bufnr, opts.display and opts.display.buffer_of),
     frame = 1,
     cache = {},
@@ -171,7 +171,7 @@ function TranscriptView:_is_hydrating()
 end
 
 function TranscriptView:_sync_plan_open()
-  local open = self.plan:is_shown()
+  local open = plans.is_shown(self.plan)
 
   if self.document.state.plan_open ~= open then
     self.document.state.plan_open = open
@@ -180,12 +180,12 @@ function TranscriptView:_sync_plan_open()
 end
 
 function TranscriptView:update_plan()
-  self.plan:update(self.session.log or self.session.history, self:plan_window())
+  plans.update(self.plan, self.session.log or self.session.history, self:plan_window())
   self:_sync_plan_open()
 end
 
 function TranscriptView:toggle_plan()
-  self.plan:toggle(self.session.log or self.session.history, self:plan_window())
+  plans.toggle(self.plan, self.session.log or self.session.history, self:plan_window())
   self:_sync_plan_open()
 end
 
@@ -675,7 +675,7 @@ function TranscriptView:reset_projections(opts)
   self.document.revealed = {}
   if self.effects and self.effects.fade then self.effects.fade:reset() end
   if opts and opts.reset_edits and self.edits then self.edits:reset() end
-  if opts and opts.reset_plan then self.plan:reset() end
+  if opts and opts.reset_plan then plans.reset(self.plan) end
 
   return self
 end
@@ -941,7 +941,7 @@ function TranscriptView:dispose()
   if self.unwatch then self.unwatch() end
 
   client.unfollow(self.session)
-  self.plan:hide()
+  plans.hide(self.plan)
   if self.notice then self.notice:dismiss() end
   self:pause()
   self.pacer:close()

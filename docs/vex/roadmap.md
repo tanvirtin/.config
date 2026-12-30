@@ -410,9 +410,11 @@ An absent model means the host should hide the window. The view and the
 overlay read the same model. The folded transcript uses the same progress
 calculation. Vex reads raw events incrementally or consumes the session's
 indexed plan. It scopes visibility to the plan's turn, places the window
-and computes completion highlights. The remaining Lua host mounts and
-updates the window, schedules frames and paints extmarks. Move those
-operations behind Vex host bindings and keep the real-window tests.
+and computes completion highlights. The [plan window](../../editor/agent_ui/transcript/view/plan_window.vex)
+mounts and updates the popup, registers and cancels frame callbacks with
+the shared transcript animator, and paints highlights through the Neovim
+bindings. The transcript caller, shared animator and real-window tests
+still use Lua.
 
 Track compiler, testing and library findings in the [Vex issue log](issues.md).
 Record the affected behavior, the current workaround and a regression test

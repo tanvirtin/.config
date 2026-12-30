@@ -31,6 +31,10 @@ extern "math" {
 The panel currently aliases the binding to `round_down`. This forces
 authors to know private names in imported files.
 
+The plan window exposed the same collision between the `lua_type`
+bindings in `ui/motion.vex` and `hosts/nvim/api.vex`. The motion module
+now names its binding `ease_arg_type`.
+
 **Close when** both backends compile and run the panel with the same
 private name in each module, and duplicate declarations in a single
 scope still produce a diagnostic. Remove the alias once covered.
@@ -79,6 +83,30 @@ guarantees before changing the checker.
 caller-owned state, and tests verify direct assignment, assignment through
 an alias and the value observed by the caller on both backends. Preserve
 per-panel state isolation and incremental history reads.
+
+### VEX-005 — Large host imports can panic during bytecode emission
+
+**Deferred · LuaJIT backend · Workaround available**
+
+The [plan window](../../editor/agent_ui/transcript/view/plan_window.vex)
+initially imported both `../plan_panel` and the full
+`../../../hosts/nvim/host`. After resolving the private name collision
+described in VEX-001, `make -C environment/config/nvim vex` panicked with
+`integer does not fit in destination type`. The trace reached
+`ljbc_expr.zig` while casting the key index for `.tsets` from the module
+initializer. The exact size threshold has not been isolated.
+
+To recreate the import shape, keep the popup types in scope, add the full
+host import to the plan window and remove its equivalent
+`extern "hosts.nvim.host"` declarations. Run the bundle build. The current
+workaround imports the [popup types](../../editor/hosts/nvim/popup.vex)
+and calls three host functions through typed externs. This keeps the
+implementation out of the importing module but duplicates signatures.
+
+**Close when** a regression fixture exercises table writes with key indices
+beyond the instruction's immediate range and both backends return the
+expected values. Verify the full host import in the editor bundle before
+removing the duplicated signatures.
 
 ## Resolved in the host library
 

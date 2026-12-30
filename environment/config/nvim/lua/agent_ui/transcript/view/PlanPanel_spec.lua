@@ -1,4 +1,4 @@
-local PlanPanel = require('agent_ui.transcript.view.PlanPanel')
+local plans = require('agent_ui.transcript.view.plan_window')
 local Window = require('core.editor.Window')
 
 local eq = assert.are.same
@@ -19,21 +19,21 @@ local function floats()
   end, vim.api.nvim_tabpage_list_wins(0))
 end
 
-describe('agent_ui.transcript.view.PlanPanel:', function()
+describe('agent_ui.transcript.view.plan_window:', function()
   local panel, window
 
   before_each(function()
     vim.cmd('silent! only!')
-    panel = PlanPanel()
+    panel = plans.create()
     window = Window.get_current()
   end)
 
   after_each(function()
-    panel:hide()
+    plans.hide(panel)
   end)
 
   it('floats an open plan at the top right of the window', function()
-    panel:update(history({ 'completed', 'pending' }), window)
+    plans.update(panel, history({ 'completed', 'pending' }), window)
 
     local wins = floats()
 
@@ -49,7 +49,7 @@ describe('agent_ui.transcript.view.PlanPanel:', function()
   end)
 
   it('renders the status icons and mutes completed text', function()
-    panel:update(history({ 'completed', 'in_progress', 'pending' }), window)
+    plans.update(panel, history({ 'completed', 'in_progress', 'pending' }), window)
     local plan = panel.handle.plan
 
     eq({ ' Plan  1/3 ▰▰▰▱▱▱▱▱', ' ✓ step 1', ' ◐ step 2', ' ○ step 3' }, plan.lines)
@@ -58,34 +58,34 @@ describe('agent_ui.transcript.view.PlanPanel:', function()
   end)
 
   it('hides once every entry is done, or there is no plan', function()
-    panel:update(history({ 'pending' }), window)
-    panel:update(history({ 'completed' }), window)
+    plans.update(panel, history({ 'pending' }), window)
+    plans.update(panel, history({ 'completed' }), window)
 
     eq(0, #floats())
 
-    panel:update({}, window)
+    plans.update(panel, {}, window)
     eq(0, #floats())
   end)
 
   it('toggles: hiding an open plan keeps it hidden, showing a finished one keeps it shown', function()
-    panel:update(history({ 'pending' }), window)
-    panel:toggle(history({ 'pending' }), window)
-    panel:update(history({ 'pending' }), window)
+    plans.update(panel, history({ 'pending' }), window)
+    plans.toggle(panel, history({ 'pending' }), window)
+    plans.update(panel, history({ 'pending' }), window)
 
     eq(0, #floats())
 
-    panel:toggle(history({ 'completed' }), window)
-    panel:update(history({ 'completed' }), window)
+    plans.toggle(panel, history({ 'completed' }), window)
+    plans.update(panel, history({ 'completed' }), window)
 
     eq(1, #floats())
   end)
 
   it('repaints when the plan changes, in the same window', function()
-    panel:update(history({ 'pending', 'pending' }), window)
+    plans.update(panel, history({ 'pending', 'pending' }), window)
 
     local win = floats()[1]
 
-    panel:update(history({ 'completed', 'pending' }), window)
+    plans.update(panel, history({ 'completed', 'pending' }), window)
 
     eq({ win }, floats())
     eq(' Plan  1/2 ▰▰▰▰▱▱▱▱', vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, 1, false)[1])
@@ -97,7 +97,7 @@ describe('agent_ui.transcript.view.PlanPanel:', function()
 
     before_each(function()
       animator = Animator()
-      panel = PlanPanel(animator)
+      panel = plans.create(animator)
     end)
 
     after_each(function()
@@ -105,10 +105,10 @@ describe('agent_ui.transcript.view.PlanPanel:', function()
     end)
 
     it('pulses the step that just completed, and nothing on the first showing', function()
-      panel:update(history({ 'completed', 'in_progress', 'pending' }), window)
+      plans.update(panel, history({ 'completed', 'in_progress', 'pending' }), window)
       eq(0, animator:count())
 
-      panel:update(history({ 'completed', 'completed', 'in_progress' }), window)
+      plans.update(panel, history({ 'completed', 'completed', 'in_progress' }), window)
       eq(1, animator:count())
 
       local float = vim.api.nvim_win_get_buf(floats()[1])
@@ -128,8 +128,8 @@ describe('agent_ui.transcript.view.PlanPanel:', function()
     end)
 
     it('lets the flash finish and leaves the panel painted as before', function()
-      panel:update(history({ 'in_progress', 'pending' }), window)
-      panel:update(history({ 'completed', 'in_progress' }), window)
+      plans.update(panel, history({ 'in_progress', 'pending' }), window)
+      plans.update(panel, history({ 'completed', 'in_progress' }), window)
       animator:step(require('core.Timer').now() + 10000)
 
       eq(0, animator:count())
@@ -144,15 +144,15 @@ describe('agent_ui.transcript.view.PlanPanel:', function()
       log:append({ kind = 'prompt', text = 'turn 1' })
       log:append({ kind = 'plan', entries = { { content = 'a', status = 'pending' } } })
 
-      panel:update(log, window)
+      plans.update(panel, log, window)
       eq(1, #floats())
 
-      panel:toggle(log, window)
+      plans.toggle(panel, log, window)
       eq(0, #floats())
 
       log:append({ kind = 'prompt', text = 'turn 2' })
       log:append({ kind = 'plan', entries = { { content = 'b', status = 'pending' } } })
-      panel:update(log, window)
+      plans.update(panel, log, window)
       eq(1, #floats())
     end)
   end)

@@ -2,29 +2,8 @@ use ../../std/primitives { InteractivePlan, RowHit }
 use ../../std/test
 use ./api
 use ./pane
+use ./popup
 use ./window
-
-export struct PopupWindow {
-  relative: Text = "editor"
-  win: Number? = none
-  bufpos: List<Number>? = none
-  anchor: Text = "NW"
-  row: Number = 0
-  col: Number = 0
-  width: Number
-  height: Number
-  border: Text = "none"
-  focus: Bool = true
-  wrap: Bool = true
-  linebreak: Bool = true
-  conceallevel: Number = 2
-  concealcursor: Text = "nc"
-  number: Bool = false
-  relativenumber: Bool = false
-  signcolumn: Text = "no"
-  cursorline: Bool = false
-  winhl: Text = "Normal:UiComposer,EndOfBuffer:UiComposer"
-}
 
 export struct PopupPosition {
   win: Number
@@ -47,12 +26,6 @@ export extern checked "vim.api" {
   fn set_virtual_lines(buf: Number, ns: Number, row: Number, col: Number, opts: VirtualLines) -> Number = "nvim_buf_set_extmark"
 }
 
-export struct PopupOptions {
-  window: PopupWindow
-  on_close: fn()? = none
-  on_hit: fn(RowHit, Text)? = none
-}
-
 struct PaintSpan {
   hl: Text?
   line: Number?
@@ -65,34 +38,9 @@ struct PaintInput {
   spans: List<PaintSpan>?
 }
 
-export struct PlanHandle {
-  bufnr: Number
-  buf: Number
-  win: Number?
-  plan: Any?
-  unmounted: Bool
-  get_bufnr: fn(PlanHandle) -> Number
-  get_buffer: fn(PlanHandle) -> Any
-  get_window: fn(PlanHandle) -> Any?
-  get_lines: fn(PlanHandle) -> List<Text>
-  bind_keys: fn(PlanHandle, Any?) -> PlanHandle
-  is_valid: fn(PlanHandle) -> Bool
-  is_destroyed: fn(PlanHandle) -> Bool
-  focus: fn(PlanHandle) -> PlanHandle
-  is_focused: fn(PlanHandle) -> Bool
-  get_lnum: fn(PlanHandle) -> Number
-  set_lnum: fn(PlanHandle, Number) -> PlanHandle
-  set_config: fn(PlanHandle, Any?) -> PlanHandle
-  set_size: fn(PlanHandle, Number?, Number?) -> PlanHandle
-  set_overlay: fn(PlanHandle, Number, Number, Any?) -> PlanHandle
-  dispatch: fn(PlanHandle, Text, Number?) -> Bool
-  update: fn(PlanHandle, Any?, Number?) -> PlanHandle
-  unmount: fn(PlanHandle)
-  destroy: fn(PlanHandle)
-}
-
 extern "_G" {
   fn box_interactive(idx: Number, plan: InteractivePlan) -> Any = "select"
+  fn box_bounds(idx: Number, bounds: PopupBounds) -> Any = "select"
   fn box_popup(idx: Number, opts: PopupOptions) -> Any = "select"
   fn read_paint_input(value: Any) -> PaintInput = "assert"
   fn box_plan_handle(idx: Number, v: PlanHandle) -> Any = "select"
@@ -102,6 +50,10 @@ extern "_G" {
 
 export fn mount_interactive(plan: InteractivePlan, opts: PopupOptions) -> PlanHandle {
   return mount_plan(box_interactive(1, plan), box_popup(1, opts))
+}
+
+export fn move_popup(handle: PlanHandle, bounds: PopupBounds) {
+  handle.set_config(handle, box_bounds(1, bounds))
 }
 
 export fn update_interactive(handle: PlanHandle, plan: InteractivePlan) -> PlanHandle {
@@ -156,6 +108,25 @@ test "interactive popup dispatches matching hits and releases the window" {
   eq(false, handle.dispatch(handle, "open", 0))
   handle.unmount(handle)
   eq(false, handle.is_valid(handle))
+}
+
+test "anchored popup moves in place without taking focus" {
+  const anchor = nvim_get_current_win()
+  const plan = InteractivePlan { lines: ["step"], spans: [], hits: [] }
+  const handle = mount_interactive(plan, PopupOptions {
+    window: PopupWindow {
+      relative: "win", win: anchor, width: 12, height: 1, anchor: "NE",
+      focus: false, focusable: false, zindex: 40,
+    },
+  })
+  move_popup(handle, PopupBounds { win: anchor, row: 0, col: 24, width: 18, height: 2 })
+  eq(anchor, nvim_get_current_win())
+  const config = nvim_win_get_config(handle.win ?? 0)
+  eq(18, any_as_num(config["width"]) ?? 0)
+  eq(2, any_as_num(config["height"]) ?? 0)
+  eq(40, any_as_num(config["zindex"]) ?? 0)
+  eq(true, any_is_false(config["focusable"]))
+  handle.unmount(handle)
 }
 
 export fn mount_plan(initial_plan: Any?, opts_in: Any?) -> PlanHandle {

@@ -22,6 +22,7 @@ export struct BufDeleteOpts {
 }
 
 export struct ExtmarkOpts {
+  priority: Number? = none
   end_col: Number? = none
   hl_group: Text? = none
 }

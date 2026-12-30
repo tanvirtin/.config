@@ -1,0 +1,236 @@
+use ../../../hosts/nvim/api
+use ../../../hosts/nvim/popup
+use ../../../std/primitives { InteractivePlan }
+use ../plan_panel
+
+extern "hosts.nvim.host" {
+  fn mount_interactive(plan: InteractivePlan, opts: PopupOptions) -> PlanHandle
+  fn update_interactive(handle: PlanHandle, plan: InteractivePlan) -> PlanHandle
+  fn move_popup(handle: PlanHandle, bounds: PopupBounds)
+}
+
+struct Props {
+  model: PlanPanelModel
+}
+
+struct PanelView {
+  project: fn(Props) -> InteractivePlan
+}
+
+struct Views {
+  PlanPanel: PanelView
+}
+
+struct Theme {
+  PLAN_ICONS: Map<Text, List<Text>>
+  reduced: fn() -> Bool
+  meter: fn(Number, Number, Number, Text) -> Any?
+}
+
+struct Palette {
+  FLASH_STEPS: Number
+}
+
+struct TranscriptSettings {
+  get: fn(TranscriptSettings, Text) -> Number
+}
+
+struct Settings {
+  transcript: TranscriptSettings
+}
+
+struct Animator {
+  add: fn(Animator, Text, fn(Number) -> Bool)
+  cancel: fn(Animator, Text)
+}
+
+struct Source {
+  get_plan: fn(Source) -> Plan?
+}
+
+struct Anchor {
+  win_id: Number
+  get_width: fn(Anchor) -> Number
+  is_valid: fn(Anchor) -> Bool
+}
+
+extern "_G" {
+  fn load_views(name: Text) -> Views = "require"
+  fn load_theme(name: Text) -> Theme = "require"
+  fn load_settings(name: Text) -> Settings = "require"
+  fn load_palette(name: Text) -> Palette = "require"
+  fn event_list(source: Source) -> List<Event> = "assert"
+  fn getter_kind(value: fn(Source) -> Plan?) -> Text = "type"
+}
+
+extern "vim" {
+  fn same_model(a: PlanPanelModel?, b: PlanPanelModel) -> Bool = "deep_equal"
+  fn same_bounds(a: Placement?, b: Placement) -> Bool = "deep_equal"
+  fn same_frame(a: List<Highlight>, b: List<Highlight>) -> Bool = "deep_equal"
+}
+
+extern "vim.uv" {
+  fn clock_ms() -> Number = "now"
+}
+
+extern "ui.tone" {
+  fn flash(name: Text, step: Number) -> Text
+}
+
+extern "ui.design.layer" {
+  fn of(name: Text) -> Number
+}
+
+export struct PlanWindow {
+  lifecycle: PanelState
+  animator: Animator?
+  ns: Number
+  handle: PlanHandle? = none
+  placement: Placement? = none
+  model: PlanPanelModel? = none
+  painted: List<Highlight>
+  lines: List<Text>
+}
+
+export fn create(animator: Animator?) -> PlanWindow {
+  return PlanWindow {
+    lifecycle: initial(),
+    animator: animator,
+    ns: nvim_create_namespace("agent_ui.plan.pulse"),
+    painted: [],
+    lines: [],
+  }
+}
+
+export fn is_shown(item: PlanWindow) -> Bool {
+  if let h = item.handle { return h.is_valid(h) }
+  return false
+}
+
+export fn hide(item: PlanWindow) {
+  let target = item
+  if let animator = item.animator { animator.cancel(animator, "plan_flash") }
+  stop_pulses(item.lifecycle)
+  if let h = item.handle { h.unmount(h) }
+  target.handle = none
+  target.model = none
+  target.placement = none
+  target.painted = []
+  target.lines = []
+}
+
+export fn reset(item: PlanWindow) {
+  hide(item)
+  let target = item
+  target.lifecycle = initial()
+}
+
+fn clear_frame(item: PlanWindow, handle: PlanHandle) {
+  if item.painted.len == 0 { return }
+  nvim_buf_clear_namespace(handle.bufnr, item.ns, 0, -1)
+  let target = item
+  target.painted = []
+}
+
+fn tick(item: PlanWindow, now: Number) -> Bool {
+  if let h = item.handle {
+    if not h.is_valid(h) { return false }
+    const settings = load_settings("agent_ui.settings").transcript
+    const marks = frame(item.lifecycle, now, settings.get(settings, "flash_ms"), load_palette("ui.hl").FLASH_STEPS)
+    if not same_frame(item.painted, marks) {
+      clear_frame(item, h)
+      for mark in marks {
+        if mark.row < item.lines.len {
+          nvim_buf_set_extmark(h.bufnr, item.ns, mark.row, 0, ExtmarkOpts {
+            end_col: byte_len(item.lines[mark.row]),
+            hl_group: flash("Accent", mark.shade),
+            priority: of("effect"),
+          })
+        }
+      }
+      let target = item
+      target.painted = marks
+    }
+    return marks.len > 0
+  }
+  return false
+}
+
+fn open_window(plan: InteractivePlan, pos: Placement) -> PlanHandle {
+  return mount_interactive(plan, PopupOptions {
+    window: PopupWindow {
+      relative: "win", win: pos.win, anchor: "NE", row: pos.row, col: pos.col,
+      width: pos.width, height: pos.height, border: "rounded",
+      focus: false, focusable: false, wrap: false, zindex: 40,
+      linebreak: false, conceallevel: 0, concealcursor: "",
+      winhl: "Normal:UiNormal,FloatBorder:UiMuted",
+    },
+  })
+}
+
+fn paint(item: PlanWindow, model: PlanPanelModel, pos: Placement, theme: Theme) {
+  let target = item
+  if let h = item.handle {
+    if not same_bounds(item.placement, pos) {
+      move_popup(h, PopupBounds { win: pos.win, row: pos.row, col: pos.col, width: pos.width, height: pos.height })
+      target.placement = pos
+    }
+    if same_model(item.model, model) { return }
+    clear_frame(item, h)
+  }
+  const views = load_views("agent_ui.transcript.plan_panel")
+  const plan = views.PlanPanel.project(Props { model: model })
+  const handle = if let existing = item.handle { update_interactive(existing, plan) } else { open_window(plan, pos) }
+  target.handle = handle
+  target.placement = pos
+  target.model = model
+  target.lines = plan.lines
+  const p = model.progress
+  handle.set_overlay(handle, 0, model.bar_col, theme.meter(p.done, p.total, p.width, "UiAccent"))
+}
+
+fn schedule_pulses(item: PlanWindow, animator: Animator, previous: PlanPanelModel?, model: PlanPanelModel, theme: Theme) {
+  const started: Number? = if theme.reduced() { none } else { clock_ms() }
+  if animate(item.lifecycle, previous, model, started) {
+    animator.add(animator, "plan_flash", fn(at: Number) -> Bool { return tick(item, at) })
+  } else {
+    animator.cancel(animator, "plan_flash")
+    if let h = item.handle { clear_frame(item, h) }
+  }
+}
+
+fn present(item: PlanWindow, anchor: Anchor, model: PlanPanelModel, theme: Theme) {
+  if let old = item.placement {
+    if old.win != anchor.win_id or not is_shown(item) { hide(item) }
+  }
+  const previous = item.model
+  paint(item, model, place(model, anchor.win_id, anchor.get_width(anchor)), theme)
+  if let animator = item.animator { schedule_pulses(item, animator, previous, model, theme) }
+}
+
+fn sync(item: PlanWindow, history: Source, window: Anchor?, toggled: Bool) {
+  const latest = if getter_kind(history.get_plan) == "function" {
+    history.get_plan(history)
+  } else {
+    read_events(item.lifecycle, event_list(history))
+  }
+  const theme = load_theme("agent_ui.transcript.theme")
+  const visible = resolve(item.lifecycle, latest, theme.PLAN_ICONS, toggled, is_shown(item))
+  if let anchor = window {
+    if let model = visible {
+      if anchor.is_valid(anchor) {
+        present(item, anchor, model, theme)
+        return
+      }
+    }
+  }
+  hide(item)
+}
+
+export fn update(item: PlanWindow, history: Source, window: Anchor?) {
+  sync(item, history, window, false)
+}
+
+export fn toggle(item: PlanWindow, history: Source, window: Anchor?) {
+  sync(item, history, window, true)
+}

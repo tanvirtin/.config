@@ -57,7 +57,6 @@ local AGENT_RULES = {
 
 local OVERLAY_ALLOWED = {
   ['lua/agent_ui/picker/list.lua'] = 'places pixel placeholders over the icon cell they stand in for',
-  ['lua/agent_ui/transcript/view/PlanPanel.lua'] = 'places the pixel meter over the text bar it stands in for',
   ['lua/agent_ui/transcript/decorators/nesting.lua'] = 'draws a still rail over its own indent, not an effect',
   ['lua/agent_ui/transcript/decorators/diff.lua'] = 'draws still word marks and gutter voids, not an effect',
   ['lua/agent_ui/transcript/decorators/prompt.lua'] = 'draws the still prompt bar over its own marker',

@@ -1,0 +1,66 @@
+use ../../std/primitives { RowHit }
+use ./api
+
+export struct PopupWindow {
+  relative: Text = "editor"
+  win: Number? = none
+  bufpos: List<Number>? = none
+  anchor: Text = "NW"
+  row: Number = 0
+  col: Number = 0
+  width: Number
+  height: Number
+  border: Text = "none"
+  focus: Bool = true
+  focusable: Bool = true
+  zindex: Number? = none
+  wrap: Bool = true
+  linebreak: Bool = true
+  conceallevel: Number = 2
+  concealcursor: Text = "nc"
+  number: Bool = false
+  relativenumber: Bool = false
+  signcolumn: Text = "no"
+  cursorline: Bool = false
+  winhl: Text = "Normal:UiComposer,EndOfBuffer:UiComposer"
+}
+
+export struct PopupBounds {
+  win: Number
+  row: Number
+  col: Number
+  width: Number
+  height: Number
+}
+
+export struct PopupOptions {
+  window: PopupWindow
+  on_close: fn()? = none
+  on_hit: fn(RowHit, Text)? = none
+}
+
+export struct PlanHandle {
+  bufnr: Number
+  buf: Number
+  win: Number?
+  plan: Any?
+  unmounted: Bool
+  get_bufnr: fn(PlanHandle) -> Number
+  get_buffer: fn(PlanHandle) -> Any
+  get_window: fn(PlanHandle) -> Any?
+  get_lines: fn(PlanHandle) -> List<Text>
+  bind_keys: fn(PlanHandle, Any?) -> PlanHandle
+  is_valid: fn(PlanHandle) -> Bool
+  is_destroyed: fn(PlanHandle) -> Bool
+  focus: fn(PlanHandle) -> PlanHandle
+  is_focused: fn(PlanHandle) -> Bool
+  get_lnum: fn(PlanHandle) -> Number
+  set_lnum: fn(PlanHandle, Number) -> PlanHandle
+  set_config: fn(PlanHandle, Any?) -> PlanHandle
+  set_size: fn(PlanHandle, Number?, Number?) -> PlanHandle
+  set_overlay: fn(PlanHandle, Number, Number, Any?) -> PlanHandle
+  dispatch: fn(PlanHandle, Text, Number?) -> Bool
+  update: fn(PlanHandle, Any?, Number?) -> PlanHandle
+  unmount: fn(PlanHandle)
+  destroy: fn(PlanHandle)
+}

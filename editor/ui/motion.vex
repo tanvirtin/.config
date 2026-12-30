@@ -7,7 +7,7 @@ extern "math" {
 extern "_G" {
   opaque EaseArg
   opaque EaseFn
-  fn lua_type(v: EaseArg) -> Text = "type"
+  fn ease_arg_type(v: EaseArg) -> Text = "type"
   fn rawget_ease(table: Map<Text, fn(Number) -> Number>, name: EaseArg) -> EaseFn? = "rawget"
   fn as_ease_fn(v: EaseArg) -> fn(Number) -> Number = "assert"
   fn unwrap_ease(v: EaseFn) -> fn(Number) -> Number = "assert"
@@ -15,7 +15,7 @@ extern "_G" {
 
 fn resolve_ease(arg: EaseArg?, table: Map<Text, fn(Number) -> Number>, fallback: fn(Number) -> Number) -> fn(Number) -> Number {
   if let e = arg {
-    const kind = lua_type(e)
+    const kind = ease_arg_type(e)
     if kind == "function" {
       return as_ease_fn(e)
     }
