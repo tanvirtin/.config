@@ -93,10 +93,6 @@ extern "_G" {
   fn box_content(idx: Number, plan: InteractivePlan) -> Any = "select"
 }
 
-extern "compact" {
-  fn compact_text(body: Text, budget: Number?) -> Text = "text"
-}
-
 export fn constructor(cls: Any, opts: PanelOptions) -> Panel {
   const base = require_base("surfaces.Surface")
   let item = base.constructor(cls, SurfaceOptions { title: opts.title ?? "Panel", owner: opts.owner })
@@ -158,8 +154,58 @@ export fn write(item: Panel, args: WriteArgs) {
 }
 
 export fn snapshot(item: Panel, budget: Number?) -> Text {
-  const body = compact_text(table_concat(item._lines, "\n"), budget)
+  const body = fit_budget(item._lines, budget)
   return format("%s: panel \"%s\" [%s]\n%s", item.id, item.title, item.state, body)
+}
+
+fn join_lines(lines: List<Text>) -> Text {
+  let out = ""
+  let i = 0
+  while i < lines.len {
+    if i > 0 { out = concat(out, "\n") }
+    out = concat(out, lines[i])
+    i += 1
+  }
+  return out
+}
+
+fn reversed_lines(items: List<Text>) -> List<Text> {
+  let out: List<Text> = []
+  let i = items.len
+  while i > 0 {
+    i -= 1
+    out.push(items[i])
+  }
+  return out
+}
+
+fn fit_budget(lines: List<Text>, budget: Number?) -> Text {
+  const limit = budget ?? 6000
+  const whole = join_lines(lines)
+  if byte_len(whole) <= limit { return whole }
+
+  let head: List<Text> = []
+  let tail: List<Text> = []
+  let size = 0
+  let first = 0
+  let last = lines.len - 1
+
+  while first <= last and size < limit * 2 / 3 {
+    head.push(lines[first])
+    size += byte_len(lines[first]) + 1
+    first += 1
+  }
+
+  while last >= first and size < limit {
+    tail.push(lines[last])
+    size += byte_len(lines[last]) + 1
+    last -= 1
+  }
+
+  const omitted = last - first + 1
+  if omitted <= 0 { return concat(str_sub(whole, 1, limit), "─") }
+
+  return concat(join_lines(head), format("\n─ %d lines omitted ─\n%s", omitted, join_lines(reversed_lines(tail))))
 }
 
 export fn create_class() -> PanelClass {
