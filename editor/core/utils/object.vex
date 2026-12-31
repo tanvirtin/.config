@@ -1,0 +1,174 @@
+use ../../std/test
+
+extern "vim" {
+  opaque Any
+  fn obj_deepcopy(value: Any) -> Any = "deepcopy"
+  fn obj_deep_equal(a: Any, b: Any) -> Bool = "deep_equal"
+  fn obj_tbl_map(mapper: fn(Any) -> Any, value: Any) -> Any = "tbl_map"
+  fn obj_tbl_filter(keep: fn(Any) -> Bool, value: Any) -> Any = "tbl_filter"
+  fn obj_tbl_contains(value: Any, item: Any) -> Bool = "tbl_contains"
+  fn obj_inspect(value: Any) -> Text = "inspect"
+  fn obj_tbl_keys(value: Any) -> List<Text> = "tbl_keys"
+  fn obj_tbl_count(value: Any) -> Number = "tbl_count"
+  fn obj_tbl_extend(mode: Text, base: Any, added: Any) -> Any = "tbl_extend"
+  fn obj_tbl_deep_extend(mode: Text, base: Any, added: Any) -> Any = "tbl_deep_extend"
+}
+
+extern "_G" {
+  fn obj_as_any(index: Number, value: List<Text>) -> Any = "select"
+  fn obj_same(a: Any, b: Any) -> Bool = "rawequal"
+}
+
+fn blank_table() -> Any {
+  const empty: List<Text> = []
+  return obj_as_any(1, empty)
+}
+
+fn copy(value: Any) -> Any {
+  return obj_deepcopy(value)
+}
+
+fn equal(a: Any, b: Any) -> Bool {
+  return obj_deep_equal(a, b)
+}
+
+fn map_values(mapper: fn(Any) -> Any, value: Any) -> Any {
+  return obj_tbl_map(mapper, value)
+}
+
+fn filter_values(keep: fn(Any) -> Bool, value: Any) -> Any {
+  return obj_tbl_filter(keep, value)
+}
+
+fn has_value(value: Any, item: Any) -> Bool {
+  return obj_tbl_contains(value, item)
+}
+
+fn repr(value: Any) -> Text {
+  return obj_inspect(value)
+}
+
+fn extend_map(base: Any?, first: Any?, second: Any?, third: Any?) -> Any {
+  let out: Any = if let start = base { start } else { blank_table() }
+  if let added = first { out = obj_tbl_extend("force", out, added) }
+  if let added = second { out = obj_tbl_extend("force", out, added) }
+  if let added = third { out = obj_tbl_extend("force", out, added) }
+  return out
+}
+
+fn assign_map(base: Any?, added: Any?) -> Any {
+  let out: Any = if let start = base { start } else { blank_table() }
+  if let extra = added { out = obj_tbl_deep_extend("force", out, extra) }
+  return out
+}
+
+fn map_keys(value: Any) -> List<Text> {
+  return obj_tbl_keys(value)
+}
+
+fn count_keys(value: Any?) -> Number {
+  if let items = value { return obj_tbl_count(items) }
+  return 0
+}
+
+export struct Library {
+  deep_copy: fn(Any) -> Any
+  deep_equal: fn(Any, Any) -> Bool
+  map: fn(fn(Any) -> Any, Any) -> Any
+  filter: fn(fn(Any) -> Bool, Any) -> Any
+  contains: fn(Any, Any) -> Bool
+  inspect: fn(Any) -> Text
+  extend: fn(Any?, Any?, Any?, Any?) -> Any
+  assign: fn(Any?, Any?) -> Any
+  keys: fn(Any) -> List<Text>
+  size: fn(Any?) -> Number
+}
+
+export fn __init() -> Library {
+  return Library {
+    deep_copy: copy,
+    deep_equal: equal,
+    map: map_values,
+    filter: filter_values,
+    contains: has_value,
+    inspect: repr,
+    extend: extend_map,
+    assign: assign_map,
+    keys: map_keys,
+    size: count_keys,
+  }
+}
+
+struct Theme {
+  bold: Bool? = none
+  color: Text? = none
+}
+
+struct Config {
+  theme: Theme
+}
+
+extern "_G" {
+  fn obj_box(index: Number, value: Theme) -> Any = "select"
+  fn obj_box_config(index: Number, value: Config) -> Any = "select"
+  fn obj_box_flat(index: Number, value: Map<Text, Number>) -> Any = "select"
+  fn obj_box_names(index: Number, value: List<Text>) -> Any = "select"
+  fn obj_box_text(index: Number, value: Text) -> Any = "select"
+}
+
+fn flat(values: Map<Text, Number>) -> Any {
+  return obj_box_flat(1, values)
+}
+
+test "copies deeply and compares by value" {
+  const original = obj_box(1, Theme { bold: true })
+  const clone = copy(original)
+  eq(false, obj_same(clone, original))
+  eq(true, equal(clone, original))
+  eq(true, equal(obj_box(1, Theme { bold: true }), original))
+  eq(false, equal(obj_box(1, Theme { color: "red" }), original))
+}
+
+test "extends shallowly and assigns deeply" {
+  const base = obj_box_config(1, Config { theme: Theme { bold: true } })
+  const override = obj_box_config(1, Config { theme: Theme { color: "red" } })
+  const extended = extend_map(base, override, none, none)
+  eq(true, equal(override, extended))
+  eq(true, equal(base, obj_box_config(1, Config { theme: Theme { bold: true } })))
+
+  const merged = assign_map(base, override)
+  eq(true, equal(merged, obj_box_config(1, Config { theme: Theme { bold: true, color: "red" } })))
+  eq(true, equal(base, obj_box_config(1, Config { theme: Theme { bold: true } })))
+}
+
+test "combines several tables in order and starts from an empty one" {
+  const merged = extend_map(none, flat(Map { "a": 1 }), flat(Map { "b": 2 }), flat(Map { "a": 3 }))
+  eq(true, equal(merged, flat(Map { "a": 3, "b": 2 })))
+  const assigned = assign_map(none, flat(Map { "a": 1 }))
+  eq(true, equal(assigned, flat(Map { "a": 1 })))
+}
+
+test "maps and filters values through a callback" {
+  const items = obj_box_names(1, ["a", "b"])
+  const kept = filter_values(fn(value: Any) -> Bool { return true }, items)
+  eq(2, map_keys(kept).len)
+  const dropped = filter_values(fn(value: Any) -> Bool { return false }, items)
+  eq(0, map_keys(dropped).len)
+  const mapped = map_values(fn(value: Any) -> Any { return value }, items)
+  eq(2, map_keys(mapped).len)
+}
+
+test "counts the keys of a table" {
+  eq(3, count_keys(flat(Map { "a": 1, "b": 2, "c": 3 })))
+  eq(0, count_keys(blank_table()))
+  eq(0, count_keys(none))
+}
+
+test "reports membership, keys and a readable form" {
+  const items = obj_box_names(1, ["a", "b"])
+  eq(true, has_value(items, obj_box_text(1, "b")))
+  eq(false, has_value(items, obj_box_text(1, "c")))
+  eq(["a"], map_keys(flat(Map { "a": 1 })))
+  eq("{}", repr(blank_table()))
+  eq("{\n  a = 1\n}", repr(flat(Map { "a": 1 })))
+}
