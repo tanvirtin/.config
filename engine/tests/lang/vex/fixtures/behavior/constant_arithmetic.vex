@@ -1,0 +1,27 @@
+export fn sum_pair(x: Number) -> Number { return x + 2.5 }
+export fn sum_pair_rev(x: Number) -> Number { return 2.5 + x }
+export fn diff_pair(x: Number) -> Number { return x - 2.5 }
+export fn diff_pair_rev(x: Number) -> Number { return 2.5 - x }
+export fn prod_pair(x: Number) -> Number { return x * 2.5 }
+export fn prod_pair_rev(x: Number) -> Number { return 2.5 * x }
+export fn quot_pair(x: Number) -> Number { return x / 2.5 }
+export fn quot_pair_rev(x: Number) -> Number { return 2.5 / x }
+export fn mod_pair(x: Number) -> Number { return x % 2.5 }
+export fn mod_pair_rev(x: Number) -> Number { return 2.5 % x }
+
+export fn main() -> List<Number> {
+  const x: Number = 5
+  return [
+    sum_pair(x),
+    sum_pair_rev(x),
+    diff_pair(x),
+    diff_pair_rev(x),
+    prod_pair(x),
+    prod_pair_rev(x),
+    quot_pair(x),
+    quot_pair_rev(x),
+    mod_pair(x),
+    mod_pair_rev(x),
+  ]
+}
+// expect: [7.5, 7.5, 2.5, -2.5, 12.5, 12.5, 2, 0.5, 0, 2.5]

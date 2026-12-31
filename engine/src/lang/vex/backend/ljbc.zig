@@ -427,12 +427,7 @@ pub const FnEmitter = struct {
                 self.slots.restore(mark);
             },
             .if_stmt => |ifs| {
-                const mark = self.slots.mark();
-                const cond_r = try self.slots.alloc();
-                try self.emitExprInto(ifs.cond, cond_r);
-                _ = try self.proto.emitAd(self.a, .isf, 0, cond_r, line);
-                const jmp_else = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
-                self.slots.restore(mark);
+                const jmp_else = try ljbc_expr.emitJumpIfFalse(self, ifs.cond, line);
 
                 for (ifs.then_stmts) |ts| try self.emitStmt(ts);
 
@@ -450,12 +445,7 @@ pub const FnEmitter = struct {
                 const start_pc = self.proto.curPc();
                 const loop_ins = try self.proto.emitAj(self.a, .loop, self.slots.mark(), 0, line);
 
-                const mark = self.slots.mark();
-                const cond_r = try self.slots.alloc();
-                try self.emitExprInto(ws.cond, cond_r);
-                _ = try self.proto.emitAd(self.a, .isf, 0, cond_r, line);
-                const jmp_exit = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
-                self.slots.restore(mark);
+                const jmp_exit = try ljbc_expr.emitJumpIfFalse(self, ws.cond, line);
 
                 try self.emitLoopBody(ws.body, ws.close_from_local, line);
 

@@ -1,0 +1,24 @@
+export fn main() -> List<Number> {
+  let order = 0
+  const record = fn(value: Number) -> Number {
+    order = order * 10 + value
+    return value
+  }
+
+  let score = 0
+  if record(3) > record(2) { score += 1 }
+  if record(4) >= record(4) { score += 2 }
+  if false and record(5) == 5 { score += 4 }
+  if true or record(6) != 6 { score += 8 }
+
+  let i = 0
+  let sum = 0
+  while i < 6 {
+    i += 1
+    if i == 1 { continue }
+    sum += i
+    if i >= 4 { break }
+  }
+  return [order, score, sum]
+}
+// expect: [3244, 11, 9]

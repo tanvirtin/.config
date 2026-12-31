@@ -396,12 +396,7 @@ pub fn emitExprInto(self: *FnEmitter, e: *const ir.Expr, dst: u8) EmitError!void
             try emitExprInto(self, be.result, dst);
         },
         .if_expr => |ie| {
-            const mark = self.slots.mark();
-            const cond_r = try self.slots.alloc();
-            try emitExprInto(self, ie.cond, cond_r);
-            _ = try self.proto.emitAd(self.a, .isf, 0, cond_r, line);
-            const jmp_else = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
-            self.slots.restore(mark);
+            const jmp_else = try emitJumpIfFalse(self, ie.cond, line);
 
             for (ie.then_stmts) |ts| try self.emitStmt(ts);
             try emitExprInto(self, ie.then_val, dst);
@@ -418,15 +413,7 @@ pub fn emitExprInto(self: *FnEmitter, e: *const ir.Expr, dst: u8) EmitError!void
 
             var end_jumps: std.ArrayListUnmanaged(u32) = .empty;
             for (me.arms, 0..) |arm, ai| {
-                var jmp_next: ?u32 = null;
-                if (arm.cond) |c| {
-                    const cmark = self.slots.mark();
-                    const cr = try self.slots.alloc();
-                    try emitExprInto(self, c, cr);
-                    _ = try self.proto.emitAd(self.a, .isf, 0, cr, line);
-                    jmp_next = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
-                    self.slots.restore(cmark);
-                }
+                const jmp_next = if (arm.cond) |c| try emitJumpIfFalse(self, c, line) else null;
                 for (arm.binds) |bs| try self.emitStmt(bs);
                 try emitExprInto(self, arm.body, dst);
                 if (ai + 1 < me.arms.len) {
@@ -452,6 +439,83 @@ pub fn emitNumber(self: *FnEmitter, dst: u8, n: f64, line: u32) EmitError!void {
     _ = try self.proto.emitAd(self.a, .knum, dst, k, line);
 }
 
+fn comparisonOpcode(op: ir.BinaryOp) ?Op {
+    return switch (op) {
+        .eq => .iseqv,
+        .ne => .isnev,
+        .lt, .gt => .islt,
+        .le, .ge => .isle,
+        else => null,
+    };
+}
+
+fn emitComparison(self: *FnEmitter, op: ir.BinaryOp, opcode: Op, lhs: u8, rhs: u8, line: u32) EmitError!void {
+    // ISGE and ISGT negate ISLT and ISLE, including unordered operands.
+    // Reverse registers for > and >= only after both expressions have run.
+    const reverse = op == .gt or op == .ge;
+    _ = try self.proto.emitAd(self.a, opcode, if (reverse) rhs else lhs, if (reverse) lhs else rhs, line);
+}
+
+fn emitLiteralArithmetic(self: *FnEmitter, op: ir.BinaryOp, lhs: *const ir.Expr, rhs: *const ir.Expr, dst: u8, line: u32) EmitError!bool {
+    const left = lhs.kind == .number;
+    if (!left and rhs.kind != .number) return false;
+    const opcode: Op = switch (op) {
+        .add => if (left) .addnv else .addvn,
+        .sub => if (left) .subnv else .subvn,
+        .mul => if (left) .mulnv else .mulvn,
+        .div => if (left) .divnv else .divvn,
+        .mod => if (left) .modnv else .modvn,
+        else => return false,
+    };
+    const number = if (left) lhs.kind.number else rhs.kind.number;
+    const k = if (self.proto.knum.items.len <= 255)
+        try self.proto.addNumConst(self.a, number)
+    else blk: {
+        for (self.proto.knum.items[0..256], 0..) |entry, i| {
+            if (@as(u64, @bitCast(entry)) == @as(u64, @bitCast(number))) break :blk i;
+        }
+        return false;
+    };
+
+    const operand = if (left) rhs else lhs;
+    const mark = self.slots.mark();
+    defer self.slots.restore(mark);
+    const reg = if (operand.kind == .local) self.local_slots[operand.kind.local] else blk: {
+        const tmp = try self.slots.alloc();
+        try emitExprInto(self, operand, tmp);
+        break :blk tmp;
+    };
+    _ = try self.proto.emitAbc(self.a, opcode, dst, reg, @intCast(k), line);
+    return true;
+}
+
+pub fn emitJumpIfFalse(self: *FnEmitter, cond: *const ir.Expr, line: u32) EmitError!u32 {
+    const mark = self.slots.mark();
+    defer self.slots.restore(mark);
+    if (cond.kind == .binary) {
+        const b = cond.kind.binary;
+        if (comparisonOpcode(b.op)) |op| {
+            const lhs = try self.slots.alloc();
+            try emitExprInto(self, b.lhs, lhs);
+            const rhs = try self.slots.alloc();
+            try emitExprInto(self, b.rhs, rhs);
+            const inverse: Op = switch (op) {
+                .iseqv => .isnev,
+                .isnev => .iseqv,
+                .islt => .isge,
+                .isle => .isgt,
+                else => unreachable,
+            };
+            try emitComparison(self, b.op, inverse, lhs, rhs, cond.line);
+            return self.proto.emitAj(self.a, .jmp, mark, 0, line);
+        }
+    }
+    const value = try self.slots.alloc();
+    try emitExprInto(self, cond, value);
+    _ = try self.proto.emitAd(self.a, .isf, 0, value, line);
+    return self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line);
+}
+
 pub fn emitBinary(self: *FnEmitter, op: ir.BinaryOp, lhs: *const ir.Expr, rhs: *const ir.Expr, dst: u8, line: u32) EmitError!void {
     switch (op) {
         .and_op => {
@@ -474,6 +538,7 @@ pub fn emitBinary(self: *FnEmitter, op: ir.BinaryOp, lhs: *const ir.Expr, rhs: *
     }
 
     const mark = self.slots.mark();
+    if (try emitLiteralArithmetic(self, op, lhs, rhs, dst, line)) return;
     const lr = try self.slots.alloc();
     try emitExprInto(self, lhs, lr);
     const rr = try self.slots.alloc();
@@ -486,16 +551,7 @@ pub fn emitBinary(self: *FnEmitter, op: ir.BinaryOp, lhs: *const ir.Expr, rhs: *
         .div => _ = try self.proto.emitAbc(self.a, .divvv, dst, lr, rr, line),
         .mod => _ = try self.proto.emitAbc(self.a, .modvv, dst, lr, rr, line),
         .eq, .ne, .lt, .le, .gt, .ge => {
-            const cmp_op: Op = switch (op) {
-                .eq => .iseqv,
-                .ne => .isnev,
-                .lt => .islt,
-                .le => .isle,
-                .gt => .isgt,
-                .ge => .isge,
-                else => unreachable,
-            };
-            _ = try self.proto.emitAd(self.a, cmp_op, lr, rr, line);
+            try emitComparison(self, op, comparisonOpcode(op).?, lr, rr, line);
             _ = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 2, line);
             _ = try self.proto.emitAd(self.a, .kpri, dst, fmt.pri_false, line);
             _ = try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 1, line);

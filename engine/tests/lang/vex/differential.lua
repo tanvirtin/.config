@@ -138,6 +138,47 @@ export fn while_test(limit: Number) -> Number {
   assert_same('while_test(6)', bc.while_test(6), lua.while_test(6), 9)
 end)
 
+run_case(
+	"comparison_branches",
+	[[
+export fn branch(x: Number, y: Number) -> Number {
+  if x > y { return 1 }
+  return 0
+}
+export fn values(x: Number, y: Number) -> List<Bool> {
+  return [x < y, x <= y, x > y, x >= y, x == y, x != y]
+}
+export fn conditions(x: Number, y: Number) -> List<Bool> {
+  return [
+    if x < y { true } else { false },
+    if x <= y { true } else { false },
+    if x > y { true } else { false },
+    if x >= y { true } else { false },
+    if x == y { true } else { false },
+    if x != y { true } else { false },
+  ]
+}
+]],
+	function(bc, lua)
+		local numbers = { -math.huge, -1, 0, 1, math.huge, 0 / 0 }
+		for _, x in ipairs(numbers) do
+			for _, y in ipairs(numbers) do
+				local expected = { x < y, x <= y, x > y, x >= y, x == y, x ~= y }
+				assert_same("branch", bc.branch(x, y), lua.branch(x, y), x > y and 1 or 0)
+				assert_same("conditions", bc.conditions(x, y), lua.conditions(x, y), expected)
+				assert_same("values", bc.values(x, y), lua.values(x, y), expected)
+			end
+		end
+		local util = require("jit.util")
+		local names = require("jit.vmdef").bcnames
+		for pc = 1, util.funcinfo(bc.branch).bytecodes - 1 do
+			local offset = bit.band(util.funcbc(bc.branch, pc), 255) * 6
+			local op = names:sub(offset + 1, offset + 6)
+			assert(not op:find("KPRI") and not op:find("ISF"), "branch materialized a temporary boolean")
+		end
+	end
+)
+
 -- 2. Structs, defaults, unit/Text/tagged enums, structural ==, exhaustive match
 run_case('structs_enums_match', [[
 enum Decision: Text { allow, ask, deny }
