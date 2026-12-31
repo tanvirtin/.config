@@ -1137,6 +1137,63 @@ describe('agent.acp.Server sessions:', function()
     server:close()
   end)
 
+  it('preserves qualified multi-provider model routes across open and switch', function()
+    local sent = {}
+    local requested = {}
+    local acp = Acp({
+      send = function(message)
+        sent[#sent + 1] = message
+      end,
+      default_provider = 'opencode-go',
+      model_id = 'opencode-go/deepseek-v4.1-flash',
+      model = function(name)
+        requested[#requested + 1] = name
+        local route = name and name:find('/', 1, true) and name or 'opencode-go/deepseek-v4.1-flash'
+        local fake = FakeModel({
+          name = route,
+          turns = { { blocks = { { text = 'ok' } } } },
+          script = { requests = 0 },
+          leader = true,
+          env = env.freeze(),
+        })
+        fake.model_route = route
+        return {
+          model = fake,
+          discovered = { 'opencode-go/deepseek-v4.1-flash', 'llama-cpp/qwen-local' },
+          qualified = true,
+        }
+      end,
+    })
+    acp:receive({ jsonrpc = '2.0', id = 0, method = 'initialize', params = { protocolVersion = 1 } })
+    acp:receive({ jsonrpc = '2.0', id = 1, method = 'session/new', params = { cwd = cwd } })
+    local opened = sent[#sent].result
+    eq('opencode-go/deepseek-v4.1-flash', opened.configOptions[1].currentValue)
+    eq({
+      { value = 'opencode-go/deepseek-v4.1-flash', name = 'opencode-go/deepseek-v4.1-flash' },
+      { value = 'llama-cpp/qwen-local', name = 'llama-cpp/qwen-local' },
+    }, opened.configOptions[1].options)
+
+    acp:receive({
+      jsonrpc = '2.0',
+      id = 2,
+      method = 'session/set_model',
+      params = { sessionId = opened.sessionId, modelId = 'llama-cpp/qwen-local' },
+    })
+    local switched = sent[#sent].result.configOptions[1]
+    eq('llama-cpp/qwen-local', switched.currentValue)
+    eq('llama-cpp/qwen-local', requested[#requested])
+
+    acp:receive({
+      jsonrpc = '2.0',
+      id = 3,
+      method = 'session/set_model',
+      params = { sessionId = opened.sessionId, modelId = 'opencode-go/deepseek-v4.1-flash' },
+    })
+    eq('opencode-go/deepseek-v4.1-flash', sent[#sent].result.configOptions[1].currentValue)
+    eq('opencode-go/deepseek-v4.1-flash', requested[#requested])
+    acp:close()
+  end)
+
   it('keeps cross-provider model switches qualified in configOptions', function()
     local seen_name
     local sent = {}

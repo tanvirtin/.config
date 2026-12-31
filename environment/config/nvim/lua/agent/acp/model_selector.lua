@@ -14,9 +14,9 @@ function model_selector.resolve_request(default_provider, requested, current_mod
   if selected and (not bare or bare == 'auto') then
     return { name = current_model_id or 'auto', cross_provider = false }
   end
-  if selected and bare and providers.split(bare).provider then return { name = requested, cross_provider = false } end
+  if selected then return { name = requested, cross_provider = false } end
 
-  return { name = bare or requested, cross_provider = false }
+  return { name = requested, cross_provider = false }
 end
 
 function model_selector.format_id(item, prefix, qualify_all)
@@ -27,7 +27,7 @@ function model_selector.format_id(item, prefix, qualify_all)
   return item
 end
 
-function model_selector.resolve_opened(model, requested_id, discovered, default_models)
+function model_selector.resolve_opened(model, requested_id, discovered, default_models, qualified)
   local resolved_id = requested_id
   local session_models
 
@@ -35,11 +35,20 @@ function model_selector.resolve_opened(model, requested_id, discovered, default_
     local provider_prefix = type(model.get_provider_name) == 'function' and model:get_provider_name() or nil
     local prefix = provider_prefix and (provider_prefix .. '/') or nil
     if #(default_models or {}) == 0 then
-      session_models = object.map(function(item)
-        return model_selector.format_id(item, prefix, false)
-      end, discovered)
+      if qualified then
+        session_models = object.map(function(item)
+          return item
+        end, discovered)
+      else
+        session_models = object.map(function(item)
+          return model_selector.format_id(item, prefix, false)
+        end, discovered)
+      end
     end
-    if (not resolved_id or resolved_id == 'auto') and type(model.get_model_name) == 'function' then
+    if qualified and type(model.get_model_route) == 'function' then
+      local route = model:get_model_route()
+      if type(route) == 'string' and route ~= '' then resolved_id = route end
+    elseif (not resolved_id or resolved_id == 'auto') and type(model.get_model_name) == 'function' then
       resolved_id = model_selector.format_id(model:get_model_name(), prefix, false)
     end
   end
@@ -47,9 +56,26 @@ function model_selector.resolve_opened(model, requested_id, discovered, default_
   return { id = resolved_id, models = session_models }
 end
 
-function model_selector.resolve_switched(session, model, name, discovered, default_models, cross_provider)
+function model_selector.resolve_switched(session, model, name, discovered, default_models, cross_provider, qualified)
   local provider_prefix = type(model.get_provider_name) == 'function' and model:get_provider_name() or nil
   local prefix = provider_prefix and (provider_prefix .. '/') or nil
+
+  if qualified then
+    if list.is_list(discovered) and #discovered > 0 then
+      if cross_provider or #(default_models or {}) == 0 then
+        session.models = object.map(function(item)
+          return item
+        end, discovered)
+      end
+    elseif cross_provider then
+      session.models = nil
+    end
+    if type(model.get_model_route) == 'function' then
+      local route = model:get_model_route()
+      if type(route) == 'string' and route ~= '' then name = route end
+    end
+    return name
+  end
 
   if cross_provider then
     if list.is_list(discovered) and #discovered > 0 then

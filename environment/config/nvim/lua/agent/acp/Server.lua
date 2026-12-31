@@ -225,7 +225,15 @@ function Acp:_set_model(id, params)
     end
     if not built or not built.model then return self.send(jsonrpc.error(id, Acp.MODEL_UNAVAILABLE, err)) end
 
-    name = model_selector.resolve_switched(session, built.model, name, built.discovered, self.models, cross_provider)
+    name = model_selector.resolve_switched(
+      session,
+      built.model,
+      name,
+      built.discovered,
+      self.models,
+      cross_provider,
+      built.qualified
+    )
     session.model, session.model_id = built.model, name
     session_store.sync_meta(params.sessionId, session)
     self.send(jsonrpc.result(id, { configOptions = self:_build_config(session) }))
@@ -292,7 +300,7 @@ function Acp:_open(id, params, saved_model)
   if self.closed then return end
   if not built or not built.model then return self.send(jsonrpc.error(id, Acp.MODEL_UNAVAILABLE, err)) end
 
-  local selection = model_selector.resolve_opened(built.model, name, built.discovered, self.models)
+  local selection = model_selector.resolve_opened(built.model, name, built.discovered, self.models, built.qualified)
   local ceiling = parsed_meta.ceiling and policy.clip(policy.DEFAULT_CEILING, parsed_meta.ceiling)
     or policy.DEFAULT_CEILING
   if parsed_meta.read_only == true then ceiling = policy.clip(ceiling, policy.PRESETS.plan) end

@@ -30,6 +30,24 @@ describe('agent_ui.servers.native:', function()
     eq(2, native.build_model_options({ meta = { retry = { max_attempts = 2 } } }).retry.max_attempts)
   end)
 
+  it('discovers every configured provider and always includes the requested target', function()
+    local options = native.build_model_options({
+      model = 'opencode-go/deepseek-v4.1-flash',
+      meta = { providers = { 'opencode-go', 'llama-cpp' } },
+    })
+    eq('opencode-go', options.provider)
+    eq('deepseek-v4.1-flash', options.model)
+    eq({ 'opencode-go', 'llama-cpp' }, options.discover_providers)
+
+    local switched = native.build_model_options({
+      model = 'opencode-go/deepseek-v4.1-flash',
+      meta = { providers = { 'opencode-go' } },
+    }, 'llama-cpp/qwen4')
+    eq('llama-cpp', switched.provider)
+    eq('qwen4', switched.model)
+    eq({ 'opencode-go', 'llama-cpp' }, switched.discover_providers)
+  end)
+
   it('runs approved Lua against a live unsaved buffer and reports the result through ACP', function()
     local buf = vim.api.nvim_create_buf(false, true)
 

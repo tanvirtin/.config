@@ -9,4 +9,5 @@ package.path = table.concat({
   package.path,
 }, ';')
 
+require('ui.vex').install_loader()
 require('nvim_mcp.server').main(_G.arg and _G.arg[1] or vim.env.NVIM_MCP_ADDR)

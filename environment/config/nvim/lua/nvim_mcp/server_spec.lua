@@ -30,6 +30,33 @@ local function call(handler, name, arguments)
 end
 
 describe('nvim_mcp.server:', function()
+  it('initializes in a headless process without the editor init file', function()
+    local script = vim.api.nvim_get_runtime_file('lua/nvim_mcp/run.lua', false)[1]
+    local address = vim.fn.serverstart()
+    local result
+    local child = vim.system({
+      vim.v.progpath,
+      '--headless',
+      '-u',
+      'NONE',
+      '-l',
+      script,
+      address,
+    }, { stdin = '{"jsonrpc":"2.0","method":"initialize","id":1,"params":{}}\n' }, function(output)
+      result = output
+    end)
+    local finished = vim.wait(5000, function()
+      return result ~= nil
+    end)
+    vim.fn.serverstop(address)
+    if not finished then
+      child:kill(9)
+      error('MCP initialization timed out')
+    end
+    eq(0, result.code, result.stderr)
+    eq('nvim-mcp', vim.json.decode(result.stdout).result.serverInfo.name)
+  end)
+
   it('answers initialize with the requested protocol version and instructions', function()
     local reply =
       protocol():handle({ jsonrpc = '2.0', id = 1, method = 'initialize', params = { protocolVersion = '2024-11-05' } })

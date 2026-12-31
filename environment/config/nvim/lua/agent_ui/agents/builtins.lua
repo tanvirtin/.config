@@ -48,11 +48,12 @@ builtins.SPECS = {
     description = 'Native local/cloud agent with structured editor, git, LSP and shell tools',
     server = 'native',
     per_session = true,
-    model = 'llama-cpp',
+    model = 'opencode/deepseek-v4.1-flash',
     command = env.progpath(),
     args = { '-u', 'NONE', '-i', 'NONE', '--headless', '-l', fs.joinpath(root, 'scripts/agent_acp.lua') },
     editor_mcp = false,
     meta = {
+      providers = { 'opencode', 'llama-cpp' },
       context_window = 65536,
     },
     modes = { ask = 'ask', accept_edits = 'accept_edits', plan = 'plan', auto = 'auto' },

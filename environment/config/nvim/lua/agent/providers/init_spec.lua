@@ -148,6 +148,86 @@ describe('providers:', function()
     assert.is_nil(override)
   end)
 
+  it('falls back to the login keychain when auth.json is absent', function()
+    local env = require('core.system.env')
+    local original = env.var
+    local system = vim.fn.system
+    local data_home = vim.fn.tempname()
+
+    vim.fn.mkdir(data_home, 'p')
+
+    env.var = function(name)
+      if name == 'XDG_DATA_HOME' then return data_home end
+    end
+    vim.fn.system = function(cmd)
+      local service = cmd[4]
+      if service == 'opencode-api-key' then return 'keychain-fixture\n' end
+      return 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\n'
+    end
+
+    local ok, resolved = pcall(providers.resolve, { model = 'opencode-go/deepseek-v4.1-flash' })
+
+    env.var = original
+    vim.fn.system = system
+    vim.fn.delete(data_home, 'rf')
+
+    assert.is_true(ok)
+    eq('keychain-fixture', resolved.api_key)
+  end)
+
+  it('resolves OpenCode Console credentials from auth.json only for the official endpoint', function()
+    local env = require('core.system.env')
+    local original = env.var
+    local data_home = vim.fn.tempname()
+    local directory = vim.fs.joinpath(data_home, 'opencode')
+
+    vim.fn.mkdir(directory, 'p')
+    vim.fn.writefile({ '{"opencode":{"type":"api","key":"console-fixture"}}' }, vim.fs.joinpath(directory, 'auth.json'))
+
+    env.var = function(name)
+      if name == 'XDG_DATA_HOME' then return data_home end
+    end
+
+    local ok, resolved = pcall(providers.resolve, { model = 'opencode/deepseek-v4.1-flash' })
+    local override_ok, override =
+      pcall(providers.resolve, { model = 'opencode/deepseek-v4.1-flash', base_url = 'http://localhost:9/v1' })
+
+    env.var = original
+    vim.fn.delete(data_home, 'rf')
+
+    assert.is_true(ok)
+    eq('https://opencode.ai/inference/openai/v1', resolved.base_url)
+    eq('console-fixture', resolved.api_key)
+    assert.is_true(override_ok)
+    assert.is_nil(override)
+  end)
+
+  it('falls back to the login keychain for OpenCode Console when auth.json is absent', function()
+    local env = require('core.system.env')
+    local original = env.var
+    local system = vim.fn.system
+    local data_home = vim.fn.tempname()
+
+    vim.fn.mkdir(data_home, 'p')
+
+    env.var = function(name)
+      if name == 'XDG_DATA_HOME' then return data_home end
+    end
+    vim.fn.system = function(cmd)
+      if cmd[4] == 'opencode-api-key' then return 'keychain-fixture\n' end
+      return ''
+    end
+
+    local ok, resolved = pcall(providers.resolve, { model = 'opencode/deepseek-v4.1-flash' })
+
+    env.var = original
+    vim.fn.system = system
+    vim.fn.delete(data_home, 'rf')
+
+    assert.is_true(ok)
+    eq('keychain-fixture', resolved.api_key)
+  end)
+
   it('refuses a missing model', function()
     local resolved, err = providers.resolve({ provider = 'openai', api_key = 'k' })
 
@@ -336,7 +416,8 @@ describe('providers:', function()
     local built, err = providers.build_model(options)
     local model, ids = built and built.model, built and built.discovered
     eq(nil, err)
-    eq({ 'a', 'b' }, ids)
+    eq({ 'llama-cpp/a', 'llama-cpp/b' }, ids)
+    eq(true, built.qualified)
     eq('b', model:get_model_name())
     eq(32768, model:get_context_window())
     options.model = 'a'
@@ -358,7 +439,7 @@ describe('providers:', function()
 
     eq(nil, err)
     eq('llama-cpp/qwen4-a', model.model_route)
-    eq({ 'qwen4-a', 'qwen4-b' }, discovered)
+    eq({ 'llama-cpp/qwen4-a', 'llama-cpp/qwen4-b' }, discovered)
   end)
 
   it('uses the context size of the auto-selected model', function()
@@ -447,6 +528,86 @@ describe('providers:', function()
     eq('ollama/qwen3', lan_model.model_route)
     eq(false, lan_model:is_local())
     eq(65536, lan_model:get_context_window())
-    eq({ 'llama3', 'qwen3' }, lan_discovered)
+    eq({ 'ollama/llama3', 'ollama/qwen3' }, lan_discovered)
+  end)
+
+  it('discovers OpenCode Go models without reading credentials or sending Authorization', function()
+    local seen
+    local original_system = vim.fn.system
+    vim.fn.system = function()
+      error('keychain must not be read during discovery')
+    end
+    local built, err = providers.build_model({
+      provider = 'opencode-go',
+      discover = true,
+      retry = false,
+      env = { OPENCODE_GO_API_KEY = 'fixture-key' },
+      transport = {
+        stream = function(_, request)
+          seen = request
+          return {
+            status = 200,
+            code = 0,
+            body = '{"data":[{"id":"deepseek-v4.1-flash","limit":{"context":1000000}}]}',
+          }
+        end,
+      },
+    })
+    vim.fn.system = original_system
+
+    eq(nil, err)
+    eq(nil, seen.headers.Authorization)
+    eq('opencode-go/deepseek-v4.1-flash', built.model.model_route)
+    eq(1000000, built.model:get_context_window())
+    eq({ 'opencode-go/deepseek-v4.1-flash' }, built.discovered)
+  end)
+
+  it('discovers and exposes routes from multiple providers with context metadata', function()
+    local built, err = providers.build_model({
+      model = 'opencode-go/deepseek-v4.1-flash',
+      discover = true,
+      discover_providers = { 'opencode-go', 'llama-cpp' },
+      retry = false,
+      env = { OPENCODE_GO_API_KEY = 'fixture-key' },
+      transport = {
+        stream = function(_, request)
+          if request.url:find('opencode.ai', 1, true) then
+            return {
+              status = 200,
+              code = 0,
+              body = '{"data":[{"id":"deepseek-v4.1-flash","limit":{"context":1000000}}]}',
+            }
+          end
+          return {
+            status = 200,
+            code = 0,
+            body = '{"data":[{"id":"qwen-local","meta":{"n_ctx":65536}}]}',
+          }
+        end,
+      },
+    })
+
+    eq(nil, err)
+    eq('opencode-go/deepseek-v4.1-flash', built.model.model_route)
+    eq(1000000, built.model:get_context_window())
+    eq({ 'opencode-go/deepseek-v4.1-flash', 'llama-cpp/qwen-local' }, built.discovered)
+
+    local local_model = providers.build_model({
+      model = 'llama-cpp/qwen-local',
+      discover = true,
+      discover_providers = { 'opencode-go', 'llama-cpp' },
+      retry = false,
+      env = { OPENCODE_GO_API_KEY = 'fixture-key' },
+      transport = {
+        stream = function(_, request)
+          if request.url:find('opencode.ai', 1, true) then
+            return { status = 200, code = 0, body = '{"data":[{"id":"deepseek-v4.1-flash"}]}' }
+          end
+          return { status = 200, code = 0, body = '{"data":[{"id":"qwen-local","meta":{"n_ctx":65536}}]}' }
+        end,
+      },
+    })
+    eq('llama-cpp/qwen-local', local_model.model.model_route)
+    eq(65536, local_model.model:get_context_window())
   end)
 end)

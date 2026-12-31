@@ -1,10 +1,11 @@
 local opencode_go = require('agent.providers.opencode_go')
+local opencode = require('agent.providers.opencode')
 
 local catalog = {}
 
 catalog.CHAT_COMPLETIONS = 'chat-completions'
 catalog.DEFAULT_PROVIDER = 'openai'
-catalog.DEFAULT_MODEL = 'opencode-go/deepseek-v4.1-flash'
+catalog.DEFAULT_MODEL = 'opencode/deepseek-v4.1-flash'
 
 catalog.PROVIDERS = {
   openai = {
@@ -25,6 +26,7 @@ catalog.PROVIDERS = {
     base_url = 'https://ai-gateway.vercel.sh/v1',
     env = { 'AI_GATEWAY_API_KEY' },
   },
+  opencode = opencode.SPEC,
   ['opencode-go'] = opencode_go.SPEC,
   openrouter = {
     display_name = 'OpenRouter',

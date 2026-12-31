@@ -96,11 +96,18 @@ function providers._resolve_endpoint(provider, options)
   if not spec then return nil, string.format('unknown provider: %s', tostring(provider)) end
 
   local resolved = object.deep_copy(spec)
-  local api_key = options.api_key or env.global('agent_api_key') or providers.resolve_key(spec, overrides)
+  local credentials = options.credentials ~= false
+  local api_key = options.api_key
+  if api_key == nil and credentials then
+    api_key = env.global('agent_api_key') or providers.resolve_key(spec, overrides)
+  end
   local env_base_url = spec.base_url_env and providers._read_env(spec.base_url_env, overrides)
-  local base_url = options.base_url or env.global('agent_url') or env_base_url or spec.base_url
+  local global_url = options.global_url ~= false and env.global('agent_url') or nil
+  local base_url = options.base_url or global_url or env_base_url or spec.base_url
 
-  if not api_key and type(spec.resolve_key) == 'function' then api_key = spec.resolve_key(spec, base_url) end
+  if credentials and not api_key and type(spec.resolve_key) == 'function' then
+    api_key = spec.resolve_key(spec, base_url)
+  end
 
   resolved.id = provider
   resolved.api_key = api_key
@@ -114,7 +121,7 @@ function providers._resolve_endpoint(provider, options)
 
   if not base_url or base_url == '' then return nil, spec.display_name .. ' needs a base URL' end
 
-  if not resolved.api_key and not spec.keyless then
+  if not resolved.api_key and not spec.keyless and credentials then
     return nil, string.format('%s needs %s', spec.display_name, table.concat(spec.env, ' or '))
   end
 
@@ -128,7 +135,7 @@ function providers.resolve_endpoint(options)
     options.model or env.global('agent_model')
   )
 
-  return providers._resolve_endpoint(ref.provider, options)
+  return providers._resolve_endpoint(ref.provider, object.extend({}, options, { credentials = false }))
 end
 
 function providers.resolve(options)
@@ -177,7 +184,8 @@ function providers._select_preferred_model(catalog_result)
 end
 
 function providers._fetch_models(options, policy)
-  local endpoint, err = providers._resolve_endpoint(options.provider, options)
+  local endpoint, err =
+    providers._resolve_endpoint(options.provider, object.extend({}, options, { credentials = false }))
   if not endpoint then return nil, err end
 
   local headers = { Accept = 'application/json' }
@@ -226,6 +234,7 @@ function providers._fetch_models(options, policy)
         or (type(model.status) == 'table' and providers._extract_ctx_from_args(model.status.args))
         or tonumber(model.context_length)
         or tonumber(model.max_model_len)
+        or (type(model.limit) == 'table' and tonumber(model.limit.context))
       if (ctx and ctx > 0) or status then
         metadata[model.id] = {
           context_window = ctx and ctx > 0 and ctx or nil,
@@ -258,7 +267,8 @@ end
 
 function providers.check_endpoint(options)
   options = options or {}
-  local endpoint, err = providers._resolve_endpoint(options.provider, options)
+  local endpoint, err =
+    providers._resolve_endpoint(options.provider, object.extend({}, options, { credentials = false }))
   if not endpoint then return { reachable = false, error = err } end
 
   local resolved_catalog, fetch_err = providers.fetch_models({
@@ -315,6 +325,77 @@ function providers.fetch_catalog(options)
   return { ids = names, models = models, metadata = metadata or {} }
 end
 
+function providers._has_model(catalog_result, model)
+  for _, entry in ipairs(catalog_result.models or {}) do
+    if entry.id == model then return true end
+  end
+  return false
+end
+
+function providers._model_route(provider_id, name)
+  return provider_id .. '/' .. name
+end
+
+function providers._build_discovery_options(provider_id, base_provider, options)
+  return {
+    provider = provider_id,
+    base_url = provider_id == base_provider and options.base_url or nil,
+    protocol = provider_id == base_provider and options.protocol or nil,
+    headers = provider_id == base_provider and options.headers or nil,
+    env = options.env,
+    transport = options.transport,
+    connect_timeout = options.connect_timeout,
+    global_url = provider_id == base_provider,
+  }
+end
+
+function providers._discover_catalog(provider_ids, options, base_provider, retry, skip_retry)
+  local catalog_result = { routes = {}, metadata = {}, by_provider = {}, errors = {}, order = {} }
+  local seen = {}
+
+  for _, provider_id in ipairs(provider_ids) do
+    if not seen[provider_id] then
+      seen[provider_id] = true
+      local endpoint, endpoint_err = providers._resolve_endpoint(
+        provider_id,
+        object.extend(providers._build_discovery_options(provider_id, base_provider, options), { credentials = false })
+      )
+
+      if not endpoint then
+        catalog_result.errors[provider_id] = endpoint_err
+      elseif endpoint.supports_discovery then
+        local found, err = providers.fetch_catalog({
+          provider = endpoint.id,
+          base_url = endpoint.base_url,
+          protocol = endpoint.protocol,
+          headers = provider_id == base_provider and options.headers or nil,
+          env = options.env,
+          transport = options.transport,
+          connect_timeout = options.connect_timeout,
+          max_time = options.max_time,
+          retry = endpoint.local_server and not skip_retry and retry or nil,
+        })
+
+        if found then
+          catalog_result.by_provider[provider_id] = found
+          catalog_result.order[#catalog_result.order + 1] = provider_id
+          for _, id in ipairs(found.ids or {}) do
+            local route = providers._model_route(provider_id, id)
+
+            catalog_result.routes[#catalog_result.routes + 1] = route
+            local metadata = found.metadata and found.metadata[id]
+            if metadata then catalog_result.metadata[route] = metadata end
+          end
+        else
+          catalog_result.errors[provider_id] = err
+        end
+      end
+    end
+  end
+
+  return catalog_result
+end
+
 function providers._select_model(options, retry)
   local ref = providers.parse_model_ref(
     options.provider or env.global('agent_provider'),
@@ -324,38 +405,67 @@ function providers._select_model(options, retry)
 
   local provider = ref.provider or providers._read_env('DEFAULT_PROVIDER', options.env)
   local default = providers.split(providers.DEFAULT_MODEL)
+  local default_model
   if not ref.model and (not provider or provider == default.provider) then
-    ref.model = provider and default.model or providers.DEFAULT_MODEL
-    return ref
+    if options.discover ~= true or not provider then
+      ref.model = provider and default.model or providers.DEFAULT_MODEL
+      return ref
+    end
+    default_model = default.model
   end
   if not provider then return ref end
 
-  local endpoint = providers._resolve_endpoint(provider, options)
-  if not endpoint or not endpoint.supports_discovery then return ref end
-
-  local found, err = providers.fetch_catalog({
-    provider = endpoint.id,
-    api_key = endpoint.api_key,
-    base_url = endpoint.base_url,
-    protocol = endpoint.protocol,
-    headers = options.headers,
-    env = options.env,
-    transport = options.transport,
-    connect_timeout = options.connect_timeout,
-    retry = endpoint.local_server and not ref.model and retry,
-  })
-  if found and #found.ids > 0 then
-    ref.catalog = found
-    ref.model = ref.model or providers._select_preferred_model(found)
-  elseif not ref.model then
-    return nil,
-      string.format(
-        '%s has no loaded models (%s): start the server or pass provider/model',
-        endpoint.display_name,
-        tostring(err or 'empty /models response')
-      )
+  local provider_ids, seen = {}, {}
+  local function add_provider(id)
+    if type(id) == 'string' and not seen[id] then
+      seen[id] = true
+      provider_ids[#provider_ids + 1] = id
+    end
   end
-  return ref
+  if type(options.discover_providers) == 'table' and #options.discover_providers > 0 then
+    for _, id in ipairs(options.discover_providers) do
+      add_provider(id)
+    end
+  else
+    add_provider(provider)
+  end
+  add_provider(provider)
+
+  local catalog_result = providers._discover_catalog(provider_ids, options, provider, retry, ref.model ~= nil)
+  local selected_provider, selected_model = provider, ref.model
+  if not selected_model then
+    local base_found = catalog_result.by_provider[provider]
+    if base_found and #base_found.ids > 0 then
+      selected_model = default_model and providers._has_model(base_found, default_model) and default_model
+        or providers._select_preferred_model(base_found)
+    else
+      for _, provider_id in ipairs(provider_ids) do
+        local found = catalog_result.by_provider[provider_id]
+        if found and #found.ids > 0 then
+          selected_provider = provider_id
+          selected_model = providers._select_preferred_model(found)
+          break
+        end
+      end
+    end
+    if not selected_model then
+      local spec = providers.get(provider)
+      local display = spec and spec.display_name or tostring(provider)
+      return nil,
+        string.format(
+          '%s has no loaded models (%s): start the server or pass provider/model',
+          display,
+          tostring(catalog_result.errors[provider] or 'empty /models response')
+        )
+    end
+  end
+
+  return {
+    provider = selected_provider,
+    model = selected_model,
+    auto = ref.auto,
+    catalog = catalog_result,
+  }
 end
 
 function providers._create_model(resolved, options, model_meta)
@@ -392,21 +502,28 @@ function providers.build_model(options)
   local selection, err = providers._select_model(options, retry)
   if not selection then return nil, err end
 
+  local resolved_options = options
+  if options.provider and selection.provider ~= options.provider then
+    resolved_options = object.extend({}, options, { base_url = nil, extra_body = nil })
+  end
   local resolved, resolve_err = providers.resolve({
     provider = selection.provider,
     model = selection.model,
-    api_key = options.api_key,
-    base_url = options.base_url,
-    headers = options.headers,
-    protocol = options.protocol,
-    env = options.env,
+    api_key = resolved_options.api_key,
+    base_url = resolved_options.base_url,
+    headers = resolved_options.headers,
+    protocol = resolved_options.protocol,
+    env = resolved_options.env,
   })
   if not resolved then return nil, resolve_err end
 
   local found = selection.catalog
-  local model = providers._create_model(resolved, options, found and found.metadata[resolved.model])
+  local route = providers._model_route(resolved.id, resolved.model)
+  local metadata = found and found.metadata and found.metadata[route] or nil
+  local model = providers._create_model(resolved, resolved_options, metadata)
   if retry then model = RetryModel(model, retry) end
-  return { model = model, discovered = found and found.ids }
+  local discovered = found and #found.routes > 0 and found.routes or nil
+  return { model = model, discovered = discovered, qualified = discovered ~= nil }
 end
 
 return providers

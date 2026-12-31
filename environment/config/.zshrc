@@ -60,3 +60,6 @@ function main {
 }
 
 main
+
+# opencode
+export PATH=/Users/tanvirtin/.opencode/bin:$PATH

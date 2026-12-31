@@ -9,11 +9,28 @@ local native = { NAME = 'native' }
 
 local DEFAULT_RETRY = { max_attempts = 4, initial_delay = 1, max_delay = 8 }
 
+function native._discovery_providers(meta, target)
+  if type(meta.providers) ~= 'table' or #meta.providers == 0 then return end
+
+  local providers_list, seen = {}, {}
+
+  for _, id in ipairs(meta.providers) do
+    if type(id) == 'string' and not seen[id] then
+      seen[id] = true
+      providers_list[#providers_list + 1] = id
+    end
+  end
+  if not seen[target] then providers_list[#providers_list + 1] = target end
+
+  return providers_list
+end
+
 function native.build_model_options(agent, requested)
   local meta = agent.meta or {}
   local ref = providers.split(agent.model)
   local provider, model = ref.provider, ref.model
   local base = meta.provider or provider
+  if meta.provider and meta.provider ~= provider then model = nil end
   local requested_ref = providers.split(requested)
   local selected, name = requested_ref.provider, requested_ref.model
   local target = selected or base
@@ -23,6 +40,7 @@ function native.build_model_options(agent, requested)
     provider = target,
     model = name or (not selected and model or nil),
     discover = true,
+    discover_providers = native._discovery_providers(meta, target),
     retry = retry,
     env = agent.get_environment and agent:get_environment() or agent.env,
     base_url = target == base and meta.base_url or nil,

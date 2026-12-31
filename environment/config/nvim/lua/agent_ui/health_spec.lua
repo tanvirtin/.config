@@ -76,8 +76,44 @@ describe('agent_ui.health:', function()
     eq('native: reachable at http://127.0.0.1:8080 (qwen4-32b)', native_entry.message)
   end)
 
-  it('warns with the llama-local startup hint when the local native server is offline', function()
+  it('reports the built-in native cloud endpoint without probing it', function()
     agent.load('/nonexistent/agents.json')
+
+    local entries_result = make_sink()
+    local entries, sink = entries_result.entries, entries_result.sink
+    local probes = 0
+    health.check({
+      report = sink,
+      probe = function()
+        probes = probes + 1
+        return { reachable = false, error = 'model discovery connection failed' }
+      end,
+    })
+
+    local native_entry
+    for _, entry in ipairs(entries) do
+      if entry.message:match('^native:') then native_entry = entry end
+    end
+
+    eq(0, probes)
+    eq('ok', native_entry.kind)
+    eq('native: configured for OpenCode Console (https://opencode.ai)', native_entry.message)
+  end)
+
+  it('warns with the llama-local startup hint when the local native server is offline', function()
+    local path = vim.fn.tempname()
+    local file = assert(io.open(path, 'w'))
+    file:write(vim.json.encode({
+      agents = {
+        native = {
+          model = 'llama-cpp',
+          meta = { base_url = 'http://127.0.0.1:8080/v1', providers = {} },
+        },
+      },
+    }))
+    file:close()
+    agent.load(path)
+    os.remove(path)
 
     local entries_result = make_sink()
     local entries, sink = entries_result.entries, entries_result.sink
