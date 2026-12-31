@@ -78,29 +78,28 @@ Return findings to / integration owner
 
 ### Parallel work available during design
 
-| Work | Writable output | Inputs and boundary |
-| --- | --- | --- |
-| 03. Functions and errors | `docs/vex/functions.md` | Use 01 and 02. Trace one fallible extern and a captured callback. Flag lifetime questions for 04. |
-| 04. Ownership | `docs/vex/ownership.md` | Use 01. Draw the owner and borrower graph for two panels. Leave callback syntax provisional until 03 agrees. |
-| 05. Reactivity | `docs/vex/reactivity.md` | Use 01 and 02. Trace reads, writes, rollback and notifications. Mark cross-instance teardown assumptions for 04. |
-| Existing behavior audit | Return findings only | Trace the three examples in current sources. Cite paths, expected and observed behavior, and reproduction limits. |
-| Measurement audit | Return findings only | Map benchmark workloads to the costs below. Identify missing counters and confounders without changing the runner. |
+Claim work through the [ledger](ledger.md#resume-here). Follow the
+[delivery order](observability.md#delivery-order) for Stage 4. The coordinator
+owns shared interfaces and integration. Each role needs an assigned path.
 
-Reconcile 03 and 04 on escaping callbacks before settling 06 cancellation.
-Reconcile 04 and 05 on disposal before settling 07 component subscriptions.
-Review 08 against 03, 04 and 06 at each host boundary. Collect resource cases
-for 09 throughout. Use 10 to rewrite the same three examples end to end.
+| Role              | First isolated slice                                                              |
+| ----------------- | --------------------------------------------------------------------------------- |
+| Compiler author   | Route bounded events to a per-compilation sink. Keep the shipping path unchanged. |
+| Fixture author    | Hand-label D3 opener and recovery spans independently of parser output.           |
+| Evidence reviewer | Test truncation, invalid parent IDs, redaction, replay and disabled-mode parity.  |
+| Integration owner | Verify existing commands and production bundles before enabling any new gate.     |
+
 If a decision needs a later draft, mark the dependency and compare alternatives
 on both sides. Do not silently decide it in a downstream example.
 
 ### Prevent conflicting specifications
 
-| Question | Where to look or record it |
-| --- | --- |
-| What runs today? | [Language](language.md), [grammar](grammar.md), current source and a reproduction. Log discrepancies in [issues](issues.md). |
-| What do we intend? | [Roadmap](roadmap.md), then the linked draft for the precise operation. Label unresolved examples as provisional. |
-| What has been accepted? | Dated ledger decision with scope, rationale, authority and superseded decisions. Draft completion alone leaves it proposed. |
-| What proves it? | Named fixtures, commands, versions and results in the handoff. Link measurements in [benchmarks](benchmarks.md). |
+| Question                | Where to look or record it                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| What runs today?        | [Language](language.md), [grammar](grammar.md), current source and a reproduction. Log discrepancies in [issues](issues.md). |
+| What do we intend?      | [Roadmap](roadmap.md), then the linked draft for the precise operation. Label unresolved examples as provisional.            |
+| What has been accepted? | Dated ledger decision with scope, rationale, authority and superseded decisions. Draft completion alone leaves it proposed.  |
+| What proves it?         | Named fixtures, commands, versions and results in the handoff. Link measurements in [benchmarks](benchmarks.md).             |
 
 If two drafts disagree, reduce the conflict to one example with two possible
 outputs. For example, assign a list to a local, change a field and inspect the
@@ -181,14 +180,14 @@ would disprove it. Keep a reference path and fixed expected output.
 
 ### Experiments in suggested order
 
-| Path | Vary and measure | Candidate change | Guard against |
-| --- | --- | --- | --- |
-| Value updates | Grow a list by pushes, then edit one nested field with zero, one and many retained snapshots. Count copied elements and retained bytes. | Preallocate builders, then attempt storage reuse when uniqueness is proven. | Aliases crossing externs, closure captures, stale snapshots and quadratic builders. |
-| Reactive graph | Compare a chain, fan-out and diamond. Count recomputations and callbacks for unchanged, changed and rejected writes. | Batch writes and propagate changed fields only. | Mid-transaction observations, lost invalidations, cycles and listeners retained after switching sources. |
-| Async lifetime | Vary response order, cancellation points and owner disposal. Count jobs, handles and accepted completions. | Cancel obsolete work early and check liveness at publication. | Late success or failure overwriting a newer result, double release and dangling pending flags. |
-| Projection | Append a token, scroll one row, reorder, filter and change theme. Count visited rows, allocations, host calls and frame time. | Reuse unchanged keyed rows, batch updates and limit painting to the viewport. | Stale hit targets, wrong keys, lost local state and hidden full-list scans. |
-| Compiler and VM | Separate checker, emission, bundle size, cold load and hot execution. Inspect hot trace aborts. | Remove redundant closures or table construction on a measured path. | Changed evaluation order, source locations, bytecode limits and JIT-off regressions. |
-| Host startup | Time cold bundle load separately from full editor startup and MCP readiness. | Defer optional initialization with measured first-use cost. | Moving the delay to the first action or losing the loader in child Neovim. |
+| Path            | Vary and measure                                                                                                                        | Candidate change                                                              | Guard against                                                                                            |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Value updates   | Grow a list by pushes, then edit one nested field with zero, one and many retained snapshots. Count copied elements and retained bytes. | Preallocate builders, then attempt storage reuse when uniqueness is proven.   | Aliases crossing externs, closure captures, stale snapshots and quadratic builders.                      |
+| Reactive graph  | Compare a chain, fan-out and diamond. Count recomputations and callbacks for unchanged, changed and rejected writes.                    | Batch writes and propagate changed fields only.                               | Mid-transaction observations, lost invalidations, cycles and listeners retained after switching sources. |
+| Async lifetime  | Vary response order, cancellation points and owner disposal. Count jobs, handles and accepted completions.                              | Cancel obsolete work early and check liveness at publication.                 | Late success or failure overwriting a newer result, double release and dangling pending flags.           |
+| Projection      | Append a token, scroll one row, reorder, filter and change theme. Count visited rows, allocations, host calls and frame time.           | Reuse unchanged keyed rows, batch updates and limit painting to the viewport. | Stale hit targets, wrong keys, lost local state and hidden full-list scans.                              |
+| Compiler and VM | Separate checker, emission, bundle size, cold load and hot execution. Inspect hot trace aborts.                                         | Remove redundant closures or table construction on a measured path.           | Changed evaluation order, source locations, bytecode limits and JIT-off regressions.                     |
+| Host startup    | Time cold bundle load separately from full editor startup and MCP readiness.                                                            | Defer optional initialization with measured first-use cost.                   | Moving the delay to the first action or losing the loader in child Neovim.                               |
 
 ### Leak and failure loop
 

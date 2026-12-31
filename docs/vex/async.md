@@ -64,5 +64,8 @@ for A. Expect only B's results. Start C, destroy its owner twice during
 registration, return the hook, then drain the queue. Expect one cancellation,
 zero publications and baseline live captures, tasks and host handles.
 Repeat with synchronous success before the hook and expect zero cancellations.
-Record failing seeds. Decide how external callers observe cancellation and
-how long a transport can hold admission while draining before implementation.
+Record failing seeds. External cancellation result syntax remains open.
+Apply [R2](review.md#r2--release-admission-only-after-the-adapter-is-safe)
+on starter failure and on normal exit. The adapter acknowledges drain even
+when a failed starter returned no hook. A timeout quarantines the slot.
+Revalidate task identity before invoking every subsequent starter.

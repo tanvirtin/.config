@@ -1,5 +1,7 @@
 # Vex testing
 
+The [Stage 4 verification plan](observability.md) describes proposed instrumentation, fault injection and evidence gates. The commands below describe existing tooling.
+
 ## Entry points
 
 Run commands from the repository root unless noted.

@@ -9,7 +9,10 @@ liveness boundaries are assumptions from [draft 04](ownership.md).
 A synchronous command starts a transaction. Nested calls join it and read
 their own staged writes. Compute the candidate derives, check invariants,
 then publish the consistent snapshot. Notify once per changed instance.
-Observer writes start a later transaction after the current delivery ends.
+Observer writes across the connected graph start later transactions after
+the entire delivery batch ends. Carry the originating input across scheduler
+ticks. Follow [R3](review.md#r3--bound-reentry-across-instances-and-suspension)
+for cascade limits and cleanup progress.
 
 In [cycle](syntax.md), changing B from allow to ask takes the count from
 one to zero. Both panels see the new decision and count together.

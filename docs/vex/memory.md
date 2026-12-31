@@ -32,12 +32,12 @@ there are no further explicit reads.
 
 ## 00.copy — What assignment preserves
 
-| Operation | Observable result |
-| --- | --- |
-| Copy a struct, enum, list or map | A later nested write leaves the original data unchanged. |
-| Copy a class reference | The new binding borrows the same object. It gains no destruction authority. |
-| Copy a record containing a class | Data fields are independent. The class field still borrows its original owner. |
-| Construct a child in a class field | The containing instance owns and releases the child. |
+| Operation                                   | Observable result                                                                                                    |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Copy a struct, enum, list or map            | A later nested write leaves the original data unchanged.                                                             |
+| Copy a class reference                      | The new binding borrows the same object. It gains no destruction authority.                                          |
+| Copy a record containing a class            | Data fields are independent. The class field still borrows its original owner.                                       |
+| Construct a child in a class field          | The containing instance owns and releases the child.                                                                 |
 | Receive a class through a parameter or prop | Call public methods and observe state within the borrow lifetime. Direct state writes and destruction are forbidden. |
 
 Separate the two compiler tasks. A lifetime check prevents an invalid use
@@ -55,8 +55,8 @@ and cancellation. Preserve source spans for creation, escape and later use.
    explicit cleanup or an enclosing owner. Keep local cleanup visible with
    `defer` for the initial experiment.
 2. Assignment never implicitly transfers ownership. Reject returning a
-   borrowed local or an object scheduled for destruction. Keep factory
-   returns of fresh owners open until transfer and partial failure are specified.
+   borrowed local or an object scheduled for destruction. Allow direct fresh constructor returns under
+   [D5](specification.md#d5--construction-and-transfer).
 3. Allow a synchronous callback to borrow a live client. Reject an escape to
    an unknown retaining host. A framework registration may retain a borrow
    only if its lifetime and revocation contract cover every delivery path.

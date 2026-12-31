@@ -56,13 +56,13 @@ reverse order exactly once and preserves the original error.
    error even if another release fails. Continue all remaining cleanup.
 4. On success use the panel inside this scope. Revoke, destroy and close
    on exit. Returning a panel with deferred destruction would return a dead
-   object. Reject that return until an explicit transfer rule exists.
+   object. Reject that return. Only a fresh result can transfer under [D5](specification.md#d5--construction-and-transfer).
 
 ## 04.diagnostic — What the checker proves
 
 Static checks prove owner identity, no write through a borrow, and no borrow
 escaping its owner through return, stored field, queued callback or unknown
-extern. Borrow annotations are not selected; draft 03 owns callback types.
+extern. A retained host callback uses [registered](specification.md#d4--bound-a-retained-callback).
 A pending flag or captured snapshot does not prove the owner exists.
 
 ```vex

@@ -7,9 +7,20 @@ LuaJIT 2.1 bytecode (`--emit ljbc`) with a readable Lua backend
 
 ## Redesign handoff
 
-Read the [design ledger](ledger.md) before working on the language reset.
-Use the [agent guide](agent-guide.md) to divide work and evaluate changes.
-The coordinator records decisions, evidence and the next task in the ledger. Drafts describe proposals until the ledger records implementation.
+Start Stage 4 planning with the [compiler observability and verification plan](observability.md).
+
+Read the [reference applications](applications.md) and [edge-case review](review.md) for Stage 3 findings.
+
+Read the [proposed specification](specification.md) for the consolidated design and open decisions.
+
+Start with the [live assignment](ledger.md#resume-here) and claim it before editing.
+The [six-stage reset](roadmap.md#pre-m6-language-reset) defines the order of work.
+Use the [agent guide](agent-guide.md#parallel-work-available-during-design) to divide reviews.
+The ledger distinguishes draft proposals, accepted decisions and verified implementation.
+
+See [Draft 07](components.md) for component lifetimes and [Draft 08](hosts.md) for host capabilities and listener revocation.
+
+[Draft 09](runtime.md) defines runtime checks. [Draft 10](idioms.md) applies the proposals to three reference cases.
 
 ## Documentation map
 

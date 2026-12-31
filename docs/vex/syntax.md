@@ -162,7 +162,9 @@ The fallback handles a successful miss only. Today's [error pairs](language.md#e
 and host traps require a separate migration decision in draft 03. Do not
 automatically turn a bounds violation into a missing record.
 
-## Review before adopting
+## Historical review checklist
+
+The [consolidated decisions](specification.md#review-gates) supersede the spelling questions below. Keep the recovery and formatting cases for implementation.
 
 1. Format a nested component, a five-arm match and a short callback in both
    dialects. Count closing lines, compare indentation and inspect error recovery

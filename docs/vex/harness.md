@@ -91,6 +91,12 @@ enum Command
 end
 ```
 
+Follow [A1.1](applications.md#a11--separate-a-decision-from-its-effect).
+The session commits the decision and effect record together. The runner
+claims a committed record once and calls the adapter outside that transaction.
+An uncertain send never reopens the request. Logical lease release alone
+cannot free an attached transport. Require the [matching drain acknowledgement](review.md#r2--release-admission-only-after-the-adapter-is-safe).
+
 The session validates a command against live state. Consume a pending answer
 once before calling the adapter. Recheck authority at execution. A grant is
 never created by replay. The example assumes one outstanding ask. A full

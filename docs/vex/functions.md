@@ -38,13 +38,13 @@ end
 Here the enclosing function returns `Void`. The handler exits that function.
 A handler that continues must produce the success type, here `Rule?`.
 
-| Signature | Normal return | Failure |
-| --- | --- | --- |
-| `-> Rule` | One rule | Disallowed |
-| `-> Rule?` | A rule or `none` | Disallowed |
-| `-> !Rule` | One rule | `fail err` |
-| `-> !Rule?` | A rule or `none` | `fail err` |
-| `-> !Void` | Bare return or fall through | `fail err` |
+| Signature   | Normal return               | Failure    |
+| ----------- | --------------------------- | ---------- |
+| `-> Rule`   | One rule                    | Disallowed |
+| `-> Rule?`  | A rule or `none`            | Disallowed |
+| `-> !Rule`  | One rule                    | `fail err` |
+| `-> !Rule?` | A rule or `none`            | `fail err` |
+| `-> !Void`  | Bare return or fall through | `fail err` |
 
 The outer `!` applies to the entire successful result. It belongs to a
 function signature, including a callback such as `fn(Text) -> !Rule?`.
@@ -63,8 +63,7 @@ value-returning path must return explicitly or finish in a value expression.
 
 The existing pair convention keeps the error slot visible even on success.
 It also requires special narrowing for `none, err`. Prefer `!T` over a
-new `throws` clause here because it keeps callback types compact. Compare
-readability on nested callback signatures before settling the spelling.
+new `throws` clause here because it keeps callback types compact. Follow [D2](specification.md#d2--signatures-and-error-boundaries) for callback results.
 An explicit result enum remains useful for storing outcomes in a list.
 
 ## 03.capture — How long can a closure live?
@@ -73,14 +72,14 @@ An explicit result enum remains useful for storing outcomes in a list.
 let selected = rules.filter(fn(rule) => rule.id == id)
 
 let on_activate = fn(rule: Rule)
-  permissions.cycle(rule.id)
+  let _ = permissions.cycle(rule.id)
 end
 ```
 
 An expression closure returns the expression. Infer omitted parameter types
 only from a known callback signature. The block form supports statements
 and early exits. No implicit conversion of an arbitrary expression to a
-callback. A template event binding is an open question for draft 07.
+callback. A template event binding defers evaluation until delivery under [S5](specification.md#s5--publication-events-and-tasks).
 
 Capture fixed data by value. Each loop iteration supplies its own binding.
 Allow synchronous closures to update a local `var` only when the callee
@@ -123,17 +122,17 @@ Keep host exceptions separate until a typed adapter translates them.
 
 ## Checks for both backends
 
-| Case | Required result or diagnostic |
-| --- | --- |
-| Open fails | Propagate the same error. Zero reads and closes. |
-| Read fails after open | Close once. Never evaluate the missing-rule fallback. |
-| Match or exhausted input | Close once. Return the matched decision or ask respectively. |
-| Two deferred calls and early failure | Run the second then the first. Preserve the error. |
-| Bare `find_rule(path, id)` | Point at the call and suggest propagation or local handling. |
-| `try` in a nonfallible function | Point at `try` and the enclosing signature. Suggest `catch`. |
-| Untyped closure parameter without context | Point at the parameter and request an annotation. |
-| Escaping mutable capture | Identify the captured binding and the escape site. |
-| Queue activation, revoke, destroy, drain | No access to the destroyed owner. No retained registration or captured owner. |
+| Case                                      | Required result or diagnostic                                                 |
+| ----------------------------------------- | ----------------------------------------------------------------------------- |
+| Open fails                                | Propagate the same error. Zero reads and closes.                              |
+| Read fails after open                     | Close once. Never evaluate the missing-rule fallback.                         |
+| Match or exhausted input                  | Close once. Return the matched decision or ask respectively.                  |
+| Two deferred calls and early failure      | Run the second then the first. Preserve the error.                            |
+| Bare `find_rule(path, id)`                | Point at the call and suggest propagation or local handling.                  |
+| `try` in a nonfallible function           | Point at `try` and the enclosing signature. Suggest `catch`.                  |
+| Untyped closure parameter without context | Point at the parameter and request an annotation.                             |
+| Escaping mutable capture                  | Identify the captured binding and the escape site.                            |
+| Queue activation, revoke, destroy, drain  | No access to the destroyed owner. No retained registration or captured owner. |
 
 These cases await compiler fixtures. The [ledger](ledger.md#design-sequence)
 tracks the dependency on draft 04.

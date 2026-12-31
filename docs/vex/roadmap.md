@@ -2,6 +2,8 @@
 
 ## Current status
 
+**Active milestone — [pre-M6 language reset](#pre-m6-language-reset).** Start with the [current assignment](ledger.md#resume-here).
+
 | Milestone                               | Status  | Delivered                                                                                                                                                                                                                             |
 | --------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | M1–M2 — Boot, atomic bundles, tooling   | Done    | Atomic `.ljbc` writes, safe loader, `vex check`, `vex fmt`, `vex lsp`, pre-commit integration.                                                                                                                                        |
@@ -93,14 +95,32 @@ Neovim for tests. Defer the second-host replay and bounded decoder.
 
 ## Pre-M6 language reset
 
-Pause broad ports and rewrites here. Keep the existing editor working while
-the replacement runs in isolated fixtures. Treat the class and component
-model below as a design proposal until it passes the following stages.
+Keep the current editor working throughout the reset. The user approved
+this sequence. The class and component examples below remain proposals.
 
-### 1. Design the idioms first
+### 1. Finish the language drafts
 
-Follow the [design ledger](ledger.md) for current work and handoffs. Start
-with [Values and changes](values.md) and [Types and collections](types.md).
+Follow the [ledger](ledger.md#resume-here) through components (07), modules
+and hosts (08), runtime and memory (09), then library and application idioms
+(10). During design, specify measurements and failure cases for later execution.
+
+### 2. Consolidate the specification
+
+Reconcile 00–10 into one proposed grammar and semantic contract. Resolve
+conflicting examples, spellings, ownership rules and error paths. Record
+accepted decisions and outstanding blockers in the ledger. Keep current
+language documentation accurate until each behavior ships.
+
+Use Lua’s readable `end` blocks, Rust’s exhaustive patterns and explicit
+ownership, and Zig’s visible costs and error handling as design references.
+Make reactivity, components and structured concurrency work together in Vex.
+Keep Neovim on LuaJIT as the first target and preserve the portable core.
+
+### 3. Write representative applications
+
+Write the [agent harness](harness.md) in proposed Vex, tracing one turn from
+request to cleanup. Use the following smaller cases to expose awkward syntax
+or missing guarantees. Feed discoveries back into the specification.
 
 Write the smallest complete examples before changing the grammar. For each,
 show the intended spelling, a plausible mistake and its diagnostic, and the
@@ -122,15 +142,22 @@ Prefer one obvious way to express each operation. Remove redundant forms,
 document rejected alternatives and agree on examples before committing to
 keywords, object layout or dependency tracking algorithms.
 
-### 2. Implement and measure in isolation
+### 4. Implement the language in isolation
+
+After the examples and specification agree, implement vertical slices through
+the lexer, parser, type and ownership checks, lowering and code generation.
 
 Turn the examples into positive and negative compiler fixtures. Compare
 observable results on both backends against the written expectations.
-Keep a simple reference implementation while optimizing. Measure allocations,
+Keep a simple reference implementation for differential testing.
+
+### 5. Optimize and harden
+
+Profile bytecode, allocations, lifecycle and runtime behavior. Measure allocations,
 retained memory, update latency and render counts for the same workloads
 before and after each change. Reject speedups that change behavior.
 
-### 3. Verify failure and cleanup paths
+#### Verify failure and cleanup paths
 
 For each resource record its owner, acquisition point and release path.
 Exercise partial construction, cancellation, thrown host errors, failed
@@ -145,7 +172,7 @@ Track retained memory across warmed batches and explain any persistent growth.
 A stable heap alone cannot establish that host resources were released.
 Resolve or explicitly bound every known trap in the pilot path before rollout.
 
-### 4. Reintegrate one feature
+### 6. Reintegrate and rewrite in stages
 
 Use the permissions panel as the first candidate. Compare behavior, startup,
 render cost and teardown with the existing implementation. Verify cold boot,

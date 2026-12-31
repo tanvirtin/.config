@@ -2,20 +2,25 @@
 
 ## Resume here
 
-**Target Neovim on LuaJIT.** Use the editor and agent harness to evaluate
-drafts 07–09. Keep [other runtimes](roadmap.md#one-language-across-runtimes)
-as a long-term direction outside the current scope.
+**Stage 3 design pass complete. Stage 4 has not started.**
+[D1–D5](specification.md#review-gates) settle optional inference, function
+results, parser recovery, bounded registration and fresh ownership transfer.
+[G1–G4](review.md#second-independent-review) remain mandatory behavior cases.
+The designs have no executable verification yet.
 
-**Current phase — isolated implementation.** Finished slices: the
-[VEX-004 audit](issues.md#vex-004--mutable-local-can-change-immutable-parameter)
-with reassignment and branch joins, direct comparison branches and
-constant-specialized arithmetic. Existing syntax and emitted behavior remain
-unchanged; the audit stays opt-in.
+**Next — isolated compiler evidence and recovery slice.** Claim the row.
+Read the [observability plan](observability.md) and [current tests](testing.md).
+Start with O1–O2 and one existing positive and negative fixture. Prove
+trace-off parity, evidence corruption detection and replay before adding
+the isolated D3 missing-end fixture. Keep the production parser, editor
+and bundles operational. Record actual commands and results here.
+No further design blocker is known for this first slice.
 
-**Next implementation task.** Follow calls, externs and indirect escapes in
-the alias audit so provenance cannot disappear behind a callee. Keep audit
-findings separate from the Draft 00 ownership and escape checks. Draft 07
-remains the next design task for mounted components.
+**Parked implementation backlog.** Preserve the opt-in [VEX-004 audit](issues.md#vex-004--mutable-local-can-change-immutable-parameter),
+direct branches and arithmetic optimizations. Revisit cycle-safe forwarding
+summaries, externs and indirect escapes during implementation. Keep audit
+findings distinct from ownership guarantees. Defer compiler edits, optimization
+experiments and application ports until their [roadmap stages](roadmap.md#pre-m6-language-reset).
 
 ## Active work
 
@@ -27,24 +32,21 @@ claimed. A proposed split in the guide does not assign work.
 | ------- | --------------- | ------------------- | -------------- | ------------------------------- |
 | —       | none            | —                   | —              | —                               |
 
-No assignment is open. The h27–h30 and h6 rows were released when that session
-ended mid-slice; its integration was finished and verified on 2026-12-31.
-
 ## Design sequence
 
-| ID  | Status  | Scope and unresolved decision                                                                                                          |
-| --- | ------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 00  | Draft   | [Memory and lifetime guarantees](memory.md). Direction accepted. Transfer and cleanup details remain open.                             |
-| 01  | Draft   | [Values and changes](values.md). Immutable local `let`, writable `var`, class identity. Review migration cost and escaping references. |
-| 02  | Draft   | [Types and collections](types.md). Named shapes, absence and lookup. Resolve checked indexing versus proof of bounds.                  |
-| 03  | Draft   | [Functions, closures and errors](functions.md). Review `!T?`, host adaptation and capture rules.                                       |
-| 04  | Draft   | [Ownership](ownership.md). Borrow escape and reverse cleanup.                                                                          |
-| 05  | Draft   | [Reactivity](reactivity.md). Atomic publication and edge switching.                                                                    |
-| 06  | Draft   | [Async](async.md). Review cancellation outcomes and draining.                                                                          |
-| 07  | Next    | Component identity, events and teardown.                                                                                               |
-| 08  | Planned | Modules and hosts. Specify capability injection, extern validation and revocation.                                                     |
-| 09  | Planned | Memory and runtime. Account for retained references, allocations and host resources.                                                   |
-| 10  | Planned | Library and application idioms. Revisit the complete reference applications for unnecessary syntax.                                    |
+| ID  | Status | Scope and unresolved decision                                                                                                          |
+| --- | ------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 00  | Draft  | [Memory and lifetime guarantees](memory.md). Direction accepted. Transfer and cleanup details remain open.                             |
+| 01  | Draft  | [Values and changes](values.md). Immutable local `let`, writable `var`, class identity. Review migration cost and escaping references. |
+| 02  | Draft  | [Types and collections](types.md). Named shapes, absence and lookup. Resolve checked indexing versus proof of bounds.                  |
+| 03  | Draft  | [Functions, closures and errors](functions.md). Review `!T?`, host adaptation and capture rules.                                       |
+| 04  | Draft  | [Ownership](ownership.md). Borrow escape and reverse cleanup.                                                                          |
+| 05  | Draft  | [Reactivity](reactivity.md). Atomic publication and edge switching.                                                                    |
+| 06  | Draft  | [Async](async.md). Review cancellation outcomes and draining.                                                                          |
+| 07  | Draft  | [Components, events and lifecycle](components.md). Use G1 for identity and selection.                                                  |
+| 08  | Draft  | [Modules and hosts](hosts.md). Review capability types and registration lifetimes.                                                     |
+| 09  | Draft  | [Memory and runtime](runtime.md). Measurement plans remain unrun.                                                                      |
+| 10  | Draft  | [Library and application idioms](idioms.md). Review missing-ID behavior.                                                               |
 
 ## Decision history
 
@@ -207,6 +209,130 @@ cases in each JIT mode. Workers released. Leave alias work independent.
   16/16; `make -C environment/config/nvim vex check vex-test architecture`
   clean, 116 Vex tests; `vex test --differential editor/hosts/nvim` 26 passed.
   Paired cases on a mounted panel are still unrun.
+
+### 2026-12-31 — h19, VEX-004 direct returns at 497c909
+
+- In `lower_stmt.zig`, trace a synchronous module function's sole return
+  or tail expression through field and index projections to its parameter.
+  Follow only the corresponding argument. Assuming all arguments alias the
+  result would flag fresh values and unrelated inputs. Skip shadowed callees.
+- Added `compiler.zig` cases for nested calls, reassignment, shadowing,
+  fresh results and opt-in diagnostics. Normal checking remains unchanged.
+- Passed Zig formatting, `zig build test-vex test-unit architecture` and
+  `zig build`. The CLI reported zero ordinary editor diagnostics and 18
+  migration candidates with `--audit-aliases` (expected exit 1). A separate
+  identity helper reproduction flagged the mutation at line 1, column 95.
+- Released h19 ownership. Multi-statement returns, forwarding bodies,
+  externs and indirect calls remain unresolved. Next step above.
+  Native Lua tool changes are independent of this slice.
+
+### 2026-12-31 — h19, user-approved design-first sequence
+
+The user confirmed the six-stage plan. This supersedes the preceding
+implementation handoff. Continuing the alias audit first would leave core
+syntax and lifecycle decisions unresolved. Preserve the work for stage 4.
+The roadmap records the sequence, the index points here and the agent guide
+assigns review roles. Approval covers sequencing and direction. Individual
+drafts still need review. Documentation only, with no compiler or runtime
+changes in this handoff. Released h19 ownership. Draft 07 is next.
+
+### 2026-12-31 — h19, Draft 07 at 497c909 plus saved reset plan
+
+DeepSeek h20 authored the proposal. h24, h25 and h26 reviewed syntax,
+lifetime and host evidence after h21–h23 encountered permission prompts.
+h19 integrated the draft and index. Keep selection on the panel so row removal
+cannot erase panel state. Client-owned requests can outlive one borrower.
+Reject stale activations by generation because keys can be reused.
+Selection clearing and handler allocation remain open. Documentation checks
+cover links, anchors, fences and whitespace. Paired runtime cases remain
+unrun pending implementation. Roles released. Next task is Draft 08.
+
+### 2026-12-31 — h19, Draft 08 at 497c909 plus local drafts
+
+DeepSeek h27 drafted modules and hosts. h28 and h29 reviewed lifetime and
+host contracts. h19 integrated hosts.md and the index. Keep registration
+cleanup in the task awaiting dismissal because a setup-only defer revokes
+too early. Snapshot listener identities and revalidate at delivery. Capability
+spelling and borrowing across suspension remain open. Documentation checks
+cover links, anchors, fences and whitespace. Paired tests await implementation.
+Roles released. Next task is Draft 09.
+
+### 2026-12-31 — h19, design sequence through 10
+
+At 497c909 plus local design work, DeepSeek h30 and h31 drafted and reviewed 09. h32 and h33 covered 10. h19 integrated both, the index and agent guide.
+Measure logical cleanup before forced GC and retention separately. Distinguish
+observed pauses from event-loop delays. Keep the panel adapter in fixtures.
+Documentation checks cover links, anchors, fences and whitespace. Compiler,
+mounted replay and measurements await implementation. Roles released.
+Next task is the proposed specification, starting with syntax conflicts.
+
+### 2026-12-31 — h19, Stage 2 candidate at 497c909 plus saved drafts
+
+DeepSeek h34 reviewed syntax, h35 lifetimes and h36 application conflicts.
+h19 integrated specification.md, index, guide and this ledger. Recommend
+a Boolean cycle result so a miss leaves selection unchanged. A stale click
+never invokes the command. Require bounded host captures across suspension.
+These recommendations supersede conflicting examples for the next study
+only. No language feature was approved or implemented here. Documentation
+checks cover links, anchors, fences and whitespace. Execution remains unrun.
+Roles released. Next task is the Stage 3 application study above.
+
+### 2026-12-31 — h19, Stage 3 study and adversarial review
+
+At 497c909 plus local drafts, h19 wrote applications.md, then h37–h40
+independently reviewed the plan. h19 reconciled findings in review.md and
+updated the index and guide. Reverse defers already revoke the stream first.
+R1–R3 need ordering decisions before their implementation. Links, anchors,
+fences and whitespace checked. No runtime or compiler coverage claimed.
+Reviewers released. Next task is R1.
+
+### 2026-12-31 — h19, R1–R3 plan refinement
+
+Baseline 497c909 plus Stage 3 drafts. Updated applications, specification,
+harness, async, reactivity and review. Prefer a private committed record over
+an irreversible send in a transaction. Require release plus matching drain
+acknowledgement. Bound observer feedback independently of scheduler ticks.
+DeepSeek h41 and h42 reviewed the revision. Distinguish derive cycles from
+observer feedback and charge attempts to a shared origin counter so failed
+retries cannot escape the bound. Documentation checks cover links, anchors,
+fences and whitespace. No runtime evidence yet. Released roles. Next is R8.
+
+### 2026-12-31 — h19, second independent pre-implementation review
+
+Baseline 497c909 plus local design drafts. Native DeepSeek h43–h47 reviewed
+identity, compiler rules, authority, lifetime and verification. h19 triaged
+the [findings](review.md#second-independent-review). Equal final keys cannot
+identify a same-commit replacement. Decide G1 first. G2–G4 add ordering
+checks and an open host-echo question. The two compiler examples are controls.
+Links, anchors, fences and whitespace checked. No compiler or runtime runs.
+Roles released. No implementation authorization inferred from this review.
+
+### 2026-12-31 — h19, G1–G4 design decisions
+
+At 497c909 plus local drafts the user requested settlement of all four gates.
+Updated specification, components, applications, hosts and review. G1 supersedes
+the earlier removal rule. A source-owned non-recycled ID distinguishes replacement
+from an edit. Derive selection from membership to avoid a second write.
+G2 serializes claim with authority checks. G3 assigns failed registration
+cleanup to the adapter. G4 preserves origin through echoes and protects
+committed effects. These decisions supersede open questions in earlier
+reviews. Links, anchors, fences and whitespace checked. Execution remains
+pending. Released h19 ownership. Next task is S2–S4 above.
+
+### 2026-12-31 — h19, final language pass and observability plan
+
+At 497c909 plus local drafts, consolidated D1–D5 and updated linked design
+examples. Context determines optional lifting. Void omission never hides
+failure. Recovery preserves the next declaration. A trusted registered
+callback is bounded by the returned handle. Only fresh construction transfers
+ownership in this slice. General moves and unrestricted borrowing stay deferred.
+
+DeepSeek h48–h51 contributed phase tracing, independent oracles, failure
+injection and replay controls. Integrated observability.md, testing, index
+and agent guide. Require evidence before expanding each implementation slice.
+Checked documentation links, anchors, fences, sample JSON and whitespace.
+No compiler, CI, benchmark or runtime execution in this design pass.
+Released roles. Next is O1–O2 and D3.
 
 ## Updating this ledger
 
