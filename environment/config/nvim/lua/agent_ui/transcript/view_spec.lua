@@ -1176,7 +1176,7 @@ describe('agent_ui.transcript.view:', function()
       view:activate()
 
       eq(1, #view.effects.fade.chunks)
-      eq(false, view.animator:count() == 0)
+      eq(false, view.animator.count() == 0)
     end)
   end)
 

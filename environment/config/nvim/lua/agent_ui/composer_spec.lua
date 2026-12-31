@@ -454,11 +454,11 @@ describe('agent_ui.composer:', function()
 
     local view = composer.view()
 
-    assert.is_true(view.animator:is_running())
+    assert.is_true(view.animator.is_running())
     composer.close(true)
     async.drain()
-    eq(0, view.animator:count())
-    eq(false, view.animator:is_running())
+    eq(0, view.animator.count())
+    eq(false, view.animator.is_running())
 
     settings:assign({ ease_ms = 0 })
     open_composer(session)
@@ -2009,7 +2009,7 @@ describe('agent_ui.composer:', function()
       local height = vim.o.cmdheight
       local animator = composer.view(session).animator
       vim.api.nvim_win_close(transcript_win, true)
-      if animator then animator:step(require('core.Timer').now() + 20) end
+      if animator then animator.step(require('core.Timer').now() + 20) end
       eq(height, vim.o.cmdheight)
       vim.wait(200, function()
         return not composer.is_open()

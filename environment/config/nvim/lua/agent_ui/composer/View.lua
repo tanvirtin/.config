@@ -13,6 +13,7 @@ local layer = lazy('ui.design.layer')
 local context = lazy('agent_ui.context')
 local object = lazy('core.utils.object')
 local notice = lazy('agent_ui.ui.notice')
+local animation = lazy('ui.animation')
 local Buffer = lazy('core.editor.Buffer')
 local Window = lazy('core.editor.Window')
 local keymap = lazy('core.editor.keymap')
@@ -24,7 +25,6 @@ local header = lazy('agent_ui.composer.header')
 local references = lazy('agent_ui.context.references')
 local composer_geometry = lazy('agent_ui.composer.geometry')
 local PromptHistory = lazy('agent_ui.composer.PromptHistory')
-local Animator = lazy('agent_ui.transcript.effects.Animator')
 local AnswerDestination = lazy('agent_ui.composer.AnswerDestination')
 local PromptDestination = lazy('agent_ui.composer.PromptDestination')
 
@@ -342,8 +342,8 @@ function ComposerView:_ease_open()
 
   element:set_height(1)
 
-  self.animator = self.animator or Animator()
-  self.animator:add('open', function(now)
+  self.animator = self.animator or animation.timeline()
+  self.animator.add('open', function(now)
     if not self:is_open() or self.closing then return false end
 
     local height = math.max(1, math.floor(tween:at(now) + 0.5))
@@ -419,7 +419,7 @@ function ComposerView:close(discard, opts)
   self.closing = true
   self:_release()
 
-  if self.animator then self.animator:close() end
+  if self.animator then self.animator.close() end
 
   self.destination:closing()
   discard = discard and self.destination:keeps_draft()
@@ -451,7 +451,7 @@ function ComposerView:close(discard, opts)
 end
 
 function ComposerView:_schedule_leave(stop_animator)
-  if stop_animator and self.animator then self.animator:close() end
+  if stop_animator and self.animator then self.animator.close() end
 
   Timer.schedule(function()
     if self:is_open() and not self.closing then self:close(false, { keep_focus = true }) end
@@ -799,7 +799,7 @@ function ComposerView:_listen()
     self:_release()
 
     if not self.closing then
-      if self.animator then self.animator:close() end
+      if self.animator then self.animator.close() end
       if not self.write_pending then self.destination:closing() end
     end
 

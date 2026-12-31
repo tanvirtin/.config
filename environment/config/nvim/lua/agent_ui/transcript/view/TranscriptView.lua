@@ -11,6 +11,7 @@ local console = require('core.console')
 local context = lazy('agent_ui.context')
 local notice = lazy('agent_ui.ui.notice')
 local core_list = lazy('core.utils.list')
+local animation = require('ui.animation')
 local Buffer = require('core.editor.Buffer')
 local Window = require('core.editor.Window')
 local keymap = require('core.editor.keymap')
@@ -32,7 +33,6 @@ local Document = require('agent_ui.transcript.view.Document')
 local FoldText = require('agent_ui.transcript.view.FoldText')
 local plans = require('agent_ui.transcript.view.plan_window')
 local Following = require('agent_ui.transcript.view.Following')
-local Animator = require('agent_ui.transcript.effects.Animator')
 local FleetMember = require('agent_ui.transcript.model.FleetMember')
 local BlockBuilder = require('agent_ui.transcript.model.BlockBuilder')
 local Layout = require('agent_ui.transcript.model.calculators.Layout')
@@ -89,11 +89,14 @@ function TranscriptView:constructor(session, opts)
 
   local document = Document(buffer.bufnr):attach()
   local view
-  local animator = Animator(function(err)
-    console.notify_now('Agent: the transcript stopped animating: ' .. tostring(err), 'warn')
-  end, function()
-    return view:is_shown()
-  end)
+  local animator = animation.timeline({
+    on_error = function(err)
+      console.notify_now('Agent: the transcript stopped animating: ' .. tostring(err), 'warn')
+    end,
+    visible = function()
+      return view:is_shown()
+    end,
+  })
 
   view = {
     session = session,
@@ -945,7 +948,7 @@ function TranscriptView:dispose()
   if self.notice then self.notice:dismiss() end
   self:pause()
   self.pacer:close()
-  self.animator:close()
+  self.animator.close()
 
   if self.group then self.group.dispose() end
 

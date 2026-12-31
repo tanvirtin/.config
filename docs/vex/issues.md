@@ -108,6 +108,27 @@ beyond the instruction's immediate range and both backends return the
 expected values. Verify the full host import in the editor bundle before
 removing the duplicated signatures.
 
+### VEX-006 — Direct calls to local callbacks can resolve to built-ins
+
+**Deferred · Name resolution · Workaround available**
+
+In the [animation timeline](../../editor/ui/animation.vex), naming the
+local `stop_track` callback `cancel` caused `cancel(name)` to report
+`cancel() expects an async Task value`. Naming `report_error` locally
+as `fail` was more subtle. The code compiled, but the first-frame error test
+on both backends aborted at `fail(err.message)` instead of invoking the
+local callback. Renaming the bindings and their call sites fixed both cases.
+Calling the exported field as `line.cancel("b")` works.
+
+To reproduce, change one local name and its references at a time while
+keeping the record field names unchanged. Run
+`vex test --differential editor/ui/animation.vex`.
+
+**Close when** local function bindings either take precedence consistently
+or produce a diagnostic at the binding that explains the conflict. Cover
+both direct calls and passing the callback as a value. Keep tests for
+async cancellation and test assertions without a local binding.
+
 ## Resolved in the host library
 
 ### VEX-003 — Wide labels overflow the plan panel

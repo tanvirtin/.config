@@ -33,7 +33,7 @@ function transcript_motion.effects()
 end
 
 local function run(view, id)
-  view.animator:start(id, function(now)
+  view.animator.start(id, function(now)
     return view.buffer:is_valid() and view.effects[id]:step(now)
   end, Timer.now())
 end
@@ -74,7 +74,7 @@ end
 
 function transcript_motion.cancel_scroll(view)
   if view.effects and view.effects.scroll then view.effects.scroll:cancel() end
-  if view.animator then view.animator:cancel('scroll') end
+  if view.animator then view.animator.cancel('scroll') end
 end
 
 for _, effect in ipairs({

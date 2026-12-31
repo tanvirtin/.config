@@ -2,6 +2,7 @@ local Timer = require('core.Timer')
 local console = require('core.console')
 local motion = require('ui.design.motion')
 local clock = require('ui.clock')
+local animation = require('ui.animation')
 
 local eq = assert.are.same
 
@@ -323,4 +324,77 @@ describe('ui.clock:', function()
       eq(nil, clock.interval())
     end
   )
+end)
+
+describe('ui.animation with the editor clock:', function()
+  local animator
+
+  after_each(function()
+    animator.close()
+  end)
+
+  it('ticks on its own timer until idle', function()
+    animator = animation.timeline()
+
+    local calls = 0
+
+    animator.add('a', function()
+      calls = calls + 1
+
+      return calls < 3
+    end)
+
+    vim.wait(500, function()
+      return not animator.is_running()
+    end)
+
+    eq(3, calls)
+    assert.is_false(animator.is_running())
+  end)
+
+  it('stops and reports when an animation errors', function()
+    local failure
+
+    animator = animation.timeline({
+      visible = function()
+        return true
+      end,
+      on_error = function(err)
+        failure = err
+      end,
+    })
+    animator.add('bad', function()
+      error('boom')
+    end)
+
+    vim.wait(500, function()
+      return failure ~= nil
+    end)
+
+    assert.truthy(tostring(failure):find('boom', 1, true))
+    assert.is_false(animator.is_running())
+    eq(0, animator.count())
+  end)
+
+  it('finishes its animations at their end while hidden, and lets the clock go', function()
+    local seen = {}
+
+    animator = animation.timeline({
+      visible = function()
+        return false
+      end,
+      on_error = error,
+    })
+    animator.add('fade', function(now)
+      seen[#seen + 1] = now
+
+      return now < 1000
+    end)
+
+    clock.step(0)
+
+    eq({ math.huge }, seen)
+    eq(0, animator.count())
+    assert.is_false(animator.is_running())
+  end)
 end)

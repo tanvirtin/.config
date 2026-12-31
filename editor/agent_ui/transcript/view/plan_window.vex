@@ -1,6 +1,7 @@
 use ../../../hosts/nvim/api
 use ../../../hosts/nvim/popup
 use ../../../std/primitives { InteractivePlan }
+use ../../../ui/animation { Timeline }
 use ../plan_panel
 
 extern "hosts.nvim.host" {
@@ -37,11 +38,6 @@ struct TranscriptSettings {
 
 struct Settings {
   transcript: TranscriptSettings
-}
-
-struct Animator {
-  add: fn(Animator, Text, fn(Number) -> Bool)
-  cancel: fn(Animator, Text)
 }
 
 struct Source {
@@ -83,7 +79,7 @@ extern "ui.design.layer" {
 
 export struct PlanWindow {
   lifecycle: PanelState
-  animator: Animator?
+  animator: Timeline?
   ns: Number
   handle: PlanHandle? = none
   placement: Placement? = none
@@ -92,7 +88,7 @@ export struct PlanWindow {
   lines: List<Text>
 }
 
-export fn create(animator: Animator?) -> PlanWindow {
+export fn create(animator: Timeline?) -> PlanWindow {
   return PlanWindow {
     lifecycle: initial(),
     animator: animator,
@@ -109,7 +105,7 @@ export fn is_shown(item: PlanWindow) -> Bool {
 
 export fn hide(item: PlanWindow) {
   let target = item
-  if let animator = item.animator { animator.cancel(animator, "plan_flash") }
+  if let animator = item.animator { animator.cancel("plan_flash") }
   stop_pulses(item.lifecycle)
   if let h = item.handle { h.unmount(h) }
   target.handle = none
@@ -189,12 +185,12 @@ fn paint(item: PlanWindow, model: PlanPanelModel, pos: Placement, theme: Theme) 
   handle.set_overlay(handle, 0, model.bar_col, theme.meter(p.done, p.total, p.width, "UiAccent"))
 }
 
-fn schedule_pulses(item: PlanWindow, animator: Animator, previous: PlanPanelModel?, model: PlanPanelModel, theme: Theme) {
+fn schedule_pulses(item: PlanWindow, animator: Timeline, previous: PlanPanelModel?, model: PlanPanelModel, theme: Theme) {
   const started: Number? = if theme.reduced() { none } else { clock_ms() }
   if animate(item.lifecycle, previous, model, started) {
-    animator.add(animator, "plan_flash", fn(at: Number) -> Bool { return tick(item, at) })
+    animator.add("plan_flash", fn(at: Number) -> Bool { return tick(item, at) })
   } else {
-    animator.cancel(animator, "plan_flash")
+    animator.cancel("plan_flash")
     if let h = item.handle { clear_frame(item, h) }
   }
 }

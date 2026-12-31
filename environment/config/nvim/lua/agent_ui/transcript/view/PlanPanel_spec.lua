@@ -92,28 +92,28 @@ describe('agent_ui.transcript.view.plan_window:', function()
   end)
 
   describe('flashing a finished step', function()
-    local Animator = require('agent_ui.transcript.effects.Animator')
+    local animation = require('ui.animation')
     local animator
 
     before_each(function()
-      animator = Animator()
+      animator = animation.timeline()
       panel = plans.create(animator)
     end)
 
     after_each(function()
-      animator:close()
+      animator.close()
     end)
 
     it('pulses the step that just completed, and nothing on the first showing', function()
       plans.update(panel, history({ 'completed', 'in_progress', 'pending' }), window)
-      eq(0, animator:count())
+      eq(0, animator.count())
 
       plans.update(panel, history({ 'completed', 'completed', 'in_progress' }), window)
-      eq(1, animator:count())
+      eq(1, animator.count())
 
       local float = vim.api.nvim_win_get_buf(floats()[1])
 
-      animator:step(require('core.Timer').now())
+      animator.step(require('core.Timer').now())
 
       local rows = {}
 
@@ -130,9 +130,9 @@ describe('agent_ui.transcript.view.plan_window:', function()
     it('lets the flash finish and leaves the panel painted as before', function()
       plans.update(panel, history({ 'in_progress', 'pending' }), window)
       plans.update(panel, history({ 'completed', 'in_progress' }), window)
-      animator:step(require('core.Timer').now() + 10000)
+      animator.step(require('core.Timer').now() + 10000)
 
-      eq(0, animator:count())
+      eq(0, animator.count())
     end)
   end)
 

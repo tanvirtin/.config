@@ -1,4 +1,4 @@
-local Animator = require('agent_ui.transcript.effects.Animator')
+local animation = require('ui.animation')
 local transcript_motion = require('agent_ui.transcript.effects')
 
 local eq = assert.are.same
@@ -8,7 +8,7 @@ describe('agent_ui.transcript.effects:', function()
 
   before_each(function()
     view = {
-      animator = Animator(),
+      animator = animation.timeline(),
       buffer = {
         is_valid = function()
           return true
@@ -18,7 +18,7 @@ describe('agent_ui.transcript.effects:', function()
   end)
 
   after_each(function()
-    view.animator:close()
+    view.animator.close()
     transcript_motion.unregister('test')
   end)
 
@@ -33,7 +33,7 @@ describe('agent_ui.transcript.effects:', function()
   end)
 
   it('gives each view its own instance of every effect', function()
-    local other = { animator = Animator(), buffer = view.buffer }
+    local other = { animator = animation.timeline(), buffer = view.buffer }
 
     transcript_motion.attach(view)
     transcript_motion.attach(other)
@@ -43,7 +43,7 @@ describe('agent_ui.transcript.effects:', function()
 
     table.sort(keys)
     eq({ 'burst', 'collapse', 'fade', 'flash', 'scroll' }, keys)
-    other.animator:close()
+    other.animator.close()
   end)
 
   it('runs a registered effect on the view\'s animator when it asks to, and only then', function()
@@ -72,18 +72,18 @@ describe('agent_ui.transcript.effects:', function()
     view.effects.burst = {}
 
     transcript_motion.settle(view)
-    eq(0, view.animator:count())
+    eq(0, view.animator.count())
 
     ask = true
     transcript_motion.settle(view)
-    eq(1, view.animator:count())
+    eq(1, view.animator.count())
 
-    view.animator:step(0)
-    view.animator:step(0)
-    view.animator:step(0)
+    view.animator.step(0)
+    view.animator.step(0)
+    view.animator.step(0)
 
     eq(3, steps)
-    eq(0, view.animator:count())
+    eq(0, view.animator.count())
   end)
 
   it('offers an effect the state before a write, and starts it when it says it began', function()
@@ -113,7 +113,7 @@ describe('agent_ui.transcript.effects:', function()
     transcript_motion.before(view, { asks = {} })
 
     eq({ asks = {} }, seen)
-    eq(1, view.animator:count())
+    eq(1, view.animator.count())
   end)
 
   it('replaces an effect registered again under the same id', function()
