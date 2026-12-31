@@ -1,4 +1,7 @@
-# config
+# tin
+
+One-command workstation bootstrap for the `tin` environment control plane and
+Neovim native agent workspace.
 
 ## Install
 
@@ -11,8 +14,12 @@ brew tap tanvirtin/config https://github.com/tanvirtin/.config
 brew install tanvirtin/config/tin
 ```
 
-## Design proposals
+## Layout
 
-[Pact](docs/pact.md) is a proposed reactive application framework for Neovim.
-Explore the [editor examples](docs/pact/README.md) and live components that
-people and agents could build together.
+- `engine/` — Zig 0.17 `tin` CLI and Vex compiler.
+- `editor/` — Vex sources for the portable editor runtime, UI, and Neovim host
+  bindings.
+- `environment/` — Neovim configuration, native agent runtime, recipes, and
+  workstation skills.
+- `docs/vex/` — Vex language, grammar, roadmap, testing, backend, and benchmark
+  documentation. Start at [docs/vex/README.md](docs/vex/README.md).

@@ -2,12 +2,18 @@
 
 This repository is the `tin` environment control plane and Neovim native agent workspace (`~/.tin`).
 
+## Vex redesign
+
+Before working on the Vex redesign, read [the ledger](docs/vex/ledger.md)
+and [agent guide](docs/vex/agent-guide.md). Coordinate writable paths and
+record decisions, checks and handoffs through the ledger owner.
+
 ## Layout
 
 - `bootstrap.sh` — one-command workstation bootstrap (`git clone ... ~/.tin && ~/.tin/bootstrap.sh`; pass `--with-native` to install optional local `llama-cpp` + Qwen4 + LaunchAgent).
 - `install.sh` — installs the `tin` CLI and runtime files only (no workstation side effects).
 - `engine/` — Zig 0.17 `tin` CLI (`link`, `fonts`, `recipe`, `install`, `artifact`, `validate`, `heal`).
-- `editor/` — Vex sources, Neovim bindings and views. Build with `make -C environment/config/nvim vex`.
+- `editor/` — Vex sources, Neovim bindings and views. Build with `make -C environment/config/nvim vex`. Vex documentation starts at `docs/vex/README.md`.
 - `environment/config/nvim/` — Neovim config, `lua/agent/` native LLM runtime + ACP server, `lua/agent_ui/` multi-agent UI & orchestration, `lua/nvim_mcp/` editor MCP tools, `lua/architecture/` static architectural checks.
 - `environment/recipes/` — declarative tool installers (`neovim`, `libgit2`, `libghostty-vt`, `antigravity-cli`, `llama-cpp`, `zsh`, `starship`, `git`, `gh`, `ripgrep`).
 - `environment/bin/llama-local` — raw-file-first loopback `llama-server` launcher and model manager (`fetch`, `import`, `list`, `verify`, offline `-m` launch from `~/models/*.gguf` with `.sha256` sidecars, `--alias`, `--fit on`, `--flash-attn on`, `q8_0` KV cache, Qwen sampling defaults, auto-sized context: 128K on 48 GB+ Macs, 64K on 24 GB+, 16K below).
@@ -16,12 +22,12 @@ This repository is the `tin` environment control plane and Neovim native agent w
 ## Active Agent Setup
 
 - **Cloud lead (default):** `antigravity` (`agy acp`, built into `environment/config/nvim/lua/agent_ui/agents/builtins.lua`). Sign in with `agy login`.
-- **Local worker (default subagent):** `native`, configured zero-config for local `llama-cpp` at `http://127.0.0.1:8080/v1` (`cache_prompt = true`, selects a model when ACP opens a session and prefers a loaded model from `/v1/models` during automatic discovery, serialized through local GPU admission pools).
-- **Cloud-to-local delegation tools:**
+- **Native worker (default subagent):** `native`, defaulting to `opencode/deepseek-v4.1-flash` through pay-as-you-go OpenCode Console credits (`https://opencode.ai/inference/openai/v1`, key from `OPENCODE_API_KEY`/`OPENCODE_GO_API_KEY`, `~/.local/share/opencode/auth.json`, or macOS keychain service `opencode-api-key`) while also discovering local `llama-cpp` models (`meta.providers = { 'opencode', 'llama-cpp' }`). The `opencode-go` provider remains available for active Go subscriptions. Local `llama-cpp` runs at `http://127.0.0.1:8080/v1` (`cache_prompt = true`, prefers loaded models and is serialized through local GPU admission pools when selected). Model discovery never reads credentials or sends Authorization.
+- **Delegation tools:**
   - `agent_list({ probe = true })` — inspect configured agents, capabilities, and live local server models.
-  - `session_new({ prompt, read_only, tools, thinking, output_schema, wait = true })` — launch bounded local workers (monotonic capability narrowing on descendants).
-  - `session_map({ items, prompt, read_only, thinking, output_schema, wait = true, close = true })` — fan out structured checks across files/items serially through the local GPU pool and auto-close workers.
-- **Health check:** Run `:checkhealth agent_ui` in Neovim to check `llama-server`, local `native` reachability/models, and external ACP binaries.
+  - `session_new({ prompt, read_only, tools, thinking, output_schema, wait = true })` — launch bounded workers (monotonic capability narrowing on descendants).
+  - `session_map({ items, prompt, read_only, thinking, output_schema, wait = true, close = true })` — fan out structured checks across files/items serially through provider admission pools and auto-close workers.
+- **Health check:** Run `:checkhealth agent_ui` in Neovim to check `llama-server`, configured `native` endpoint reachability/models, and external ACP binaries.
 
 ## Verification Commands
 
