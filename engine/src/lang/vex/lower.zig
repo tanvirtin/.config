@@ -21,17 +21,13 @@ pub const LowerError = error{
     OutOfMemory,
 };
 
-pub fn lower(gpa: std.mem.Allocator, filename: []const u8, source: []const u8, program: ast.Program, diags: *diag_mod.Bag) LowerError!ir.CompiledIr {
-    return lowerOptions(gpa, filename, source, program, diags, false);
-}
-
-pub fn lowerOptions(
+pub fn lower(
     gpa: std.mem.Allocator,
     filename: []const u8,
     source: []const u8,
     program: ast.Program,
     diags: *diag_mod.Bag,
-    include_tests: bool,
+    options: struct { include_tests: bool = false, audit_aliases: bool = false },
 ) LowerError!ir.CompiledIr {
     var arena = std.heap.ArenaAllocator.init(gpa);
     errdefer arena.deinit();
@@ -44,7 +40,8 @@ pub fn lowerOptions(
         .lines = try span_mod.LineIndex.init(a, source),
         .diags = diags,
         .types = &type_table,
-        .include_tests = include_tests,
+        .include_tests = options.include_tests,
+        .audit_aliases = options.audit_aliases,
     };
     const mod = try ctx.lowerProgram(filename, program);
     if (diags.hasErrors()) return error.TypeError;
@@ -215,11 +212,12 @@ pub const ErrPair = struct {
     narrowed_ty: TypeId,
 };
 
-const VarEntry = struct {
+pub const VarEntry = struct {
     name: []const u8,
     local_id: u32,
     ty: TypeId,
     is_const: bool,
+    alias_source: ?[]const u8 = null,
 };
 
 const Scope = struct {
@@ -373,6 +371,7 @@ pub const LowerCtx = struct {
     types: *types_mod.TypeTable,
     dev_checks: bool = true,
     include_tests: bool = false,
+    audit_aliases: bool = false,
     uses_async: bool = false,
 
     struct_map: std.StringHashMapUnmanaged(StructMeta) = .empty,

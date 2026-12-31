@@ -8,6 +8,7 @@ const Span = core.Span;
 const TypeId = core.TypeId;
 const LowerError = core.LowerError;
 const ErrPair = core.ErrPair;
+const VarEntry = core.VarEntry;
 const LowerCtx = core.LowerCtx;
 const stmtsAlwaysExit = core.stmtsAlwaysExit;
 
@@ -144,6 +145,26 @@ pub fn lowerStmt(self: *LowerCtx, s: ast.Stmt, out: *std.ArrayListUnmanaged(ir.S
     }
 }
 
+fn aliasSource(self: *LowerCtx, expr: *const ast.Expr, include_const: bool) ?[]const u8 {
+    var root = expr;
+    while (true) switch (root.kind) {
+        .field => |field| root = field.object,
+        .index => |index| root = index.object,
+        .ident => |name| {
+            var scope = self.cur_fn;
+            while (scope) |fb| : (scope = fb.parent) {
+                if (fb.lookupLocal(name)) |local| {
+                    if (include_const and local.is_const) return local.name;
+                    return local.alias_source;
+                }
+            }
+            if (include_const and self.const_map.contains(name)) return name;
+            return null;
+        },
+        else => return null,
+    };
+}
+
 pub fn lowerSingleBinding(
     self: *LowerCtx,
     is_const: bool,
@@ -192,6 +213,10 @@ pub fn lowerSingleBinding(
             .local_id = lid,
             .ty = final_ty,
             .is_const = is_const,
+            .alias_source = if (self.audit_aliases and !is_const) switch (self.types.get(final_ty)) {
+                .struct_ty, .list, .map => aliasSource(self, val_ast, true),
+                else => null,
+            } else null,
         });
         try out.append(self.arena, .{ .line = line, .kind = .{ .let_local = .{ .local_id = lid, .value = val_ir } } });
     } else {
@@ -267,6 +292,60 @@ pub fn lowerPairBinding(
     } } });
 }
 
+const AliasSnap = struct {
+    var_entry: *VarEntry,
+    alias_source: ?[]const u8,
+    changed: bool = false,
+};
+
+fn findLocalEntry(self: *LowerCtx, local_id: u32) ?*VarEntry {
+    var scope = self.cur_fn;
+    while (scope) |fb| : (scope = fb.parent) {
+        var si: usize = fb.scopes.items.len;
+        while (si > 0) {
+            si -= 1;
+            const vars = &fb.scopes.items[si].vars;
+            for (vars.items) |*v| {
+                if (v.local_id == local_id) return v;
+            }
+        }
+    }
+    return null;
+}
+
+fn captureAliasSnap(self: *LowerCtx, out: *std.ArrayListUnmanaged(AliasSnap)) !void {
+    var scope = self.cur_fn;
+    while (scope) |fb| : (scope = fb.parent) {
+        var si: usize = fb.scopes.items.len;
+        while (si > 0) {
+            si -= 1;
+            const vars = &fb.scopes.items[si].vars;
+            for (vars.items) |*v| {
+                try out.append(self.arena, .{ .var_entry = v, .alias_source = v.alias_source });
+            }
+        }
+    }
+}
+
+fn aliasChanged(cur: ?[]const u8, snap: ?[]const u8) bool {
+    const c = cur orelse return snap != null;
+    const o = snap orelse return true;
+    return !std.mem.eql(u8, c, o);
+}
+
+fn restoreAliasSnap(_: *LowerCtx, snaps: []AliasSnap) void {
+    for (snaps) |*s| {
+        if (aliasChanged(s.var_entry.alias_source, s.alias_source)) s.changed = true;
+        s.var_entry.alias_source = s.alias_source;
+    }
+}
+
+fn mergeOuterAlias(_: *LowerCtx, snaps: []const AliasSnap) void {
+    for (snaps) |s| {
+        if (s.changed) s.var_entry.alias_source = null;
+    }
+}
+
 pub fn lowerAssign(
     self: *LowerCtx,
     target: *ast.Expr,
@@ -276,8 +355,7 @@ pub fn lowerAssign(
     line: u32,
     out: *std.ArrayListUnmanaged(ir.Stmt),
 ) LowerError!void {
-    // Deep const immutability check!
-    if (try self.isTargetConst(target)) {
+    if (try checkTarget(self, target, target.kind != .ident)) {
         return self.fail(target.span, "cannot mutate 'const' binding or deeply immutable value");
     }
 
@@ -308,6 +386,14 @@ pub fn lowerAssign(
                     const final_rhs = try makeCompound(self, lhs_ir, rhs_base, op, line, span);
                     if (!self.types.canAssign(loc.ty, final_rhs.ty)) {
                         return self.failFmt(value.span, "assignment type mismatch for '{s}'", .{name});
+                    }
+                    if (self.audit_aliases and op == .assign) {
+                        if (findLocalEntry(self, loc.id)) |entry| {
+                            if (!entry.is_const) entry.alias_source = switch (self.types.get(loc.ty)) {
+                                .struct_ty, .list, .map => aliasSource(self, value, true),
+                                else => null,
+                            };
+                        }
                     }
                     try out.append(self.arena, .{ .line = line, .kind = .{ .set_local = .{ .local_id = loc.id, .value = final_rhs } } });
                 },
@@ -473,6 +559,19 @@ pub fn emitRootDirty(
 }
 
 pub fn isTargetConst(self: *LowerCtx, expr: *const ast.Expr) LowerError!bool {
+    return checkTarget(self, expr, true);
+}
+
+fn checkTarget(self: *LowerCtx, expr: *const ast.Expr, mutates_value: bool) LowerError!bool {
+    if (self.audit_aliases and mutates_value) {
+        if (aliasSource(self, expr, false)) |source| {
+            return self.failFmt(expr.span, "cannot mutate immutable alias of '{s}'", .{source});
+        }
+    }
+    return isConstPath(self, expr);
+}
+
+fn isConstPath(self: *LowerCtx, expr: *const ast.Expr) LowerError!bool {
     return switch (expr.kind) {
         .ident => |name| blk: {
             if (std.mem.eql(u8, name, "editor")) break :blk true;
@@ -491,9 +590,9 @@ pub fn isTargetConst(self: *LowerCtx, expr: *const ast.Expr) LowerError!bool {
                 const t = self.types.get(ty);
                 if (t == .struct_ty and self.types.structs.items[t.struct_ty].is_store) break :blk true;
             }
-            break :blk try self.isTargetConst(f.object);
+            break :blk try isConstPath(self, f.object);
         },
-        .index => |i| try self.isTargetConst(i.object),
+        .index => |i| try isConstPath(self, i.object),
         else => true,
     };
 }
@@ -732,6 +831,10 @@ pub fn lowerIfStmt(
                 }
             }
 
+            var alias_snaps: std.ArrayListUnmanaged(AliasSnap) = .empty;
+            const audit_join = self.audit_aliases;
+            if (audit_join) try captureAliasSnap(self, &alias_snaps);
+
             try fb.pushScope(self.arena, false);
             var then_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
             for (then_blk.stmts) |bs| try self.lowerStmt(bs, &then_stmts);
@@ -743,6 +846,7 @@ pub fn lowerIfStmt(
                 try self.emitScopeDefers(fb.scopes.items.len - 1, &then_stmts);
             }
             _ = fb.popScope();
+            if (audit_join) restoreAliasSnap(self, alias_snaps.items);
 
             // Restore before `else` branch
             if (err_chk) |ec| {
@@ -764,6 +868,7 @@ pub fn lowerIfStmt(
 
             var else_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
             if (else_branch) |eb| try self.lowerElseBranch(eb, &else_stmts);
+            if (audit_join) restoreAliasSnap(self, alias_snaps.items);
 
             // Restore after `else`, then apply post-if narrowing if `then` definitely exited!
             if (err_chk) |ec| {
@@ -781,6 +886,9 @@ pub fn lowerIfStmt(
                 .then_stmts = try then_stmts.toOwnedSlice(self.arena),
                 .else_stmts = try else_stmts.toOwnedSlice(self.arena),
             } } });
+            if (audit_join and !stmtsAlwaysExit(then_stmts.items) and !stmtsAlwaysExit(else_stmts.items)) {
+                mergeOuterAlias(self, alias_snaps.items);
+            }
         },
     }
 }

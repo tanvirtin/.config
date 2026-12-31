@@ -22,6 +22,7 @@ pub fn main(init: std.process.Init) !void {
     defer inputs.deinit(allocator);
     var formatting = false;
     var check_only = false;
+    var audit_aliases = false;
     var testing = false;
     var pure_only = false;
     var differential = false;
@@ -63,6 +64,8 @@ pub fn main(init: std.process.Init) !void {
             };
         } else if (check_only and std.mem.eql(u8, arg, "--json")) {
             json = true;
+        } else if (check_only and std.mem.eql(u8, arg, "--audit-aliases")) {
+            audit_aliases = true;
         } else if (std.mem.eql(u8, arg, "--emit")) {
             const val = args_it.next() orelse {
                 try writeErr(io, "vex: --emit requires 'ljbc' or 'nvim'\n");
@@ -96,6 +99,11 @@ pub fn main(init: std.process.Init) !void {
             try writeErr(io, "vex: unknown option\n");
             std.process.exit(2);
         }
+    }
+
+    if (audit_aliases and (bundle_mode or testing or formatting)) {
+        try writeErr(io, "vex: --audit-aliases is only available for standalone checks\n");
+        std.process.exit(2);
     }
 
     var discovered = std.ArrayListUnmanaged([]const u8).empty;
@@ -133,7 +141,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (inputs.items.len == 0) {
-        try writeErr(io, "usage: vex lsp\n       vex test [paths...] [--root dir] [--filter substr] [--pure] [--differential] [--rattle N | --rattle-seed N]\n       vex fmt [--check] (--root dir | <file.vex>...)\n       vex check [--json] (--root dir | <file.vex>...)\n       vex [--bundle] [--root dir] [--emit ljbc|nvim] [--check] [-o out] <file.vex>...\n");
+        try writeErr(io, "usage: vex lsp\n       vex test [paths...] [--root dir] [--filter substr] [--pure] [--differential] [--rattle N | --rattle-seed N]\n       vex fmt [--check] (--root dir | <file.vex>...)\n       vex check [--json] [--audit-aliases] (--root dir | <file.vex>...)\n       vex [--bundle] [--root dir] [--emit ljbc|nvim] [--check] [-o out] <file.vex>...\n");
         std.process.exit(2);
     }
 
@@ -146,7 +154,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
     if (check_only and !bundle_mode) {
-        if (!try checkFiles(allocator, io, inputs.items, json)) std.process.exit(1);
+        if (!try checkFiles(allocator, io, inputs.items, json, audit_aliases)) std.process.exit(1);
         return;
     }
 
@@ -216,7 +224,7 @@ fn lessThanPath(_: void, lhs: []const u8, rhs: []const u8) bool {
     return std.mem.lessThan(u8, lhs, rhs);
 }
 
-fn checkFiles(allocator: std.mem.Allocator, io: std.Io, paths: []const []const u8, json: bool) !bool {
+fn checkFiles(allocator: std.mem.Allocator, io: std.Io, paths: []const []const u8, json: bool, audit_aliases: bool) !bool {
     var valid = true;
     var output: std.Io.Writer.Allocating = .init(allocator);
     defer output.deinit();
@@ -225,7 +233,7 @@ fn checkFiles(allocator: std.mem.Allocator, io: std.Io, paths: []const []const u
     for (paths) |path| {
         var diagnostics = diag_mod.Bag{};
         defer diagnostics.deinit(allocator);
-        compiler.checkFile(allocator, io, path, &diagnostics) catch |err| {
+        compiler.checkFileWithAliasAudit(allocator, io, path, &diagnostics, audit_aliases) catch |err| {
             if (!diagnostics.hasErrors()) return err;
         };
         if (!diagnostics.hasErrors()) continue;

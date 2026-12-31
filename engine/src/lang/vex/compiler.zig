@@ -39,7 +39,7 @@ const AsyncRuntime = struct {
         defer diags.deinit(allocator);
         var parsed = try parser.parse(allocator, vex_async_rt_src, &diags);
         errdefer parsed.deinit();
-        var compiled = try lower_mod.lower(allocator, "std/async.vex", vex_async_rt_src, parsed.program, &diags);
+        var compiled = try lower_mod.lower(allocator, "std/async.vex", vex_async_rt_src, parsed.program, &diags, .{});
         errdefer compiled.deinit();
         if (builtin.is_test or builtin.mode == .debug) {
             ir_verify.verify(&compiled.module) catch |err| {
@@ -64,7 +64,7 @@ const ViewRuntime = struct {
         defer diags.deinit(allocator);
         var parsed = try parser.parse(allocator, vex_view_rt_combined, &diags);
         errdefer parsed.deinit();
-        var compiled = try lower_mod.lower(allocator, "hosts/nvim/view.vex", vex_view_rt_combined, parsed.program, &diags);
+        var compiled = try lower_mod.lower(allocator, "hosts/nvim/view.vex", vex_view_rt_combined, parsed.program, &diags, .{});
         errdefer compiled.deinit();
         if (builtin.is_test or builtin.mode == .debug) {
             ir_verify.verify(&compiled.module) catch |err| {
@@ -122,7 +122,7 @@ pub fn compileSource(
     var parsed = try parseSource(allocator, source, diags, false);
     defer parsed.deinit();
 
-    var compiled = try lower_mod.lower(allocator, filename, source, parsed.program, diags);
+    var compiled = try lower_mod.lower(allocator, filename, source, parsed.program, diags, .{});
     defer compiled.deinit();
 
     if (builtin.is_test or builtin.mode == .debug) {
@@ -173,6 +173,7 @@ const ImportLoader = struct {
     documents: ?*const Documents = null,
     recover: bool = false,
     include_tests: bool = false,
+    audit_aliases: bool = false,
     loaded: std.ArrayListUnmanaged(LoadedFile) = .empty,
     visiting: std.ArrayListUnmanaged([]const u8) = .empty,
     visited: std.StringHashMapUnmanaged(void) = .empty,
@@ -402,7 +403,10 @@ fn moduleExportsSymbol(decls: []const ast.Decl, name: []const u8) bool {
 fn lowerFile(loader: *ImportLoader, path: []const u8) !ir.CompiledIr {
     const source = try loader.loadGraph(path, true, 0);
     const merged = ast.Program{ .uses = &.{}, .decls = loader.merged_decls.items };
-    var compiled = try lower_mod.lowerOptions(loader.allocator, path, source, merged, loader.diags, loader.include_tests);
+    var compiled = try lower_mod.lower(loader.allocator, path, source, merged, loader.diags, .{
+        .include_tests = loader.include_tests,
+        .audit_aliases = loader.audit_aliases,
+    });
     errdefer compiled.deinit();
     if (builtin.is_test or builtin.mode == .debug) {
         if (!loader.diags.hasErrors()) {
@@ -415,7 +419,13 @@ fn lowerFile(loader: *ImportLoader, path: []const u8) !ir.CompiledIr {
 }
 
 pub fn checkFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8, diags: *diag_mod.Bag) !void {
-    return checkDocument(allocator, io, path, diags, null);
+    return checkFileWithAliasAudit(allocator, io, path, diags, false);
+}
+
+pub fn checkFileWithAliasAudit(allocator: std.mem.Allocator, io: std.Io, path: []const u8, diags: *diag_mod.Bag, audit_aliases: bool) !void {
+    var analysis = try analyzeWithAliasAudit(allocator, io, path, diags, null, audit_aliases);
+    defer analysis.deinit();
+    if (diags.hasErrors()) return error.TypeError;
 }
 
 pub const Documents = std.StringHashMapUnmanaged([]const u8);
@@ -437,7 +447,11 @@ pub const Analysis = struct {
 };
 
 pub fn analyzeDocument(allocator: std.mem.Allocator, io: std.Io, path: []const u8, diags: *diag_mod.Bag, documents: ?*const Documents) !Analysis {
-    var loader = ImportLoader{ .allocator = allocator, .io = io, .diags = diags, .documents = documents, .recover = true, .include_tests = true };
+    return analyzeWithAliasAudit(allocator, io, path, diags, documents, false);
+}
+
+fn analyzeWithAliasAudit(allocator: std.mem.Allocator, io: std.Io, path: []const u8, diags: *diag_mod.Bag, documents: ?*const Documents, audit_aliases: bool) !Analysis {
+    var loader = ImportLoader{ .allocator = allocator, .io = io, .diags = diags, .documents = documents, .recover = true, .include_tests = true, .audit_aliases = audit_aliases };
     errdefer loader.deinit();
     const compiled = try lowerFile(&loader, path);
     return .{ .loader = loader, .compiled = compiled };
@@ -975,7 +989,7 @@ test "parser error recovery collects multiple diagnostics and preserves survivin
     try std.testing.expect(found_first);
     try std.testing.expect(found_second);
 
-    const lower_res = lower_mod.lower(allocator, "recover.vex", src, parsed.program, &diags);
+    const lower_res = lower_mod.lower(allocator, "recover.vex", src, parsed.program, &diags, .{});
     try std.testing.expectError(error.TypeError, lower_res);
     const formatted = try diags.formatAll(allocator, "recover.vex", src);
     defer allocator.free(formatted);
@@ -1169,6 +1183,63 @@ test "checker distinguishes a pending task from the value after await" {
     const value = std.mem.lastIndexOf(u8, source, "value").?;
     try std.testing.expectEqualStrings("pending: Task", info.hitAt(@intCast(pending)).?.label);
     try std.testing.expectEqualStrings("value: Text", info.hitAt(@intCast(value)).?.label);
+}
+
+fn checkAliasExample(source: []const u8, audit: bool, expected: ?[]const u8) !void {
+    const allocator = std.testing.allocator;
+    var diags = DiagnosticBag{};
+    defer diags.deinit(allocator);
+    var parsed = try parser.parse(allocator, source, &diags);
+    defer parsed.deinit();
+    const result = lower_mod.lower(allocator, "alias.vex", source, parsed.program, &diags, .{ .audit_aliases = audit });
+    if (expected) |message| {
+        try std.testing.expectError(error.TypeError, result);
+        try std.testing.expectEqualStrings(message, diags.items.items[0].message);
+    } else {
+        var compiled = try result;
+        defer compiled.deinit();
+        try std.testing.expect(!diags.hasErrors());
+    }
+}
+
+test "alias audit follows aggregate paths, chains and captures only when enabled" {
+    const cursor = "struct Cursor { row: Number } ";
+    const cases = [_][]const u8{
+        cursor ++ "fn f(src: Cursor) { let a = src a.row = 1 }",
+        cursor ++ "fn f(src: Cursor) { let a = src let b = a b.row += 1 }",
+        cursor ++ "fn f(src: List<Cursor>) { let a = src[0] a.row = 1 }",
+        cursor ++ "fn f(src: Cursor) { let a = src const set = fn() { a.row = 1 } set() }",
+        "struct Box { items: List<Number> } fn f(src: Box) { let a = src.items a[0] = 1 }",
+        "const src: List<Number> = [1, 2] fn f() { let a = src a.push(3) }",
+        "fn f(src: List<Number>) { let a = src const item = a.pop() }",
+        "fn f(src: Map<Text, Number>) { let a = src a[\"key\"] = 1 }",
+    };
+    for (cases) |source| {
+        try checkAliasExample(source, false, null);
+        try checkAliasExample(source, true, "cannot mutate immutable alias of 'src'");
+    }
+}
+
+test "alias audit permits reads, scalar copies, fresh containers and shadowing" {
+    try checkAliasExample("struct Cursor { row: Number } fn f(src: Cursor) { let a = src let n = a.row n += 1 }", true, null);
+    try checkAliasExample("fn f(src: List<Number>) { let a = src if true { let a: List<Number> = [] a.push(1) } }", true, null);
+    try checkAliasExample("fn f() { let xs = [1] let ys = xs ys.push(2) }", true, null);
+}
+
+test "alias audit handles reassignment into and out of aliases" {
+    try checkAliasExample("fn f(src: List<Number>) { let a: List<Number> = [] a = src a.push(1) }", true, "cannot mutate immutable alias of 'src'");
+    try checkAliasExample("fn f(src: List<Number>) { let a = src a = [] a.push(1) }", true, null);
+}
+
+test "alias audit handles both branch orderings, no else and fresh on both paths" {
+    const then_fresh = "fn f(src: List<Number>) { let a = src if true { a = [] } a.push(1) }";
+    const else_fresh = "fn f(src: List<Number>) { let a = src if true { } else { a = [] } a.push(1) }";
+    try checkAliasExample(then_fresh, true, null);
+    try checkAliasExample(else_fresh, true, null);
+    try checkAliasExample("fn f(src: List<Number>) { let a = src if true { a.push(1) } }", true, "cannot mutate immutable alias of 'src'");
+    try checkAliasExample("fn f(src: List<Number>) { let a = src if true { } else { a.push(1) } }", true, "cannot mutate immutable alias of 'src'");
+    const fresh_both = "fn f(src: List<Number>) { let a = src if true { a = [] } else { a = [] } a.push(1) }";
+    try checkAliasExample(fresh_both, true, null);
 }
 
 test {
