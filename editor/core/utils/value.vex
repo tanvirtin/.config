@@ -1,0 +1,41 @@
+use ../../std/test
+
+extern "vim" {
+  opaque Any
+}
+
+export fn is_nil(value: Any?) -> Bool {
+  return value == none
+}
+
+export fn exists(value: Any?) -> Bool {
+  return value != none
+}
+
+export fn default(value: Any?, fallback: Any?) -> Any? {
+  if value == none { return fallback }
+  return value
+}
+
+extern "_G" {
+  fn value_box(index: Number, value: Text) -> Any = "select"
+  fn value_box_number(index: Number, value: Number) -> Any = "select"
+  fn value_text(value: Any?) -> Text = "assert"
+  fn value_number(value: Any?) -> Number = "assert"
+}
+
+test "tells a missing value from a present one" {
+  eq(true, is_nil(none))
+  eq(false, exists(none))
+  eq(false, is_nil(value_box(1, "hello")))
+  eq(true, exists(value_box(1, "hello")))
+  eq(false, is_nil(value_box_number(1, 0)))
+  eq(true, exists(value_box_number(1, 0)))
+}
+
+test "falls back only when the value is missing" {
+  eq("fallback", value_text(default(none, value_box(1, "fallback"))))
+  eq("hello", value_text(default(value_box(1, "hello"), value_box(1, "fallback"))))
+  eq(42, value_number(default(value_box_number(1, 42), value_box_number(1, 0))))
+  eq("kept", value_text(default(value_box(1, "kept"), none)))
+}
