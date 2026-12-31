@@ -1,0 +1,651 @@
+use ../std/test
+use ./design/motion { FRAME_MS, STEP_MS }
+
+struct Timer {
+  every: fn(Timer, Number, fn())
+  close: fn(Timer)
+}
+
+struct Time {
+  now: fn() -> Number
+}
+
+struct Console {
+  notify_now: fn(Text, Text)
+}
+
+extern "_G" {
+  opaque Token
+  fn abort_frame(message: Text, level: Number) = "error"
+  fn predicate_type(value: fn() -> Bool) -> Text = "type"
+  fn still_active(left: Listener?, right: Listener) -> Bool = "rawequal"
+  fn same_token(left: Token, right: Token) -> Bool = "rawequal"
+  fn token_for(index: Number, name: Text) -> Token = "select"
+  fn load_timer(name: Text) -> fn() -> Timer = "require"
+  fn load_time(name: Text) -> Time = "require"
+  fn load_console(name: Text) -> Console = "require"
+}
+
+struct Options {
+  rate: Text? = none
+  visible: fn() -> Bool
+  on_error: fn(Text)? = none
+}
+
+struct Listener {
+  paint: fn(Number) -> Bool
+  options: Options?
+  slow: Bool
+}
+
+struct Slot {
+  id: Token
+  listener: Listener?
+}
+
+struct Rates {
+  frame: Text = "frame"
+  step: Text = "step"
+}
+
+struct Clock {
+  FRAME_MS: Number
+  STEP_MS: Number
+  RATE: Rates
+  add: fn(Token, fn(Number) -> Bool, Options?)
+  remove: fn(Token)
+  has: fn(Token) -> Bool
+  count: fn() -> Number
+  running: fn() -> Bool
+  interval: fn() -> Number?
+  beats: fn() -> Number
+  step: fn(Number?)
+  stop: fn()
+}
+
+fn visible_now(options: Options?) -> Bool {
+  if let opts = options {
+    if predicate_type(opts.visible) == "function" {
+      let shown = false
+      const check = fn() { shown = opts.visible() }
+      try check() catch { return false }
+      return shown
+    }
+  }
+  return true
+}
+
+fn report(console: Console?, options: Options?, message: Text) {
+  if let opts = options {
+    if let handler = opts.on_error {
+      handler(message)
+      return
+    }
+  }
+  const sink = if let held = console { held } else { load_console("core.console") }
+  sink.notify_now(concat("animation stopped: ", message), "warn")
+}
+
+fn make_clock(ticker: Timer, time: Time, console: Console?) -> Clock {
+  let slots: List<Slot> = []
+  let interval: Number? = none
+  let last_step: Number? = none
+  let beats = 0
+  let tick: fn(Number?) = fn(now: Number?) {}
+
+  const reconcile = fn() {
+    let desired: Number? = none
+    for slot in slots {
+      if let current = slot.listener {
+        if not current.slow {
+          desired = FRAME_MS
+          break
+        }
+        desired = STEP_MS
+      }
+    }
+    if interval == desired { return }
+    interval = desired
+    if let ms = desired {
+      ticker.every(ticker, ms, fn() { tick(none) })
+    } else {
+      ticker.close(ticker)
+      last_step = none
+    }
+  }
+
+  const lookup = fn(id: Token) -> Slot? {
+    for slot in slots {
+      if same_token(slot.id, id) { return slot }
+    }
+    return none
+  }
+
+  const remove = fn(id: Token) {
+    if let found = lookup(id) {
+      let removed = found
+      removed.listener = none
+      let active: List<Slot> = []
+      for slot in slots {
+        if slot.listener != none { active.push(slot) }
+      }
+      slots = active
+      reconcile()
+    }
+  }
+
+  tick = fn(at: Number?) {
+    const now = at ?? time.now()
+    beats += 1
+    const bucket = div(now, STEP_MS)
+    const stepped = bucket != last_step
+    last_step = bucket
+    const pending = slots
+    const limit = pending.len
+    let i = 0
+    while i < limit {
+      const slot = pending[i]
+      i += 1
+      if let current = slot.listener {
+        if (stepped or not current.slow) and visible_now(current.options) {
+          let keep = false
+          const run = fn() { keep = current.paint(now) }
+          try run() catch err {
+            if still_active(slot.listener, current) {
+              remove(slot.id)
+              report(console, current.options, err.message)
+            }
+            continue
+          }
+          if not keep and still_active(slot.listener, current) { remove(slot.id) }
+        }
+      }
+    }
+  }
+
+  const add = fn(id: Token, paint: fn(Number) -> Bool, options: Options?) {
+    const slow = if let opts = options { opts.rate == "step" } else { false }
+    const listener = Listener { paint: paint, options: options, slow: slow }
+    if let found = lookup(id) {
+      let slot = found
+      slot.listener = listener
+    } else {
+      slots.push(Slot { id: id, listener: listener })
+    }
+    reconcile()
+  }
+
+  const stop = fn() {
+    for item in slots {
+      let slot = item
+      slot.listener = none
+    }
+    slots = []
+    reconcile()
+  }
+
+  return Clock {
+    FRAME_MS: FRAME_MS, STEP_MS: STEP_MS, RATE: Rates {},
+    add: add, remove: remove, stop: stop, step: tick,
+    count: fn() -> Number { return slots.len },
+    has: fn(id: Token) -> Bool { return lookup(id) != none },
+    running: fn() -> Bool { return interval != none },
+    interval: fn() -> Number? { return interval },
+    beats: fn() -> Number { return beats },
+  }
+}
+
+export fn __init() -> Clock {
+  const create_timer = load_timer("core.Timer")
+  return make_clock(create_timer(), load_time("core.Timer"), none)
+}
+
+struct ManualClock {
+  clock: Clock
+  fire: fn() -> Bool
+  at: fn(Number)
+  closes: fn() -> Number
+  intervals: fn() -> List<Number>
+  warnings: fn() -> List<Text>
+}
+
+fn manual_clock() -> ManualClock {
+  let closes = 0
+  let instant = 0
+  let intervals: List<Number> = []
+  let warnings: List<Text> = []
+  let pending: fn()? = none
+  const ticker = Timer {
+    every: fn(self: Timer, ms: Number, cb: fn()) {
+      intervals.push(ms)
+      pending = cb
+    },
+    close: fn(self: Timer) {
+      closes += 1
+      pending = none
+    },
+  }
+  const time = Time { now: fn() -> Number { return instant } }
+  const console = Console {
+    notify_now: fn(message: Text, level: Text) { warnings.push(concat(level, " ", message)) },
+  }
+  return ManualClock {
+    clock: make_clock(ticker, time, console),
+    fire: fn() -> Bool {
+      if let cb = pending {
+        cb()
+        return true
+      }
+      return false
+    },
+    at: fn(now: Number) { instant = now },
+    closes: fn() -> Number { return closes },
+    intervals: fn() -> List<Number> { return intervals },
+    warnings: fn() -> List<Text> { return warnings },
+  }
+}
+
+fn shown_options() -> Options {
+  return Options { visible: fn() -> Bool { return true } }
+}
+
+test "starts its timer with the first listener and closes it with the last" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  eq(false, clock.running())
+  eq(0, harness.closes())
+
+  clock.add(token_for(1, "a"), fn(now: Number) -> Bool { return true }, none)
+  clock.add(token_for(1, "b"), fn(now: Number) -> Bool { return true }, none)
+  eq(true, clock.running())
+  eq(2, clock.count())
+  eq([FRAME_MS], harness.intervals())
+  eq(true, clock.interval() == FRAME_MS)
+
+  clock.remove(token_for(1, "a"))
+  eq(true, clock.running())
+  eq(0, harness.closes())
+
+  clock.remove(token_for(1, "b"))
+  eq(false, clock.running())
+  eq(0, clock.count())
+  eq(1, harness.closes())
+}
+
+test "restarts its timer on the next add after it closed" {
+  const harness = manual_clock()
+  const clock = harness.clock
+
+  clock.add(token_for(1, "a"), fn(now: Number) -> Bool { return true }, none)
+  clock.remove(token_for(1, "a"))
+  eq(false, clock.running())
+  clock.add(token_for(1, "b"), fn(now: Number) -> Bool { return true }, none)
+
+  eq(true, clock.running())
+  eq([FRAME_MS, FRAME_MS], harness.intervals())
+  eq(1, harness.closes())
+}
+
+test "replaces the listener of a token that is added again" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  let seen: List<Text> = []
+  const id = token_for(1, "a")
+
+  clock.add(id, fn(now: Number) -> Bool {
+    seen.push("first")
+    return true
+  }, none)
+  clock.add(id, fn(now: Number) -> Bool {
+    seen.push("second")
+    return true
+  }, none)
+  clock.step(1)
+
+  eq(1, clock.count())
+  eq(["second"], seen)
+}
+
+test "paints the listeners in insertion order with the given time" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  let order: List<Text> = []
+  let times: List<Number> = []
+
+  clock.add(token_for(1, "c"), fn(now: Number) -> Bool {
+    order.push("c")
+    times.push(now)
+    return true
+  }, none)
+  clock.add(token_for(1, "a"), fn(now: Number) -> Bool {
+    order.push("a")
+    times.push(now)
+    return true
+  }, none)
+  clock.add(token_for(1, "b"), fn(now: Number) -> Bool {
+    order.push("b")
+    times.push(now)
+    return true
+  }, none)
+  clock.step(42)
+
+  eq(["c", "a", "b"], order)
+  eq([42, 42, 42], times)
+}
+
+test "drops a listener that returns false and keeps one that returns true" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  let paints = 0
+
+  clock.add(token_for(1, "stop"), fn(now: Number) -> Bool { return false }, none)
+  clock.add(token_for(1, "keep"), fn(now: Number) -> Bool { return true }, none)
+  clock.step(1)
+  clock.step(2)
+
+  eq(1, clock.count())
+  eq(true, clock.running())
+  eq(0, harness.warnings().len)
+
+  clock.add(token_for(1, "keep"), fn(now: Number) -> Bool {
+    paints += 1
+    return true
+  }, none)
+  clock.step(3)
+  eq(1, paints)
+}
+
+test "drops a listener that throws and keeps the others painting" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  let steady = 0
+
+  clock.add(token_for(1, "broken"), fn(now: Number) -> Bool {
+    abort_frame("boom", 0)
+    return true
+  }, shown_options())
+  clock.add(token_for(1, "steady"), fn(now: Number) -> Bool {
+    steady += 1
+    return true
+  }, none)
+  clock.step(1)
+  clock.step(2)
+
+  eq(1, clock.count())
+  eq(2, steady)
+}
+
+test "warns once about a listener that throws and then drops it" {
+  const harness = manual_clock()
+  const clock = harness.clock
+
+  clock.add(token_for(1, "broken"), fn(now: Number) -> Bool {
+    abort_frame("boom", 0)
+    return true
+  }, none)
+  clock.step(1)
+  clock.step(2)
+
+  eq(["warn animation stopped: boom"], harness.warnings())
+  eq(0, clock.count())
+}
+
+test "hands a throwing listener to its own error handler instead of the warning" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  let handled: List<Text> = []
+  const id = token_for(1, "owned")
+
+  clock.add(id, fn(now: Number) -> Bool {
+    abort_frame("boom", 0)
+    return true
+  }, Options {
+    visible: fn() -> Bool { return true },
+    on_error: fn(message: Text) { handled.push(message) },
+  })
+  clock.step(0)
+
+  eq(["boom"], handled)
+  eq(0, harness.warnings().len)
+  eq(false, clock.has(id))
+}
+
+test "lets a listener remove another one that then skips the frame" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  let seen: List<Text> = []
+
+  clock.add(token_for(1, "first"), fn(now: Number) -> Bool {
+    seen.push("first")
+    clock.remove(token_for(1, "second"))
+    return true
+  }, none)
+  clock.add(token_for(1, "second"), fn(now: Number) -> Bool {
+    seen.push("second")
+    return true
+  }, none)
+  clock.step(1)
+
+  eq(["first"], seen)
+  eq(1, clock.count())
+}
+
+test "lets a listener add another one that runs from the next frame on" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  let seen: List<Text> = []
+
+  clock.add(token_for(1, "spawner"), fn(now: Number) -> Bool {
+    seen.push("spawner")
+    clock.add(token_for(1, "child"), fn(at: Number) -> Bool {
+      seen.push("child")
+      return true
+    }, none)
+    return true
+  }, none)
+  clock.step(1)
+  eq(["spawner"], seen)
+
+  clock.step(2)
+  eq(["spawner", "spawner", "child"], seen)
+}
+
+test "ignores removing a token that was never added" {
+  const harness = manual_clock()
+  const clock = harness.clock
+
+  clock.remove(token_for(1, "missing"))
+
+  eq(0, clock.count())
+  eq(false, clock.running())
+  eq(0, harness.closes())
+}
+
+test "removes every listener and closes the timer on stop" {
+  const harness = manual_clock()
+  const clock = harness.clock
+
+  clock.add(token_for(1, "a"), fn(now: Number) -> Bool { return true }, none)
+  clock.add(token_for(1, "b"), fn(now: Number) -> Bool { return true }, none)
+  clock.stop()
+
+  eq(0, clock.count())
+  eq(false, clock.running())
+  eq(1, harness.closes())
+  eq(false, harness.fire())
+}
+
+test "beats once a frame whatever its listeners" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  const before = clock.beats()
+
+  clock.add(token_for(1, "a"), fn(now: Number) -> Bool { return true }, none)
+  clock.add(token_for(1, "b"), fn(now: Number) -> Bool { return true }, Options {
+    rate: "step",
+    visible: fn() -> Bool { return true },
+  })
+  clock.step(0)
+  clock.step(33)
+
+  eq(before + 2, clock.beats())
+}
+
+test "ticks at the step rate while only step listeners remain" {
+  const harness = manual_clock()
+  const clock = harness.clock
+
+  clock.add(token_for(1, "step"), fn(now: Number) -> Bool { return true }, Options {
+    rate: "step",
+    visible: fn() -> Bool { return true },
+  })
+  eq(true, clock.interval() == STEP_MS)
+
+  clock.add(token_for(1, "frame"), fn(now: Number) -> Bool { return true }, none)
+  eq(true, clock.interval() == FRAME_MS)
+
+  clock.remove(token_for(1, "frame"))
+  eq(true, clock.interval() == STEP_MS)
+
+  clock.remove(token_for(1, "step"))
+  eq(none, clock.interval())
+  eq(false, clock.running())
+}
+
+test "paints step-rate listeners once per step and frame listeners every frame" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  let frames = 0
+  let steps = 0
+
+  clock.add(token_for(1, "frame"), fn(now: Number) -> Bool {
+    frames += 1
+    return true
+  }, none)
+  clock.add(token_for(1, "step"), fn(now: Number) -> Bool {
+    steps += 1
+    return true
+  }, Options {
+    rate: "step",
+    visible: fn() -> Bool { return true },
+  })
+
+  let now = 0
+  while now <= 299 {
+    clock.step(now)
+    now += FRAME_MS
+  }
+
+  eq(19, frames)
+  eq(3, steps)
+}
+
+test "a listener that removes itself mid-frame stops the clock without a second report" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  let reports: List<Text> = []
+  let paints = 0
+  const self_id = token_for(1, "self")
+  clock.add(self_id, fn(now: Number) -> Bool {
+    paints += 1
+    clock.remove(self_id)
+    return false
+  }, Options {
+    visible: fn() -> Bool { return true },
+    on_error: fn(message: Text) { reports.push(message) },
+  })
+  eq(true, clock.running())
+  eq(1, clock.count())
+  eq(true, harness.fire())
+  eq(1, paints)
+  eq(0, clock.count())
+  eq(false, clock.running())
+  eq(1, harness.closes())
+  eq(0, reports.len)
+  eq(false, harness.fire())
+  eq(1, paints)
+}
+
+test "a listener that throws after removing itself is not reported" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  let reports: List<Text> = []
+  let paints = 0
+  const self_id = token_for(1, "self")
+  clock.add(self_id, fn(now: Number) -> Bool {
+    paints += 1
+    clock.remove(self_id)
+    abort_frame("boom", 0)
+    return false
+  }, Options {
+    visible: fn() -> Bool { return true },
+    on_error: fn(message: Text) { reports.push(message) },
+  })
+  eq(true, harness.fire())
+  eq(1, paints)
+  eq(0, clock.count())
+  eq(0, reports.len)
+  eq(false, clock.running())
+}
+
+test "a throwing listener is reported once and leaves the clock running" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  let reports: List<Text> = []
+  let steady = 0
+  const bad = token_for(1, "bad")
+  const good = token_for(1, "good")
+  clock.add(bad, fn(now: Number) -> Bool {
+    abort_frame("boom", 0)
+    return true
+  }, Options {
+    visible: fn() -> Bool { return true },
+    on_error: fn(message: Text) { reports.push(message) },
+  })
+  clock.add(good, fn(now: Number) -> Bool {
+    steady += 1
+    return true
+  }, none)
+  harness.fire()
+  harness.fire()
+  eq(["boom"], reports)
+  eq(1, clock.count())
+  eq(2, steady)
+  eq(true, clock.running())
+  eq(true, clock.has(good))
+  eq(false, clock.has(bad))
+}
+
+test "a hidden listener is skipped but kept until it shows again" {
+  const harness = manual_clock()
+  const clock = harness.clock
+  let shown = false
+  let paints = 0
+  let blind = 0
+  const hidden = token_for(1, "hidden")
+  const broken = token_for(1, "broken")
+  clock.add(hidden, fn(now: Number) -> Bool {
+    paints += 1
+    return true
+  }, Options {
+    visible: fn() -> Bool { return shown },
+  })
+  clock.add(broken, fn(now: Number) -> Bool {
+    blind += 1
+    return true
+  }, Options {
+    visible: fn() -> Bool {
+      abort_frame("boom", 0)
+      return true
+    },
+  })
+  harness.fire()
+  eq(0, paints)
+  eq(0, blind)
+  eq(2, clock.count())
+  shown = true
+  harness.fire()
+  eq(1, paints)
+  eq(0, blind)
+  eq(2, clock.count())
+}

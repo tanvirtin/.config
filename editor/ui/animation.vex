@@ -144,6 +144,40 @@ export fn timeline(options: Playback?) -> Timeline {
   return bind_clock(load_clock("ui.clock"), options)
 }
 
+struct DrivingClock {
+  clock: Clock
+  frame: fn(Number) -> Bool
+}
+
+fn driving_clock() -> DrivingClock {
+  let running = false
+  let armed = false
+  let pending: fn(Number) -> Bool = fn(now: Number) -> Bool { return false }
+  return DrivingClock {
+    clock: Clock {
+      add: fn(step: fn(Number), tick: fn(Number) -> Bool, opts: Subscription) {
+        running = true
+        armed = true
+        pending = tick
+      },
+      remove: fn(step: fn(Number)) {
+        running = false
+        armed = false
+      },
+      has: fn(step: fn(Number)) -> Bool { return running },
+    },
+    frame: fn(now: Number) -> Bool {
+      if not armed { return false }
+      const keep = pending(now)
+      if not keep {
+        running = false
+        armed = false
+      }
+      return keep
+    },
+  }
+}
+
 fn manual_clock() -> Clock {
   let running = false
   return Clock {
@@ -254,4 +288,20 @@ test "first frame errors release all tracks and report the failure" {
   eq("boom", failure)
   eq(false, line.is_running())
   eq(0, line.count())
+}
+test "a hidden timeline finishes its animations at the end and releases the clock" {
+  const harness = driving_clock()
+  let seen: List<Number> = []
+  const line = bind_clock(harness.clock, Playback {
+    visible: fn() -> Bool { return false },
+    on_error: fn(message: Text) { seen.push(-1) },
+  })
+  line.add("fade", fn(now: Number) -> Bool {
+    seen.push(now)
+    return now < 1000
+  })
+  eq(false, harness.frame(0))
+  eq([load_math("math").huge], seen)
+  eq(0, line.count())
+  eq(false, line.is_running())
 }

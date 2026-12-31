@@ -37,7 +37,7 @@ design.color.source('text.muted')
 - **Animation never changes line count or window size.** Rows are reserved
   before motion starts.
 - **One clock, one redraw per frame.** Everything that moves subscribes to
-  `ui/clock.lua` at `frame` or `step` rate. Subscribers are phase-aligned, so a
+  `editor/ui/clock.vex` at `frame` or `step` rate. Subscribers are phase-aligned, so a
   frame's updates land in one callback, and a hidden view does not tick.
 - **Pixel animations loop over a fixed frame set.** Each frame is baked and
   uploaded once, then shown by its own group. Ghostty flashes the screen on
@@ -109,20 +109,20 @@ the base colour.
 
 ### Motion (`motion.lua`)
 
-| Token                 | Value     | Used for                                               |
-| --------------------- | --------- | ------------------------------------------------------ |
-| `STEP_MS`             | 100       | the step rate of `ui/clock.lua`: loaders, ramps, views |
-| `FRAME_MS`            | 16        | the frame rate of `ui/clock.lua`: transient effects    |
-| `LOOP_STEPS`          | 24        | the steps a looping glyph animation repeats over       |
-| `PERIOD.load`         | 1200      | one turn of the loading ring (12 baked frames)         |
-| `PERIOD.breath`       | 2400      | one breath: running circle, rail, ramp                 |
-| `PERIOD.shimmer`      | 1600      | one sweep of the `shimmer` band, a seven-cell word     |
-| `DURATION.fast`       | 150       | text fade-in, toast in, label crossfade, selection     |
-| `DURATION.moderate`   | 250       | toast out, listing floor                               |
-| `DURATION.slow`       | 450       | finish pulse, closing card, loader finish              |
-| `DURATION.deliberate` | 800       | recent-failure window                                  |
-| `EASING.standard`     | out_cubic | most transitions                                       |
-| `EASING.emphasized`   | in_out    | squashes and collapses                                 |
+| Token                 | Value     | Used for                                                      |
+| --------------------- | --------- | ------------------------------------------------------------- |
+| `STEP_MS`             | 100       | the step rate of `editor/ui/clock.vex`: loaders, ramps, views |
+| `FRAME_MS`            | 16        | the frame rate of `editor/ui/clock.vex`: transient effects    |
+| `LOOP_STEPS`          | 24        | the steps a looping glyph animation repeats over              |
+| `PERIOD.load`         | 1200      | one turn of the loading ring (12 baked frames)                |
+| `PERIOD.breath`       | 2400      | one breath: running circle, rail, ramp                        |
+| `PERIOD.shimmer`      | 1600      | one sweep of the `shimmer` band, a seven-cell word            |
+| `DURATION.fast`       | 150       | text fade-in, toast in, label crossfade, selection            |
+| `DURATION.moderate`   | 250       | toast out, listing floor                                      |
+| `DURATION.slow`       | 450       | finish pulse, closing card, loader finish                     |
+| `DURATION.deliberate` | 800       | recent-failure window                                         |
+| `EASING.standard`     | out_cubic | most transitions                                              |
+| `EASING.emphasized`   | in_out    | squashes and collapses                                        |
 
 ### Static (`static.lua`, low-level helpers)
 
@@ -166,7 +166,7 @@ styling.
 | Loader                 | `ui/pixel/indicators.lua`, `theme.loader` | breathing running and thinking circles, still waiting mark, loading ring, idle, rail  |
 | Shimmer                | `ui/shimmer.lua`, `theme.shimmer`         | a band about six cells wide sweeping a label; chunks, or range marks over buffer text |
 | Breath                 | `ui/breath.lua`, `theme.breath`           | the `breath` group for the current step                                               |
-| Clock                  | `ui/clock.lua`                            | one timer, `frame` and `step` subscribers, hidden ones skipped                        |
+| Clock                  | `editor/ui/clock.vex`                     | one timer, `frame` and `step` subscribers, hidden ones skipped                        |
 | Static                 | `ui/pixel/static.lua`                     | blocks and noise for pixels                                                           |
 | Surface                | `ui/pixel/surface.lua`                    | elevations `surface`, `raised`, `modal`                                               |
 | Ring, Badge, Card, Bar | `ui/pixel/components/`                    | catalog components for `ui_draw`                                                      |
