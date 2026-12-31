@@ -2,7 +2,7 @@
 
 This document defines the exact lexical structure, formal EBNF grammar, operator precedence, and disambiguation rules for **Vex (`.vex`)**.
 
-It is the single source of truth for both `engine/src/vex/{lexer,parser}.zig` and the future `tree-sitter-vex` grammar.
+It is the reference for `engine/src/lang/vex/{lexer,parser}.zig` and the future `tree-sitter-vex` grammar.
 
 ---
 
@@ -99,12 +99,13 @@ Item         ::= UseDecl
                             | EnumDecl
                             | 'async'? FnDecl
                             | ExternDecl
-                            | PortDecl
                             | StoreDecl
                             | ViewDecl
                             | HostDecl )
+               | 'async'? TestDecl
 
 ExportMod    ::= 'export'
+TestDecl     ::= 'test' STRING Block
 ```
 
 ### 3.1 Imports (`use`)
@@ -131,7 +132,8 @@ Variant      ::= IDENT ( '(' ParamList? ')' | '=' Literal )?
 
 ### 3.3 Functions (`fn`)
 ```ebnf
-FnDecl       ::= 'fn' IDENT '(' ParamList? ')' ReturnSig? Block
+FnDecl       ::= 'fn' FnName '(' ParamList? ')' ReturnSig? Block
+FnName       ::= IDENT ( '.' IDENT )?
 ParamList    ::= Param ( ',' Param )* ','?
 Param        ::= IDENT ':' Type ( '=' Expr )?
 ReturnSig    ::= '->' ReturnType
@@ -146,19 +148,15 @@ ExternTarget ::= STRING                      // Lua module path: "agent_ui.permi
                | '"c"' STRING                // Native C/Zig dylib: "c" "libtin_raster"
 
 ExternMember ::= 'opaque' TYPE_IDENT
-               | 'async'? 'fn' IDENT '(' ParamList? ')' ReturnSig? ( '=' STRING )?
+               | 'async'? 'fn' FnName '(' ParamList? ')' ReturnSig? ( '=' STRING )?
                | 'event' IDENT '(' ParamList? ')' '=' ExternSubscribe
 ExternSubscribe ::= IDENT '(' ArgList? ')'   // e.g. subscribe("changed")
 ```
 
-### 3.5 Ports (`port`)
-```ebnf
-PortDecl     ::= 'port' TYPE_IDENT '{' PortMember* '}'
-PortMember   ::= 'in' IDENT ':' Type
-               | 'out' IDENT '(' ParamList? ')' ReturnSig?
-```
+*Note:* `port` remains a reserved keyword in the lexer but currently has no
+top-level declaration form.
 
-### 3.6 Reactive Data Layer (`store`)
+### 3.5 Reactive Data Layer (`store`)
 ```ebnf
 StoreDecl    ::= 'store' TYPE_IDENT ( '(' IDENT ':' 'Text' ')' )? '{' StoreMember* '}'
 StoreMember  ::= StateDecl
@@ -167,6 +165,7 @@ StoreMember  ::= StateDecl
                | AsyncAction
                | OnDecl
                | TimerDecl
+               | InvariantDecl
                | FnDecl
 
 StateDecl    ::= 'state' IDENT ':' Type '=' Expr
@@ -184,6 +183,7 @@ Trigger      ::= 'mount'
                | PathExpr                    // e.g. policy_changed, editor.diagnostics_changed
 
 TimerDecl    ::= 'timer' IDENT ( 'every' | 'after' ) Expr ( 'when' Expr )? Block
+InvariantDecl ::= 'invariant' STRING Block
 ```
 
 A keyed store takes one immutable `Text` parameter. Select an instance before
@@ -384,7 +384,7 @@ the result outside the fast event. Cancellation in this example suppresses
 delivery while the native operation finishes. Keep the handle open until the
 worker has sent its final wakeup, even if the caller has cancelled.
 
-### 3.7 Reusable Views & Neovim Host Declarations
+### 3.6 Reusable Views & Neovim Host Declarations
 ```ebnf
 ViewDecl     ::= 'view' TYPE_IDENT '(' ParamList? ')' ViewBody
 
@@ -494,7 +494,8 @@ Expr         ::= OrExpr
 
 // (Precedence 1..8 follow table above)
 
-UnaryExpr    ::= ( '-' | '!' | 'not' | 'try' | 'await' ) UnaryExpr
+UnaryExpr    ::= ( '-' | '!' | 'not' | 'await' ) UnaryExpr
+               | 'try' UnaryExpr ( 'catch' IDENT? Block )?
                | PostfixExpr
 
 PostfixExpr  ::= PrimaryExpr PostfixOp*
