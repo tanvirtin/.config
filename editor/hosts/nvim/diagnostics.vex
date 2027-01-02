@@ -1,8 +1,8 @@
 use ./nvim
 
-export fn __init() {
+export fn __init()
   sign_define("DiagnosticSignError", SignOptions { text: " ", texthl: "DiagnosticSignError" })
   sign_define("DiagnosticSignWarn", SignOptions { text: " ", texthl: "DiagnosticSignWarn" })
   sign_define("DiagnosticSignInfo", SignOptions { text: " ", texthl: "DiagnosticSignInfo" })
   sign_define("DiagnosticSignHint", SignOptions { text: "", texthl: "DiagnosticSignHint" })
-}
+end

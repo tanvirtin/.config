@@ -244,6 +244,7 @@ fn inventoryFiles(allocator: std.mem.Allocator, io: std.Io, paths: []const []con
     defer output.deinit();
     const writer = &output.writer;
     var entries: usize = 0;
+    const LegacyBlock = struct { start: u32, end: u32 };
     if (json) try writer.writeByte('[');
     for (paths) |path| {
         const source = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(max_source_bytes));
@@ -261,18 +262,37 @@ fn inventoryFiles(allocator: std.mem.Allocator, io: std.Io, paths: []const []con
         defer parsed.deinit();
         const index = try span_mod.LineIndex.init(allocator, source);
         defer index.deinit(allocator);
+        var blocks: std.ArrayListUnmanaged(LegacyBlock) = .empty;
+        defer blocks.deinit(allocator);
+        var open_stack: std.ArrayListUnmanaged(usize) = .empty;
+        defer open_stack.deinit(allocator);
         for (parsed.tokens) |token| {
-            if (token.role != .legacy_brace or token.kind != .l_brace) continue;
-            const loc = index.locate(token.span.start);
+            if (token.role != .legacy_brace) continue;
+            switch (token.kind) {
+                .l_brace => {
+                    try blocks.append(allocator, .{ .start = token.span.start, .end = token.span.start });
+                    try open_stack.append(allocator, blocks.items.len - 1);
+                },
+                .r_brace => if (open_stack.pop()) |block_index| {
+                    blocks.items[block_index].end = token.span.start;
+                },
+                else => {},
+            }
+        }
+        for (blocks.items) |block| {
+            const start_loc = index.locate(block.start);
             if (json) {
+                const end_loc = index.locate(block.end);
                 if (entries > 0) try writer.writeByte(',');
                 try std.json.Stringify.value(.{
                     .path = path,
-                    .line = loc.line,
-                    .col = loc.col,
+                    .line = start_loc.line,
+                    .col = start_loc.col,
+                    .end_line = end_loc.line,
+                    .end_col = end_loc.col,
                 }, .{}, writer);
             } else {
-                try writer.print("{s}:{d}:{d}\n", .{ path, loc.line, loc.col });
+                try writer.print("{s}:{d}:{d}\n", .{ path, start_loc.line, start_loc.col });
             }
             entries += 1;
         }

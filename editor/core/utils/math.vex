@@ -1,20 +1,20 @@
 use ../../std/test
 
-extern "math" {
+extern "math"
   fn math_floor(n: Number) -> Number = "floor"
   fn math_ceil(n: Number) -> Number = "ceil"
-}
+end
 
-export fn round(value: Number) -> Number {
-  if value >= 0 { return math_floor(value + 0.5) }
+export fn round(value: Number) -> Number
+  if value >= 0 then return math_floor(value + 0.5) end
   return math_ceil(value - 0.5)
-}
+end
 
-test "rounds halves away from zero and keeps the nearest integer otherwise" {
+test "rounds halves away from zero and keeps the nearest integer otherwise"
   eq(3, round(3.14159265359))
   eq(3, round(2.5))
   eq(2, round(2.4))
   eq(-3, round(-2.5))
   eq(-2, round(-2.4))
   eq(0, round(0))
-}
+end

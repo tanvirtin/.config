@@ -1,16 +1,16 @@
-struct OptScope {
+struct OptScope
   scope: Text? = none
-}
+end
 
-extern "vim.api" {
+extern "vim.api"
   fn set_g_str(name: Text, val: Text) = "nvim_set_var"
   fn set_opt_str(name: Text, val: Text, opts: OptScope) = "nvim_set_option_value"
   fn set_opt_bool(name: Text, val: Bool, opts: OptScope) = "nvim_set_option_value"
   fn set_opt_num(name: Text, val: Number, opts: OptScope) = "nvim_set_option_value"
   fn cmd(command: Text) = "nvim_command"
-}
+end
 
-export fn __init() {
+export fn __init()
   const global = OptScope {}
   set_g_str("mapleader", ",")
   set_g_str("maplocalleader", ",")
@@ -53,4 +53,4 @@ export fn __init() {
   set_opt_num("laststatus", 0, global)
   cmd("set whichwrap+=<,>,[,],h,l")
   cmd("set iskeyword+=-")
-}
+end

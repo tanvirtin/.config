@@ -1,22 +1,22 @@
-export struct DurationScale {
+export struct DurationScale
   instant: Number
   fast: Number
   moderate: Number
   slow: Number
   deliberate: Number
-}
+end
 
-export struct PeriodScale {
+export struct PeriodScale
   load: Number
   breath: Number
   shimmer: Number
-}
+end
 
-export struct EasingScale {
+export struct EasingScale
   standard: Text
   emphasized: Text
   linear: Text
-}
+end
 
 export const STEP_MS: Number = 100
 export const FRAME_MS: Number = 16

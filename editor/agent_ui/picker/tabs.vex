@@ -1,4 +1,4 @@
-export view PickerTabs(sessions_label: Text, sessions_hl: Text, agents_label: Text, agents_hl: Text) {
+export view PickerTabs(sessions_label: Text, sessions_hl: Text, agents_label: Text, agents_hl: Text)
   <svg>
     <text>
       <tspan>{" "}</tspan>
@@ -8,4 +8,4 @@ export view PickerTabs(sessions_label: Text, sessions_hl: Text, agents_label: Te
       <tspan fill={agents_hl}>{agents_label}</tspan>
     </text>
   </svg>
-}
+end

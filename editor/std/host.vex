@@ -1,23 +1,23 @@
 use ./layout
 
-export enum SurfaceKind: Text {
-  embedded,
-  chrome,
-  overlay,
-  docked,
-}
+export enum SurfaceKind: Text
+  embedded
+  chrome
+  overlay
+  docked
+end
 
-export struct HostCapabilities {
+export struct HostCapabilities
   floating: Bool = true
   ephemeral_marks: Bool = true
   pixel_backdrop: Bool = false
   mouse: Bool = true
-}
+end
 
-export struct HostSurfaceSpec {
+export struct HostSurfaceSpec
   kind: SurfaceKind = .overlay
   bounds: Rect? = none
   title: Text? = none
   focusable: Bool = true
   ttl_ms: Number? = none
-}
+end

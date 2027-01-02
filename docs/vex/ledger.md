@@ -2,6 +2,34 @@
 
 ## Resume here
 
+**2027-01-01 — migration automation validated on subset; row released.** h11
+added `engine/tools/migrate_legacy_braces.py` and extended `vex inventory
+--json` with paired closing-brace `end_line`/`end_col`. The script converts
+supported legacy brace blocks to end-only syntax preserving source trivia,
+then `vex fmt` canonicalizes: declarations (fn/async fn/closure fn/struct/enum/
+view/extern/store/test/timer/invariant), if/else branches, if expressions,
+if-let, for/while including SVG legacy groups, and defer on_cancel; it removes
+comma field separators in struct/enum declaration blocks and fails loudly on
+unsupported match/catch/else-if/bare-block/handler forms. Migrated a 13-file
+editor subset covering those constructs: `editor/agent_ui/picker/tabs.vex`,
+`editor/std/time.vex`, `editor/hosts/nvim/diagnostics.vex`,
+`editor/ui/breath.vex`, `editor/agent_ui/transcript/help_table.vex`,
+`editor/hosts/nvim/options.vex`, `editor/ui/tone.vex`,
+`editor/surfaces/canvas.vex`, `editor/ui/design/static.vex`,
+`editor/core/utils/math.vex`, `editor/ui/design/motion.vex`,
+`editor/hosts/nvim/ui.vex`, `editor/std/host.vex`; zero inventory marks remain
+in them (editor total 3390 to 3350 blocks, 90/90 files) and rerunning `--check`
+produces no diff. Verified: 13 migrated files pass `vex fmt`; `vex check --root
+editor` passed; `vex test --root editor` 116/116; `make -C
+environment/config/nvim vex` bundle built; fresh-cache `zig build -j2 --cache-dir
+"$(mktemp -d)" test-unit test-vex architecture --summary all` 37/37 steps and
+463/463 tests passed, differential 30/30 both JIT modes; `vex fmt --check --root
+editor` remaining drift files 18 to 17 (`canvas.vex` now clean); `git diff
+--check .` clean. Unsupported match/catch/else-if/bare-block/handler forms
+remain; remaining 3350 editor blocks and 202 fixture blocks need batch
+migration and later legacy parser removal. Hard cutover pending. Do not mark
+the full redesign done.
+
 **2027-01-01 — parser-marked legacy brace inventory established.** h11 added
 the `legacy_brace` token role, marked open and close tokens on every legacy
 brace-block parser path (blocks/functions, struct/enum/view/extern/store
@@ -177,9 +205,11 @@ Use the [agent guide](agent-guide.md) for assignments, dependencies,
 verification and optimization loops. The next task above is available until
 claimed. A proposed split in the guide does not assign work.
 
-No active rows. All rows released 2027-01-01. The parser-marked legacy brace
-inventory is established in the entry above. Next validate migration automation
-on a subset. Hard cutover is pending. Do not mark the full redesign done.
+No active rows. All rows released 2027-01-01. Migration automation is validated
+on the 13-file editor subset in the entry above. Next extend automation to the
+remaining legacy forms (match, catch, else-if, handlers, bare blocks) and
+migrate the remaining inventory in batches; hard cutover is pending. Do not
+mark the full redesign done.
 
 ## Design sequence
 
@@ -877,6 +907,34 @@ editor` passed, `vex test --root editor` 116/116, targeted vusted 52/52,
   are recorded but not listed. Migration automation subset and hard cutover
   remain; pre-existing editor `vex fmt --check` legacy-brace indentation drift
   in 18 files remains. Do not mark the full redesign done.
+
+### 2027-01-01 — h11, migration automation subset validated
+
+- **Decision.** Add `engine/tools/migrate_legacy_braces.py` using parser-marked
+  inventory JSON (now with paired closing brace `end_line`/`end_col`) to rewrite
+  supported brace blocks to end syntax in place or as `--check` diffs, followed
+  by `vex fmt`. Fail loudly on unsupported forms instead of guessing.
+- **Rationale and alternatives.** Token-preserving edits keep trivia and make
+  formatting the canonical final step; parser marks prevent touching map/struct
+  literals, imports and interpolation braces. Rejected lexical whole-file
+  rewrite and hand migration as non-reproducible; rejected silently skipping
+  unsupported blocks because partial corruption is worse than a failure.
+- **Changed paths.** `engine/tools/migrate_legacy_braces.py`,
+  `engine/src/lang/vex/main.zig` (inventory JSON end locations), 13 editor
+  files listed above, `docs/vex/testing.md`, `docs/vex/ledger.md`.
+- **Evidence and checks.** Dry-run then apply on 13 files; zero inventory marks
+  remain in subset and rerun `--check` empty; `vex fmt` on all 13; `vex check
+--root editor` clean; `vex test --root editor` 116/116; bundle 41 files built;
+  fresh-cache `zig build -j2 --cache-dir "$(mktemp -d)" test-unit test-vex
+architecture --summary all` 37/37 steps and 463/463 tests, differential 30/30
+  both JIT modes; `git diff --check .` clean. `vex fmt --check --root editor`
+  drift files reduced 18 -> 17 (`canvas.vex` clean).
+- **Remaining risks.** Script does not yet support match braces/arms, catch
+  (`try ... catch` removal), else-if chains, bare brace blocks, attribute
+  handlers, or comma removal in one-line struct/enum declarations; SVG legacy
+  match/else-if likewise unsupported. Remaining inventory: 3350 editor blocks,
+  202 fixture blocks. Hard cutover and legacy parser removal remain; do not
+  mark the full redesign done.
 
 ## Updating this ledger
 

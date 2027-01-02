@@ -1,15 +1,15 @@
 use ../std/primitives { StyledSpan, StyledSpans }
 
-export struct CanvasRow {
+export struct CanvasRow
   spans: List<StyledSpan>
-}
+end
 
-export view CanvasView(rows: List<CanvasRow>) {
+export view CanvasView(rows: List<CanvasRow>)
   <svg>
-    for row in rows {
+    for row in rows do
       <text>
         <StyledSpans spans={row.spans} />
       </text>
-    }
+    end
   </svg>
-}
+end
