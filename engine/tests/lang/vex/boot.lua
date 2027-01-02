@@ -16,14 +16,17 @@ function boot.check_lsp()
 	vim.fn.mkdir(dir, "p")
 	local path = dir .. "/current.vex"
 	local target = dir .. "/helper.vex"
-	vim.fn.writefile({ "// Count items", "export fn count(x: Number) -> Number { return x }" }, target)
+	vim.fn.writefile({ "// Count items", "export fn count(x: Number) -> Number", "  return x", "end" }, target)
 	local lines = {
 		"use ./helper { count }",
-		"export struct Row { key: Number, event: Text }",
-		"export fn run()->Number{",
-		'const row=Row{key:1,event:"🌲"}',
-		"return count(row.key)",
-		"}",
+		"export struct Row",
+		"  key: Number",
+		"  event: Text",
+		"end",
+		"export fn run()->Number",
+		'  const row=Row{key:1,event:"🌲"}',
+		"  return count(row.key)",
+		"end",
 	}
 	vim.fn.writefile(lines, path)
 	vim.cmd.edit(vim.fn.fnameescape(path))
@@ -38,7 +41,7 @@ function boot.check_lsp()
 		"Vex LSP did not attach"
 	)
 	local client = vim.lsp.get_clients(clients)[1]
-	local params = { textDocument = { uri = vim.uri_from_bufnr(buf) }, position = { line = 4, character = 8 } }
+	local params = { textDocument = { uri = vim.uri_from_bufnr(buf) }, position = { line = 7, character = 10 } }
 	local symbols = assert(client:request_sync("textDocument/documentSymbol", params, 3000, buf))
 	assert(#symbols.result == 2 and symbols.result[2].name == "run", vim.inspect(symbols))
 	local hover = assert(client:request_sync("textDocument/hover", params, 3000, buf))
@@ -49,22 +52,22 @@ function boot.check_lsp()
 			and definition.result.range.start.line == 1,
 		vim.inspect(definition)
 	)
-	params.position.character = 14
+	params.position.character = 16
 	local local_hover = assert(client:request_sync("textDocument/hover", params, 3000, buf))
 	assert(local_hover.result.contents.value == "row: Row", vim.inspect(local_hover))
 	local binding = assert(client:request_sync("textDocument/definition", params, 3000, buf))
-	assert(binding.result.range.start.line == 3 and binding.result.range.start.character == 6, vim.inspect(binding))
-	params.position.character = 18
+	assert(binding.result.range.start.line == 6 and binding.result.range.start.character == 8, vim.inspect(binding))
+	params.position.character = 20
 	local field = assert(client:request_sync("textDocument/hover", params, 3000, buf))
 	assert(field.result.contents.value == "key: Number", vim.inspect(field))
-	vim.api.nvim_buf_set_lines(buf, 4, 5, false, { 'return "invalid"' })
+	vim.api.nvim_buf_set_lines(buf, 7, 8, false, { '  return "invalid"' })
 	assert(
 		vim.wait(3000, function()
 			return #vim.diagnostic.get(buf) > 0
 		end),
 		"missing live diagnostics"
 	)
-	vim.api.nvim_buf_set_lines(buf, 4, 5, false, { lines[5] })
+	vim.api.nvim_buf_set_lines(buf, 7, 8, false, { lines[8] })
 	assert(
 		vim.wait(3000, function()
 			return #vim.diagnostic.get(buf) == 0
@@ -72,7 +75,7 @@ function boot.check_lsp()
 		vim.inspect(vim.diagnostic.get(buf))
 	)
 	vim.cmd("silent write")
-	assert(vim.fn.readfile(path)[5] == "  return count(row.key)", vim.inspect(vim.fn.readfile(path)))
+	assert(vim.fn.readfile(path)[8] == "  return count(row.key)", vim.inspect(vim.fn.readfile(path)))
 	client:stop()
 end
 
@@ -181,15 +184,15 @@ function boot.check_format()
 		"use ./z {Z}",
 		"use ./a {A}",
 		"// Keep this comment",
-		"export fn run(x:List<Number>)->Number{",
+		"export fn run(x:List<Number>)->Number",
 		"  consume(Row{",
 		"key:-x[0],",
 		"})",
 		"return x[0]+1 // result",
-		"}",
-		"export view Label(){",
+		"end",
+		"export view Label()",
 		"<text> a   <tspan> b </tspan> c </text>",
-		"}",
+		"end",
 	}
 	vim.fn.writefile(source, path)
 	local check = { compiler, "fmt", "--check", path }
@@ -202,15 +205,15 @@ function boot.check_format()
 			"use ./a { A }",
 			"use ./z { Z }",
 			"// Keep this comment",
-			"export fn run(x: List<Number>) -> Number {",
+			"export fn run(x: List<Number>) -> Number",
 			"  consume(Row {",
 			"    key: -x[0],",
 			"  })",
 			"  return x[0] + 1 // result",
-			"}",
-			"export view Label() {",
+			"end",
+			"export view Label()",
 			"  <text> a   <tspan> b </tspan> c </text>",
-			"}",
+			"end",
 		}),
 		vim.fn.join(vim.fn.readfile(path), "\n")
 	)
@@ -225,10 +228,10 @@ function boot.verify()
 	boot.check_format()
 	assert(vim.system({ "cp", "-R", arg[3], tmp .. "/vex" }):wait().code == 0)
 	vim.fn.writefile({
-		"export fn fail() -> Number {",
+		"export fn fail() -> Number",
 		"  const xs: List<Number> = [1]",
 		"  return xs[5]",
-		"}",
+		"end",
 	}, tmp .. "/vex/probe.vex")
 	local checked = vim.system({ compiler, "check", "--json", "--root", tmp .. "/vex" }):wait(10000)
 	assert(checked.code == 0 and vim.tbl_isempty(vim.json.decode(checked.stdout)), checked.stderr)
@@ -244,8 +247,12 @@ function boot.verify()
 	local composer = tmp .. "/vex/hosts/nvim/composer.vex"
 	local original = vim.fn.readfile(composer)
 	vim.fn.writefile({
-		'extern "nvim" { fn augroup(name: Text, clear: Bool) -> Number }',
-		'export fn setup() { augroup("config.composer", true) }',
+		'extern "nvim"',
+		'  fn augroup(name: Text, clear: Bool) -> Number',
+		'end',
+		'export fn setup()',
+		'  augroup("config.composer", true)',
+		'end',
 	}, composer)
 	local stale = os.time() + 10
 	assert(vim.uv.fs_utime(composer, stale, stale))

@@ -55,32 +55,20 @@ fn expectSyntaxError(source: []const u8, message: []const u8, start: u32, end: u
 }
 
 test "compiler twins: annotated optional none accepts and untyped none rejects" {
-    try expectCompiles("fn f() { const x: Text? = none }");
-    try expectCompileError(
-        "fn f() { const x = none }",
-        "cannot infer optional type from 'none'; add an explicit type annotation (e.g. `Text?`)",
-        15,
-        16,
-        "x",
-    );
+    try expectCompiles("fn f()  const x: Text? = none end");
+    try expectCompileError("fn f()  const x = none end", "cannot infer optional type from 'none'; add an explicit type annotation (e.g. `Text?`)", 14, 15, "x");
 }
 
 test "compiler twins: optional lift accepts and incompatible literal rejects" {
-    try expectCompiles("fn f() { const x: Text? = \"B\" }");
-    try expectCompileError(
-        "fn f() { const x: Text? = 1 }",
-        "binding type mismatch",
-        26,
-        27,
-        "1",
-    );
+    try expectCompiles("fn f()  const x: Text? = \"B\" end");
+    try expectCompileError("fn f()  const x: Text? = 1 end", "binding type mismatch", 25, 26, "1");
 }
 
 test "compiler twins: fallible pair binding accepts and bare call rejects" {
-    const prefix = "fn may_fail() -> Number, Error? { return 1, none }\n";
-    try expectCompiles(prefix ++ "fn f() { const v, err = may_fail() }");
+    const prefix = "fn may_fail() -> Number, Error?  return 1, none end\n";
+    try expectCompiles(prefix ++ "fn f()  const v, err = may_fail() end");
     try expectCompileError(
-        prefix ++ "fn f() { may_fail() const y = 1 }",
+        prefix ++ "fn f()  may_fail() const y = 1 end",
         "fallible call result must be bound (`const v, err = ...` or `try ...`)",
         60,
         70,
@@ -89,269 +77,131 @@ test "compiler twins: fallible pair binding accepts and bare call rejects" {
 }
 
 test "compiler twins: handled Error?-only call accepts and bare Error?-only call rejects" {
-    const prefix = "fn may_fail() -> Error? { return none }\n";
-    try expectCompiles("fn noop() {}\nfn f() { noop() }");
-    try expectCompiles(prefix ++ "fn f() { const err = may_fail() }");
-    try expectCompileError(
-        prefix ++ "fn f() { may_fail() }",
-        "fallible call result must be bound (`const err = ...` or `try ...`)",
-        49,
-        59,
-        "may_fail()",
-    );
+    const prefix = "fn may_fail() -> Error?  return none end\n";
+    try expectCompiles("fn noop()  end\nfn f()  noop() end");
+    try expectCompiles(prefix ++ "fn f()  const err = may_fail() end");
+    try expectCompileError(prefix ++ "fn f()  may_fail() end", "fallible call result must be bound (`const err = ...` or `try ...`)", 49, 59, "may_fail()");
 }
 
 test "compiler patterns: Bool exhaustive accepts and missing false rejects" {
-    try expectCompiles("fn f(b: Bool) -> Number { return match b { true => 1, false => 2 } }");
-    try expectCompileError(
-        "fn f(b: Bool) -> Number { return match b { true => 1 } }",
-        "non-exhaustive match on Bool: must cover both 'true' and 'false'",
-        33,
-        54,
-        "match b { true => 1 }",
-    );
+    try expectCompiles("fn f(b: Bool) -> Number  return match b  case true => 1 case false => 2 end end");
+    try expectCompileError("fn f(b: Bool) -> Number  return match b  case true => 1 end end", "non-exhaustive match on Bool: must cover both 'true' and 'false'", 32, 59, "match b  case true => 1 end");
 }
 
 test "compiler patterns: optional exhaustive accepts and missing none rejects" {
-    try expectCompiles("fn f(x: Text?) -> Text { return match x { some(v) => v, none => \"none\" } }");
-    try expectCompileError(
-        "fn f(x: Text?) -> Text { return match x { some(v) => v } }",
-        "non-exhaustive match on optional: must cover both 'some(x)' and 'none'",
-        32,
-        56,
-        "match x { some(v) => v }",
-    );
+    try expectCompiles("fn f(x: Text?) -> Text  return match x  case some(v) => v case none => \"none\" end end");
+    try expectCompileError("fn f(x: Text?) -> Text  return match x  case some(v) => v end end", "non-exhaustive match on optional: must cover both 'some(x)' and 'none'", 31, 61, "match x  case some(v) => v end");
 }
 
 test "compiler patterns: enum exhaustive accepts and missing variant rejects" {
-    const prefix = "enum Color { red, green, blue }\n";
-    try expectCompiles(prefix ++ "fn f(c: Color) -> Text { return match c { .red => \"r\", .green => \"g\", .blue => \"b\" } }");
-    try expectCompileError(
-        prefix ++ "fn f(c: Color) -> Text { return match c { .red => \"r\", .green => \"g\" } }",
-        "non-exhaustive match on enum 'Color': missing variant '.blue'",
-        64,
-        102,
-        "match c { .red => \"r\", .green => \"g\" }",
-    );
+    const prefix = "enum Color  red, green, blue end\n";
+    try expectCompiles(prefix ++ "fn f(c: Color) -> Text  return match c  case .red => \"r\" case .green => \"g\" case .blue => \"b\" end end");
+    try expectCompileError(prefix ++ "fn f(c: Color) -> Text  return match c  case .red => \"r\" case .green => \"g\" end end", "non-exhaustive match on enum 'Color': missing variant '.blue'", 64, 112, "match c  case .red => \"r\" case .green => \"g\" end");
 }
 
 test "compiler patterns: wildcard accepts partial Bool optional and enum matches" {
-    try expectCompiles("fn f(b: Bool) -> Number { return match b { true => 1, _ => 2 } }");
-    try expectCompiles("fn f(x: Text?) -> Text { return match x { some(v) => v, _ => \"none\" } }");
-    const prefix = "enum Color { red, green, blue }\n";
-    try expectCompiles(prefix ++ "fn f(c: Color) -> Text { return match c { .red => \"r\", _ => \"other\" } }");
+    try expectCompiles("fn f(b: Bool) -> Number  return match b  case true => 1 case _ => 2 end end");
+    try expectCompiles("fn f(x: Text?) -> Text  return match x  case some(v) => v case _ => \"none\" end end");
+    const prefix = "enum Color  red, green, blue end\n";
+    try expectCompiles(prefix ++ "fn f(c: Color) -> Text  return match c  case .red => \"r\" case _ => \"other\" end end");
 }
 
 test "compiler twins: discarded fallible calls in tails and non-tail Error?-only reject" {
-    const pair_prefix = "fn may_fail() -> Number, Error? { return 1, none }\n";
+    const pair_prefix = "fn may_fail() -> Number, Error?  return 1, none end\n";
     try expectCompileError(
-        pair_prefix ++ "fn f() { may_fail() }",
+        pair_prefix ++ "fn f()  may_fail() end",
         "fallible call result must be bound (`const v, err = ...` or `try ...`)",
         60,
         70,
         "may_fail()",
     );
-    const err_prefix = "fn may_fail() -> Error? { return none }\n";
+    const err_prefix = "fn may_fail() -> Error?  return none end\n";
     try expectCompileError(
-        err_prefix ++ "fn f() { may_fail() const y = 1 }",
+        err_prefix ++ "fn f()  may_fail() const y = 1 end",
         "fallible call result must be bound (`const err = ...` or `try ...`)",
         49,
         59,
         "may_fail()",
     );
-    try expectCompileError(
-        err_prefix ++ "fn f(b: Bool) { if b { may_fail() } }",
-        "fallible call result must be bound (`const err = ...` or `try ...`)",
-        63,
-        73,
-        "may_fail()",
-    );
+    try expectCompileError(err_prefix ++ "fn f(b: Bool)  if b then may_fail() end end", "fallible call result must be bound (`const err = ...` or `try ...`)", 66, 76, "may_fail()");
 }
 
 test "compiler patterns: duplicate literal and optional patterns reject with repeated pattern span" {
-    try expectCompiles("fn f(b: Bool) -> Number { return match b { true => 1, false => 2 } }");
-    try expectCompileError(
-        "fn f(b: Bool) -> Number { return match b { true => 1, true => 2, false => 3 } }",
-        "duplicate match pattern",
-        54,
-        58,
-        "true",
-    );
-    try expectCompiles("fn f(x: Text?) -> Text { return match x { some(a) => a, none => \"n\" } }");
-    try expectCompileError(
-        "fn f(x: Text?) -> Text { return match x { some(a) => a, some(b) => b, none => \"n\" } }",
-        "duplicate match pattern",
-        56,
-        63,
-        "some(b)",
-    );
-    try expectCompileError(
-        "fn f(x: Text?) -> Text { return match x { none => \"n\", none => \"m\", some(v) => v } }",
-        "duplicate match pattern",
-        55,
-        59,
-        "none",
-    );
-    try expectCompiles("fn f(t: Text) -> Number { return match t { \"a\" => 1, \"b\" => 2, _ => 0 } }");
-    try expectCompileError(
-        "fn f(t: Text) -> Number { return match t { \"a\" => 1, \"a\" => 2, _ => 0 } }",
-        "duplicate match pattern",
-        53,
-        56,
-        "\"a\"",
-    );
-    try expectCompiles("fn f(n: Number) -> Number { return match n { 7 => 1, 8 => 2, _ => 0 } }");
-    try expectCompileError(
-        "fn f(n: Number) -> Number { return match n { 7 => 1, 7 => 2, _ => 0 } }",
-        "duplicate match pattern",
-        53,
-        54,
-        "7",
-    );
+    try expectCompiles("fn f(b: Bool) -> Number  return match b  case true => 1 case false => 2 end end");
+    try expectCompileError("fn f(b: Bool) -> Number  return match b  case true => 1 case true => 2 case false => 3 end end", "duplicate match pattern", 61, 65, "true");
+    try expectCompiles("fn f(x: Text?) -> Text  return match x  case some(a) => a case none => \"n\" end end");
+    try expectCompileError("fn f(x: Text?) -> Text  return match x  case some(a) => a case some(b) => b case none => \"n\" end end", "duplicate match pattern", 63, 70, "some(b)");
+    try expectCompileError("fn f(x: Text?) -> Text  return match x  case none => \"n\" case none => \"m\" case some(v) => v end end", "duplicate match pattern", 62, 66, "none");
+    try expectCompiles("fn f(t: Text) -> Number  return match t  case \"a\" => 1 case \"b\" => 2 case _ => 0 end end");
+    try expectCompileError("fn f(t: Text) -> Number  return match t  case \"a\" => 1 case \"a\" => 2 case _ => 0 end end", "duplicate match pattern", 60, 63, "\"a\"");
+    try expectCompiles("fn f(n: Number) -> Number  return match n  case 7 => 1 case 8 => 2 case _ => 0 end end");
+    try expectCompileError("fn f(n: Number) -> Number  return match n  case 7 => 1 case 7 => 2 case _ => 0 end end", "duplicate match pattern", 60, 61, "7");
 }
 
 test "compiler patterns: extra optional arm after complete coverage rejects with whole arm span" {
-    try expectCompileError(
-        "fn f(x: Text?) -> Text { return match x { none => \"n\", some(v) => v, none => \"m\" } }",
-        "unreachable match arm after exhaustive patterns",
-        69,
-        80,
-        "none => \"m\"",
-    );
+    try expectCompileError("fn f(x: Text?) -> Text  return match x  case none => \"n\" case some(v) => v case none => \"m\" end end", "unreachable match arm after exhaustive patterns", 80, 91, "none => \"m\"");
 }
 
 test "compiler patterns: duplicate enum variant rejects with preserved message" {
-    const prefix = "enum Color { red, green, blue }\n";
-    try expectCompileError(
-        prefix ++ "fn f(c: Color) -> Text { return match c { .red => \"r\", .red => \"r2\", .green => \"g\", .blue => \"b\" } }",
-        "duplicate match arm for variant '.red'",
-        87,
-        91,
-        ".red",
-    );
+    const prefix = "enum Color  red, green, blue end\n";
+    try expectCompileError(prefix ++ "fn f(c: Color) -> Text  return match c  case .red => \"r\" case .red => \"r2\" case .green => \"g\" case .blue => \"b\" end end", "duplicate match arm for variant '.red'", 95, 99, ".red");
 }
 
 test "compiler patterns: arm after wildcard rejects with preserved message" {
-    try expectCompileError(
-        "fn f(b: Bool) -> Number { return match b { _ => 0, true => 1 } }",
-        "unreachable match arm after wildcard '_'",
-        51,
-        60,
-        "true => 1",
-    );
+    try expectCompileError("fn f(b: Bool) -> Number  return match b  case _ => 0 case true => 1 end end", "unreachable match arm after wildcard '_'", 58, 67, "true => 1");
 }
 
 test "compiler patterns: wildcard after exhaustive Bool optional enum rejects with whole arm span" {
-    try expectCompiles("fn f(b: Bool) -> Number { return match b { true => 1, _ => 2 } }");
-    try expectCompileError(
-        "fn f(b: Bool) -> Number { return match b { true => 1, false => 2, _ => 3 } }",
-        "unreachable match arm after exhaustive patterns",
-        66,
-        72,
-        "_ => 3",
-    );
-    try expectCompiles("fn f(x: Text?) -> Text { return match x { some(v) => v, _ => \"none\" } }");
-    try expectCompileError(
-        "fn f(x: Text?) -> Text { return match x { some(v) => v, none => \"n\", _ => \"x\" } }",
-        "unreachable match arm after exhaustive patterns",
-        69,
-        77,
-        "_ => \"x\"",
-    );
-    const prefix = "enum Color { red, green, blue }\n";
-    try expectCompiles(prefix ++ "fn f(c: Color) -> Text { return match c { .red => \"r\", _ => \"other\" } }");
-    try expectCompileError(
-        prefix ++ "fn f(c: Color) -> Text { return match c { .red => \"r\", .green => \"g\", .blue => \"b\", _ => \"x\" } }",
-        "unreachable match arm after exhaustive patterns",
-        116,
-        124,
-        "_ => \"x\"",
-    );
+    try expectCompiles("fn f(b: Bool) -> Number  return match b  case true => 1 case _ => 2 end end");
+    try expectCompileError("fn f(b: Bool) -> Number  return match b  case true => 1 case false => 2 case _ => 3 end end", "unreachable match arm after exhaustive patterns", 77, 83, "_ => 3");
+    try expectCompiles("fn f(x: Text?) -> Text  return match x  case some(v) => v case _ => \"none\" end end");
+    try expectCompileError("fn f(x: Text?) -> Text  return match x  case some(v) => v case none => \"n\" case _ => \"x\" end end", "unreachable match arm after exhaustive patterns", 80, 88, "_ => \"x\"");
+    const prefix = "enum Color  red, green, blue end\n";
+    try expectCompiles(prefix ++ "fn f(c: Color) -> Text  return match c  case .red => \"r\" case _ => \"other\" end end");
+    try expectCompileError(prefix ++ "fn f(c: Color) -> Text  return match c  case .red => \"r\" case .green => \"g\" case .blue => \"b\" case _ => \"x\" end end", "unreachable match arm after exhaustive patterns", 132, 140, "_ => \"x\"");
 }
 
 test "compiler patterns: brace or-pattern alternatives accept" {
-    try expectCompiles("fn f(b: Bool) -> Number { return match b { true | false => 1 } }");
-    try expectCompiles("fn f(x: Text?) -> Text { return match x { some(v) => v, none => \"n\" } }");
+    try expectCompiles("fn f(b: Bool) -> Number  return match b  case true | false => 1 end end");
+    try expectCompiles("fn f(x: Text?) -> Text  return match x  case some(v) => v case none => \"n\" end end");
 }
 
 test "compiler patterns: guarded some arm accepts with fallback" {
-    try expectCompiles("fn f(x: Text?) -> Text { return match x { some(v) if v == \"x\" => v, none => \"none\", _ => \"fallback\" } }");
+    try expectCompiles("fn f(x: Text?) -> Text  return match x  case some(v) if v == \"x\" => v case none => \"none\" case _ => \"fallback\" end end");
 }
 
 test "compiler patterns: guarded same pattern retry accepts" {
-    try expectCompiles("fn f(b: Bool, c: Bool) -> Number { return match b { true if c => 1, true => 2, false => 3 } }");
+    try expectCompiles("fn f(b: Bool, c: Bool) -> Number  return match b  case true if c => 1 case true => 2 case false => 3 end end");
 }
 
 test "compiler patterns: guarded-only Bool arms are not exhaustive" {
-    try expectCompileError(
-        "fn f(b: Bool, c: Bool) -> Number { return match b { true if c => 1, false if c => 2 } }",
-        "non-exhaustive match on Bool: must cover both 'true' and 'false'",
-        42,
-        85,
-        "match b { true if c => 1, false if c => 2 }",
-    );
+    try expectCompileError("fn f(b: Bool, c: Bool) -> Number  return match b  case true if c => 1 case false if c => 2 end end", "non-exhaustive match on Bool: must cover both 'true' and 'false'", 41, 94, "match b  case true if c => 1 case false if c => 2 end");
 }
 
 test "compiler patterns: guarded wildcard requires unguarded fallback" {
-    try expectCompiles("fn f(t: Text, c: Bool) -> Number { return match t { _ if c => 1, _ => 2 } }");
-    try expectCompileError(
-        "fn f(t: Text, c: Bool) -> Number { return match t { _ if c => 1 } }",
-        "non-exhaustive match: add a wildcard '_' arm",
-        42,
-        65,
-        "match t { _ if c => 1 }",
-    );
+    try expectCompiles("fn f(t: Text, c: Bool) -> Number  return match t  case _ if c => 1 case _ => 2 end end");
+    try expectCompileError("fn f(t: Text, c: Bool) -> Number  return match t  case _ if c => 1 end end", "non-exhaustive match: add a wildcard '_' arm", 41, 70, "match t  case _ if c => 1 end");
 }
 
 test "compiler patterns: alternative binding mismatch and duplicate alternative reject" {
-    try expectCompileError(
-        "fn f(x: Text?) -> Text { return match x { some(x) | none => \"x\" } }",
-        "match pattern alternatives must bind identical names, types and paths",
-        52,
-        56,
-        "none",
-    );
-    try expectCompileError(
-        "fn f(b: Bool) -> Number { return match b { true | true => 1, false => 2 } }",
-        "duplicate match pattern",
-        50,
-        54,
-        "true",
-    );
+    try expectCompileError("fn f(x: Text?) -> Text  return match x  case some(x) | none => \"x\" end end", "match pattern alternatives must bind identical names, types and paths", 55, 59, "none");
+    try expectCompileError("fn f(b: Bool) -> Number  return match b  case true | true => 1 case false => 2 end end", "duplicate match pattern", 53, 57, "true");
 }
 
 test "compiler patterns: guard non-Bool and guard after unconditional arm reject" {
-    try expectCompileError(
-        "fn f(b: Bool) -> Number { return match b { true if 1 => 1, false => 2 } }",
-        "match guard must be Bool",
-        51,
-        52,
-        "1",
-    );
-    try expectCompileError(
-        "fn f(b: Bool, c: Bool) -> Number { return match b { true => 1, true if c => 2, false => 3 } }",
-        "duplicate match pattern",
-        63,
-        67,
-        "true",
-    );
+    try expectCompileError("fn f(b: Bool) -> Number  return match b  case true if 1 => 1 case false => 2 end end", "match guard must be Bool", 54, 55, "1");
+    try expectCompileError("fn f(b: Bool, c: Bool) -> Number  return match b  case true => 1 case true if c => 2 case false => 3 end end", "duplicate match pattern", 70, 74, "true");
 }
 
 test "compiler patterns: alternative after wildcard rejects and enum alternatives bind identically" {
-    try expectCompileError(
-        "fn f(b: Bool) -> Number { return match b { _ | true => 1 } }",
-        "unreachable match pattern after wildcard '_'",
-        47,
-        51,
-        "true",
-    );
-    const prefix = "enum Step { left(v: Text), right(v: Text) }\n";
-    try expectCompiles(prefix ++ "fn f(s: Step) -> Text { return match s { .left(v) | .right(v) => v } }");
+    try expectCompileError("fn f(b: Bool) -> Number  return match b  case _ | true => 1 end end", "unreachable match pattern after wildcard '_'", 50, 54, "true");
+    const prefix = "enum Step  left(v: Text), right(v: Text) end\n";
+    try expectCompiles(prefix ++ "fn f(s: Step) -> Text  return match s  case .left(v) | .right(v) => v end end");
 }
 
 test "compiler blocks: brace-free functions and nested match case arms compile" {
     try expectCompiles(
-        \\enum Mode { fast, slow, off }
+        \\enum Mode  fast, slow, off end
         \\export fn describe(mode: Mode, index: Number, active: Bool) -> Text
         \\  match mode
         \\    case .fast | .slow if active => match index
@@ -367,25 +217,32 @@ test "compiler blocks: brace-free functions and nested match case arms compile" 
         \\end
     );
     try expectCompiles(
-        \\enum Mode { fast, slow, off }
-        \\fn describe(mode: Mode, index: Number, active: Bool) -> Text {
-        \\  return match mode {
-        \\    .fast | .slow if active => match index {
-        \\      0 | 1 if active => "warm",
-        \\      0 => "zero",
-        \\      1 => "one",
-        \\      _ => "other",
-        \\    },
-        \\    .fast => "fast",
-        \\    .slow => "slow",
-        \\    .off => "off",
-        \\  }
-        \\}
+        \\enum Mode  fast, slow, off end
+        \\fn describe(mode: Mode, index: Number, active: Bool) -> Text
+        \\  return match mode
+        \\    case .fast | .slow if active => match index
+        \\      case 0 | 1 if active => "warm"
+        \\      case 0 => "zero"
+        \\      case 1 => "one"
+        \\      case _ => "other"
+        \\    end
+        \\    case .fast => "fast"
+        \\    case .slow => "slow"
+        \\    case .off => "off"
+        \\  end
+        \\end
     );
 }
 
-test "compiler blocks: brace legacy identifier end still compiles" {
-    try expectCompiles("fn legacy() -> Text {\n  const end = \"legacy\"\n  return end\n}");
+test "compiler blocks: contextual end identifier is rejected as a statement boundary" {
+    try expectCompiles("fn legacy() -> Text \n  const done = \"legacy\"\n  return done\nend");
+    try expectSyntaxError(
+        "fn legacy() -> Text\n  const end = \"legacy\"\n  return end\nend\n",
+        "expected top-level declaration, found 'end'",
+        56,
+        59,
+        "end",
+    );
 }
 
 test "compiler blocks: missing fn end, match end or case report syntax errors" {
@@ -403,13 +260,7 @@ test "compiler blocks: missing fn end, match end or case report syntax errors" {
         105,
         "",
     );
-    try expectSyntaxError(
-        "enum Mode { fast, slow, off }\nexport fn broken(mode: Mode) -> Text\n  match mode\n    _ => \"fast\"\n  end\nend\n",
-        "expected 'case' after match subject",
-        84,
-        85,
-        "_",
-    );
+    try expectSyntaxError("enum Mode  fast, slow, off end\nexport fn broken(mode: Mode) -> Text\n  match mode\n    _ => \"fast\"\n  end\nend\n", "expected 'case' after match subject", 85, 86, "_");
 }
 
 test "compiler blocks: missing closure, struct and enum end report exact spans" {
@@ -458,12 +309,12 @@ test "compiler blocks: expression closure and end-like member names compile" {
         \\end
     );
     try expectCompiles(
-        \\struct Legacy { end: Number }
-        \\fn read(item: Legacy) -> Number {
+        \\struct Legacy  end: Number end
+        \\fn read(item: Legacy) -> Number
         \\  return item.end
-        \\}
+        \\end
     );
-    try expectCompiles("fn legacy() -> Text {\n  const end = \"legacy\"\n  return end\n}");
+    try expectCompiles("fn legacy() -> Text \n  const done = \"legacy\"\n  return done\nend");
 }
 
 test "compiler blocks: malformed canonical control flow reports exact syntax errors" {
@@ -534,7 +385,7 @@ test "compiler blocks: canonical test defer and catch report exact syntax errors
         "",
     );
     try expectSyntaxError(
-        "export fn f() -> Number\n  const value = load() catch err {\n    1\n  }\n",
+        "export fn f() -> Number\n  const value = load() catch err { 1 }\n",
         "expected 'do' after catch binding",
         57,
         58,
@@ -550,19 +401,13 @@ test "compiler blocks: canonical test defer and catch report exact syntax errors
 }
 
 test "compiler blocks: ordinary defer requires a call" {
-    try expectCompiles("fn wake() {}\nfn f() {\n  defer wake()\n}");
-    try expectCompileError(
-        "fn f() {\n  let x = 0\n  defer x = 1\n}",
-        "use defer followed by a call",
-        29,
-        34,
-        "x = 1",
-    );
+    try expectCompiles("fn wake()  end\nfn f() \n  defer wake()\nend");
+    try expectCompileError("fn f() \n  let x = 0\n  defer x = 1\nend", "use defer followed by a call", 28, 33, "x = 1");
 }
 
 test "compiler blocks: canonical test defer and catch compile" {
     try expectCompiles(
-        \\fn wake() {}
+        \\fn wake()  end
         \\test "guarded release"
         \\  defer on_cancel do
         \\    wake()
@@ -574,8 +419,8 @@ test "compiler blocks: canonical test defer and catch compile" {
         \\end
     );
     try expectCompiles(
-        \\fn release(x: Number) {}
-        \\fn load(x: Number) -> Number, Error? { return x, none }
+        \\fn release(x: Number)  end
+        \\fn load(x: Number) -> Number, Error?  return x, none end
         \\fn guarded(x: Number) -> Number
         \\  let value = load(x) catch err do
         \\    release(x)
@@ -586,11 +431,11 @@ test "compiler blocks: canonical test defer and catch compile" {
         \\end
     );
     try expectCompiles(
-        \\fn load() -> Number, Error? { return 1, none }
+        \\fn load() -> Number, Error?  return 1, none end
         \\fn fallback() -> Number
-        \\  const value = try load() catch {
+        \\  const value =  load() catch do
         \\    return 0
-        \\  }
+        \\  end
         \\  return value
         \\end
     );
@@ -635,11 +480,11 @@ test "compiler blocks: canonical store action derive and lifecycle end blocks co
 
 test "compiler blocks: legacy brace store remains migration input" {
     try expectCompiles(
-        \\store Cart {
+        \\store Cart
         \\  state items: List<Number> = [1]
         \\  derive count: Number = items.len
-        \\  fn add() { items.push(2) }
-        \\}
+        \\  fn add()  items.push(2) end
+        \\end
     );
 }
 
@@ -826,7 +671,7 @@ test "compiler blocks: SVG text keeps line-initial control prose and record brac
         \\      if you want then
         \\      for the win do
         \\      match case
-        \\      {title}
+        \\      title end
         \\      {Tag { name: title }.name}
         \\    </text>
         \\  </svg>
@@ -834,55 +679,21 @@ test "compiler blocks: SVG text keeps line-initial control prose and record brac
     );
 }
 
-test "compiler blocks: legacy brace blocks are parser-marked" {
-    const alloc = std.testing.allocator;
-    const source =
-        \\use ./mod { Item }
-        \\enum E { a }
-        \\struct S { n: Number }
-        \\extern "vim.api" { opaque Buffer }
-        \\fn f() { const m: Map<Text, Number> = Map {} const r = S { n: 1 } if true { return } }
-        \\store T {
-        \\  invariant "ok" { true }
-        \\}
-        \\export view V() {
-        \\  <svg>
-        \\    if true { <text>x</text> }
-        \\    match E.a { .a => <text>y</text> }
-        \\  </svg>
-        \\}
-        \\export fn g() -> E {
-        \\  return match E.a { .a => .a }
-        \\}
-    ;
-    var diags = compiler.DiagnosticBag{};
-    defer diags.deinit(alloc);
-    var parsed = try parser_mod.parseRecovering(alloc, source, &diags);
-    defer parsed.deinit();
-    try std.testing.expect(!diags.hasErrors());
-    var open_lines: [12]u32 = undefined;
-    var close_lines: [12]u32 = undefined;
-    var opens: usize = 0;
-    var closes: usize = 0;
-    for (parsed.tokens) |token| {
-        if (token.role != .legacy_brace) continue;
-        const line: u32 = @intCast(1 + std.mem.countScalar(u8, source[0..token.span.start], '\n'));
-        switch (token.kind) {
-            .l_brace => {
-                try std.testing.expect(opens < open_lines.len);
-                open_lines[opens] = line;
-                opens += 1;
-            },
-            .r_brace => {
-                try std.testing.expect(closes < close_lines.len);
-                close_lines[closes] = line;
-                closes += 1;
-            },
-            else => return error.TestUnexpectedResult,
-        }
+test "compiler blocks: legacy brace blocks are rejected across constructs" {
+    const sources = [_][]const u8{
+        "enum E { a }",
+        "struct S { n: Number }",
+        "extern \"vim.api\" { opaque Buffer }",
+        "fn f() { const r = 1 }",
+        "store T { state x: Number = 1 }",
+        "export view V() { <svg><text>x</text></svg> }",
+        "export fn g() -> E { return .a }",
+        "test \"t\" { eq(1, 1) }",
+    };
+    for (sources) |src| {
+        const brace_offset: u32 = @intCast(std.mem.indexOfScalar(u8, src, '{').?);
+        try expectSyntaxError(src, "brace blocks are removed; use 'end' syntax", brace_offset, brace_offset + 1, "{");
     }
-    try std.testing.expectEqualSlices(u32, &.{ 2, 3, 4, 5, 5, 6, 7, 9, 11, 12, 15, 16 }, open_lines[0..opens]);
-    try std.testing.expectEqualSlices(u32, &.{ 2, 3, 4, 5, 5, 7, 8, 11, 12, 14, 16, 17 }, close_lines[0..closes]);
 }
 
 test "compiler blocks: do block expression compiles" {

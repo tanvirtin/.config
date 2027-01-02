@@ -10,7 +10,6 @@ const Token = core.Token;
 const Kind = core.Kind;
 
 const Stop = union(enum) {
-    r_brace,
     words: []const []const u8,
 };
 
@@ -89,39 +88,29 @@ fn atStopWord(self: *const Parser, words: []const []const u8) bool {
     return false;
 }
 
-fn usesWords(stop: Stop) bool {
-    return switch (stop) {
-        .words => true,
-        .r_brace => false,
-    };
-}
-
 fn isDeclarationBoundary(k: Kind) bool {
     return Parser.isDeclStart(k) and !Parser.isStmtStart(k);
 }
 
 fn atClose(self: *const Parser, stop: Stop) bool {
     return switch (stop) {
-        .r_brace => self.current().kind == .r_brace or self.current().kind == .eof,
         .words => |words| self.current().kind == .eof or atStopWord(self, words),
     };
 }
 
 fn synchronizeStmt(self: *Parser, start_pos: usize, stop: Stop) void {
     const closable = switch (stop) {
-        .r_brace => self.current().kind == .r_brace,
         .words => |words| atStopWord(self, words),
     };
     if (self.pos <= start_pos and self.current().kind != .eof and !closable) {
         _ = self.advance();
     }
-    while (self.current().kind != .eof and self.current().kind != .r_brace) {
+    while (self.current().kind != .eof) {
         const k = self.current().kind;
         switch (stop) {
             .words => |words| {
                 if (atStopWord(self, words)) break;
             },
-            .r_brace => {},
         }
         if (k == .semicolon or k == .newline) {
             _ = self.advance();
@@ -133,19 +122,8 @@ fn synchronizeStmt(self: *Parser, start_pos: usize, stop: Stop) void {
 }
 
 fn parseBody(self: *Parser, stop: Stop, opener: Opener) ParseError!ast.Block {
-    var open_tok: ?Token = null;
-    if (usesWords(stop)) {
-        self.end_block_depth += 1;
-    } else {
-        self.markLegacyBrace();
-        open_tok = try self.expect(.l_brace, "'{'");
-    }
-    defer {
-        switch (stop) {
-            .words => self.end_block_depth -= 1,
-            .r_brace => {},
-        }
-    }
+    self.end_block_depth += 1;
+    defer self.end_block_depth -= 1;
 
     var stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
     var tail: ?*ast.Expr = null;
@@ -155,7 +133,7 @@ fn parseBody(self: *Parser, stop: Stop, opener: Opener) ParseError!ast.Block {
     while (true) {
         self.skipSeparators();
         if (atClose(self, stop)) break;
-        if (usesWords(stop) and isDeclarationBoundary(self.current().kind)) {
+        if (isDeclarationBoundary(self.current().kind)) {
             return failMissingEnd(self, opener);
         }
         if (first_span == null) first_span = self.current().span;
@@ -196,15 +174,6 @@ fn parseBody(self: *Parser, stop: Stop, opener: Opener) ParseError!ast.Block {
 
     const owned = try stmts.toOwnedSlice(self.arena);
     switch (stop) {
-        .r_brace => {
-            self.markLegacyBrace();
-            const close_tok = try self.expect(.r_brace, "'}'");
-            return .{
-                .span = open_tok.?.span.join(close_tok.span),
-                .stmts = owned,
-                .tail = tail,
-            };
-        },
         .words => |words| {
             if (!atStopWord(self, words)) return failMissingEnd(self, opener);
             const stop_tok = self.current();
@@ -219,8 +188,9 @@ fn parseBody(self: *Parser, stop: Stop, opener: Opener) ParseError!ast.Block {
     }
 }
 
-pub fn parseBracedBlock(self: *Parser) ParseError!ast.Block {
-    return parseBody(self, Stop.r_brace, .{ .span = self.current().span, .kind = "block" });
+pub fn failLegacyBlock(self: *Parser, opener: Opener) ParseError {
+    _ = opener;
+    return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
 }
 
 pub fn parseBranchBlock(self: *Parser, opener: Opener) ParseError!ast.Block {
@@ -233,11 +203,6 @@ pub fn parseEndBlock(self: *Parser, opener: Opener) ParseError!ast.Block {
     const end_tok = self.advance();
     blk.span = blk.span.join(end_tok.span);
     return blk;
-}
-
-pub fn parseFunctionBlock(self: *Parser, opener_span: Span, name: []const u8) ParseError!ast.Block {
-    if (self.current().kind == .l_brace) return parseBracedBlock(self);
-    return parseEndBlock(self, .{ .span = opener_span, .kind = "function", .name = name });
 }
 
 fn ifExprFromBranches(
@@ -384,7 +349,7 @@ test "end function body keeps statements and explicit return" {
     const source =
         \\fn cycle(id: Text) -> Bool
         \\  let found = lookup(id)
-        \\  if found { return true }
+        \\  if found then return true end
         \\  return false
         \\end
     ;
@@ -420,22 +385,20 @@ test "empty end function body and same line body" {
     try std.testing.expect(inline_fd.body.tail != null);
 }
 
-test "brace function bodies remain supported for migration" {
+test "brace function bodies are rejected" {
     const a = std.testing.allocator;
     const source = "fn double(x: Number) -> Number { x * 2 }";
     var diags = diagnostic.Bag{};
     defer diags.deinit(a);
     var parsed = try parseTestSource(a, source, &diags);
     defer parsed.deinit();
-    try std.testing.expectEqual(@as(usize, 0), diags.items.items.len);
-    const fd = try firstFn(parsed);
-    try std.testing.expect(fd.body.tail != null);
-    try std.testing.expectEqualStrings("{ x * 2 }", source[fd.body.span.start..fd.body.span.end]);
+    try std.testing.expect(diags.hasErrors());
+    try std.testing.expectEqualStrings("brace blocks are removed; use 'end' syntax", diags.items.items[0].message);
 }
 
 test "end stays contextual outside new blocks" {
     const a = std.testing.allocator;
-    const source = "fn finish(end: Number) -> Number { end }";
+    const source = "fn finish(end: Number) -> Number\n  1\nend";
     var diags = diagnostic.Bag{};
     defer diags.deinit(a);
     var parsed = try parseTestSource(a, source, &diags);
@@ -545,7 +508,7 @@ test "canonical while do end and for in do end" {
     try std.testing.expectEqual(@as(usize, 3), fd.body.stmts.len);
 }
 
-test "brace while for and if migration forms still parse" {
+test "brace while for and if forms are rejected" {
     const a = std.testing.allocator;
     const source =
         \\fn scan(rows: List<Text>) -> Number {
@@ -558,9 +521,8 @@ test "brace while for and if migration forms still parse" {
     defer diags.deinit(a);
     var parsed = try parseTestSource(a, source, &diags);
     defer parsed.deinit();
-    try std.testing.expectEqual(@as(usize, 0), diags.items.items.len);
-    const fd = try firstFn(parsed);
-    try std.testing.expect(fd.body.tail != null);
+    try std.testing.expect(diags.hasErrors());
+    try std.testing.expectEqualStrings("brace blocks are removed; use 'end' syntax", diags.items.items[0].message);
 }
 
 test "canonical while missing end reports opener" {
@@ -688,7 +650,7 @@ test "nested brace if expression stays supported inside end body" {
     const a = std.testing.allocator;
     const source =
         \\fn outer() -> Number
-        \\  if true { 1 } else { 2 }
+        \\  if true then 1  else  2 end
         \\end
     ;
     var diags = diagnostic.Bag{};

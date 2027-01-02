@@ -317,20 +317,13 @@ fn parseSvgControl(self: *Parser) ParseError!ast.SvgChild {
     };
 }
 
-fn parseLegacySvgGroup(self: *Parser) ParseError!struct { children: []const ast.SvgChild, span: Span } {
-    self.markLegacyBrace();
-    _ = try self.expect(.l_brace, "'{'");
-    const body = try parseSvgContainerBody(self, .{});
-    self.markLegacyBrace();
-    const close = try self.expect(.r_brace, "'}'");
-    return .{ .children = body.children, .span = close.span };
-}
-
 fn parseSvgIf(self: *Parser) ParseError!ast.SvgChild {
     const kw = try self.expect(.kw_if, "'if'");
     const cond = try self.parseIfCond();
     self.skipNewlines();
-    if (self.current().kind == .l_brace) return parseLegacySvgIf(self, kw, cond);
+    if (self.current().kind == .l_brace) {
+        return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
+    }
     _ = try block_syntax.expectWord(self, "then", "after 'if' condition");
     const opener = block_syntax.Opener{ .span = kw.span, .kind = "if" };
     const first = try parseSvgContainerBody(self, .{ .require_end = true, .allow_else = true });
@@ -352,35 +345,6 @@ fn parseSvgIf(self: *Parser) ParseError!ast.SvgChild {
         .kind = .{ .svg_if = .{
             .cond = cond,
             .then_children = first.children,
-            .else_children = else_ch,
-        } },
-    };
-}
-
-fn parseLegacySvgIf(self: *Parser, kw: Token, cond: ast.IfCond) ParseError!ast.SvgChild {
-    const then_group = try parseLegacySvgGroup(self);
-    var end_sp = then_group.span;
-    var else_ch: []const ast.SvgChild = &.{};
-
-    if (self.peekNonNewlineKind(0) == .kw_else) {
-        self.skipNewlines();
-        _ = self.advance();
-        self.skipNewlines();
-        if (self.current().kind == .kw_if) {
-            const nested = try parseSvgIf(self);
-            end_sp = nested.span;
-            else_ch = try self.arena.dupe(ast.SvgChild, &.{nested});
-        } else {
-            const else_group = try parseLegacySvgGroup(self);
-            else_ch = else_group.children;
-            end_sp = else_group.span;
-        }
-    }
-    return .{
-        .span = kw.span.join(end_sp),
-        .kind = .{ .svg_if = .{
-            .cond = cond,
-            .then_children = then_group.children,
             .else_children = else_ch,
         } },
     };
@@ -412,17 +376,7 @@ fn parseSvgFor(self: *Parser) ParseError!ast.SvgChild {
     self.allow_struct_lit = saved;
     self.skipNewlines();
     if (self.current().kind == .l_brace) {
-        const group = try parseLegacySvgGroup(self);
-        return .{
-            .span = kw.span.join(group.span),
-            .kind = .{ .svg_for = .{
-                .var_a = self.textOf(var_a),
-                .var_b = var_b,
-                .iter = iter,
-                .key_expr = key_expr,
-                .children = group.children,
-            } },
-        };
+        return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
     }
     _ = try block_syntax.expectWord(self, "do", "after 'for' iterable");
     const opener = block_syntax.Opener{ .span = kw.span, .kind = "for" };
@@ -454,43 +408,7 @@ fn parseSvgMatch(self: *Parser) ParseError!ast.SvgChild {
 
     var arms: std.ArrayListUnmanaged(ast.SvgMatchArm) = .empty;
     if (self.current().kind == .l_brace) {
-        self.markLegacyBrace();
-        _ = self.advance();
-        while (true) {
-            self.skipSeparators();
-            if (self.current().kind == .r_brace) break;
-            const pat = try parser_expr.parseMatchPat(self);
-            _ = try self.expect(.fat_arrow, "'=>'");
-            self.skipNewlines();
-            var arm_ch: []const ast.SvgChild = &.{};
-            var arm_end = pat.span;
-            if (self.current().kind == .l_brace) {
-                self.markLegacyBrace();
-                _ = self.advance();
-                arm_ch = try parseSvgContainerChildren(self);
-                self.markLegacyBrace();
-                arm_end = (try self.expect(.r_brace, "'}'")).span;
-            } else {
-                const node = try parseSvgNode(self);
-                arm_end = node.span;
-                arm_ch = try self.arena.dupe(ast.SvgChild, &.{.{ .span = node.span, .kind = .{ .node = node } }});
-            }
-            try arms.append(self.arena, .{
-                .span = pat.span.join(arm_end),
-                .pattern = pat,
-                .children = arm_ch,
-            });
-            if (self.current().kind == .comma) _ = self.advance();
-        }
-        self.markLegacyBrace();
-        const close = try self.expect(.r_brace, "'}'");
-        return .{
-            .span = kw.span.join(close.span),
-            .kind = .{ .svg_match = .{
-                .scrutinee = scrutinee,
-                .arms = try arms.toOwnedSlice(self.arena),
-            } },
-        };
+        return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
     }
 
     const opener = block_syntax.Opener{ .span = kw.span, .kind = "match" };

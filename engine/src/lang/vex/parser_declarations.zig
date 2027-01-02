@@ -58,29 +58,19 @@ pub fn parseStructDecl(self: *Parser, start: Span, is_exported: bool) ParseError
     var fields: std.ArrayListUnmanaged(ast.StructField) = .empty;
     var close_tok: Token = undefined;
     if (self.current().kind == .l_brace) {
-        self.markLegacyBrace();
-        _ = self.advance();
-        while (true) {
-            self.skipSeparators();
-            if (self.current().kind == .r_brace) break;
-            try fields.append(self.arena, try parseStructField(self));
-            if (self.current().kind == .comma) _ = self.advance();
+        return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
+    }
+    while (true) {
+        self.skipSeparators();
+        if (self.current().kind == .eof or atDeclarationBoundary(self)) {
+            return failDeclarationEnd(self, start, "struct", self.textOf(name_tok));
         }
-        self.markLegacyBrace();
-        close_tok = try self.expect(.r_brace, "'}'");
-    } else {
-        while (true) {
-            self.skipSeparators();
-            if (self.current().kind == .eof or atDeclarationBoundary(self)) {
-                return failDeclarationEnd(self, start, "struct", self.textOf(name_tok));
-            }
-            if (atStructEnd(self)) {
-                close_tok = self.advance();
-                break;
-            }
-            try fields.append(self.arena, try parseStructField(self));
-            if (self.current().kind == .comma) _ = self.advance();
+        if (atStructEnd(self)) {
+            close_tok = self.advance();
+            break;
         }
+        try fields.append(self.arena, try parseStructField(self));
+        if (self.current().kind == .comma) _ = self.advance();
     }
     return .{
         .span = start.join(close_tok.span),
@@ -133,29 +123,19 @@ pub fn parseEnumDecl(self: *Parser, start: Span, is_exported: bool) ParseError!a
     var variants: std.ArrayListUnmanaged(ast.EnumVariant) = .empty;
     var close_tok: Token = undefined;
     if (self.current().kind == .l_brace) {
-        self.markLegacyBrace();
-        _ = self.advance();
-        while (true) {
-            self.skipSeparators();
-            if (self.current().kind == .r_brace) break;
-            try variants.append(self.arena, try parseEnumVariant(self));
-            if (self.current().kind == .comma) _ = self.advance();
+        return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
+    }
+    while (true) {
+        self.skipSeparators();
+        if (self.current().kind == .eof or atDeclarationBoundary(self)) {
+            return failDeclarationEnd(self, start, "enum", self.textOf(name_tok));
         }
-        self.markLegacyBrace();
-        close_tok = try self.expect(.r_brace, "'}'");
-    } else {
-        while (true) {
-            self.skipSeparators();
-            if (self.current().kind == .eof or atDeclarationBoundary(self)) {
-                return failDeclarationEnd(self, start, "enum", self.textOf(name_tok));
-            }
-            if (atEnumEnd(self)) {
-                close_tok = self.advance();
-                break;
-            }
-            try variants.append(self.arena, try parseEnumVariant(self));
-            if (self.current().kind == .comma) _ = self.advance();
+        if (atEnumEnd(self)) {
+            close_tok = self.advance();
+            break;
         }
+        try variants.append(self.arena, try parseEnumVariant(self));
+        if (self.current().kind == .comma) _ = self.advance();
     }
     return .{
         .span = start.join(close_tok.span),
@@ -168,7 +148,7 @@ pub fn parseEnumDecl(self: *Parser, start: Span, is_exported: bool) ParseError!a
     };
 }
 
-test "end struct yields the brace migration AST" {
+test "end struct yields the struct AST and rejects braces" {
     const a = std.testing.allocator;
     const brace_source =
         \\struct Rule {
@@ -186,28 +166,22 @@ test "end struct yields the brace migration AST" {
     defer brace_diags.deinit(a);
     var brace_parsed = try core.parseRecovering(a, brace_source, &brace_diags);
     defer brace_parsed.deinit();
-    try std.testing.expectEqual(@as(usize, 0), brace_diags.items.items.len);
+    try std.testing.expect(brace_diags.hasErrors());
+    try std.testing.expectEqualStrings("brace blocks are removed; use 'end' syntax", brace_diags.items.items[0].message);
     var end_diags = diagnostic.Bag{};
     defer end_diags.deinit(a);
     var end_parsed = try core.parseRecovering(a, end_source, &end_diags);
     defer end_parsed.deinit();
     try std.testing.expectEqual(@as(usize, 0), end_diags.items.items.len);
-
-    const brace = brace_parsed.program.decls[0].kind.struct_decl;
     const ended = end_parsed.program.decls[0].kind.struct_decl;
-    try std.testing.expectEqualStrings(brace.name, ended.name);
-    try std.testing.expectEqual(brace.fields.len, ended.fields.len);
-    for (brace.fields, ended.fields) |left, right| {
-        try std.testing.expectEqualStrings(left.name, right.name);
-        try std.testing.expectEqualStrings(left.type_expr.kind.named, right.type_expr.kind.named);
-        try std.testing.expectEqual(left.default == null, right.default == null);
-    }
+    try std.testing.expectEqualStrings("Rule", ended.name);
+    try std.testing.expectEqual(@as(usize, 2), ended.fields.len);
     const decl = end_parsed.program.decls[0];
     try std.testing.expectEqual(end_source.len, decl.span.end);
     try std.testing.expectEqualStrings("end", end_source[decl.span.end - 3 .. decl.span.end]);
 }
 
-test "end enum yields the brace migration AST" {
+test "end enum yields the enum AST and rejects braces" {
     const a = std.testing.allocator;
     const brace_source =
         \\enum Load {
@@ -227,23 +201,16 @@ test "end enum yields the brace migration AST" {
     defer brace_diags.deinit(a);
     var brace_parsed = try core.parseRecovering(a, brace_source, &brace_diags);
     defer brace_parsed.deinit();
-    try std.testing.expectEqual(@as(usize, 0), brace_diags.items.items.len);
+    try std.testing.expect(brace_diags.hasErrors());
+    try std.testing.expectEqualStrings("brace blocks are removed; use 'end' syntax", brace_diags.items.items[0].message);
     var end_diags = diagnostic.Bag{};
     defer end_diags.deinit(a);
     var end_parsed = try core.parseRecovering(a, end_source, &end_diags);
     defer end_parsed.deinit();
     try std.testing.expectEqual(@as(usize, 0), end_diags.items.items.len);
-
-    const brace = brace_parsed.program.decls[0].kind.enum_decl;
     const ended = end_parsed.program.decls[0].kind.enum_decl;
-    try std.testing.expectEqualStrings(brace.name, ended.name);
-    try std.testing.expectEqual(brace.backing, ended.backing);
-    try std.testing.expectEqual(brace.variants.len, ended.variants.len);
-    for (brace.variants, ended.variants) |left, right| {
-        try std.testing.expectEqualStrings(left.name, right.name);
-        try std.testing.expectEqual(left.params.len, right.params.len);
-        try std.testing.expectEqual(left.explicit_value == null, right.explicit_value == null);
-    }
+    try std.testing.expectEqualStrings("Load", ended.name);
+    try std.testing.expectEqual(@as(usize, 3), ended.variants.len);
     const decl = end_parsed.program.decls[0];
     try std.testing.expectEqual(end_source.len, decl.span.end);
     try std.testing.expectEqualStrings("end", end_source[decl.span.end - 3 .. decl.span.end]);
@@ -281,7 +248,8 @@ test "missing struct end reports opener and recovers the next declaration" {
     const source =
         \\struct Rule
         \\  id: Text
-        \\fn next() {}
+        \\fn next()
+        \\end
     ;
     var diags = diagnostic.Bag{};
     defer diags.deinit(a);

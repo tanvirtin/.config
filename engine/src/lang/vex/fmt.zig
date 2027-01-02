@@ -653,7 +653,7 @@ test "formats end blocks with canonical indentation" {
     try std.testing.expectEqualStrings(formatted, again);
 }
 
-test "formats nested case and braces migration" {
+test "formats nested case and rejects braces" {
     const a = std.testing.allocator;
     const nested =
         \\fn pick(a: A, b: B) -> Number
@@ -680,10 +680,9 @@ test "formats nested case and braces migration" {
         \\return x * 2
         \\}
     ;
-    const formatted_braced = try format(a, braced, &diagnostics);
-    defer a.free(formatted_braced);
-    try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("fn double(x: Number) -> Number {\n  return x * 2\n}\n", formatted_braced);
+    var braced_diags = Bag{};
+    defer braced_diags.deinit(a);
+    try std.testing.expectError(error.SyntaxError, format(a, braced, &braced_diags));
 }
 
 test "formats badly indented control end blocks and else alignment" {
@@ -826,14 +825,14 @@ test "formats function on_cancel and canonical catch end blocks" {
     try std.testing.expectEqualStrings(formatted, again);
 }
 
-test "preserves migration try catch braces" {
+test "formats canonical catch end blocks" {
     const a = std.testing.allocator;
     const source =
         \\fn fallback() -> Number
-        \\const value = try fetch() catch {
-        \\return 0
-        \\}
-        \\return value
+        \\  const value = fetch() catch do
+        \\    return 0
+        \\  end
+        \\  return value
         \\end
     ;
     var diagnostics = Bag{};
@@ -841,32 +840,32 @@ test "preserves migration try catch braces" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("fn fallback() -> Number\n  const value = try fetch() catch {\n    return 0\n  }\n  return value\nend\n", formatted);
+    try std.testing.expectEqualStrings("fn fallback() -> Number\n  const value = fetch() catch do\n    return 0\n  end\n  return value\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
 }
 
-test "formats braced control migration blocks" {
+test "formats canonical control blocks" {
     const a = std.testing.allocator;
     const source =
-        \\fn run(n: Number) -> Number {
-        \\if n > 0 {
-        \\while n > 0 {
-        \\n = n - 1
-        \\}
-        \\} else {
-        \\n = 0
-        \\}
-        \\return n
-        \\}
+        \\fn run(n: Number) -> Number
+        \\  if n > 0 then
+        \\    while n > 0 do
+        \\      n = n - 1
+        \\    end
+        \\  else
+        \\    n = 0
+        \\  end
+        \\  return n
+        \\end
     ;
     var diagnostics = Bag{};
     defer diagnostics.deinit(a);
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("fn run(n: Number) -> Number {\n  if n > 0 {\n    while n > 0 {\n      n = n - 1\n    }\n  } else {\n    n = 0\n  }\n  return n\n}\n", formatted);
+    try std.testing.expectEqualStrings("fn run(n: Number) -> Number\n  if n > 0 then\n    while n > 0 do\n      n = n - 1\n    end\n  else\n    n = 0\n  end\n  return n\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -947,34 +946,36 @@ test "formats keyed store end form with nested control blocks" {
     try std.testing.expectEqualStrings(formatted, again);
 }
 
-test "preserves migration brace store forms" {
+test "formats store end forms" {
     const a = std.testing.allocator;
     const source =
-        \\store Draft(id: Text) {
+        \\store Draft(id: Text)
         \\  state query: Text = id
         \\  derive upper: Text = query.upper()
-        \\  async derive preview(term: query) -> Text {
+        \\  async derive preview(term: query) -> Text
         \\    await sleep_ms(2)
         \\    return term
-        \\  }
-        \\  async(queue) fn save(revision: Number) -> Number, Error? {
+        \\  end
+        \\  async(queue) fn save(revision: Number) -> Number, Error?
         \\    return revision, none
-        \\  }
-        \\  fn reset() {
+        \\  end
+        \\  fn reset()
         \\    query = id
-        \\  }
-        \\  on mount {
+        \\  end
+        \\  on mount
         \\    reset()
-        \\  }
-        \\  invariant "nonempty" { query != "" }
-        \\}
+        \\  end
+        \\  invariant "nonempty"
+        \\    query != ""
+        \\  end
+        \\end
     ;
     var diagnostics = Bag{};
     defer diagnostics.deinit(a);
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("store Draft(id: Text) {\n  state query: Text = id\n  derive upper: Text = query.upper()\n  async derive preview(term: query) -> Text {\n    await sleep_ms(2)\n    return term\n  }\n  async (queue) fn save(revision: Number) -> Number, Error? {\n    return revision, none\n  }\n  fn reset() {\n    query = id\n  }\n  on mount {\n    reset()\n  }\n  invariant \"nonempty\" { query != \"\" }\n}\n", formatted);
+    try std.testing.expectEqualStrings("store Draft(id: Text)\n  state query: Text = id\n  derive upper: Text = query.upper()\n  async derive preview(term: query) -> Text\n    await sleep_ms(2)\n    return term\n  end\n  async (queue) fn save(revision: Number) -> Number, Error?\n    return revision, none\n  end\n  fn reset()\n    query = id\n  end\n  on mount\n    reset()\n  end\n  invariant \"nonempty\"\n    query != \"\"\n  end\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -1051,36 +1052,36 @@ test "formats end extern blocks with nested closure marks" {
     try std.testing.expectEqualStrings(formatted, again);
 }
 
-test "preserves migration brace view and extern forms with interpolation" {
+test "formats end view and extern forms with interpolation" {
     const a = std.testing.allocator;
     const source =
-        \\extern "vim.api" {
+        \\extern "vim.api"
         \\  opaque Buffer
         \\  fn nvim_create_namespace(name: Text) -> Number
-        \\}
+        \\end
         \\
-        \\export statusline TestBar {
+        \\export statusline TestBar
         \\  <svg><text>{count}</text></svg>
-        \\}
+        \\end
         \\
-        \\view Counter {
+        \\view Counter
         \\  state count: Number = 0
         \\  derive label: Text = format_count(count)
-        \\  timer tick every 1000 {
+        \\  timer tick every 1000
         \\    count += 1
-        \\  }
-        \\  fn format_count(value: Number) -> Text {
+        \\  end
+        \\  fn format_count(value: Number) -> Text
         \\    return "rows"
-        \\  }
+        \\  end
         \\  <svg><box data-label={label}><text>{label}: {count}</text></box></svg>
-        \\}
+        \\end
     ;
     var diagnostics = Bag{};
     defer diagnostics.deinit(a);
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("extern \"vim.api\" {\n  opaque Buffer\n  fn nvim_create_namespace(name: Text) -> Number\n}\n\nexport statusline TestBar {\n  <svg><text>{count}</text></svg>\n}\n\nview Counter {\n  state count: Number = 0\n  derive label: Text = format_count(count)\n  timer tick every 1000 {\n    count += 1\n  }\n  fn format_count(value: Number) -> Text {\n    return \"rows\"\n  }\n  <svg><box data-label={label}><text>{label}: {count}</text></box></svg>\n}\n", formatted);
+    try std.testing.expectEqualStrings("extern \"vim.api\"\n  opaque Buffer\n  fn nvim_create_namespace(name: Text) -> Number\nend\n\nexport statusline TestBar\n  <svg><text>{count}</text></svg>\nend\n\nview Counter\n  state count: Number = 0\n  derive label: Text = format_count(count)\n  timer tick every 1000\n    count += 1\n  end\n  fn format_count(value: Number) -> Text\n    return \"rows\"\n  end\n  <svg><box data-label={label}><text>{label}: {count}</text></box></svg>\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);

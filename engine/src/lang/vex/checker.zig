@@ -215,7 +215,7 @@ const Checker = struct {
 
     fn declSignature(self: *Checker, source: []const u8, decl: ast.Decl) ![]const u8 {
         const raw = decl.span.slice(source);
-        const end = std.mem.indexOfScalar(u8, raw, if (decl.kind == .const_decl) '=' else '{') orelse raw.len;
+        const end = std.mem.indexOfScalar(u8, raw, if (decl.kind == .const_decl) '=' else '\n') orelse raw.len;
         const signature = std.mem.trim(u8, raw[0..end], " \t\r\n");
         var first: usize = decl.span.start;
         while (first > 0 and source[first - 1] == '\n') {
@@ -568,7 +568,7 @@ const Checker = struct {
                                     .ret = rk,
                                 } });
                                 const raw = m.span.slice(unit.source);
-                                const brace = std.mem.indexOfScalar(u8, raw, '{') orelse raw.len;
+                                const brace = std.mem.indexOfScalar(u8, raw, '\n') orelse raw.len;
                                 try members.append(self.arena, .{
                                     .sym = try self.intern(fd.name),
                                     .name = fd.name,

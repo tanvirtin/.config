@@ -60,7 +60,7 @@ const Generator = struct {
                     else => unreachable,
                 };
                 return .{
-                    .source = try std.fmt.allocPrint(self.alloc, "(if {s} {{ {s} }} else {{ {s} }})", .{ condition, a.source, b.source }),
+                    .source = try std.fmt.allocPrint(self.alloc, "(if {s} then {s} else {s} end)", .{ condition, a.source, b.source }),
                     .value = if (pick) a.value else b.value,
                 };
             },
@@ -79,13 +79,19 @@ pub fn generate(alloc: std.mem.Allocator, seed: u64) !Program {
     const expr = try generator.expression(4);
     const iterations = random.uintLessThan(u8, 7);
     const source = try std.fmt.allocPrint(alloc,
-        \\fn twice(v: Number) -> Number {{ return v * 2 }}
-        \\fn evaluate(x: Number) -> Number {{ return {s} }}
-        \\export fn main() -> Number {{
+        \\fn twice(v: Number) -> Number
+        \\  return v * 2
+        \\end
+        \\fn evaluate(x: Number) -> Number
+        \\  return {s}
+        \\end
+        \\export fn main() -> Number
         \\  let total = evaluate({d})
-        \\  for i in 0..{d} {{ total += i }}
+        \\  for i in 0..{d} do
+        \\    total += i
+        \\  end
         \\  return total
-        \\}}
+        \\end
     , .{ expr.source, input, iterations });
     const n: i64 = iterations;
     const expected = expr.value + @divExact(n * (n - 1), 2);

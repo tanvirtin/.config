@@ -78,21 +78,21 @@ fn parseLjbcProtos(a: std.mem.Allocator, bytes: []const u8) ![]const ProtoSummar
 test "layer 3: revision sequence valid -> broken -> repaired with zero leaks" {
     const a = std.testing.allocator;
     const v1 =
-        \\export fn add(x: Number, y: Number) -> Number {
+        \\export fn add(x: Number, y: Number) -> Number
         \\  return x + y
-        \\}
+        \\end
     ;
     const v2 =
-        \\export fn add(x: Number, y: Number) -> Number {
+        \\export fn add(x: Number, y: Number) -> Number
         \\  const bad =
         \\  return x + "wrong"
-        \\}
+        \\end
     ;
     const v3 =
-        \\export fn add(x: Number, y: Number) -> Number {
+        \\export fn add(x: Number, y: Number) -> Number
         \\  const sum = x + y
         \\  return sum
-        \\}
+        \\end
     ;
 
     // v1: valid
@@ -150,13 +150,13 @@ test "layer 4: structural ljbc invariants (pure protos, UV_IMMUTABLE, hoisted lo
     // 1. Pure module emits 0 runtime prototypes (only `add` + module root)
     {
         const pure_src =
-            \\export fn add(x: Number, y: Number) -> Number {
+            \\export fn add(x: Number, y: Number) -> Number
             \\  let sum = 0
-            \\  for i in 0..10 {
+            \\  for i in 0..10 do
             \\    sum += i
-            \\  }
+            \\  end
             \\  return sum + x + y
-            \\}
+            \\end
         ;
         var diags = Bag{};
         defer diags.deinit(a);
@@ -173,13 +173,15 @@ test "layer 4: structural ljbc invariants (pure protos, UV_IMMUTABLE, hoisted lo
     // 2. `const` capture sets UV_IMMUTABLE (0x4000); `let` capture does not
     {
         const uv_src =
-            \\export fn make() -> Number {
+            \\export fn make() -> Number
             \\  const fixed = 10
             \\  let mutable = 20
-            \\  const f = fn() -> Number { return fixed + mutable }
+            \\  const f = fn() -> Number
+            \\    return fixed + mutable
+            \\  end
             \\  mutable += 1
             \\  return f()
-            \\}
+            \\end
         ;
         var diags = Bag{};
         defer diags.deinit(a);
@@ -204,18 +206,20 @@ test "layer 4: structural ljbc invariants (pure protos, UV_IMMUTABLE, hoisted lo
     // 3. Hoisted loop row action emits 0 FNEW inside FORL in direct projection
     {
         const popup_src =
-            \\export store Picks {
+            \\export store Picks
             \\  state selected: Number = 0
-            \\  fn choose(id: Number) { selected = id }
-            \\}
-            \\export popup ListPopup() {
+            \\  fn choose(id: Number)
+            \\    selected = id
+            \\  end
+            \\end
+            \\export popup ListPopup()
             \\  const ids: List<Number> = [1, 2, 3]
             \\  <svg>
-            \\    for id in ids {
+            \\    for id in ids do
             \\      <text on:activate={Picks.choose(id)}>{format("%d", id)}</text>
-            \\    }
+            \\    end
             \\  </svg>
-            \\}
+            \\end
         ;
         var diags = Bag{};
         defer diags.deinit(a);
@@ -333,17 +337,27 @@ test "layer 6: seeded malformed-input fuzzing has zero panics, hangs, or leaks" 
 
     // 1. Every prefix truncation of a representative multi-construct Vex file
     const sample =
-        \\struct Item { title: Text = "x", extra: Text? = none }
-        \\enum State { idle, active(n: Number) }
-        \\export store App {
+        \\struct Item
+        \\  title: Text = "x"
+        \\  extra: Text? = none
+        \\end
+        \\enum State
+        \\  idle
+        \\  active(n: Number)
+        \\end
+        \\export store App
         \\  state items: List<Item> = []
-        \\  fn add(t: Text) { items.push(Item { title: t }) }
-        \\}
-        \\export popup Panel() {
+        \\  fn add(t: Text)
+        \\    items.push(Item { title: t })
+        \\  end
+        \\end
+        \\export popup Panel()
         \\  <svg>
-        \\    for it in App.items { <text>{it.title}</text> }
+        \\    for it in App.items do
+        \\      <text>{it.title}</text>
+        \\    end
         \\  </svg>
-        \\}
+        \\end
     ;
     for (0..sample.len + 1) |cut| {
         try exerciseMalformed(a, sample[0..cut]);
@@ -416,65 +430,78 @@ test "layer 7: in-process cursor-marker LSP hover, definition, and broken-buffer
     const cases = [_]Case{
         .{
             .raw =
-            \\struct Leaf { label: Text }
-            \\struct Branch { leaf: Leaf }
-            \\export fn f(b: Branch) -> Text {
+            \\struct Leaf
+            \\  label: Text
+            \\end
+            \\struct Branch
+            \\  leaf: Leaf
+            \\end
+            \\export fn f(b: Branch) -> Text
             \\  return b.leaf.la|bel
-            \\}
+            \\end
             ,
             .expect_hover = "label: Text",
             .expect_def_substr = "label",
         },
         .{
             .raw =
-            \\struct Row { title: Text }
-            \\export fn f(rows: List<Row>) -> Text {
-            \\  for item in rows {
+            \\struct Row
+            \\  title: Text
+            \\end
+            \\export fn f(rows: List<Row>) -> Text
+            \\  for item in rows do
             \\    const t = item.ti|tle
             \\    return t
-            \\  }
+            \\  end
             \\  return ""
-            \\}
+            \\end
             ,
             .expect_hover = "title: Text",
             .expect_def_substr = "title",
         },
         .{
             .raw =
-            \\enum Event { clicked(code: Number), closed }
-            \\export fn f(ev: Event) -> Number {
-            \\  return match ev {
-            \\    .clicked(c) => |c,
-            \\    .closed => 0,
-            \\  }
-            \\}
+            \\enum Event
+            \\  clicked(code: Number)
+            \\  closed
+            \\end
+            \\export fn f(ev: Event) -> Number
+            \\  return match ev
+            \\    case .clicked(c) => |c
+            \\    case .closed => 0
+            \\  end
+            \\end
             ,
             .expect_hover = "c: Number",
             .expect_def_substr = "c",
         },
         .{
             .raw =
-            \\store Counter {
+            \\store Counter
             \\  state total: Number = 0
-            \\  fn inc(n: Number) { total += n }
-            \\}
-            \\export fn f() {
+            \\  fn inc(n: Number)
+            \\    total += n
+            \\  end
+            \\end
+            \\export fn f()
             \\  Counter.i|nc(Counter.total)
-            \\}
+            \\end
             ,
             .expect_hover = "fn inc(n: Number)",
             .expect_def_substr = "inc",
         },
         .{
             .raw =
-            \\struct User { name: Text }
-            \\export fn broken_mid_edit(u: User?) -> Text {
+            \\struct User
+            \\  name: Text
+            \\end
+            \\export fn broken_mid_edit(u: User?) -> Text
             \\  const unfinished = +
-            \\  if let ok = u {
+            \\  if let ok = u then
             \\    return ok.na|me
-            \\  }
+            \\  end
             \\  return ""
-            \\}
+            \\end
             ,
             .expect_hover = "name: Text",
             .expect_def_substr = "name",

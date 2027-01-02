@@ -80,11 +80,6 @@ pub const Parser = struct {
         return tok;
     }
 
-    pub fn markLegacyBrace(self: *Parser) void {
-        const kind = self.current().kind;
-        if (kind == .l_brace or kind == .r_brace) self.tokens[self.pos].role = .legacy_brace;
-    }
-
     pub fn skipNewlines(self: *Parser) void {
         while (self.current().kind == .newline) {
             self.pos += 1;
@@ -327,7 +322,7 @@ pub const Parser = struct {
         const name = try lexer.unescapeString(self.arena, self.textOf(name_tok));
         self.skipNewlines();
         const body = if (self.current().kind == .l_brace)
-            try self.parseBlock()
+            return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax")
         else
             try block_syntax.parseEndBlock(self, .{
                 .span = kw.span,
@@ -377,7 +372,10 @@ pub const Parser = struct {
         const params = try self.parseParamList();
         const ret = try self.parseOptionalReturnSig();
         self.skipNewlines();
-        const body = try block_syntax.parseFunctionBlock(self, start, self.textOf(name_tok));
+        if (self.current().kind == .l_brace) {
+            return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
+        }
+        const body = try block_syntax.parseEndBlock(self, .{ .span = start, .kind = "function", .name = self.textOf(name_tok) });
         return .{
             .span = start.join(body.span),
             .is_exported = is_exported,
@@ -401,7 +399,7 @@ pub const Parser = struct {
     }
 
     fn parseBlockOrEnd(self: *Parser, opener: block_syntax.Opener) ParseError!ast.Block {
-        if (self.current().kind == .l_brace) return block_syntax.parseBracedBlock(self);
+        if (self.current().kind == .l_brace) return block_syntax.failLegacyBlock(self, opener);
         return block_syntax.parseEndBlock(self, opener);
     }
 
@@ -507,15 +505,7 @@ pub const Parser = struct {
         var members: std.ArrayListUnmanaged(ast.ExternMember) = .empty;
         var close_tok: Token = undefined;
         if (self.current().kind == .l_brace) {
-            self.markLegacyBrace();
-            _ = self.advance();
-            while (true) {
-                self.skipSeparators();
-                if (self.current().kind == .r_brace) break;
-                try members.append(self.arena, try self.parseExternMember());
-            }
-            self.markLegacyBrace();
-            close_tok = try self.expect(.r_brace, "'}'");
+            return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
         } else {
             while (true) {
                 self.skipSeparators();
@@ -556,23 +546,17 @@ pub const Parser = struct {
         self.skipNewlines();
 
         var members: std.ArrayListUnmanaged(ast.ViewMember) = .empty;
-        const braced = self.current().kind == .l_brace;
-        if (braced) {
-            self.markLegacyBrace();
-            _ = self.advance();
+        if (self.current().kind == .l_brace) {
+            return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
         }
         while (true) {
             self.skipSeparators();
             const k = self.current().kind;
             if (k == .lt or k == .eof) break;
-            if (braced) {
-                if (k == .r_brace) break;
-            } else {
-                if (self.atDeclBoundary(&view_member_starts)) {
-                    return block_syntax.failMissingEnd(self, .{ .span = start, .kind = @tagName(host_kind), .name = self.textOf(name_tok) });
-                }
-                if (block_syntax.isEndWord(self)) break;
+            if (self.atDeclBoundary(&view_member_starts)) {
+                return block_syntax.failMissingEnd(self, .{ .span = start, .kind = @tagName(host_kind), .name = self.textOf(name_tok) });
             }
+            if (block_syntax.isEndWord(self)) break;
             const mstart = self.current().span;
             switch (k) {
                 .kw_state => {
@@ -636,21 +620,16 @@ pub const Parser = struct {
                 else => return self.failAt(self.current().span, "expected state, derive, timer, fn, const, or <svg> inside view"),
             }
         }
-        if (!braced and self.current().kind == .eof) {
+        if (self.current().kind == .eof) {
             return block_syntax.failMissingEnd(self, .{ .span = start, .kind = @tagName(host_kind), .name = self.textOf(name_tok) });
         }
         const root = try self.parseSvgNode();
         self.skipSeparators();
         var close_tok: Token = undefined;
-        if (braced) {
-            self.markLegacyBrace();
-            close_tok = try self.expect(.r_brace, "'}'");
-        } else {
-            if (!block_syntax.isEndWord(self)) {
-                return block_syntax.failMissingEnd(self, .{ .span = start, .kind = @tagName(host_kind), .name = self.textOf(name_tok) });
-            }
-            close_tok = self.advance();
+        if (!block_syntax.isEndWord(self)) {
+            return block_syntax.failMissingEnd(self, .{ .span = start, .kind = @tagName(host_kind), .name = self.textOf(name_tok) });
         }
+        close_tok = self.advance();
         return .{
             .span = start.join(close_tok.span),
             .is_exported = is_exported,
@@ -805,7 +784,10 @@ pub const Parser = struct {
     }
 
     pub fn parseBlock(self: *Parser) ParseError!ast.Block {
-        return block_syntax.parseBracedBlock(self);
+        if (self.current().kind == .l_brace) {
+            return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
+        }
+        return block_syntax.parseEndBlock(self, .{ .span = self.current().span, .kind = "block" });
     }
 
     pub fn parseStmt(self: *Parser) ParseError!ast.Stmt {
@@ -882,10 +864,11 @@ pub const Parser = struct {
         if (self.current().kind == .ident and std.mem.eql(u8, self.textOf(self.current()), "on_cancel")) {
             _ = self.advance();
             self.skipNewlines();
-            const blk = if (block_syntax.atWord(self, "do")) blk: {
-                _ = try block_syntax.expectWord(self, "do", "after 'defer on_cancel'");
-                break :blk try block_syntax.parseEndBlock(self, .{ .span = kw.span, .kind = "defer on_cancel" });
-            } else try self.parseBlock();
+            if (!block_syntax.atWord(self, "do")) {
+                return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
+            }
+            _ = try block_syntax.expectWord(self, "do", "after 'defer on_cancel'");
+            const blk = try block_syntax.parseEndBlock(self, .{ .span = kw.span, .kind = "defer on_cancel" });
             return .{
                 .span = kw.span.join(blk.span),
                 .kind = .{ .defer_cancel = blk },
@@ -895,8 +878,7 @@ pub const Parser = struct {
         if (self.atDeferBlockDo()) {
             return self.failAt(self.current().span, "use defer followed by a call");
         } else if (self.current().kind == .l_brace) {
-            const blk = try self.parseBlock();
-            inner.* = .{ .span = blk.span, .kind = .{ .block_stmt = blk } };
+            return self.failAt(self.current().span, "use defer followed by a call");
         } else {
             inner.* = try self.parseStmt();
         }
@@ -954,60 +936,10 @@ pub const Parser = struct {
         if (block_syntax.atWord(self, "then")) {
             return block_syntax.parseCanonicalIf(self, kw.span, cond);
         }
-        if (self.current().kind != .l_brace) {
-            return self.failAt(self.current().span, "expected 'then' after if condition");
+        if (self.current().kind == .l_brace) {
+            return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
         }
-        const then_blk = try self.parseBlock();
-        var end_sp = then_blk.span;
-        var else_branch: ?ast.ElseBranch = null;
-
-        if (self.peekNonNewlineKind(0) == .kw_else) {
-            self.skipNewlines();
-            _ = self.advance();
-            self.skipNewlines();
-            if (self.current().kind == .kw_if) {
-                const nested = try self.arena.create(ast.Stmt);
-                nested.* = try self.parseIfStmtOrExpr();
-                end_sp = nested.span;
-                else_branch = .{ .else_if = nested };
-            } else {
-                const eb = try self.parseBlock();
-                end_sp = eb.span;
-                else_branch = .{ .block = eb };
-            }
-        }
-
-        // If the `if` has an else branch and both branches yield tail expressions,
-        // it may be used as a block's tail expression. Represent as expr_stmt when
-        // both sides are expression-producing, else as if_stmt.
-        if (else_branch) |eb| {
-            if (then_blk.tail != null) {
-                if (try self.elseBranchToExpr(eb)) |else_e| {
-                    const expr_node = try self.arena.create(ast.Expr);
-                    expr_node.* = .{
-                        .span = kw.span.join(end_sp),
-                        .kind = .{ .if_expr = .{
-                            .cond = cond,
-                            .then_block = then_blk,
-                            .else_expr = else_e,
-                        } },
-                    };
-                    return .{
-                        .span = expr_node.span,
-                        .kind = .{ .expr_stmt = expr_node },
-                    };
-                }
-            }
-        }
-
-        return .{
-            .span = kw.span.join(end_sp),
-            .kind = .{ .if_stmt = .{
-                .cond = cond,
-                .then_block = then_blk,
-                .else_branch = else_branch,
-            } },
-        };
+        return self.failAt(self.current().span, "expected 'then' after if condition");
     }
 
     pub fn elseBranchToExpr(self: *Parser, eb: ast.ElseBranch) ParseError!?*ast.Expr {
@@ -1038,12 +970,10 @@ pub const Parser = struct {
         self.allow_struct_lit = saved;
         self.skipNewlines();
         if (block_syntax.atWord(self, "do")) return block_syntax.parseWhileEnd(self, kw.span, cond);
-        if (self.current().kind != .l_brace) return self.failAt(self.current().span, "expected 'do' after while condition");
-        const body = try self.parseBlock();
-        return .{
-            .span = kw.span.join(body.span),
-            .kind = .{ .while_stmt = .{ .cond = cond, .body = body } },
-        };
+        if (self.current().kind == .l_brace) {
+            return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
+        }
+        return self.failAt(self.current().span, "expected 'do' after while condition");
     }
 
     fn parseForStmt(self: *Parser) ParseError!ast.Stmt {
@@ -1067,17 +997,10 @@ pub const Parser = struct {
 
         self.skipNewlines();
         if (block_syntax.atWord(self, "do")) return block_syntax.parseForEnd(self, kw.span, self.textOf(var_a), var_b, iter);
-        if (self.current().kind != .l_brace) return self.failAt(self.current().span, "expected 'do' after for iterable");
-        const body = try self.parseBlock();
-        return .{
-            .span = kw.span.join(body.span),
-            .kind = .{ .for_stmt = .{
-                .var_a = self.textOf(var_a),
-                .var_b = var_b,
-                .iter = iter,
-                .body = body,
-            } },
-        };
+        if (self.current().kind == .l_brace) {
+            return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
+        }
+        return self.failAt(self.current().span, "expected 'do' after for iterable");
     }
 
     fn parseExprOrAssignStmt(self: *Parser) ParseError!ast.Stmt {
@@ -1144,7 +1067,7 @@ test "named end test body supplies statements and final expression" {
     try std.testing.expectEqualStrings("end", source[decl.span.end - 3 .. decl.span.end]);
 }
 
-test "brace test body remains migration input" {
+test "brace test bodies are rejected at the opening brace" {
     const a = std.testing.allocator;
     const source =
         \\test "legacy" {
@@ -1155,12 +1078,9 @@ test "brace test body remains migration input" {
     defer diags.deinit(a);
     var parsed = try parseRecovering(a, source, &diags);
     defer parsed.deinit();
-    try std.testing.expectEqual(@as(usize, 0), diags.items.items.len);
-    const decl = parsed.program.decls[0];
-    const td = decl.kind.test_decl;
-    try std.testing.expectEqualStrings("legacy", td.name);
-    try std.testing.expect(td.body.tail != null);
-    try std.testing.expectEqualStrings("}", source[decl.span.end - 1 .. decl.span.end]);
+    try std.testing.expect(diags.hasErrors());
+    try std.testing.expectEqualStrings("brace blocks are removed; use 'end' syntax", diags.items.items[0].message);
+    try std.testing.expectEqual(@as(usize, std.mem.indexOfScalar(u8, source, '{').?), diags.items.items[0].span.start);
 }
 
 test "missing test end reports opener and preserves the next declaration" {

@@ -11,7 +11,7 @@ const Span = core.Span;
 const Token = core.Token;
 
 fn parseStoreBlock(self: *Parser, opener: block_syntax.Opener) ParseError!ast.Block {
-    if (self.current().kind == .l_brace) return block_syntax.parseBracedBlock(self);
+    if (self.current().kind == .l_brace) return block_syntax.failLegacyBlock(self, opener);
     return block_syntax.parseEndBlock(self, opener);
 }
 
@@ -102,23 +102,15 @@ fn parseInvariant(self: *Parser, start: Span) ParseError!ast.StoreMember {
     var cond: *ast.Expr = undefined;
     var close_span: Span = undefined;
     if (self.current().kind == .l_brace) {
-        self.markLegacyBrace();
-        _ = self.advance();
-        self.skipNewlines();
-        cond = try self.parseExpr();
-        self.skipNewlines();
-        self.markLegacyBrace();
-        const rb = try self.expect(.r_brace, "'}'");
-        close_span = rb.span;
-    } else {
-        if (block_syntax.isEndWord(self)) return self.failAt(self.current().span, "expected invariant condition, found 'end'");
-        cond = try self.parseExpr();
-        self.skipNewlines();
-        if (!block_syntax.isEndWord(self)) {
-            return block_syntax.failMissingEnd(self, .{ .span = start, .kind = "invariant", .name = label });
-        }
-        close_span = self.advance().span;
+        return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
     }
+    if (block_syntax.isEndWord(self)) return self.failAt(self.current().span, "expected invariant condition, found 'end'");
+    cond = try self.parseExpr();
+    self.skipNewlines();
+    if (!block_syntax.isEndWord(self)) {
+        return block_syntax.failMissingEnd(self, .{ .span = start, .kind = "invariant", .name = label });
+    }
+    close_span = self.advance().span;
     return .{
         .span = start.join(close_span),
         .kind = .{ .invariant_decl = .{ .label = label, .cond = cond } },
@@ -229,29 +221,19 @@ pub fn parseStoreDecl(self: *Parser, start: Span, is_exported: bool) ParseError!
     var members: std.ArrayListUnmanaged(ast.StoreMember) = .empty;
     var close_tok: Token = undefined;
     if (self.current().kind == .l_brace) {
-        self.markLegacyBrace();
-        _ = self.advance();
-        while (true) {
-            self.skipSeparators();
-            if (self.current().kind == .r_brace) break;
-            const member = try parseMember(self);
-            try members.append(self.arena, member);
+        return self.failAt(self.current().span, "brace blocks are removed; use 'end' syntax");
+    }
+    while (true) {
+        self.skipSeparators();
+        if (self.current().kind == .eof or atStoreBoundary(self)) {
+            return block_syntax.failMissingEnd(self, .{ .span = start, .kind = "store", .name = self.textOf(name_tok) });
         }
-        self.markLegacyBrace();
-        close_tok = try self.expect(.r_brace, "'}'");
-    } else {
-        while (true) {
-            self.skipSeparators();
-            if (self.current().kind == .eof or atStoreBoundary(self)) {
-                return block_syntax.failMissingEnd(self, .{ .span = start, .kind = "store", .name = self.textOf(name_tok) });
-            }
-            if (block_syntax.isEndWord(self)) {
-                close_tok = self.advance();
-                break;
-            }
-            const member = try parseMember(self);
-            try members.append(self.arena, member);
+        if (block_syntax.isEndWord(self)) {
+            close_tok = self.advance();
+            break;
         }
+        const member = try parseMember(self);
+        try members.append(self.arena, member);
     }
     return .{
         .span = start.join(close_tok.span),
@@ -290,7 +272,7 @@ test "store fn members use function end blocks inside end and brace stores" {
     const a = std.testing.allocator;
     for ([_][]const u8{
         "store S\n  fn bump() -> Number\n    1\n  end\nend\n",
-        "store S {\n  fn bump() -> Number\n    1\n  end\n}\n",
+        "store S \n  fn bump() -> Number\n    1\n  end\nend\n",
     }) |source| {
         var diags = diagnostic.Bag{};
         defer diags.deinit(a);

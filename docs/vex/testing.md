@@ -10,7 +10,6 @@ Run commands from the repository root unless noted.
 make -C environment/config/nvim vex-test          # colocated tests under editor/
 make -C environment/config/nvim check              # vex check, lint, format
 engine/zig-out/bin/vex test --pure                 # pure-LuaJIT tests
-engine/zig-out/bin/vex inventory --root editor     # parser-marked legacy brace blocks
 engine/zig-out/bin/vex test --differential editor/hosts/nvim
 engine/zig-out/bin/vex test --rattle 500 --differential engine/tests/lang/vex/rattle.vex
 cd engine && zig build test-vex                    # compiler + conformance + boot + hosts

@@ -103,7 +103,7 @@ pub const Kind = enum {
 
 pub const Token = struct {
     kind: Kind,
-    role: enum { plain, prefix, postfix, type_open, type_close, path, svg_open, svg_close, legacy_brace } = .plain,
+    role: enum { plain, prefix, postfix, type_open, type_close, path, svg_open, svg_close } = .plain,
     span: Span,
 };
 

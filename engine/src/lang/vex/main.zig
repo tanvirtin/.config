@@ -1,8 +1,6 @@
 const std = @import("std");
 const formatter = @import("fmt.zig");
 const compiler = @import("compiler.zig");
-const parser_mod = @import("parser.zig");
-const span_mod = @import("span.zig");
 const test_runner = @import("test_runner.zig");
 const diag_mod = @import("diagnostic.zig");
 
@@ -24,7 +22,6 @@ pub fn main(init: std.process.Init) !void {
     defer inputs.deinit(allocator);
     var formatting = false;
     var check_only = false;
-    var inventory_mode = false;
     var audit_aliases = false;
     var testing = false;
     var pure_only = false;
@@ -40,9 +37,7 @@ pub fn main(init: std.process.Init) !void {
         const command = first;
         first = false;
         if (command and std.mem.eql(u8, arg, "lsp")) return @import("lsp.zig").run(allocator, io);
-        if (command and std.mem.eql(u8, arg, "inventory")) {
-            inventory_mode = true;
-        } else if (command and std.mem.eql(u8, arg, "test")) {
+        if (command and std.mem.eql(u8, arg, "test")) {
             testing = true;
         } else if (command and std.mem.eql(u8, arg, "fmt")) {
             formatting = true;
@@ -67,7 +62,7 @@ pub fn main(init: std.process.Init) !void {
                 try writeErr(io, "vex test: --filter requires a pattern\n");
                 std.process.exit(2);
             };
-        } else if ((check_only or inventory_mode) and std.mem.eql(u8, arg, "--json")) {
+        } else if (check_only and std.mem.eql(u8, arg, "--json")) {
             json = true;
         } else if (check_only and std.mem.eql(u8, arg, "--audit-aliases")) {
             audit_aliases = true;
@@ -106,7 +101,7 @@ pub fn main(init: std.process.Init) !void {
         }
     }
 
-    if (audit_aliases and (bundle_mode or testing or formatting or inventory_mode)) {
+    if (audit_aliases and (bundle_mode or testing or formatting)) {
         try writeErr(io, "vex: --audit-aliases is only available for standalone checks\n");
         std.process.exit(2);
     }
@@ -116,7 +111,7 @@ pub fn main(init: std.process.Init) !void {
         for (discovered.items) |path| allocator.free(path);
         discovered.deinit(allocator);
     }
-    if ((check_only or formatting or inventory_mode) and inputs.items.len == 0 and root_dir != null) {
+    if ((check_only or formatting) and inputs.items.len == 0 and root_dir != null) {
         const root = root_dir.?;
         var dir = try std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true });
         defer dir.close(io);
@@ -146,17 +141,8 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (inputs.items.len == 0) {
-        try writeErr(io, "usage: vex lsp\n       vex test [paths...] [--root dir] [--filter substr] [--pure] [--differential] [--rattle N | --rattle-seed N]\n       vex fmt [--check] (--root dir | <file.vex>...)\n       vex check [--json] [--audit-aliases] (--root dir | <file.vex>...)\n       vex inventory [--json] (--root dir | <file.vex>...)\n       vex [--bundle] [--root dir] [--emit ljbc|nvim] [--check] [-o out] <file.vex>...\n");
+        try writeErr(io, "usage: vex lsp\n       vex test [paths...] [--root dir] [--filter substr] [--pure] [--differential] [--rattle N | --rattle-seed N]\n       vex fmt [--check] (--root dir | <file.vex>...)\n       vex check [--json] [--audit-aliases] (--root dir | <file.vex>...)\n       vex [--bundle] [--root dir] [--emit ljbc|nvim] [--check] [-o out] <file.vex>...\n");
         std.process.exit(2);
-    }
-
-    if (inventory_mode) {
-        if (testing or formatting or bundle_mode or out_path != null or audit_aliases) {
-            try writeErr(io, "vex inventory accepts --json, --root and source paths\n");
-            std.process.exit(2);
-        }
-        if (!try inventoryFiles(allocator, io, inputs.items, json)) std.process.exit(1);
-        return;
     }
 
     if (formatting) {
@@ -236,73 +222,6 @@ fn formatFiles(allocator: std.mem.Allocator, io: std.Io, paths: []const []const 
 
 fn lessThanPath(_: void, lhs: []const u8, rhs: []const u8) bool {
     return std.mem.lessThan(u8, lhs, rhs);
-}
-
-fn inventoryFiles(allocator: std.mem.Allocator, io: std.Io, paths: []const []const u8, json: bool) !bool {
-    var valid = true;
-    var output: std.Io.Writer.Allocating = .init(allocator);
-    defer output.deinit();
-    const writer = &output.writer;
-    var entries: usize = 0;
-    const LegacyBlock = struct { start: u32, end: u32 };
-    if (json) try writer.writeByte('[');
-    for (paths) |path| {
-        const source = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(max_source_bytes));
-        defer allocator.free(source);
-        var diagnostics = diag_mod.Bag{};
-        defer diagnostics.deinit(allocator);
-        var parsed = parser_mod.parse(allocator, source, &diagnostics) catch |err| {
-            if (!diagnostics.hasErrors()) return err;
-            const message = try diagnostics.formatAll(allocator, path, source);
-            defer allocator.free(message);
-            try writeErr(io, message);
-            valid = false;
-            continue;
-        };
-        defer parsed.deinit();
-        const index = try span_mod.LineIndex.init(allocator, source);
-        defer index.deinit(allocator);
-        var blocks: std.ArrayListUnmanaged(LegacyBlock) = .empty;
-        defer blocks.deinit(allocator);
-        var open_stack: std.ArrayListUnmanaged(usize) = .empty;
-        defer open_stack.deinit(allocator);
-        for (parsed.tokens) |token| {
-            if (token.role != .legacy_brace) continue;
-            switch (token.kind) {
-                .l_brace => {
-                    try blocks.append(allocator, .{ .start = token.span.start, .end = token.span.start });
-                    try open_stack.append(allocator, blocks.items.len - 1);
-                },
-                .r_brace => if (open_stack.pop()) |block_index| {
-                    blocks.items[block_index].end = token.span.start;
-                },
-                else => {},
-            }
-        }
-        for (blocks.items) |block| {
-            const start_loc = index.locate(block.start);
-            if (json) {
-                const end_loc = index.locate(block.end);
-                if (entries > 0) try writer.writeByte(',');
-                try std.json.Stringify.value(.{
-                    .path = path,
-                    .line = start_loc.line,
-                    .col = start_loc.col,
-                    .end_line = end_loc.line,
-                    .end_col = end_loc.col,
-                }, .{}, writer);
-            } else {
-                try writer.print("{s}:{d}:{d}\n", .{ path, start_loc.line, start_loc.col });
-            }
-            entries += 1;
-        }
-    }
-    if (json) try writer.writeAll("]\n");
-    std.Io.File.stdout().writeStreamingAll(io, output.written()) catch |err| switch (err) {
-        error.BrokenPipe => {},
-        else => return err,
-    };
-    return valid;
 }
 
 fn checkFiles(allocator: std.mem.Allocator, io: std.Io, paths: []const []const u8, json: bool, audit_aliases: bool) !bool {

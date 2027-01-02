@@ -2,6 +2,25 @@
 
 ## Resume here
 
+**2027-01-01 — hard cutover complete: legacy brace blocks rejected.** h11
+removed the legacy brace parser branches: `parseBracedBlock`,
+`parseLegacySvgGroup`/`parseLegacySvgIf`, brace body paths in function/test/
+view/extern/store/match/if/while/for/closure/catch, and the `legacy_brace` token
+role plus `vex inventory`. Former brace blocks now fail with the diagnostic
+`brace blocks are removed; use 'end' syntax` at the opening brace. Migrated
+embedded Vex in test harnesses (`differential.lua`, `boot.lua`,
+`hardening.zig`, `compiler.zig`, `compiler_twins_test.zig`,
+`checker_trace_test.zig`, `parser*.zig`, `generate.zig`, `conformance.zig`,
+`duplicate.vex.in`, `fault.vex.in`); generator now emits `if ... then ... else
+... end`; fixed `checker.declSignature`/store labels for multi-line headers.
+Converted brace-migration tests into cutover rejection tests. Verified from
+`engine` on a fresh cache: `zig build -j2 --cache-dir "$(mktemp -d)" test-unit
+test-vex architecture --summary all` 37/37 steps and 465/465 tests passed,
+differential 30/30 JIT on/off, fixtures 840/96 both modes. From root: `vex
+check --root editor` clean, `vex fmt --check --root editor` clean, `vex test
+--root editor` 116/116, bundle built, `git diff --check` clean. Do not mark the
+full redesign done: component/class reset and remaining migration backlog stay.
+
 **2027-01-01 — all .vex legacy braces migrated; script removed.** h11 migrated
 every `.vex` file in the repository to end-only syntax: editor 3350 to 0,
 fixtures 202 to 0, plus `engine/bench/vex/workload.vex` and
@@ -229,11 +248,10 @@ Use the [agent guide](agent-guide.md) for assignments, dependencies,
 verification and optimization loops. The next task above is available until
 claimed. A proposed split in the guide does not assign work.
 
-No active rows. All rows released 2027-01-01. All `.vex` source inventory is
-migrated to end-only syntax and the migration script is removed; see the entry
-above. Next hard cutover: migrate embedded legacy test sources, remove legacy
-brace parser branches and positive brace fixtures, and add rejection
-diagnostics. Do not mark the full redesign done.
+No active rows. All rows released 2027-01-01. The hard cutover landed in the
+entry above: legacy brace parser branches are removed and block braces are
+rejected. Next is the component/class reset and parked migration backlog. Do
+not mark the full redesign done.
 
 ## Design sequence
 
@@ -991,6 +1009,33 @@ parser_svg,fmt}.zig`, `compiler_twins_test.zig`, all editor/fixture `.vex`
   parser/compiler tests still parses as migration input; legacy brace parser
   branches and positive brace fixtures remain for hard cutover; block-form
   constructs must reject with diagnostics before declaring the redesign done.
+
+### 2027-01-01 — h11, hard cutover: brace blocks rejected
+
+- **Decision.** Remove every legacy brace-block parser branch and reject former
+  brace blocks with `brace blocks are removed; use 'end' syntax` at the opening
+  brace. Delete the `legacy_brace` token role, `markLegacyBrace`, the
+  `parseBracedBlock`/`parseFunctionBlock`/`parseLegacySvg*` helpers, and the
+  `vex inventory` command (inventory is now permanently zero).
+- **Rationale and alternatives.** Single-syntax cutover: keep one canonical
+  `end` form, keep record/map/import/interpolation braces as data, and stop
+  accepting migration-only block braces so drift cannot recur. Rejected keeping
+  a compatibility switch or dual syntax.
+- **Changed paths.** `engine/src/lang/vex/{parser,parser_block_syntax,
+parser_expr,parser_declarations,parser_store,parser_svg,checker,token,main}.zig`,
+  test harnesses and embedded sources (`engine/tests/lang/vex/{differential.lua,
+boot.lua,hardening.zig,conformance.zig,generate.zig,duplicate.vex.in,
+fault.vex.in}`, `engine/src/lang/vex/{compiler,compiler_twins_test,
+checker_trace_test}.zig`), `docs/vex/{testing,ledger}.md`.
+- **Evidence and checks.** Fresh-cache `zig build -j2 --cache-dir "$(mktemp -d)"
+test-unit test-vex architecture --summary all` 37/37 steps and 465/465 tests
+  passed, differential 30/30 JIT on/off, fixtures 840/96 both modes; `vex
+check --root editor` and `vex fmt --check --root editor` clean; `vex test
+--root editor` 116/116; bundle built; `git diff --check` clean.
+- **Remaining risks and backlog.** The component/class reset (`component`,
+  remove `editor.*`, class ownership), runtime mount/unmount and cancellation
+  verification, enum binding-path and SVG parity audits remain. Do not mark the
+  full redesign done.
 
 ## Updating this ledger
 
