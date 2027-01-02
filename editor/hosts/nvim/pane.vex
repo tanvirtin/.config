@@ -10,83 +10,83 @@ end
 
 extern "core.editor.Window"
   opaque LuaWindowClass
-  fn win_border_sides(border: Any) -> BorderBounds = "border_sides"
-  fn win_screen_width() -> Number = "screen_width"
-  fn win_screen_height() -> Number = "screen_height"
-  fn win_stop_insert() = "stop_insert"
+  function win_border_sides(border: Any) -> BorderBounds = "border_sides"
+  function win_screen_width() -> Number = "screen_width"
+  function win_screen_height() -> Number = "screen_height"
+  function win_stop_insert() = "stop_insert"
 end
 
 extern "ui.pixel.Backdrop"
-  fn backdrop_available() -> Bool = "available"
+  function backdrop_available() -> Bool = "available"
 end
 
 extern "ui.pixel.surface"
-  fn surface_resolve(prop: Any) -> Any? = "resolve"
-  fn surface_winhl(w: Any?) -> Text = "winhl"
-  fn surface_window_border(s: Any) -> Any = "window_border"
-  fn surface_draw(bitmap: Any, size: Any, card: Any, focused: Bool) = "draw"
+  function surface_resolve(prop: Any) -> Any? = "resolve"
+  function surface_winhl(w: Any?) -> Text = "winhl"
+  function surface_window_border(s: Any) -> Any = "window_border"
+  function surface_draw(bitmap: Any, size: Any, card: Any, focused: Bool) = "draw"
 end
 
 extern "core.event"
-  fn event_async(cb: Any) -> Any = "async"
+  function event_async(cb: Any) -> Any = "async"
 end
 
 extern "core.editor.mouse"
-  fn mouse_attach(buf: LuaBuf, opts: Map<Text, Any>) -> fn() = "attach"
+  function mouse_attach(buf: LuaBuf, opts: Map<Text, Any>) -> function() = "attach"
 end
 
 extern "_G"
   opaque LuaBuf
   opaque LuaWin
   opaque LuaBackdrop
-  fn require_buf_ctor(name: Text) -> fn() -> LuaBuf = "require"
-  fn require_win_cls(name: Text) -> LuaWindowClass = "require"
-  fn require_backdrop_ctor(name: Text) -> fn(Map<Text, Any>) -> LuaBackdrop = "require"
-  fn box_win(idx: Number, v: LuaWin) -> Any = "select"
-  fn box_pane_group(idx: Number, v: PaneGroupHandle) -> Any = "select"
-  fn set_group_bool(h: PaneGroupHandle, k: Text, v: Bool) = "rawset"
-  fn win_as_map(v: LuaWin) -> Map<Text, Any> = "assert"
-  fn LuaWindowClass.open(self: LuaWindowClass, buf: LuaBuf, plot: Map<Text, Any>) -> LuaWin
-  fn LuaWindowClass.stop_insert(self: LuaWindowClass)
-  fn LuaBuf.create(self: LuaBuf) -> LuaBuf
-  fn LuaBuf.assign_options(self: LuaBuf, opts: Map<Text, Any>)
-  fn LuaBuf.is_valid(self: LuaBuf) -> Bool
-  fn LuaBuf.delete(self: LuaBuf, opts: BufDeleteOpts)
-  fn LuaBuf.get_lines(self: LuaBuf) -> List<Text>
-  fn LuaBuf.set_lines(self: LuaBuf, lines: List<Text>)
-  fn LuaBuf.set_text(self: LuaBuf, row: Number, col: Number, text: Any, end_row: Any?, end_col: Any?)
-  fn LuaBuf.get_line_count(self: LuaBuf) -> Number
-  fn LuaBuf.set_name(self: LuaBuf, name: Text)
-  fn LuaBuf.set_option(self: LuaBuf, k: Text, v: Any)
-  fn LuaBuf.set_var(self: LuaBuf, k: Text, v: Any)
-  fn LuaBuf.place_extmark_text(self: LuaBuf, o: Any) -> Any?
-  fn LuaBuf.place_extmark_highlight(self: LuaBuf, o: Any) -> Any?
-  fn LuaBuf.place_extmark_virt_lines(self: LuaBuf, o: Any) -> Any?
-  fn LuaBuf.clear_extmarks(self: LuaBuf)
-  fn LuaBuf.clear_extmark_texts(self: LuaBuf)
-  fn LuaBuf.clear_extmark_highlights(self: LuaBuf, f: Any?, t: Any?)
-  fn LuaBuf.set_keymap(self: LuaBuf, opts: Map<Text, Any>, cb: Any)
-  fn LuaBuf.on_buf(self: LuaBuf, ev: Any, cb: Any) = "on"
-  fn LuaBuf.attach_to_changes(self: LuaBuf, o: Any)
-  fn LuaWin.is_valid(self: LuaWin) -> Bool
-  fn LuaWin.close(self: LuaWin)
-  fn LuaWin.get_cursor(self: LuaWin) -> List<Number>
-  fn LuaWin.set_cursor(self: LuaWin, cursor: List<Number>)
-  fn LuaWin.get_lnum(self: LuaWin) -> Number
-  fn LuaWin.set_lnum(self: LuaWin, lnum: Number)
-  fn LuaWin.scroll_to(self: LuaWin, placement: Any, offset: Any?)
-  fn LuaWin.get_width(self: LuaWin) -> Number
-  fn LuaWin.set_width(self: LuaWin, w: Number)
-  fn LuaWin.get_height(self: LuaWin) -> Number
-  fn LuaWin.set_height(self: LuaWin, h: Number)
-  fn LuaWin.focus(self: LuaWin)
-  fn LuaWin.is_focused(self: LuaWin) -> Bool
-  fn LuaWin.start_insert(self: LuaWin)
-  fn LuaWin.get_config(self: LuaWin) -> Map<Text, Any>
-  fn LuaWin.set_config(self: LuaWin, cfg: Map<Text, Any>)
-  fn LuaWin.set_option(self: LuaWin, k: Text, v: Any)
-  fn LuaBackdrop.refresh(self: LuaBackdrop)
-  fn LuaBackdrop.destroy(self: LuaBackdrop)
+  function require_buf_ctor(name: Text) -> function() -> LuaBuf = "require"
+  function require_win_cls(name: Text) -> LuaWindowClass = "require"
+  function require_backdrop_ctor(name: Text) -> function(Map<Text, Any>) -> LuaBackdrop = "require"
+  function box_win(idx: Number, v: LuaWin) -> Any = "select"
+  function box_pane_group(idx: Number, v: PaneGroupHandle) -> Any = "select"
+  function set_group_bool(h: PaneGroupHandle, k: Text, v: Bool) = "rawset"
+  function win_as_map(v: LuaWin) -> Map<Text, Any> = "assert"
+  function LuaWindowClass.open(self: LuaWindowClass, buf: LuaBuf, plot: Map<Text, Any>) -> LuaWin
+  function LuaWindowClass.stop_insert(self: LuaWindowClass)
+  function LuaBuf.create(self: LuaBuf) -> LuaBuf
+  function LuaBuf.assign_options(self: LuaBuf, opts: Map<Text, Any>)
+  function LuaBuf.is_valid(self: LuaBuf) -> Bool
+  function LuaBuf.delete(self: LuaBuf, opts: BufDeleteOpts)
+  function LuaBuf.get_lines(self: LuaBuf) -> List<Text>
+  function LuaBuf.set_lines(self: LuaBuf, lines: List<Text>)
+  function LuaBuf.set_text(self: LuaBuf, row: Number, col: Number, text: Any, end_row: Any?, end_col: Any?)
+  function LuaBuf.get_line_count(self: LuaBuf) -> Number
+  function LuaBuf.set_name(self: LuaBuf, name: Text)
+  function LuaBuf.set_option(self: LuaBuf, k: Text, v: Any)
+  function LuaBuf.set_var(self: LuaBuf, k: Text, v: Any)
+  function LuaBuf.place_extmark_text(self: LuaBuf, o: Any) -> Any?
+  function LuaBuf.place_extmark_highlight(self: LuaBuf, o: Any) -> Any?
+  function LuaBuf.place_extmark_virt_lines(self: LuaBuf, o: Any) -> Any?
+  function LuaBuf.clear_extmarks(self: LuaBuf)
+  function LuaBuf.clear_extmark_texts(self: LuaBuf)
+  function LuaBuf.clear_extmark_highlights(self: LuaBuf, f: Any?, t: Any?)
+  function LuaBuf.set_keymap(self: LuaBuf, opts: Map<Text, Any>, cb: Any)
+  function LuaBuf.on_buf(self: LuaBuf, ev: Any, cb: Any) = "on"
+  function LuaBuf.attach_to_changes(self: LuaBuf, o: Any)
+  function LuaWin.is_valid(self: LuaWin) -> Bool
+  function LuaWin.close(self: LuaWin)
+  function LuaWin.get_cursor(self: LuaWin) -> List<Number>
+  function LuaWin.set_cursor(self: LuaWin, cursor: List<Number>)
+  function LuaWin.get_lnum(self: LuaWin) -> Number
+  function LuaWin.set_lnum(self: LuaWin, lnum: Number)
+  function LuaWin.scroll_to(self: LuaWin, placement: Any, offset: Any?)
+  function LuaWin.get_width(self: LuaWin) -> Number
+  function LuaWin.set_width(self: LuaWin, w: Number)
+  function LuaWin.get_height(self: LuaWin) -> Number
+  function LuaWin.set_height(self: LuaWin, h: Number)
+  function LuaWin.focus(self: LuaWin)
+  function LuaWin.is_focused(self: LuaWin) -> Bool
+  function LuaWin.start_insert(self: LuaWin)
+  function LuaWin.get_config(self: LuaWin) -> Map<Text, Any>
+  function LuaWin.set_config(self: LuaWin, cfg: Map<Text, Any>)
+  function LuaWin.set_option(self: LuaWin, k: Text, v: Any)
+  function LuaBackdrop.refresh(self: LuaBackdrop)
+  function LuaBackdrop.destroy(self: LuaBackdrop)
 end
 
 const PANE_WIN_OPT_KEYS: List<Text> = [
@@ -135,61 +135,61 @@ const PANE_PLOT_KEYS: List<Text> = [
 ]
 
 export struct Pane
-  is_mounted: fn(Pane) -> Bool
-  is_valid: fn(Pane) -> Bool
-  set_window_mode: fn(Pane, Text?) -> Pane
-  apply_layout: fn(Pane, Map<Text, Any>) -> Pane
-  mount: fn(Pane) -> Pane
-  forget: fn(Pane) -> Pane
-  unmount: fn(Pane) -> Pane
-  get_buffer: fn(Pane) -> LuaBuf?
-  get_window: fn(Pane) -> LuaWin?
-  get_lines: fn(Pane) -> List<Text>
-  set_lines: fn(Pane, List<Text>) -> Pane
-  set_text: fn(Pane, Number, Number, Any, Any?, Any?) -> Pane
-  get_line_count: fn(Pane) -> Number
-  get_cursor: fn(Pane) -> List<Number>
-  set_cursor: fn(Pane, List<Number>) -> Pane
-  get_lnum: fn(Pane) -> Number
-  set_lnum: fn(Pane, Number) -> Pane
-  scroll_to: fn(Pane, Any, Any?) -> Pane
-  get_width: fn(Pane) -> Number
-  set_width: fn(Pane, Number) -> Pane
-  get_height: fn(Pane) -> Number
-  set_height: fn(Pane, Number) -> Pane
-  focus: fn(Pane) -> Pane
-  is_focused: fn(Pane) -> Bool
-  start_insert: fn(Pane) -> Pane
-  stop_insert: fn(Pane) -> Pane
-  set_name: fn(Pane, Text) -> Pane
-  set_filetype: fn(Pane, Text) -> Pane
-  set_footer: fn(Pane, Any) -> Pane
-  set_buf_option: fn(Pane, Text, Any) -> Pane
-  set_buf_var: fn(Pane, Text, Any) -> Pane
-  set_win_option: fn(Pane, Text, Any) -> Pane
-  set_config: fn(Pane, Map<Text, Any>) -> Pane
-  place_extmark_text: fn(Pane, Any) -> Any?
-  place_extmark_highlight: fn(Pane, Any) -> Any?
-  place_extmark_virt_lines: fn(Pane, Any) -> Any?
-  clear_extmarks: fn(Pane) -> Pane
-  clear_extmark_texts: fn(Pane) -> Pane
-  clear_extmark_highlights: fn(Pane, Any?, Any?) -> Pane
-  set_keymap: fn(Pane, Any, Any, Any?, Text?) -> Pane
-  on_event: fn(Pane, Any, Any) -> Pane
-  on_click: fn(Pane, Any, Any?) -> fn()
-  attach_to_changes: fn(Pane, Any) -> Pane
+  is_mounted: function(Pane) -> Bool
+  is_valid: function(Pane) -> Bool
+  set_window_mode: function(Pane, Text?) -> Pane
+  apply_layout: function(Pane, Map<Text, Any>) -> Pane
+  mount: function(Pane) -> Pane
+  forget: function(Pane) -> Pane
+  unmount: function(Pane) -> Pane
+  get_buffer: function(Pane) -> LuaBuf?
+  get_window: function(Pane) -> LuaWin?
+  get_lines: function(Pane) -> List<Text>
+  set_lines: function(Pane, List<Text>) -> Pane
+  set_text: function(Pane, Number, Number, Any, Any?, Any?) -> Pane
+  get_line_count: function(Pane) -> Number
+  get_cursor: function(Pane) -> List<Number>
+  set_cursor: function(Pane, List<Number>) -> Pane
+  get_lnum: function(Pane) -> Number
+  set_lnum: function(Pane, Number) -> Pane
+  scroll_to: function(Pane, Any, Any?) -> Pane
+  get_width: function(Pane) -> Number
+  set_width: function(Pane, Number) -> Pane
+  get_height: function(Pane) -> Number
+  set_height: function(Pane, Number) -> Pane
+  focus: function(Pane) -> Pane
+  is_focused: function(Pane) -> Bool
+  start_insert: function(Pane) -> Pane
+  stop_insert: function(Pane) -> Pane
+  set_name: function(Pane, Text) -> Pane
+  set_filetype: function(Pane, Text) -> Pane
+  set_footer: function(Pane, Any) -> Pane
+  set_buf_option: function(Pane, Text, Any) -> Pane
+  set_buf_var: function(Pane, Text, Any) -> Pane
+  set_win_option: function(Pane, Text, Any) -> Pane
+  set_config: function(Pane, Map<Text, Any>) -> Pane
+  place_extmark_text: function(Pane, Any) -> Any?
+  place_extmark_highlight: function(Pane, Any) -> Any?
+  place_extmark_virt_lines: function(Pane, Any) -> Any?
+  clear_extmarks: function(Pane) -> Pane
+  clear_extmark_texts: function(Pane) -> Pane
+  clear_extmark_highlights: function(Pane, Any?, Any?) -> Pane
+  set_keymap: function(Pane, Any, Any, Any?, Text?) -> Pane
+  on_event: function(Pane, Any, Any) -> Pane
+  on_click: function(Pane, Any, Any?) -> function()
+  attach_to_changes: function(Pane, Any) -> Pane
 end
 
 export struct PaneGroupHandle
   panes: Map<Text, Pane>
   elements: Map<Text, Pane>
   unmounted: Bool
-  is_valid: fn(PaneGroupHandle) -> Bool
-  is_destroyed: fn(PaneGroupHandle) -> Bool
-  get_pane: fn(PaneGroupHandle, Text) -> Pane?
-  focus: fn(PaneGroupHandle, Text?)
-  unmount: fn(PaneGroupHandle)
-  destroy: fn(PaneGroupHandle)
+  is_valid: function(PaneGroupHandle) -> Bool
+  is_destroyed: function(PaneGroupHandle) -> Bool
+  get_pane: function(PaneGroupHandle, Text) -> Pane?
+  focus: function(PaneGroupHandle, Text?)
+  unmount: function(PaneGroupHandle)
+  destroy: function(PaneGroupHandle)
 end
 
 struct PaneOptsPair
@@ -197,7 +197,7 @@ struct PaneOptsPair
   win_opts: Map<Text, Any>
 end
 
-fn create_pane(
+function create_pane(
   buf_options: Map<Text, Any>,
   win_options: Map<Text, Any>,
   init_plot: Map<Text, Any>,
@@ -213,14 +213,14 @@ fn create_pane(
   let surface_val: Any? = none
   let backdrop: LuaBackdrop? = none
 
-  const is_float_fn = fn() -> Bool
+  const is_float_fn = function() -> Bool
     if let m = window_mode then
       return m == "floating" or m == "popup" or m == "lens"
     end
     return false
   end
 
-  const is_split_fn = fn() -> Bool
+  const is_split_fn = function() -> Bool
     if is_float_fn() then
       return false
     end
@@ -228,7 +228,7 @@ fn create_pane(
     return rel == ""
   end
 
-  const resolve_surface_fn = fn() -> Any?
+  const resolve_surface_fn = function() -> Any?
     if let sp = surface_prop then
       if !backdrop_available() then
         return none
@@ -241,7 +241,7 @@ fn create_pane(
     return none
   end
 
-  const build_win_opts_fn = fn() -> Map<Text, Any>
+  const build_win_opts_fn = function() -> Map<Text, Any>
     if surface_val == none then
       return win_options
     end
@@ -268,7 +268,7 @@ fn create_pane(
     return out
   end
 
-  const apply_win_opts_fn = fn()
+  const apply_win_opts_fn = function()
     if let w = win then
       if !w.is_valid() then
         return
@@ -279,18 +279,18 @@ fn create_pane(
     end
   end
 
-  const mount_backdrop_fn = fn()
+  const mount_backdrop_fn = function()
     if let card = surface_val then
       if let w = win then
         let cfg: Map<Text, Any> = Map {
           "window": box_win(1, w),
-          "draw": box_fn2(1, fn(bitmap: Any, size: Any)
+          "draw": box_fn2(1, function(bitmap: Any, size: Any)
             surface_draw(bitmap, size, card, w.is_focused())
           end),
         }
         if let cm = any_as_map(card) then
           if cm["focus"] != none and !any_is_false(cm["focus"]) then
-            cfg["key"] = box_fn0_text(1, fn() -> Text
+            cfg["key"] = box_fn0_text(1, function() -> Text
               return if w.is_focused() then "true" else "false" end
             end)
           end
@@ -303,20 +303,20 @@ fn create_pane(
     end
   end
 
-  const destroy_backdrop_fn = fn()
+  const destroy_backdrop_fn = function()
     if let bd = backdrop then
       bd.destroy()
     end
     backdrop = none
   end
 
-  const refresh_backdrop_fn = fn()
+  const refresh_backdrop_fn = function()
     if let bd = backdrop then
       bd.refresh()
     end
   end
 
-  const is_valid_inner = fn() -> Bool
+  const is_valid_inner = function() -> Bool
     if !mounted then
       return false
     end
@@ -331,7 +331,7 @@ fn create_pane(
     return false
   end
 
-  const forget_inner = fn(self: Pane) -> Pane
+  const forget_inner = function(self: Pane) -> Pane
     if !mounted then
       return self
     end
@@ -349,17 +349,17 @@ fn create_pane(
   end
 
   return Pane {
-    is_mounted: fn(_self: Pane) -> Bool
+    is_mounted: function(_self: Pane) -> Bool
       return mounted
     end,
-    is_valid: fn(_self: Pane) -> Bool
+    is_valid: function(_self: Pane) -> Bool
       return is_valid_inner()
     end,
-    set_window_mode: fn(self: Pane, mode: Text?) -> Pane
+    set_window_mode: function(self: Pane, mode: Text?) -> Pane
       window_mode = mode
       return self
     end,
-    apply_layout: fn(self: Pane, layout_plot: Map<Text, Any>) -> Pane
+    apply_layout: function(self: Pane, layout_plot: Map<Text, Any>) -> Pane
       const border = win_plot["border"]
       const slot = layout_plot["slot"]
       let next_plot = map_copy(layout_plot)
@@ -384,7 +384,7 @@ fn create_pane(
       win_plot = merged
       return self
     end,
-    mount: fn(self: Pane) -> Pane
+    mount: function(self: Pane) -> Pane
       if mounted then
         return self
       end
@@ -428,7 +428,7 @@ fn create_pane(
       return self
     end,
     forget: forget_inner,
-    unmount: fn(self: Pane) -> Pane
+    unmount: function(self: Pane) -> Pane
       if !mounted then
         return self
       end
@@ -441,13 +441,13 @@ fn create_pane(
       end
       return self
     end,
-    get_buffer: fn(_self: Pane) -> LuaBuf?
+    get_buffer: function(_self: Pane) -> LuaBuf?
       return buf
     end,
-    get_window: fn(_self: Pane) -> LuaWin?
+    get_window: function(_self: Pane) -> LuaWin?
       return win
     end,
-    get_lines: fn(_self: Pane) -> List<Text>
+    get_lines: function(_self: Pane) -> List<Text>
       if is_valid_inner() then
         if let b = buf then
           return b.get_lines()
@@ -456,7 +456,7 @@ fn create_pane(
       const empty: List<Text> = []
       return empty
     end,
-    set_lines: fn(self: Pane, lines: List<Text>) -> Pane
+    set_lines: function(self: Pane, lines: List<Text>) -> Pane
       if is_valid_inner() then
         if let b = buf then
           b.set_lines(lines)
@@ -464,7 +464,7 @@ fn create_pane(
       end
       return self
     end,
-    set_text: fn(self: Pane, row: Number, col: Number, text: Any, end_row: Any?, end_col: Any?) -> Pane
+    set_text: function(self: Pane, row: Number, col: Number, text: Any, end_row: Any?, end_col: Any?) -> Pane
       if is_valid_inner() then
         if let b = buf then
           b.set_text(row, col, text, end_row, end_col)
@@ -472,7 +472,7 @@ fn create_pane(
       end
       return self
     end,
-    get_line_count: fn(_self: Pane) -> Number
+    get_line_count: function(_self: Pane) -> Number
       if is_valid_inner() then
         if let b = buf then
           return b.get_line_count()
@@ -480,7 +480,7 @@ fn create_pane(
       end
       return 0
     end,
-    get_cursor: fn(_self: Pane) -> List<Number>
+    get_cursor: function(_self: Pane) -> List<Number>
       if is_valid_inner() then
         if let w = win then
           return w.get_cursor()
@@ -488,7 +488,7 @@ fn create_pane(
       end
       return [1, 0]
     end,
-    set_cursor: fn(self: Pane, cursor: List<Number>) -> Pane
+    set_cursor: function(self: Pane, cursor: List<Number>) -> Pane
       if is_valid_inner() then
         if let w = win then
           w.set_cursor(cursor)
@@ -496,7 +496,7 @@ fn create_pane(
       end
       return self
     end,
-    get_lnum: fn(_self: Pane) -> Number
+    get_lnum: function(_self: Pane) -> Number
       if is_valid_inner() then
         if let w = win then
           return w.get_lnum()
@@ -504,7 +504,7 @@ fn create_pane(
       end
       return 1
     end,
-    set_lnum: fn(self: Pane, lnum: Number) -> Pane
+    set_lnum: function(self: Pane, lnum: Number) -> Pane
       if is_valid_inner() then
         if let w = win then
           w.set_lnum(lnum)
@@ -512,7 +512,7 @@ fn create_pane(
       end
       return self
     end,
-    scroll_to: fn(self: Pane, placement: Any, offset: Any?) -> Pane
+    scroll_to: function(self: Pane, placement: Any, offset: Any?) -> Pane
       if is_valid_inner() then
         if let w = win then
           w.scroll_to(placement, offset)
@@ -520,7 +520,7 @@ fn create_pane(
       end
       return self
     end,
-    get_width: fn(_self: Pane) -> Number
+    get_width: function(_self: Pane) -> Number
       if is_valid_inner() then
         if let w = win then
           return w.get_width()
@@ -528,7 +528,7 @@ fn create_pane(
       end
       return 0
     end,
-    set_width: fn(self: Pane, w_val: Number) -> Pane
+    set_width: function(self: Pane, w_val: Number) -> Pane
       if is_valid_inner() then
         if let w = win then
           w.set_width(w_val)
@@ -537,7 +537,7 @@ fn create_pane(
       end
       return self
     end,
-    get_height: fn(_self: Pane) -> Number
+    get_height: function(_self: Pane) -> Number
       if is_valid_inner() then
         if let w = win then
           return w.get_height()
@@ -545,7 +545,7 @@ fn create_pane(
       end
       return 0
     end,
-    set_height: fn(self: Pane, h_val: Number) -> Pane
+    set_height: function(self: Pane, h_val: Number) -> Pane
       if is_valid_inner() then
         if let w = win then
           w.set_height(h_val)
@@ -554,7 +554,7 @@ fn create_pane(
       end
       return self
     end,
-    focus: fn(self: Pane) -> Pane
+    focus: function(self: Pane) -> Pane
       if is_valid_inner() then
         if let w = win then
           w.focus()
@@ -562,7 +562,7 @@ fn create_pane(
       end
       return self
     end,
-    is_focused: fn(_self: Pane) -> Bool
+    is_focused: function(_self: Pane) -> Bool
       if is_valid_inner() then
         if let w = win then
           return w.is_focused()
@@ -570,7 +570,7 @@ fn create_pane(
       end
       return false
     end,
-    start_insert: fn(self: Pane) -> Pane
+    start_insert: function(self: Pane) -> Pane
       if is_valid_inner() then
         if let w = win then
           w.start_insert()
@@ -578,13 +578,13 @@ fn create_pane(
       end
       return self
     end,
-    stop_insert: fn(self: Pane) -> Pane
+    stop_insert: function(self: Pane) -> Pane
       if is_valid_inner() then
         require_win_cls("core.editor.Window").stop_insert()
       end
       return self
     end,
-    set_name: fn(self: Pane, name: Text) -> Pane
+    set_name: function(self: Pane, name: Text) -> Pane
       if is_valid_inner() then
         if let b = buf then
           b.set_name(name)
@@ -592,7 +592,7 @@ fn create_pane(
       end
       return self
     end,
-    set_filetype: fn(self: Pane, ft: Text) -> Pane
+    set_filetype: function(self: Pane, ft: Text) -> Pane
       if is_valid_inner() then
         if let b = buf then
           b.set_option("filetype", any_text(ft))
@@ -601,7 +601,7 @@ fn create_pane(
       end
       return self
     end,
-    set_footer: fn(self: Pane, footer: Any) -> Pane
+    set_footer: function(self: Pane, footer: Any) -> Pane
       if !is_valid_inner() then
         return self
       end
@@ -625,7 +625,7 @@ fn create_pane(
       end
       return self
     end,
-    set_buf_option: fn(self: Pane, k: Text, v: Any) -> Pane
+    set_buf_option: function(self: Pane, k: Text, v: Any) -> Pane
       if is_valid_inner() then
         if let b = buf then
           b.set_option(k, v)
@@ -633,7 +633,7 @@ fn create_pane(
       end
       return self
     end,
-    set_buf_var: fn(self: Pane, k: Text, v: Any) -> Pane
+    set_buf_var: function(self: Pane, k: Text, v: Any) -> Pane
       if is_valid_inner() then
         if let b = buf then
           b.set_var(k, v)
@@ -641,7 +641,7 @@ fn create_pane(
       end
       return self
     end,
-    set_win_option: fn(self: Pane, k: Text, v: Any) -> Pane
+    set_win_option: function(self: Pane, k: Text, v: Any) -> Pane
       if is_valid_inner() then
         if let w = win then
           w.set_option(k, v)
@@ -649,7 +649,7 @@ fn create_pane(
       end
       return self
     end,
-    set_config: fn(self: Pane, config: Map<Text, Any>) -> Pane
+    set_config: function(self: Pane, config: Map<Text, Any>) -> Pane
       if !is_valid_inner() then
         return self
       end
@@ -666,7 +666,7 @@ fn create_pane(
       end
       return self
     end,
-    place_extmark_text: fn(_self: Pane, o: Any) -> Any?
+    place_extmark_text: function(_self: Pane, o: Any) -> Any?
       if is_valid_inner() then
         if let b = buf then
           return b.place_extmark_text(o)
@@ -674,7 +674,7 @@ fn create_pane(
       end
       return none
     end,
-    place_extmark_highlight: fn(_self: Pane, o: Any) -> Any?
+    place_extmark_highlight: function(_self: Pane, o: Any) -> Any?
       if is_valid_inner() then
         if let b = buf then
           return b.place_extmark_highlight(o)
@@ -682,7 +682,7 @@ fn create_pane(
       end
       return none
     end,
-    place_extmark_virt_lines: fn(_self: Pane, o: Any) -> Any?
+    place_extmark_virt_lines: function(_self: Pane, o: Any) -> Any?
       if is_valid_inner() then
         if let b = buf then
           return b.place_extmark_virt_lines(o)
@@ -690,7 +690,7 @@ fn create_pane(
       end
       return none
     end,
-    clear_extmarks: fn(self: Pane) -> Pane
+    clear_extmarks: function(self: Pane) -> Pane
       if is_valid_inner() then
         if let b = buf then
           b.clear_extmarks()
@@ -698,7 +698,7 @@ fn create_pane(
       end
       return self
     end,
-    clear_extmark_texts: fn(self: Pane) -> Pane
+    clear_extmark_texts: function(self: Pane) -> Pane
       if is_valid_inner() then
         if let b = buf then
           b.clear_extmark_texts()
@@ -706,7 +706,7 @@ fn create_pane(
       end
       return self
     end,
-    clear_extmark_highlights: fn(self: Pane, f: Any?, t: Any?) -> Pane
+    clear_extmark_highlights: function(self: Pane, f: Any?, t: Any?) -> Pane
       if is_valid_inner() then
         if let b = buf then
           b.clear_extmark_highlights(f, t)
@@ -714,7 +714,7 @@ fn create_pane(
       end
       return self
     end,
-    set_keymap: fn(self: Pane, opts_or_mode: Any, callback_or_key: Any, handler: Any?, desc: Text?) -> Pane
+    set_keymap: function(self: Pane, opts_or_mode: Any, callback_or_key: Any, handler: Any?, desc: Text?) -> Pane
       if !is_valid_inner() then
         return self
       end
@@ -736,7 +736,7 @@ fn create_pane(
       end
       return self
     end,
-    on_event: fn(self: Pane, ev: Any, cb: Any) -> Pane
+    on_event: function(self: Pane, ev: Any, cb: Any) -> Pane
       if is_valid_inner() then
         if let b = buf then
           b.on_buf(ev, cb)
@@ -744,18 +744,18 @@ fn create_pane(
       end
       return self
     end,
-    on_click: fn(_self: Pane, clicks: Any, o: Any?) -> fn()
+    on_click: function(_self: Pane, clicks: Any, o: Any?) -> function()
       if !is_valid_inner() then
-        return fn() end
+        return function() end
       end
       if let b = buf then
         let cfg: Map<Text, Any> = if let om = any_as_map(o) then map_copy(om) else Map {} end
         cfg["clicks"] = clicks
         return mouse_attach(b, cfg)
       end
-      return fn() end
+      return function() end
     end,
-    attach_to_changes: fn(self: Pane, o: Any) -> Pane
+    attach_to_changes: function(self: Pane, o: Any) -> Pane
       if is_valid_inner() then
         if let b = buf then
           b.attach_to_changes(o)
@@ -766,7 +766,7 @@ fn create_pane(
   }
 end
 
-fn pane_merge_plot(dst: Map<Text, Any>, src: Map<Text, Any>) -> Map<Text, Any>
+function pane_merge_plot(dst: Map<Text, Any>, src: Map<Text, Any>) -> Map<Text, Any>
   if src["relative"] != none then
     del_map_key(dst, "split", none)
   else if src["split"] != none then
@@ -783,7 +783,7 @@ fn pane_merge_plot(dst: Map<Text, Any>, src: Map<Text, Any>) -> Map<Text, Any>
   return map_merge(dst, src)
 end
 
-fn pane_build_opts(node: Map<Text, Any>, extra_buf: Any?, extra_win: Any?) -> PaneOptsPair
+function pane_build_opts(node: Map<Text, Any>, extra_buf: Any?, extra_win: Any?) -> PaneOptsPair
   let buf_opts: Map<Text, Any> = Map {
     "buflisted": any_bool(false),
     "bufhidden": any_text("wipe"),
@@ -830,11 +830,11 @@ fn pane_build_opts(node: Map<Text, Any>, extra_buf: Any?, extra_win: Any?) -> Pa
   return PaneOptsPair { buf_opts: buf_opts, win_opts: win_opts }
 end
 
-fn pane_mount_direct(
+function pane_mount_direct(
   spec: Map<Text, Any>,
   node: Map<Text, Any>,
   opts: Map<Text, Any>,
-  add_pane: fn(Text?, Pane),
+  add_pane: function(Text?, Pane),
 )
   const pair = pane_build_opts(node, opts["buf_options"], opts["win_options"])
   let plot: Map<Text, Any> = Map {}
@@ -910,12 +910,12 @@ fn pane_mount_direct(
   end
 end
 
-fn pane_mount_node(
+function pane_mount_node(
   node_in: Any?,
   bounds: Rect,
   mode: Text,
   zindex: Number,
-  add_pane: fn(Text?, Pane),
+  add_pane: function(Text?, Pane),
   slotted: Bool,
   single_opts: Map<Text, Any>?,
 )
@@ -1069,7 +1069,7 @@ fn pane_mount_node(
   end
 end
 
-export fn pane_mount_panes(win_spec: Any?, tree: Any?, opts_in: Any?) -> PaneGroupHandle
+export function pane_mount_panes(win_spec: Any?, tree: Any?, opts_in: Any?) -> PaneGroupHandle
   const opts: Map<Text, Any> = any_as_map(opts_in) ?? Map {}
   let spec: Map<Text, Any> = Map {}
   if let ws = any_as_map(win_spec) then
@@ -1121,7 +1121,7 @@ export fn pane_mount_panes(win_spec: Any?, tree: Any?, opts_in: Any?) -> PaneGro
 
   let panes: Map<Text, Pane> = Map {}
   let pane_list: List<Pane> = []
-  const add_pane = fn(id: Text?, p: Pane)
+  const add_pane = function(id: Text?, p: Pane)
     if let pid = id then
       panes[pid] = p
     end
@@ -1204,7 +1204,7 @@ export fn pane_mount_panes(win_spec: Any?, tree: Any?, opts_in: Any?) -> PaneGro
   let dismiss_timer: UvTimer? = none
   let unmounted_flag: Bool = false
 
-  const cleanup_listener = fn()
+  const cleanup_listener = function()
     if let dt = dismiss_timer then
       dt.safe_close()
       dismiss_timer = none
@@ -1215,7 +1215,7 @@ export fn pane_mount_panes(win_spec: Any?, tree: Any?, opts_in: Any?) -> PaneGro
     end
   end
 
-  const is_valid_fn = fn(self: PaneGroupHandle) -> Bool
+  const is_valid_fn = function(self: PaneGroupHandle) -> Bool
     if self.unmounted or unmounted_flag then
       return false
     end
@@ -1229,7 +1229,7 @@ export fn pane_mount_panes(win_spec: Any?, tree: Any?, opts_in: Any?) -> PaneGro
 
   let handle_ref: PaneGroupHandle? = none
 
-  const unmount_fn = fn(self: PaneGroupHandle)
+  const unmount_fn = function(self: PaneGroupHandle)
     if self.unmounted or unmounted_flag then
       return
     end
@@ -1263,13 +1263,13 @@ export fn pane_mount_panes(win_spec: Any?, tree: Any?, opts_in: Any?) -> PaneGro
     elements: panes,
     unmounted: false,
     is_valid: is_valid_fn,
-    is_destroyed: fn(self: PaneGroupHandle) -> Bool
+    is_destroyed: function(self: PaneGroupHandle) -> Bool
       return self.unmounted or !is_valid_fn(self)
     end,
-    get_pane: fn(self: PaneGroupHandle, id: Text) -> Pane?
+    get_pane: function(self: PaneGroupHandle, id: Text) -> Pane?
       return self.panes[id]
     end,
-    focus: fn(self: PaneGroupHandle, id: Text?)
+    focus: function(self: PaneGroupHandle, id: Text?)
       const target: Pane? = if let pid = id then
         self.panes[pid]
       else
@@ -1295,7 +1295,7 @@ export fn pane_mount_panes(win_spec: Any?, tree: Any?, opts_in: Any?) -> PaneGro
     augroup = ag
     const _ = nvim_create_autocmd(["WinLeave"], AutocmdOpts {
       group: ag,
-      callback: fn(_ev: AutocmdEvent)
+      callback: function(_ev: AutocmdEvent)
         if unmounted_flag then
           return
         end
@@ -1305,11 +1305,11 @@ export fn pane_mount_panes(win_spec: Any?, tree: Any?, opts_in: Any?) -> PaneGro
         end
         const t = new_timer()
         dismiss_timer = t
-        t.start(50, 0, fn()
+        t.start(50, 0, function()
           if !t.is_closing() then
             t.close()
           end
-          schedule(fn()
+          schedule(function()
             if unmounted_flag then
               return
             end

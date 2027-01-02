@@ -1,2 +1,2 @@
-export fn main() -> Number return false end
-// error: 1:35: error: return value type mismatch
+export function main() -> Number return false end
+// error: 1:41: error: return value type mismatch

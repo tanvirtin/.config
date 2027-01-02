@@ -4,13 +4,13 @@ export store Paint
   state unrelated: Number = 0
   derive flipped: Bool = accent
   derive selected: Bool = flipped
-  fn ignore() unrelated += 1 end
-  fn reject(index: Number)
+  function ignore() unrelated += 1 end
+  function reject(index: Number)
     unrelated = 99
     const bad = rows[index]
   end
-  fn replace(input: List<Text>) rows = input end
-  fn toggle() accent = !accent end
+  function replace(input: List<Text>) rows = input end
+  function toggle() accent = !accent end
 end
 
 export panel PaintPanel

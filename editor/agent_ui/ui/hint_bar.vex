@@ -15,7 +15,7 @@ export struct HintPlan
   spans: List<HintSpan>
 end
 
-export fn build_hint_bar(hints: List<HintItem>, gap_text: Text, trailing_space: Bool) -> HintPlan
+export function build_hint_bar(hints: List<HintItem>, gap_text: Text, trailing_space: Bool) -> HintPlan
   let text = " "
   let spans: List<HintSpan> = [HintSpan { line: 1, col_start: 0, col_end: 1, hl: "UiMuted" }]
   let col = 1

@@ -1,19 +1,19 @@
 extern "math"
-  fn cos(x: Number) -> Number
-  fn sin(x: Number) -> Number
-  fn pow(a: Number, b: Number) -> Number
+  function cos(x: Number) -> Number
+  function sin(x: Number) -> Number
+  function pow(a: Number, b: Number) -> Number
 end
 
 extern "_G"
   opaque EaseArg
   opaque EaseFn
-  fn ease_arg_type(v: EaseArg) -> Text = "type"
-  fn rawget_ease(table: Map<Text, fn(Number) -> Number>, name: EaseArg) -> EaseFn? = "rawget"
-  fn as_ease_fn(v: EaseArg) -> fn(Number) -> Number = "assert"
-  fn unwrap_ease(v: EaseFn) -> fn(Number) -> Number = "assert"
+  function ease_arg_type(v: EaseArg) -> Text = "type"
+  function rawget_ease(table: Map<Text, function(Number) -> Number>, name: EaseArg) -> EaseFn? = "rawget"
+  function as_ease_fn(v: EaseArg) -> function(Number) -> Number = "assert"
+  function unwrap_ease(v: EaseFn) -> function(Number) -> Number = "assert"
 end
 
-fn resolve_ease(arg: EaseArg?, table: Map<Text, fn(Number) -> Number>, fallback: fn(Number) -> Number) -> fn(Number) -> Number
+function resolve_ease(arg: EaseArg?, table: Map<Text, function(Number) -> Number>, fallback: function(Number) -> Number) -> function(Number) -> Number
   if let e = arg then
     const kind = ease_arg_type(e)
     if kind == "function" then
@@ -49,30 +49,30 @@ export const DURATION: DurationScale = DurationScale {
   deliberate: 800,
 }
 
-export fn step(now: Number?) -> Number
+export function step(now: Number?) -> Number
   return div(now ?? 0, STEP_MS)
 end
 
-export fn loop(now: Number?, count: Number?) -> Number
+export function loop(now: Number?, count: Number?) -> Number
   return step(now) % (count ?? LOOP_STEPS)
 end
 
-export fn clamp(t: Number) -> Number
+export function clamp(t: Number) -> Number
   if t < 0 then return 0 end
   if t > 1 then return 1 end
   return t
 end
 
-fn ease_linear(t: Number) -> Number
+function ease_linear(t: Number) -> Number
   return t
 end
 
-fn ease_out_cubic(t: Number) -> Number
+function ease_out_cubic(t: Number) -> Number
   const u = 1 - t
   return 1 - u * u * u
 end
 
-fn ease_in_out(t: Number) -> Number
+function ease_in_out(t: Number) -> Number
   if t < 0.5 then
     return 4 * t * t * t
   end
@@ -80,26 +80,26 @@ fn ease_in_out(t: Number) -> Number
   return 1 - (u * u * u) / 2
 end
 
-fn ease_in_cubic(t: Number) -> Number
+function ease_in_cubic(t: Number) -> Number
   return t * t * t
 end
 
-fn ease_out_quad(t: Number) -> Number
+function ease_out_quad(t: Number) -> Number
   const u = 1 - t
   return 1 - u * u
 end
 
-fn ease_in_out_sine(t: Number) -> Number
+function ease_in_out_sine(t: Number) -> Number
   return -(cos(PI * t) - 1) / 2
 end
 
-fn ease_out_back(t: Number) -> Number
+function ease_out_back(t: Number) -> Number
   const c = 1.70158
   const u = t - 1
   return 1 + (c + 1) * u * u * u + c * u * u
 end
 
-fn ease_out_bounce(t: Number) -> Number
+function ease_out_bounce(t: Number) -> Number
   const n = 7.5625
   const d = 2.75
   if t < 1 / d then
@@ -117,14 +117,14 @@ fn ease_out_bounce(t: Number) -> Number
   return n * u * u + 0.984375
 end
 
-fn ease_out_elastic(t: Number) -> Number
+function ease_out_elastic(t: Number) -> Number
   if t <= 0 or t >= 1 then
     return t
   end
   return pow(2, -10 * t) * sin((t * 10 - 0.75) * (2 * PI) / 3) + 1
 end
 
-export const ease: Map<Text, fn(Number) -> Number> = Map {
+export const ease: Map<Text, function(Number) -> Number> = Map {
   "linear": ease_linear,
   "out_cubic": ease_out_cubic,
   "in_out": ease_in_out,
@@ -136,17 +136,17 @@ export const ease: Map<Text, fn(Number) -> Number> = Map {
   "out_elastic": ease_out_elastic,
 }
 
-export fn lerp(from: Number, to: Number, t: Number) -> Number
+export function lerp(from: Number, to: Number, t: Number) -> Number
   return from + (to - from) * t
 end
 
-export fn steps(n: Number, t: Number) -> Number
+export function steps(n: Number, t: Number) -> Number
   const s = div(clamp(t) * n, 1) + 1
   if s > n then return n end
   return s
 end
 
-export fn breath(n: Number, index: Number) -> Number
+export function breath(n: Number, index: Number) -> Number
   return 0.5 + 0.5 * cos(2 * PI * (index - 1) / n)
 end
 
@@ -163,19 +163,19 @@ export struct TweenInstance
   to: Number
   ms: Number
   started: Number
-  progress: fn(TweenInstance, Number) -> Number
-  at: fn(TweenInstance, Number) -> Number
-  done: fn(TweenInstance, Number) -> Bool
+  progress: function(TweenInstance, Number) -> Number
+  at: function(TweenInstance, Number) -> Number
+  done: function(TweenInstance, Number) -> Bool
 end
 
-export fn Tween(spec: TweenSpec) -> TweenInstance
+export function Tween(spec: TweenSpec) -> TweenInstance
   const from_val = spec.from ?? 0
   const to_val = spec.to ?? 1
   const ms_val = spec.ms ?? 150
   const started_val = spec.started ?? 0
   const ease_fn = resolve_ease(spec.ease, ease, ease_out_cubic)
 
-  const progress_fn = fn(_self: TweenInstance, now: Number) -> Number
+  const progress_fn = function(_self: TweenInstance, now: Number) -> Number
     if ms_val <= 0 then return 1 end
     return clamp((now - started_val) / ms_val)
   end
@@ -186,10 +186,10 @@ export fn Tween(spec: TweenSpec) -> TweenInstance
     ms: ms_val,
     started: started_val,
     progress: progress_fn,
-    at: fn(self: TweenInstance, now: Number) -> Number
+    at: function(self: TweenInstance, now: Number) -> Number
       return lerp(from_val, to_val, ease_fn(progress_fn(self, now)))
     end,
-    done: fn(self: TweenInstance, now: Number) -> Bool
+    done: function(self: TweenInstance, now: Number) -> Bool
       return progress_fn(self, now) >= 1
     end,
   }

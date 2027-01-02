@@ -16,7 +16,7 @@ struct Mark {
   highlight: Text
 }
 
-fn mark(icons: Map<Text, Mark>, status: Text) -> Mark {
+function mark(icons: Map<Text, Mark>, status: Text) -> Mark {
   return icons[status] ?? icons["pending"] ??
     Mark { glyph: "○ ", highlight: "UiMuted" }
 }

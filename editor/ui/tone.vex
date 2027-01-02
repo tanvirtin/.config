@@ -1,5 +1,5 @@
 extern "_G"
-  fn fail(msg: Text) = "error"
+  function fail(msg: Text) = "error"
 end
 
 export const ACCENT: Text = "Accent"
@@ -16,7 +16,7 @@ export const SOURCE: Map<Text, Text> = Map {
   "Info": "UiInfo",
 }
 
-fn known(name: Text) -> Text
+function known(name: Text) -> Text
   if let src = SOURCE[name] then
     if byte_len(src) > 0 then
       return name
@@ -26,14 +26,14 @@ fn known(name: Text) -> Text
   return ""
 end
 
-export fn surface(name: Text) -> Text
+export function surface(name: Text) -> Text
   return format("UiSurface%s", known(name))
 end
 
-export fn rail(name: Text) -> Text
+export function rail(name: Text) -> Text
   return format("UiRail%s", known(name))
 end
 
-export fn flash(name: Text, step: Number) -> Text
+export function flash(name: Text, step: Number) -> Text
   return format("UiFlash%s%d", known(name), step)
 end

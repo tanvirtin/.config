@@ -31,8 +31,8 @@ struct Panel
   _view: PlanHandle?
   _body: PlanHandle?
   _handle: PlanHandle?
-  close: fn(Panel)
-  set_state: fn(Panel, Text)
+  close: function(Panel)
+  set_state: function(Panel, Text)
 end
 
 struct PanelWindow
@@ -49,7 +49,7 @@ end
 struct MountOptions
   filetype: Text
   window: PanelWindow
-  on_close: fn()
+  on_close: function()
 end
 
 struct WriteArgs
@@ -58,42 +58,42 @@ struct WriteArgs
 end
 
 struct FieldSchema
-  str: fn() -> Any
-  bool: fn() -> Any
+  str: function() -> Any
+  bool: function() -> Any
 end
 
 struct WriteCommand
   summary: Text
   params: List<Map<Text, Any>>
-  run: fn(Panel, WriteArgs)
+  run: function(Panel, WriteArgs)
 end
 
 struct PanelClass
   MARKDOWN: Text
   HEADER_LINES: Number
-  constructor: fn(Any, PanelOptions) -> Panel
-  open: fn(Panel) -> Panel
-  set_markdown: fn(Panel, List<Text>) -> Panel
-  snapshot: fn(Panel, Number?) -> Text
+  constructor: function(Any, PanelOptions) -> Panel
+  open: function(Panel) -> Panel
+  set_markdown: function(Panel, List<Text>) -> Panel
+  snapshot: function(Panel, Number?) -> Text
   COMMANDS: Map<Text, WriteCommand>
 end
 
 struct BaseClass
-  extend: fn(BaseClass) -> PanelClass
-  constructor: fn(Any, SurfaceOptions) -> Panel
+  extend: function(BaseClass) -> PanelClass
+  constructor: function(Any, SurfaceOptions) -> Panel
 end
 
 extern "_G"
   opaque MarkdownRenderer
-  fn MarkdownRenderer.render(self: MarkdownRenderer, row: Number)
-  fn require_renderer(name: Text) -> fn(Number) -> MarkdownRenderer = "require"
-  fn require_schema(name: Text) -> FieldSchema = "require"
-  fn require_base(name: Text) -> BaseClass = "require"
-  fn box_options(idx: Number, options: MountOptions) -> Any = "select"
-  fn box_content(idx: Number, plan: InteractivePlan) -> Any = "select"
+  function MarkdownRenderer.render(self: MarkdownRenderer, row: Number)
+  function require_renderer(name: Text) -> function(Number) -> MarkdownRenderer = "require"
+  function require_schema(name: Text) -> FieldSchema = "require"
+  function require_base(name: Text) -> BaseClass = "require"
+  function box_options(idx: Number, options: MountOptions) -> Any = "select"
+  function box_content(idx: Number, plan: InteractivePlan) -> Any = "select"
 end
 
-export fn constructor(cls: Any, opts: PanelOptions) -> Panel
+export function constructor(cls: Any, opts: PanelOptions) -> Panel
   const base = require_base("surfaces.Surface")
   let item = base.constructor(cls, SurfaceOptions { title: opts.title ?? "Panel", owner: opts.owner })
   item._lines = opts.lines ?? panel_rows([opts.markdown ?? ""])
@@ -103,23 +103,23 @@ export fn constructor(cls: Any, opts: PanelOptions) -> Panel
   return item
 end
 
-fn build_plan(item: Panel) -> InteractivePlan
+function build_plan(item: Panel) -> InteractivePlan
   return InteractivePlan { lines: panel_lines(item.title, item._lines), hits: [], spans: [] }
 end
 
-fn render_body(item: Panel, handle: PlanHandle)
+function render_body(item: Panel, handle: PlanHandle)
   if item._filetype == "markdown_surface" and handle.is_valid(handle) then
     const renderer = require_renderer("ui.markdown.Renderer")(handle.bufnr)
     renderer.render(0)
   end
 end
 
-export fn open_panel(item: Panel) -> Panel
+export function open_panel(item: Panel) -> Panel
   let instance = item
   const plan = build_plan(item)
   const limit = div(screen_lines() * 7, 10)
   const rows = if plan.lines.len + 2 > limit then limit else plan.lines.len + 2 end
-  const dismiss = fn() item.close(item) end
+  const dismiss = function() item.close(item) end
   const options = MountOptions {
     filetype: item._filetype,
     window: PanelWindow { width: item._width, height: item._height ?? any_num(rows) },
@@ -137,7 +137,7 @@ export fn open_panel(item: Panel) -> Panel
   return item
 end
 
-export fn set_markdown(item: Panel, lines: List<Text>) -> Panel
+export function set_markdown(item: Panel, lines: List<Text>) -> Panel
   let instance = item
   instance._lines = lines
   if let handle = item._handle then
@@ -149,16 +149,16 @@ export fn set_markdown(item: Panel, lines: List<Text>) -> Panel
   return item
 end
 
-export fn write(item: Panel, args: WriteArgs)
+export function write(item: Panel, args: WriteArgs)
   const _ = set_markdown(item, write_markdown(item._lines, args.markdown, args.append))
 end
 
-export fn snapshot(item: Panel, budget: Number?) -> Text
+export function snapshot(item: Panel, budget: Number?) -> Text
   const body = fit_budget(item._lines, budget)
   return format("%s: panel \"%s\" [%s]\n%s", item.id, item.title, item.state, body)
 end
 
-fn join_lines(lines: List<Text>) -> Text
+function join_lines(lines: List<Text>) -> Text
   let out = ""
   let i = 0
   while i < lines.len do
@@ -169,7 +169,7 @@ fn join_lines(lines: List<Text>) -> Text
   return out
 end
 
-fn reversed_lines(items: List<Text>) -> List<Text>
+function reversed_lines(items: List<Text>) -> List<Text>
   let out: List<Text> = []
   let i = items.len
   while i > 0 do
@@ -179,7 +179,7 @@ fn reversed_lines(items: List<Text>) -> List<Text>
   return out
 end
 
-fn fit_budget(lines: List<Text>, budget: Number?) -> Text
+function fit_budget(lines: List<Text>, budget: Number?) -> Text
   const limit = budget ?? 6000
   const whole = join_lines(lines)
   if byte_len(whole) <= limit then return whole end
@@ -208,7 +208,7 @@ fn fit_budget(lines: List<Text>, budget: Number?) -> Text
   return concat(join_lines(head), format("\n─ %d lines omitted ─\n%s", omitted, join_lines(reversed_lines(tail))))
 end
 
-export fn create_class() -> PanelClass
+export function create_class() -> PanelClass
   const base = require_base("surfaces.Surface")
   const schema = require_schema("core.schema")
   let cls = base.extend(base)

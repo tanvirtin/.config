@@ -47,7 +47,7 @@ Top-level forms:
 - `let` — mutable local binding;
 - `struct` — flat record with optional field defaults;
 - `enum` — unit, tagged payload, or backed enum (`Text` / `Number`);
-- `fn` — function, including static methods declared as `fn Type.method(self: Type, ...)`;
+- `function` — function, including static methods declared as `function Type.method(self: Type, ...)`;
 - `extern` — typed boundary to a Lua module or C ABI shared library;
 - `store` — reactive data store, optionally keyed;
 - `view` — reusable component;
@@ -59,7 +59,9 @@ removes host declarations; see
 [Classes and components](#classes-and-components-pre-m6-target) and
 [roadmap.md](roadmap.md).
 
-See [grammar.md](grammar.md) for exact syntax.
+Close declarations and statement blocks with `end`. Braces still delimit
+record and map literals, import lists and SVG interpolations. See
+[grammar.md](grammar.md) for the productions.
 
 ## Values and control flow
 
@@ -77,18 +79,20 @@ Collections:
 
 Control flow:
 
-- `if` / `else if` / `else` are statements and expressions with strict `Bool`
+- `if … then` / `elseif … then` / `else` are statements and expressions with strict `Bool`
   conditions.
-- `if let x = optional { ... }` checks presence, including `false`, `0`, and
+- `if let x = optional then ... end` checks presence, including `false`, `0`, and
   empty text.
-- `match` supports enums, strings, numbers, optionals, and wildcards; arms must
-  be exhaustive and unreachable arms are errors.
+- `match value` uses `case pattern => result` arms and closes with `end`.
+  Ordinary matches support alternatives with `|` and a shared `if` guard.
+  Only unguarded arms establish coverage. A failed guard continues to the
+  next arm. The compiler rejects unreachable arms and incomplete matches.
 - `for item in list`, `for i, item in list`, `for k, v in map`, ranges
   (`0..n`, `0..=n`), and `while` loops support `break` and `continue`.
-- Blocks are expressions when their final item is an expression without a
+- Use `do … end` for a standalone block expression. Blocks are expressions when their final item is an expression without a
   trailing `;`.
-- `defer` runs on normal exit, `return`, propagated errors, `break`, and
-  `continue` in LIFO order. `defer on_cancel` registers async cancellation
+- `defer call()` captures the callee and arguments when registered and runs on normal exit, `return`, propagated errors, `break`, and
+  `continue` in LIFO order. `defer on_cancel do … end` registers async cancellation
   cleanup.
 
 `const` bindings reject direct reassignment and direct mutation of read-only
@@ -102,14 +106,14 @@ Fallible functions return `value, Error?` (or `Error?` when no value is
 produced):
 
 ```vex
-fn read_config(path: Text) -> Config, Error? {
+function read_config(path: Text) -> Config, Error?
   const raw, err = fs.read(path)
-  if err != none {
+  if err != none then
     return none, err
-  }
+  end
   const parsed = try parse_config(raw)
   return parsed, none
-}
+end
 ```
 
 Rules:
@@ -121,12 +125,12 @@ Rules:
 - Control-flow narrowing proves `err == none` or `err != none` and narrows values
   and errors accordingly.
 - `try expr` propagates an error from a fallible function.
-- `try expr catch err { ... }` catches a host/runtime failure and produces a
-  fallback value or handler result.
+- `expr catch err do … end` catches a host/runtime failure and produces a
+  fallback value or handler result. Use either `try` or `catch` on a call.
 
 ## Async and stores
 
-`async fn` and `await` run asynchronous work through the host scheduler.
+`async function` and `await` run asynchronous work through the host scheduler.
 `async test` participates in deterministic schedule testing. Awaitable externs
 receive the declared arguments plus a completion callback; cancellation invokes
 an optional cleanup function and ignores late completions.
@@ -134,15 +138,15 @@ an optional cleanup function and ignores late completions.
 A `store` owns reactive state:
 
 ```vex
-export store Search {
+export store Search
   state query: Text? = none
 
-  async derive result(term: query, debounce: 30, cache: 8) -> Text {
+  async derive result(term: query, debounce: 30, cache: 8) -> Text
     return await lookup(term)
-  }
+  end
 
-  fn refresh() { result.invalidate() }
-}
+  function refresh() result.invalidate() end
+end
 ```
 
 Store members:
@@ -152,15 +156,15 @@ Store members:
 - `async derive` — keyed asynchronous value yielding `Async<T>` states (`idle`,
   `loading`, `refreshing`, `ready`, `failed`), with `debounce`, `cache`, and
   `keep_previous` options;
-- `async` / `async(drop)` / `async(queue)` / `async(latest)` `fn` — store actions
+- `async` / `async(drop)` / `async (queue)` / `async(latest)` `function` — store actions
   with pending/error metadata and cancellation-aware task lifetimes;
 - `on mount` / `on unmount` / event triggers — lifecycle and subscriptions;
 - `timer` — reconciled host timer;
-- `invariant "label" { condition }` — dev/test invariant checked after commits
+- `invariant "label" condition end` — dev/test invariant checked after commits
   and erased in release;
-- `fn` — synchronous actions.
+- `function` — synchronous actions.
 
-Keyed stores take one immutable `Text` key: `store Session(id: Text) { ... }`.
+Keyed stores take one immutable `Text` key: `store Session(id: Text) ... end`.
 Each key has isolated state, subscribers, and lifecycle. The first subscriber
 mounts the key; removing the last subscriber unmounts it and cancels pending
 work.
@@ -181,11 +185,11 @@ replaced; [roadmap.md](roadmap.md) holds the full target contract.
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `struct`                   | Inert data: fields/defaults only, literal construction, structural value semantics, no methods or lifecycle. Fixed slot layout; free functions handle behavior. |
 | `class Name(args)`         | Explicit identity-bearing reactive object. Constructor arguments are immutable private fields.                                                                  |
-| `component Name(props...)` | Render component over typed props and `Children`; render-local `state`, `derive`, `const`, `fn` only.                                                           |
+| `component Name(props...)` | Render component over typed props and `Children`; render-local `state`, `derive`, `const`, `function` only.                                                     |
 
 Methods belong to classes (and `extern`/`opaque` host types and built-ins); a
 user-declared method on a `struct` is a compile error. Classes have no static
-members: static constants are module `const`, static helpers module `fn`, and a
+members: static constants are module `const`, static helpers module `function`, and a
 shared reactive object is an explicit exported `const` instance composed at the
 app/host root and destroyed by its owner.
 
@@ -194,14 +198,14 @@ Class members:
 - `state` / `private state` — mutable reactive source of truth;
 - `derive` / `private derive` — read-only computed formula (no setter);
 - `async derive` — keyed async state machine over a `Text`/`Text?` state key;
-- `fn` / `async (...) fn` — synchronous methods and async actions with
+- `function` / `async (...) function` — synchronous methods and async actions with
   `pending`/`error` metadata;
 - `on destroy`, `timer`, `invariant` — lifecycle, timers, and dev/test checks.
 
 There is no `self` parameter or `self.` qualification: members resolve in class
 scope and nested closures capture the receiver. A read-only `self` value exists
 only for passing the instance outward, and method values are not detached — pass
-`fn() { client.refresh() }`.
+`function() client.refresh() end`.
 
 ### `state` versus `derive`
 
@@ -237,8 +241,8 @@ Construction activates an instance. `destroy()` is terminal and idempotent: it
 runs own `on destroy` handlers, destroys owned children, cancels timers, extern
 subscriptions, async actions, and async derives, ignores late completions, runs
 `on_destroy` listeners once, and clears instance tables. Using a destroyed
-instance is an explicit runtime error. Public `subscribe(fn()) -> fn()` and
-`on_destroy(fn()) -> fn()` handles are idempotent and no-ops after destroy.
+instance is an explicit runtime error. Public `subscribe(function()) -> function()` and
+`on_destroy(function()) -> function()` handles are idempotent and no-ops after destroy.
 
 Subscribers and components never mount or destroy a class. Own-field derives
 use static read masks; cross-instance reads in derives and component renders
@@ -254,18 +258,18 @@ finalizer-only cleanup; dev/test leak accounting uses weak references only.
 `extern` binds typed Vex functions to existing Lua modules:
 
 ```vex
-extern "agent_ui.permissions" {
-  fn load_policy() -> List<Rule>, Error?
-  fn set_decision(id: Text, decision: Decision) -> Bool, Error?
+extern "agent_ui.permissions"
+  function load_policy() -> List<Rule>, Error?
+  function set_decision(id: Text, decision: Decision) -> Bool, Error?
   event policy_changed = subscribe("changed")
-}
+end
 ```
 
 - `extern checked "module"` forces boundary validation; normal externs are
   checked in dev/test builds and trusted in release builds.
 - `extern "c" "libname"` declares C ABI functions and opaque handles for Zig/C
   libraries. Native async work uses a host adapter to resume the event loop.
-- Extern declarations support static/colon method syntax (`fn Type.method(self: Type, ...)`),
+- Extern declarations support static/colon method syntax (`function Type.method(self: Type, ...)`),
   async functions, events, and `opaque` handle types.
 
 ## Views and hosts
@@ -284,9 +288,9 @@ Visual trees use SVG-shaped syntax:
 
 Host declarations bind a view to runtime chrome:
 
-- `statusline Name { ... }`
-- `popup Name(key: "...", command: "...", ...) { ... }`
-- `panel Name(position: "bottom" | "right", ...) { ... }`
+- `statusline Name ... end`
+- `popup Name(key: "...", command: "...", ...) ... end`
+- `panel Name(position: "bottom" | "right", ...) ... end`
 
 Views can declare local `state`, `derive`, `timer`, `on` triggers, functions,
 and constants. Neovim mounting, buffer patching, extmarks, windows, timers,

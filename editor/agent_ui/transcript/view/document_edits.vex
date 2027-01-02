@@ -2,9 +2,9 @@ use ../../../hosts/nvim/api
 use ../../../std/test
 
 extern "vim.api"
-  fn get_marks(buf: Number, ns: Number, start: List<Number>, stop: Number, opts: Map<Text, Number>) -> List<List<Number>> = "nvim_buf_get_extmarks"
-  fn mark_position(buf: Number, ns: Number, id: Number, opts: Map<Text, Number>) -> List<Number> = "nvim_buf_get_extmark_by_id"
-  fn get_bool(name: Text, scope: OptScope) -> Bool = "nvim_get_option_value"
+  function get_marks(buf: Number, ns: Number, start: List<Number>, stop: Number, opts: Map<Text, Number>) -> List<List<Number>> = "nvim_buf_get_extmarks"
+  function mark_position(buf: Number, ns: Number, id: Number, opts: Map<Text, Number>) -> List<Number> = "nvim_buf_get_extmark_by_id"
+  function get_bool(name: Text, scope: OptScope) -> Bool = "nvim_get_option_value"
 end
 
 struct HunkOptions
@@ -12,24 +12,24 @@ struct HunkOptions
 end
 
 extern "vim.text"
-  fn diff(before: Text, after: Text, opts: HunkOptions) -> List<List<Number>>?
+  function diff(before: Text, after: Text, opts: HunkOptions) -> List<List<Number>>?
 end
 
 extern "table"
-  fn pop_line(lines: List<Text>) = "remove"
-  fn join_lines(lines: List<Text>, separator: Text) -> Text = "concat"
+  function pop_line(lines: List<Text>) = "remove"
+  function join_lines(lines: List<Text>, separator: Text) -> Text = "concat"
 end
 
 extern "_G"
-  fn raise_error(message: Text, level: Number) = "error"
+  function raise_error(message: Text, level: Number) = "error"
 end
 
 struct Reader
-  get_cursor: fn(Reader) -> List<Number>
+  get_cursor: function(Reader) -> List<Number>
 end
 
 struct Buffer
-  get_windows: fn(Buffer) -> List<Reader>
+  get_windows: function(Buffer) -> List<Reader>
 end
 
 struct Document
@@ -49,12 +49,12 @@ struct Fallback
   from: Number
 end
 
-fn joined(lines: List<Text>) -> Text
+function joined(lines: List<Text>) -> Text
   if lines.len == 0 then return "" end
   return concat(join_lines(lines, "\n"), "\n")
 end
 
-fn plan(old: List<Text>, new: List<Text>, offset: Number, splice: Bool, limit: Number) -> List<Edit>
+function plan(old: List<Text>, new: List<Text>, offset: Number, splice: Bool, limit: Number) -> List<Edit>
   if !splice and old.len + new.len < limit then
     return [Edit { lines: new, from: offset, to: offset + old.len }]
   end
@@ -76,7 +76,7 @@ fn plan(old: List<Text>, new: List<Text>, offset: Number, splice: Bool, limit: N
     return out
   end
 
-  fn anchored(doc: Document, row: Number, ns: Number) -> Bool
+  function anchored(doc: Document, row: Number, ns: Number) -> Bool
     for win in doc.buffer.get_windows(doc.buffer) do
       if win.get_cursor(win)[0] > row + 1 then return true end
     end
@@ -84,11 +84,11 @@ fn plan(old: List<Text>, new: List<Text>, offset: Number, splice: Bool, limit: N
     return marks.len > 0
   end
 
-  fn apply(buf: Number, edits: List<Edit>, fallback: Fallback?)
+  function apply(buf: Number, edits: List<Edit>, fallback: Fallback?)
     const scope = OptScope { buf: buf }
     const modifiable = get_bool("modifiable", scope)
     nvim_set_option_bool("modifiable", true, scope)
-    const write = fn()
+    const write = function()
       for edit in edits do nvim_buf_set_lines(buf, edit.from, edit.to, false, edit.lines) end
       if let tail = fallback then
         if nvim_buf_line_count(buf) != tail.from + tail.lines.len then
@@ -104,7 +104,7 @@ fn plan(old: List<Text>, new: List<Text>, offset: Number, splice: Bool, limit: N
     nvim_set_option_bool("modified", false, scope)
   end
 
-  fn slice(lines: List<Text>, start: Number, stop: Number) -> List<Text>
+  function slice(lines: List<Text>, start: Number, stop: Number) -> List<Text>
     let out: List<Text> = []
     let i = start
     while i < stop do
@@ -114,7 +114,7 @@ fn plan(old: List<Text>, new: List<Text>, offset: Number, splice: Bool, limit: N
     return out
   end
 
-  fn write_tail(doc: Document, base: Number, tail: List<Text>, limit: Number, ns: Number) -> Number?
+  function write_tail(doc: Document, base: Number, tail: List<Text>, limit: Number, ns: Number) -> Number?
     let lines = doc.lines
     const old_len = lines.len - base
     let first = 0
@@ -158,16 +158,16 @@ fn plan(old: List<Text>, new: List<Text>, offset: Number, splice: Bool, limit: N
   end
 
   struct Writer
-    edits: fn(List<Text>, List<Text>, Number, Bool?) -> List<Edit>
-    write_tail: fn(Document, Number, List<Text>) -> Number?
+    edits: function(List<Text>, List<Text>, Number, Bool?) -> List<Edit>
+    write_tail: function(Document, Number, List<Text>) -> Number?
   end
 
-  export fn create(config: Config, ns: Number) -> Writer
+  export function create(config: Config, ns: Number) -> Writer
     return Writer {
-      edits: fn(old: List<Text>, new: List<Text>, offset: Number, splice: Bool?) -> List<Edit>
+      edits: function(old: List<Text>, new: List<Text>, offset: Number, splice: Bool?) -> List<Edit>
         return plan(old, new, offset, splice ?? false, config.SPLICE_LINES)
       end,
-      write_tail: fn(doc: Document, base: Number, tail: List<Text>) -> Number?
+      write_tail: function(doc: Document, base: Number, tail: List<Text>) -> Number?
         return write_tail(doc, base, tail, config.SPLICE_LINES, ns)
       end,
     }
@@ -215,7 +215,7 @@ fn plan(old: List<Text>, new: List<Text>, offset: Number, splice: Bool, limit: N
       bufnr: buf,
       lines: [],
       buffer: Buffer {
-        get_windows: fn(self: Buffer) -> List<Reader> return [] end,
+        get_windows: function(self: Buffer) -> List<Reader> return [] end,
       },
     }
     nvim_set_option_bool("modifiable", false, scope)

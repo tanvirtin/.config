@@ -2,6 +2,17 @@
 
 ## Resume here
 
+**Next work is the component and class reset.** Claim the active row. Compare
+one existing editor view and its store with [components](components.md) and
+the [roadmap](roadmap.md). Record the host dependencies, ownership and teardown
+order in a representative fixture before changing the grammar. Plan a single
+replacement for each existing construct. Keep the editor operational.
+
+Use `function` for declarations, closures and function types. The compiler rejects `fn`. The block migration is complete at `79bf1fc4`. Keep the rejection tests for
+legacy braces. Earlier next steps below are historical.
+
+## Earlier handoffs
+
 **2027-01-01 — hard cutover complete: legacy brace blocks rejected.** h11
 removed the legacy brace parser branches: `parseBracedBlock`,
 `parseLegacySvgGroup`/`parseLegacySvgIf`, brace body paths in function/test/
@@ -248,10 +259,7 @@ Use the [agent guide](agent-guide.md) for assignments, dependencies,
 verification and optimization loops. The next task above is available until
 claimed. A proposed split in the guide does not assign work.
 
-No active rows. All rows released 2027-01-01. The hard cutover landed in the
-entry above: legacy brace parser branches are removed and block braces are
-rejected. Next is the component/class reset and parked migration backlog. Do
-not mark the full redesign done.
+No active rows.
 
 ## Design sequence
 
@@ -1036,6 +1044,32 @@ check --root editor` and `vex fmt --check --root editor` clean; `vex test
   remove `editor.*`, class ownership), runtime mount/unmount and cancellation
   verification, enum binding-path and SVG parity audits remain. Do not mark the
   full redesign done.
+
+### 2027-01-01 — h1 verified the cutover at `79bf1fc4`
+
+- Updated the grammar and language guide for end-delimited blocks, match
+  arms, error handling and SVG controls. Released the documentation claim.
+- From `engine`, ran `zig build -j2 --cache-dir "$d/cache" --prefix "$d/install" test-unit test-vex architecture install --summary all` with a fresh temporary
+  directory. All 43 steps and 465 tests passed. Differential cases passed
+  30/30 in each JIT mode.
+- From the repository root, the fresh Vex binary passed `check --root editor`,
+  `fmt --check --root editor` and `test --root editor` (116/116).
+  A temporary function with `end` passed. Its brace equivalent failed at
+  the opening brace on line 1, column 8 with the migration diagnostic.
+
+### 2027-01-02 — h12 and h1 migrated the function keyword
+
+- Replaced Vex `fn` with `function` across the compiler, formatter, language
+  server, editor, fixtures, generators and docs. Kept the old token solely
+  for diagnostics. Preserved host keys and Zig syntax.
+- Regenerated Tree-sitter with `tree-sitter generate --abi 14 grammar.json`
+  and installed the parser locally. Restart Neovim to reload the parser.
+- Added positive and rejection tests in `compiler_twins_test.zig`. Updated
+  source offsets including paired bindings, trailing declarations and EOF.
+- Fresh `zig build -j2 --cache-dir "$d/cache" --prefix "$d/install" test-unit test-vex architecture install --summary all` passed 43/43 steps and 466/466
+  tests. Differential cases passed 30/30 per JIT mode. Editor check, format
+  check, 116/116 tests and a temporary bundle build passed. Refreshed the
+  workspace compiler. Released the claim. Resume the component fixture above.
 
 ## Updating this ledger
 

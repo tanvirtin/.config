@@ -21,7 +21,7 @@ struct Rule
   decision: Decision
 end
 
-fn next(d: Decision) -> Decision
+function next(d: Decision) -> Decision
   match d
     case .allow => .ask
     case .ask => .deny
@@ -31,9 +31,9 @@ end
 
 class Permissions(initial: List<Rule>)
   state rules = initial
-  derive allow_count = rules.filter(fn(r) => r.decision == .allow).len
+  derive allow_count = rules.filter(function(r) => r.decision == .allow).len
 
-  fn cycle(id: Text) -> Bool
+  function cycle(id: Text) -> Bool
     for i, rule in rules do
       if rule.id == id then
         rules[i].decision = next(rule.decision)
@@ -57,14 +57,14 @@ successful ordinary result. It must still handle failure.
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | 01–02 brace bodies or study A blocks     | Close declarations, functions, branches, matches and loops with `end`. Use braces for named construction, field patterns, maps and template interpolation. This distinguishes data from control flow.       | At a block-opening brace suggest the matching header and `end`. For a missing terminator point back to the opening construct. |
 | Mutable local `let` or explicit writes   | Local `let` fixes a binding, `var` permits writes, module `const` fixes a module value. A nested write counts as a write.                                                                                   | At the assignment name the immutable root. For a working copy suggest `var`. For a shared edit call the owner.                |
-| Explicit results everywhere or inference | Annotate each named function parameter and declare non-void results with `-> T`. Omission means `Void`. Infer initialized locals, state and derives when unambiguous. Context may type a closure parameter. | At `let rows = []` request an element type. At an unconstrained `fn(x) => x` request a parameter type.                        |
+| Explicit results everywhere or inference | Annotate each named function parameter and declare non-void results with `-> T`. Omission means `Void`. Infer initialized locals, state and derives when unambiguous. Context may type a closure parameter. | At `let rows = []` request an element type. At an unconstrained `function(x) => x` request a parameter type.                        |
 | 01 braced derive or 07 expression        | `derive name = expr` optionally annotates the name. A multi-step expression uses `do ... end`. A match consumes its own `end`. This preserves one expression rule.                                          | At `derive n = {` suggest `do` and a final value. Reject effects at the offending call.                                       |
 | 01 brace loop or 07 keyed template       | Use `for i, item in items do ... end` or omit the index. A repeated template takes `key expr` before `do` for persistent identity.                                                                          | At a missing key for stateful rows suggest a stable ID. Reject duplicate sibling keys before changing the view.               |
 | 02 optional context or explicit wrapping | Accept `some(x)` as construction and pattern. Lift a required value only at a known optional destination as in 03's `return rule`.                                                                          | Reject nested optionals at the second suffix. Use a payload enum for a distinct cleared value.                                |
-| Bare async action or explicit policy     | Use `async fn` for ordinary tasks and `async(latest) fn` for replacement. Never infer replacement from the method name.                                                                                     | Flag unknown policies on the modifier. Require an explicit choice if latest-only publication is promised.                     |
+| Bare async action or explicit policy     | Use `async function` for ordinary tasks and `async(latest) function` for replacement. Never infer replacement from the method name.                                                                                     | Flag unknown policies on the modifier. Require an explicit choice if latest-only publication is promised.                     |
 
 Use dot access, dense zero-based lists and named record fields. A single
-expression closure uses `fn(x) => expr`. A block closure uses `fn(x: T) ... end`.
+expression closure uses `function(x) => expr`. A block closure uses `function(x: T) ... end`.
 The final expression supplies a result. Use `return` for early success.
 Write `if condition then ... elseif condition then ... else ... end`.
 Conditions require Bool. A template uses paired or self-closing tags and
@@ -95,7 +95,7 @@ variants at the match and suggest the uncovered arm. Wrap multi-step arms
 in `=> do ... end`.
 
 ```vex
-fn decide(path: Text, id: Text) -> !Decision
+function decide(path: Text, id: Text) -> !Decision
   let found = try find_rule(path, id)
   match found
     case some(Rule { decision, .. }) => decision
@@ -156,7 +156,7 @@ component SessionPanel(client: Permissions, filter: Text)
   derive selected = present_id(client.rules, choice)
   derive visible = rules_matching(client.rules, filter)
 
-  fn activate(id: Text)
+  function activate(id: Text)
     if client.cycle(id) then choice = some(id) end
   end
 
@@ -303,15 +303,15 @@ callback slot. No conversion erases failure. An event handler may discard
 ordinary results. Use `let _ =` for explicit discard in other Void bodies.
 
 ```vex
-fn clear(panel: Panel)
+function clear(panel: Panel)
   panel.reset()
 end
 
-async fn refresh(client: Client) -> !Void
+async function refresh(client: Client) -> !Void
   try await client.reload()
 end
 
-async fn choose(client: Client) -> !Rule?
+async function choose(client: Client) -> !Rule?
   let found = try await client.lookup()
   found
 end
@@ -328,7 +328,7 @@ fallibility. Omitted success payloads never imply optional absence.
 | Remove `try` from refresh                                             | Unhandled fallible await      | Propagate or catch. Assigning to a discard still fails. |
 | Replace lookup with a synchronous call under await                    | `await`                       | Remove await and handle the synchronous result.         |
 | Return a value from clear                                             | Value expression              | Declare the result or explicitly discard the value.     |
-| Give a Void callback slot `fn(id) => client.cycle(id)` returning Bool | Closure result                | Use a block with `let _ = client.cycle(id)`.            |
+| Give a Void callback slot `function(id) => client.cycle(id)` returning Bool | Closure result                | Use a block with `let _ = client.cycle(id)`.            |
 
 ### D3 — Recover at structural boundaries
 
@@ -368,7 +368,7 @@ allow one such parameter per operation and require an infallible synchronous
 callback. Unknown host declarations may retain arguments indefinitely.
 
 ```vex
-extern fn subscribe(id: Number, registered deliver: fn(Update) -> Void) -> !Registration
+extern function subscribe(id: Number, registered deliver: function(Update) -> Void) -> !Registration
 ```
 
 The adapter must bind this declaration to a reviewed implementation of
@@ -383,8 +383,8 @@ Reject an unbounded task at its launch with the captured binding and owner
 exit as related spans. Cancellation requests alone do not establish a join.
 
 ```vex
-async fn observe(turn: Turn, port: Transport) -> !Void
-  let handle = try port.subscribe(turn.id, fn(update) => turn.receive(update))
+async function observe(turn: Turn, port: Transport) -> !Void
+  let handle = try port.subscribe(turn.id, function(update) => turn.receive(update))
   defer handle.revoke()
   try await port.drive(turn.id)
 end
@@ -409,11 +409,11 @@ borrow or scheduled destruction. Construct directly in the receiving scope
 when the lifetime proof fails.
 
 ```vex
-fn make_panel() -> Panel
+function make_panel() -> Panel
   return Panel()
 end
 
-fn use_panel()
+function use_panel()
   let panel = make_panel()
   defer panel.destroy()
 end

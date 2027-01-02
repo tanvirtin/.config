@@ -320,7 +320,7 @@ pub fn writeType(table: *const TypeTable, writer: *std.Io.Writer, tid: TypeId) s
         },
         .task => try writer.writeAll("Task"),
         .fn_ty => |func| {
-            try writer.writeAll("fn(");
+            try writer.writeAll("function(");
             for (func.params, 0..) |param, idx| {
                 if (idx > 0) try writer.writeAll(", ");
                 try writeType(table, writer, param);

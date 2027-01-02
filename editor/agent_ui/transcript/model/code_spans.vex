@@ -2,12 +2,12 @@ use ../../../core/fences { fences }
 use ../../../std/test
 
 extern "string"
-  fn match_text(line: Text, pattern: Text) -> Text? = "match"
-  fn drop_indent(line: Text, start: Number) -> Text = "sub"
+  function match_text(line: Text, pattern: Text) -> Text? = "match"
+  function drop_indent(line: Text, start: Number) -> Text = "sub"
 end
 
 extern "table"
-  fn sort_spans(items: List<Span>, less: fn(Span, Span) -> Bool) = "sort"
+  function sort_spans(items: List<Span>, less: function(Span, Span) -> Bool) = "sort"
 end
 
 struct Block
@@ -25,11 +25,11 @@ export struct Span
   lines: List<Text>
 end
 
-fn indent(line: Text) -> Number
+function indent(line: Text) -> Number
   return byte_len(match_text(line, "^ *") ?? "")
 end
 
-fn build_span(lines: List<Text>, base: Number, first: Number, last: Number, unfinished: Bool) -> Span
+function build_span(lines: List<Text>, base: Number, first: Number, last: Number, unfinished: Bool) -> Span
   const opening = lines[first - 1]
   const spaces = indent(opening)
   let body: List<Text> = []
@@ -51,7 +51,7 @@ fn build_span(lines: List<Text>, base: Number, first: Number, last: Number, unfi
     }
   end
 
-  export fn list(blocks: List<Block>) -> List<Span>
+  export function list(blocks: List<Block>) -> List<Span>
     let out: List<Span> = []
     for block in blocks do
       if block.kind == "message" then
@@ -66,18 +66,18 @@ fn build_span(lines: List<Text>, base: Number, first: Number, last: Number, unfi
         end
       end
     end
-    sort_spans(out, fn(a: Span, b: Span) -> Bool return a.start < b.start end)
+    sort_spans(out, function(a: Span, b: Span) -> Bool return a.start < b.start end)
     return out
   end
 
-  export fn at(items: List<Span>, row: Number) -> Span?
+  export function at(items: List<Span>, row: Number) -> Span?
     for span in items do
       if row >= span.start and row <= span.finish then return span end
     end
     return none
   end
 
-  export fn next(items: List<Span>, row: Number, count: Number?) -> Span?
+  export function next(items: List<Span>, row: Number, count: Number?) -> Span?
     let remaining = count ?? 1
     for span in items do
       if span.start > row then
@@ -88,7 +88,7 @@ fn build_span(lines: List<Text>, base: Number, first: Number, last: Number, unfi
     return none
   end
 
-  export fn previous(items: List<Span>, row: Number, count: Number?) -> Span?
+  export function previous(items: List<Span>, row: Number, count: Number?) -> Span?
     let remaining = count ?? 1
     let i = items.len
     while i > 0 do

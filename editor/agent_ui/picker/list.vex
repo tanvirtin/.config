@@ -23,7 +23,7 @@ export struct PickerListPlan
   hits: List<PickerRowHit>
 end
 
-export fn build_picker_list(empty: Bool, items: List<PickerListItem>) -> PickerListPlan
+export function build_picker_list(empty: Bool, items: List<PickerListItem>) -> PickerListPlan
   let lines: List<Text> = []
   let spans: List<TextSpan> = []
   let hits: List<PickerRowHit> = []

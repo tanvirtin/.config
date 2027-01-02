@@ -23,15 +23,15 @@ At the adapter boundary check the binding signature before use and validate inco
 ## 08.inject — Concrete injection
 
 The application supplies an adapter operation to a portable function. The following proposed example keeps the subscription live until the panel closes. `PanelPort` represents an application-defined interface to a fake or Neovim adapter. Use the nominal host type `PanelPort` and the trusted member signature
-`on_activate(registered run: fn(Text) -> Void) -> !Registration`.
+`on_activate(registered run: function(Text) -> Void) -> !Registration`.
 The adapter enforces [D4](specification.md#d4--bound-a-retained-callback).
 
 ```vex
-async fn run_panel(client: Permissions, port: PanelPort) -> !Void
+async function run_panel(client: Permissions, port: PanelPort) -> !Void
   let panel = try port.open("Permissions")
   defer panel.close()
 
-  let registration = try panel.on_activate(fn(id: Text)
+  let registration = try panel.on_activate(function(id: Text)
     let _ = client.cycle(id)
   end)
   defer registration.revoke()
@@ -53,7 +53,7 @@ use ./permissions { next }
 Point to `next` and its private declaration. Suggest calling the exported client operation. For a cycle, show each import edge and suggest extracting common types.
 
 ```vex
-legacy.listen(fn(id: Text) => client.cycle(id))
+legacy.listen(function(id: Text) => client.cycle(id))
 ```
 
 If `listen` may retain the callback indefinitely, report the borrowed `client` at the capture and mark the escaping call. Require a registration contract tying revocation to the borrower lifetime or pass an owned value snapshot. A returned token alone cannot prove this contract.

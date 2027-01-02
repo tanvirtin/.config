@@ -2,53 +2,53 @@ use ../../std/test
 
 extern "vim"
   opaque Any
-  fn obj_deepcopy(value: Any) -> Any = "deepcopy"
-  fn obj_deep_equal(a: Any, b: Any) -> Bool = "deep_equal"
-  fn obj_tbl_map(mapper: fn(Any) -> Any, value: Any) -> Any = "tbl_map"
-  fn obj_tbl_filter(keep: fn(Any) -> Bool, value: Any) -> Any = "tbl_filter"
-  fn obj_tbl_contains(value: Any, item: Any) -> Bool = "tbl_contains"
-  fn obj_inspect(value: Any) -> Text = "inspect"
-  fn obj_tbl_keys(value: Any) -> List<Text> = "tbl_keys"
-  fn obj_tbl_count(value: Any) -> Number = "tbl_count"
-  fn obj_tbl_extend(mode: Text, base: Any, added: Any) -> Any = "tbl_extend"
-  fn obj_tbl_deep_extend(mode: Text, base: Any, added: Any) -> Any = "tbl_deep_extend"
+  function obj_deepcopy(value: Any) -> Any = "deepcopy"
+  function obj_deep_equal(a: Any, b: Any) -> Bool = "deep_equal"
+  function obj_tbl_map(mapper: function(Any) -> Any, value: Any) -> Any = "tbl_map"
+  function obj_tbl_filter(keep: function(Any) -> Bool, value: Any) -> Any = "tbl_filter"
+  function obj_tbl_contains(value: Any, item: Any) -> Bool = "tbl_contains"
+  function obj_inspect(value: Any) -> Text = "inspect"
+  function obj_tbl_keys(value: Any) -> List<Text> = "tbl_keys"
+  function obj_tbl_count(value: Any) -> Number = "tbl_count"
+  function obj_tbl_extend(mode: Text, base: Any, added: Any) -> Any = "tbl_extend"
+  function obj_tbl_deep_extend(mode: Text, base: Any, added: Any) -> Any = "tbl_deep_extend"
 end
 
 extern "_G"
-  fn obj_as_any(index: Number, value: List<Text>) -> Any = "select"
-  fn obj_same(a: Any, b: Any) -> Bool = "rawequal"
+  function obj_as_any(index: Number, value: List<Text>) -> Any = "select"
+  function obj_same(a: Any, b: Any) -> Bool = "rawequal"
 end
 
-fn blank_table() -> Any
+function blank_table() -> Any
   const empty: List<Text> = []
   return obj_as_any(1, empty)
 end
 
-fn copy(value: Any) -> Any
+function copy(value: Any) -> Any
   return obj_deepcopy(value)
 end
 
-fn equal(a: Any, b: Any) -> Bool
+function equal(a: Any, b: Any) -> Bool
   return obj_deep_equal(a, b)
 end
 
-fn map_values(mapper: fn(Any) -> Any, value: Any) -> Any
+function map_values(mapper: function(Any) -> Any, value: Any) -> Any
   return obj_tbl_map(mapper, value)
 end
 
-fn filter_values(keep: fn(Any) -> Bool, value: Any) -> Any
+function filter_values(keep: function(Any) -> Bool, value: Any) -> Any
   return obj_tbl_filter(keep, value)
 end
 
-fn has_value(value: Any, item: Any) -> Bool
+function has_value(value: Any, item: Any) -> Bool
   return obj_tbl_contains(value, item)
 end
 
-fn repr(value: Any) -> Text
+function repr(value: Any) -> Text
   return obj_inspect(value)
 end
 
-fn extend_map(base: Any?, first: Any?, second: Any?, third: Any?) -> Any
+function extend_map(base: Any?, first: Any?, second: Any?, third: Any?) -> Any
   let out: Any = if let start = base then start else blank_table() end
   if let added = first then out = obj_tbl_extend("force", out, added) end
   if let added = second then out = obj_tbl_extend("force", out, added) end
@@ -56,35 +56,35 @@ fn extend_map(base: Any?, first: Any?, second: Any?, third: Any?) -> Any
   return out
 end
 
-fn assign_map(base: Any?, added: Any?) -> Any
+function assign_map(base: Any?, added: Any?) -> Any
   let out: Any = if let start = base then start else blank_table() end
   if let extra = added then out = obj_tbl_deep_extend("force", out, extra) end
   return out
 end
 
-fn map_keys(value: Any) -> List<Text>
+function map_keys(value: Any) -> List<Text>
   return obj_tbl_keys(value)
 end
 
-fn count_keys(value: Any?) -> Number
+function count_keys(value: Any?) -> Number
   if let items = value then return obj_tbl_count(items) end
   return 0
 end
 
 export struct Library
-  deep_copy: fn(Any) -> Any
-  deep_equal: fn(Any, Any) -> Bool
-  map: fn(fn(Any) -> Any, Any) -> Any
-  filter: fn(fn(Any) -> Bool, Any) -> Any
-  contains: fn(Any, Any) -> Bool
-  inspect: fn(Any) -> Text
-  extend: fn(Any?, Any?, Any?, Any?) -> Any
-  assign: fn(Any?, Any?) -> Any
-  keys: fn(Any) -> List<Text>
-  size: fn(Any?) -> Number
+  deep_copy: function(Any) -> Any
+  deep_equal: function(Any, Any) -> Bool
+  map: function(function(Any) -> Any, Any) -> Any
+  filter: function(function(Any) -> Bool, Any) -> Any
+  contains: function(Any, Any) -> Bool
+  inspect: function(Any) -> Text
+  extend: function(Any?, Any?, Any?, Any?) -> Any
+  assign: function(Any?, Any?) -> Any
+  keys: function(Any) -> List<Text>
+  size: function(Any?) -> Number
 end
 
-export fn __init() -> Library
+export function __init() -> Library
   return Library {
     deep_copy: copy,
     deep_equal: equal,
@@ -109,14 +109,14 @@ struct Config
 end
 
 extern "_G"
-  fn obj_box(index: Number, value: Theme) -> Any = "select"
-  fn obj_box_config(index: Number, value: Config) -> Any = "select"
-  fn obj_box_flat(index: Number, value: Map<Text, Number>) -> Any = "select"
-  fn obj_box_names(index: Number, value: List<Text>) -> Any = "select"
-  fn obj_box_text(index: Number, value: Text) -> Any = "select"
+  function obj_box(index: Number, value: Theme) -> Any = "select"
+  function obj_box_config(index: Number, value: Config) -> Any = "select"
+  function obj_box_flat(index: Number, value: Map<Text, Number>) -> Any = "select"
+  function obj_box_names(index: Number, value: List<Text>) -> Any = "select"
+  function obj_box_text(index: Number, value: Text) -> Any = "select"
 end
 
-fn flat(values: Map<Text, Number>) -> Any
+function flat(values: Map<Text, Number>) -> Any
   return obj_box_flat(1, values)
 end
 
@@ -150,11 +150,11 @@ end
 
 test "maps and filters values through a callback"
   const items = obj_box_names(1, ["a", "b"])
-  const kept = filter_values(fn(value: Any) -> Bool return true end, items)
+  const kept = filter_values(function(value: Any) -> Bool return true end, items)
   eq(2, map_keys(kept).len)
-  const dropped = filter_values(fn(value: Any) -> Bool return false end, items)
+  const dropped = filter_values(function(value: Any) -> Bool return false end, items)
   eq(0, map_keys(dropped).len)
-  const mapped = map_values(fn(value: Any) -> Any return value end, items)
+  const mapped = map_values(function(value: Any) -> Any return value end, items)
   eq(2, map_keys(mapped).len)
 end
 

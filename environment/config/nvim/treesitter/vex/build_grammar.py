@@ -134,7 +134,7 @@ grammar = {
         "fn_declaration": seq(
             optional(str_tok("export")),
             optional(str_tok("async")),
-            str_tok("fn"),
+            str_tok("function"),
             choice(
                 seq(sym("type_identifier"), str_tok("."), field("name", sym("identifier"))),
                 field("name", choice(sym("identifier"), sym("type_identifier"))),
@@ -170,7 +170,7 @@ grammar = {
             seq(str_tok("opaque"), sym("type_identifier")),
             seq(
                 optional(str_tok("async")),
-                str_tok("fn"),
+                str_tok("function"),
                 choice(
                     seq(sym("type_identifier"), str_tok("."), sym("identifier")),
                     choice(sym("identifier"), sym("type_identifier")),
@@ -232,7 +232,7 @@ grammar = {
             str_tok("("),
             field("mode", choice(str_tok("drop"), str_tok("queue"), str_tok("latest"))),
             str_tok(")"),
-            str_tok("fn"),
+            str_tok("function"),
             field("name", sym("identifier")),
             str_tok("("),
             sep_by(sym("parameter"), str_tok(",")),
@@ -300,7 +300,7 @@ grammar = {
                     sym("type_identifier"),
                     optional(seq(str_tok("<"), sep_by1(sym("_type"), str_tok(",")), str_tok(">"))),
                 ),
-                seq(str_tok("fn"), str_tok("("), sep_by(sym("_type"), str_tok(",")), str_tok(")"), optional(sym("fn_type_return"))),
+                seq(str_tok("function"), str_tok("("), sep_by(sym("_type"), str_tok(",")), str_tok(")"), optional(sym("fn_type_return"))),
             ),
             optional(str_tok("?")),
         )),
@@ -418,7 +418,7 @@ grammar = {
             seq(str_tok("some"), str_tok("("), sym("identifier"), str_tok(")")),
         ),
         "closure_expression": seq(
-            str_tok("fn"),
+            str_tok("function"),
             str_tok("("),
             sep_by(sym("parameter"), str_tok(",")),
             str_tok(")"),

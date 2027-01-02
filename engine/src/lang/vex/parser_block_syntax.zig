@@ -326,7 +326,7 @@ fn firstFn(parsed: ast.ParsedAst) !ast.FnDecl {
 test "canonical end function body supplies its final expression" {
     const a = std.testing.allocator;
     const source =
-        \\fn answer() -> Number
+        \\function answer() -> Number
         \\  41 + 1
         \\end
     ;
@@ -347,7 +347,7 @@ test "canonical end function body supplies its final expression" {
 test "end function body keeps statements and explicit return" {
     const a = std.testing.allocator;
     const source =
-        \\fn cycle(id: Text) -> Bool
+        \\function cycle(id: Text) -> Bool
         \\  let found = lookup(id)
         \\  if found then return true end
         \\  return false
@@ -365,7 +365,7 @@ test "end function body keeps statements and explicit return" {
 
 test "empty end function body and same line body" {
     const a = std.testing.allocator;
-    const empty_src = "fn nothing() -> Void\nend";
+    const empty_src = "function nothing() -> Void\nend";
     var empty_diags = diagnostic.Bag{};
     defer empty_diags.deinit(a);
     var empty_parsed = try parseTestSource(a, empty_src, &empty_diags);
@@ -375,7 +375,7 @@ test "empty end function body and same line body" {
     try std.testing.expect(empty_fd.body.stmts.len == 0);
     try std.testing.expect(empty_fd.body.tail == null);
 
-    const inline_src = "fn answer() -> Number 7 end";
+    const inline_src = "function answer() -> Number 7 end";
     var inline_diags = diagnostic.Bag{};
     defer inline_diags.deinit(a);
     var inline_parsed = try parseTestSource(a, inline_src, &inline_diags);
@@ -387,7 +387,7 @@ test "empty end function body and same line body" {
 
 test "brace function bodies are rejected" {
     const a = std.testing.allocator;
-    const source = "fn double(x: Number) -> Number { x * 2 }";
+    const source = "function double(x: Number) -> Number { x * 2 }";
     var diags = diagnostic.Bag{};
     defer diags.deinit(a);
     var parsed = try parseTestSource(a, source, &diags);
@@ -398,7 +398,7 @@ test "brace function bodies are rejected" {
 
 test "end stays contextual outside new blocks" {
     const a = std.testing.allocator;
-    const source = "fn finish(end: Number) -> Number\n  1\nend";
+    const source = "function finish(end: Number) -> Number\n  1\nend";
     var diags = diagnostic.Bag{};
     defer diags.deinit(a);
     var parsed = try parseTestSource(a, source, &diags);
@@ -412,7 +412,7 @@ test "end stays contextual outside new blocks" {
 test "canonical if then else end yields an expression tail" {
     const a = std.testing.allocator;
     const source =
-        \\fn pick(flag: Bool) -> Number
+        \\function pick(flag: Bool) -> Number
         \\  if flag then 1 else 2 end
         \\end
     ;
@@ -430,11 +430,11 @@ test "canonical if then else end yields an expression tail" {
 test "canonical if without else and elseif chain" {
     const a = std.testing.allocator;
     const source =
-        \\fn guard(flag: Bool) -> Bool
+        \\function guard(flag: Bool) -> Bool
         \\  if flag then return true end
         \\  return false
         \\end
-        \\fn label(mode: Number) -> Text
+        \\function label(mode: Number) -> Text
         \\  if mode == 1 then
         \\    "one"
         \\  elseif mode == 2 then
@@ -469,7 +469,7 @@ test "canonical if without else and elseif chain" {
 test "nested canonical if consumes its own end" {
     const a = std.testing.allocator;
     const source =
-        \\fn pick(a: Bool, b: Bool) -> Number
+        \\function pick(a: Bool, b: Bool) -> Number
         \\  if a then
         \\    if b then 1 else 2 end
         \\  else
@@ -489,7 +489,7 @@ test "nested canonical if consumes its own end" {
 test "canonical while do end and for in do end" {
     const a = std.testing.allocator;
     const source =
-        \\fn scan(rows: List<Text>) -> Void
+        \\function scan(rows: List<Text>) -> Void
         \\  let index = 0
         \\  while index < 3 do
         \\    index = index + 1
@@ -511,7 +511,7 @@ test "canonical while do end and for in do end" {
 test "brace while for and if forms are rejected" {
     const a = std.testing.allocator;
     const source =
-        \\fn scan(rows: List<Text>) -> Number {
+        \\function scan(rows: List<Text>) -> Number {
         \\  while false { log("x") }
         \\  for row in rows { log(row) }
         \\  if true { 1 } else { 2 }
@@ -528,7 +528,7 @@ test "brace while for and if forms are rejected" {
 test "canonical while missing end reports opener" {
     const a = std.testing.allocator;
     const source =
-        \\fn spin() -> Void
+        \\function spin() -> Void
         \\  while true do
         \\    work()
         \\end
@@ -545,7 +545,7 @@ test "canonical while missing end reports opener" {
 test "local const in end function body is a statement, not a missing end" {
     const a = std.testing.allocator;
     const source =
-        \\fn total() -> Number
+        \\function total() -> Number
         \\  const base = 40
         \\  return base + 2
         \\end
@@ -564,9 +564,9 @@ test "local const in end function body is a statement, not a missing end" {
 test "missing end reports at the next declaration and recovers" {
     const a = std.testing.allocator;
     const source =
-        \\fn first() -> Number
+        \\function first() -> Number
         \\  1
-        \\fn second() -> Number
+        \\function second() -> Number
         \\  2
         \\end
     ;
@@ -576,15 +576,15 @@ test "missing end reports at the next declaration and recovers" {
     defer parsed.deinit();
     try std.testing.expect(diags.hasErrors());
     const first_err = diags.items.items[0];
-    try std.testing.expectEqualStrings("expected 'end' to close function 'first', found fn", first_err.message);
-    try std.testing.expectEqual(@as(usize, std.mem.indexOf(u8, source, "fn second").?), first_err.span.start);
+    try std.testing.expectEqualStrings("expected 'end' to close function 'first', found function", first_err.message);
+    try std.testing.expectEqual(@as(usize, std.mem.indexOf(u8, source, "function second").?), first_err.span.start);
     const fd = try firstFn(parsed);
     try std.testing.expectEqualStrings("second", fd.name);
 }
 
 test "truncated end function reports missing end at end of file" {
     const a = std.testing.allocator;
-    const source = "fn open() -> Number\n  1\n";
+    const source = "function open() -> Number\n  1\n";
     var diags = diagnostic.Bag{};
     defer diags.deinit(a);
     var parsed = try parseTestSource(a, source, &diags);
@@ -598,7 +598,7 @@ test "truncated end function reports missing end at end of file" {
 test "same-line elseif in value conditional" {
     const a = std.testing.allocator;
     const source =
-        \\fn label(n: Number) -> Text
+        \\function label(n: Number) -> Text
         \\  if n == 1 then "a" elseif n == 2 then "b" else "c" end
         \\end
     ;
@@ -615,7 +615,7 @@ test "same-line elseif in value conditional" {
 test "bare return before same-line elseif" {
     const a = std.testing.allocator;
     const source =
-        \\fn pick(a: Bool, b: Bool) -> Bool
+        \\function pick(a: Bool, b: Bool) -> Bool
         \\  if a then return true elseif b then return true else return false end
         \\end
     ;
@@ -632,7 +632,7 @@ test "bare return before same-line elseif" {
 test "misplaced elseif after else reports diagnostic" {
     const a = std.testing.allocator;
     const source =
-        \\fn bad(a: Bool, b: Bool) -> Number
+        \\function bad(a: Bool, b: Bool) -> Number
         \\  if a then 1 else 2 elseif b then 3 end
         \\end
     ;
@@ -649,7 +649,7 @@ test "misplaced elseif after else reports diagnostic" {
 test "nested brace if expression stays supported inside end body" {
     const a = std.testing.allocator;
     const source =
-        \\fn outer() -> Number
+        \\function outer() -> Number
         \\  if true then 1  else  2 end
         \\end
     ;

@@ -8,12 +8,12 @@ layout and hit testing independent of the buffer and window lifecycle.
 use ../../std/primitives { InteractivePlan, RowHit }
 use ./host { mount_interactive, update_interactive, PopupOptions, PopupWindow, PlanHandle }
 
-export fn show_target(jump_to: fn(Text)) -> PlanHandle {
+export function show_target(jump_to: function(Text)) -> PlanHandle {
   const hit = RowHit { row: 0, trigger: "open", action: "jump", value: "target", index: 1 }
   const plan = InteractivePlan { lines: ["one"], spans: [], hits: [hit] }
   const handle = mount_interactive(plan, PopupOptions {
     window: PopupWindow { width: 24, height: 1 },
-    on_hit: fn(item: RowHit, trigger: Text) { jump_to(item.value) },
+    on_hit: function(item: RowHit, trigger: Text) { jump_to(item.value) },
   })
   return handle
 }

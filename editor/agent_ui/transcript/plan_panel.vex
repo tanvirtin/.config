@@ -4,11 +4,11 @@ use ../../std/test
 use ../../ui/motion { steps, ease }
 
 extern "math"
-  fn round_down(n: Number) -> Number = "floor"
+  function round_down(n: Number) -> Number = "floor"
 end
 
 extern "string"
-  fn repeat_text(text: Text, count: Number) -> Text = "rep"
+  function repeat_text(text: Text, count: Number) -> Text = "rep"
 end
 
 export struct Entry
@@ -22,7 +22,7 @@ export struct Progress
   width: Number
 end
 
-export fn progress(statuses: List<Text>) -> Progress
+export function progress(statuses: List<Text>) -> Progress
   let done = 0
   for status in statuses do
     if status == "completed" then done += 1 end
@@ -30,12 +30,12 @@ export fn progress(statuses: List<Text>) -> Progress
   return Progress { done: done, total: statuses.len, width: 8 }
 end
 
-export fn bar(done: Number, total: Number, width: Number) -> Text
+export function bar(done: Number, total: Number, width: Number) -> Text
   const filled = if total > 0 then round_down(done / total * width + 0.5) else 0 end
   return concat(repeat_text("▰", filled), repeat_text("▱", width - filled))
 end
 
-export fn mark(icons: Map<Text, List<Text>>, status: Text) -> List<Text>
+export function mark(icons: Map<Text, List<Text>>, status: Text) -> List<Text>
   return icons[status] ?? icons["pending"] ?? ["○ ", "UiMuted"]
 end
 
@@ -65,7 +65,7 @@ export struct Placement
   height: Number
 end
 
-export fn place(model: PlanPanelModel, win: Number, columns: Number) -> Placement
+export function place(model: PlanPanelModel, win: Number, columns: Number) -> Placement
   const available = if columns < 14 then 10 else columns - 4 end
   const width = if model.width < available then model.width else available end
   return Placement { win: win, row: 0, col: columns, width: width, height: model.height }
@@ -83,8 +83,8 @@ export struct Event
 end
 
 extern "_G"
-  fn same_history(a: List<Event>?, b: List<Event>) -> Bool = "rawequal"
-  fn same_event(a: Event?, b: Event) -> Bool = "rawequal"
+  function same_history(a: List<Event>?, b: List<Event>) -> Bool = "rawequal"
+  function same_event(a: Event?, b: Event) -> Bool = "rawequal"
 end
 
 struct Cursor
@@ -103,11 +103,11 @@ export struct PanelState
   fresh: Bool = true
 end
 
-export fn initial() -> PanelState
+export function initial() -> PanelState
   return PanelState {}
 end
 
-export fn read_events(state_in: PanelState, events: List<Event>) -> Plan?
+export function read_events(state_in: PanelState, events: List<Event>) -> Plan?
   let owner = state_in
   let cursor = Cursor { events: events }
   if let old = owner.cursor then
@@ -130,7 +130,7 @@ export fn read_events(state_in: PanelState, events: List<Event>) -> Plan?
   return cursor.latest
 end
 
-export fn resolve(state_in: PanelState, latest: Plan?, icons: Map<Text, List<Text>>, toggle: Bool, shown: Bool) -> PlanPanelModel?
+export function resolve(state_in: PanelState, latest: Plan?, icons: Map<Text, List<Text>>, toggle: Bool, shown: Bool) -> PlanPanelModel?
   let owner = state_in
   if let current = latest then
     if owner.turn != current.turn then
@@ -146,7 +146,7 @@ export fn resolve(state_in: PanelState, latest: Plan?, icons: Map<Text, List<Tex
   return none
 end
 
-fn project_plan(entries: List<Entry>?, icons: Map<Text, List<Text>>, mode: Visibility) -> PlanPanelModel?
+function project_plan(entries: List<Entry>?, icons: Map<Text, List<Text>>, mode: Visibility) -> PlanPanelModel?
   if mode == .dismissed then return none end
   const rows = entries ?? []
   if rows.len == 0 then return none end
@@ -187,13 +187,13 @@ export struct Highlight
   shade: Number
 end
 
-export fn stop_pulses(state_in: PanelState)
+export function stop_pulses(state_in: PanelState)
   let owner = state_in
   owner.pulses = []
   owner.fresh = true
 end
 
-export fn animate(state_in: PanelState, previous: PlanPanelModel?, model: PlanPanelModel, now: Number?) -> Bool
+export function animate(state_in: PanelState, previous: PlanPanelModel?, model: PlanPanelModel, now: Number?) -> Bool
   let owner = state_in
   let active: List<Pulse> = []
   if let started = now then
@@ -219,7 +219,7 @@ export fn animate(state_in: PanelState, previous: PlanPanelModel?, model: PlanPa
   return active.len > 0
 end
 
-export fn frame(state_in: PanelState, now: Number, duration: Number, shades: Number) -> List<Highlight>
+export function frame(state_in: PanelState, now: Number, duration: Number, shades: Number) -> List<Highlight>
   let owner = state_in
   let active: List<Pulse> = []
   let out: List<Highlight> = []

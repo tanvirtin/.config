@@ -3,18 +3,18 @@ use ../../../../std/test
 
 extern "_G"
   opaque Value
-  fn same(a: Block, b: Block) -> Bool = "rawequal"
-  fn stringify(value: Value?) -> Text = "tostring"
-  fn fields(block: Block) -> Map<Text, Value> = "assert"
+  function same(a: Block, b: Block) -> Bool = "rawequal"
+  function stringify(value: Value?) -> Text = "tostring"
+  function fields(block: Block) -> Map<Text, Value> = "assert"
 end
 
 extern "string"
-  fn match_text(line: Text, pattern: Text) -> Text? = "match"
-  fn strip_quote(line: Text, pattern: Text, replacement: Text) -> Text = "gsub"
+  function match_text(line: Text, pattern: Text) -> Text? = "match"
+  function strip_quote(line: Text, pattern: Text, replacement: Text) -> Text = "gsub"
 end
 
 extern "table"
-  fn join_parts(parts: List<Text>, separator: Text) -> Text = "concat"
+  function join_parts(parts: List<Text>, separator: Text) -> Text = "concat"
 end
 
 struct Block
@@ -28,7 +28,7 @@ struct Block
   links: List<Value>? = none
 end
 
-export fn block_at(list: List<Block>, row: Number) -> Block?
+export function block_at(list: List<Block>, row: Number) -> Block?
   let low = 0
   let high = list.len
   while low < high do
@@ -47,7 +47,7 @@ export fn block_at(list: List<Block>, row: Number) -> Block?
   return list[list.len - 1]
 end
 
-fn same_lines(a: List<Text>, b: List<Text>) -> Bool
+function same_lines(a: List<Text>, b: List<Text>) -> Bool
   if a.len != b.len then return false end
   for i, line in a do
     if line != b[i] then return false end
@@ -55,11 +55,11 @@ fn same_lines(a: List<Text>, b: List<Text>) -> Bool
   return true
 end
 
-export fn streaming(list: List<Block>, i: Number) -> Bool
+export function streaming(list: List<Block>, i: Number) -> Bool
   return i > 0 and i == list.len and list[i - 1].kind == "message"
 end
 
-export fn first_changed(old: List<Block>, new: List<Block>) -> Number?
+export function first_changed(old: List<Block>, new: List<Block>) -> Number?
   let i = 0
   while i < old.len and i < new.len do
     const a = old[i]
@@ -72,7 +72,7 @@ export fn first_changed(old: List<Block>, new: List<Block>) -> Number?
   return none
 end
 
-export fn place(list: List<Block>, from: Number, row: Number) -> List<Text>
+export function place(list: List<Block>, from: Number, row: Number) -> List<Text>
   if streaming(list, from) then
     let block = list[from - 1]
     block.start = row
@@ -92,7 +92,7 @@ export fn place(list: List<Block>, from: Number, row: Number) -> List<Text>
   return out
 end
 
-fn unquote(lines: List<Text>) -> List<Text>
+function unquote(lines: List<Text>) -> List<Text>
   let out: List<Text> = []
   for line in lines do
     if match_text(line, "^>") == none then return lines end
@@ -101,11 +101,11 @@ fn unquote(lines: List<Text>) -> List<Text>
   return out
 end
 
-fn boundary(line: Text) -> Bool
+function boundary(line: Text) -> Bool
   return line != "" and match_text(line, "^[%s|]") == none
 end
 
-export fn settled(input: List<Text>, limit: Number, previous: Number?) -> Number
+export function settled(input: List<Text>, limit: Number, previous: Number?) -> Number
   if input.len < 2 then return 0 end
   let first = 0
   if let known = previous then
@@ -135,7 +135,7 @@ export fn settled(input: List<Text>, limit: Number, previous: Number?) -> Number
   return 0
 end
 
-export fn prompt_above(list: List<Block>, row: Number) -> Block?
+export function prompt_above(list: List<Block>, row: Number) -> Block?
   if row <= 0 then return none end
   if let block = block_at(list, row) then
     let i = block.index ?? 0
@@ -184,7 +184,7 @@ const DECORATION_FIELDS: List<Text> = [
   "whole",
 ]
 
-export fn signature(block: Block) -> Text
+export function signature(block: Block) -> Text
   const values = fields(block)
   let parts = [block.kind]
   for name in DECORATION_FIELDS do parts.push(stringify(values[name])) end

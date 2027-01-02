@@ -79,13 +79,13 @@ pub fn generate(alloc: std.mem.Allocator, seed: u64) !Program {
     const expr = try generator.expression(4);
     const iterations = random.uintLessThan(u8, 7);
     const source = try std.fmt.allocPrint(alloc,
-        \\fn twice(v: Number) -> Number
+        \\function twice(v: Number) -> Number
         \\  return v * 2
         \\end
-        \\fn evaluate(x: Number) -> Number
+        \\function evaluate(x: Number) -> Number
         \\  return {s}
         \\end
-        \\export fn main() -> Number
+        \\export function main() -> Number
         \\  let total = evaluate({d})
         \\  for i in 0..{d} do
         \\    total += i

@@ -1,15 +1,15 @@
-export fn sum_pair(x: Number) -> Number return x + 2.5 end
-export fn sum_pair_rev(x: Number) -> Number return 2.5 + x end
-export fn diff_pair(x: Number) -> Number return x - 2.5 end
-export fn diff_pair_rev(x: Number) -> Number return 2.5 - x end
-export fn prod_pair(x: Number) -> Number return x * 2.5 end
-export fn prod_pair_rev(x: Number) -> Number return 2.5 * x end
-export fn quot_pair(x: Number) -> Number return x / 2.5 end
-export fn quot_pair_rev(x: Number) -> Number return 2.5 / x end
-export fn mod_pair(x: Number) -> Number return x % 2.5 end
-export fn mod_pair_rev(x: Number) -> Number return 2.5 % x end
+export function sum_pair(x: Number) -> Number return x + 2.5 end
+export function sum_pair_rev(x: Number) -> Number return 2.5 + x end
+export function diff_pair(x: Number) -> Number return x - 2.5 end
+export function diff_pair_rev(x: Number) -> Number return 2.5 - x end
+export function prod_pair(x: Number) -> Number return x * 2.5 end
+export function prod_pair_rev(x: Number) -> Number return 2.5 * x end
+export function quot_pair(x: Number) -> Number return x / 2.5 end
+export function quot_pair_rev(x: Number) -> Number return 2.5 / x end
+export function mod_pair(x: Number) -> Number return x % 2.5 end
+export function mod_pair_rev(x: Number) -> Number return 2.5 % x end
 
-export fn main() -> List<Number>
+export function main() -> List<Number>
   const x: Number = 5
   return [
     sum_pair(x),

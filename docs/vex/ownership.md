@@ -16,12 +16,12 @@ either panel leaves the other and the client working:
 
 ```vex
 class Panel(rules: Permissions)
-  fn pick(id: Text) -> Bool
+  function pick(id: Text) -> Bool
     rules.cycle(id)
   end
 end
 
-fn run() -> Void
+function run() -> Void
   let permissions = Permissions([
     Rule { id: "a", decision: .deny },
     Rule { id: "b", decision: .allow },
@@ -66,13 +66,13 @@ extern. A retained host callback uses [registered](specification.md#d4--bound-a-
 A pending flag or captured snapshot does not prove the owner exists.
 
 ```vex
-fn escape_callback(rules: Permissions) -> fn(Text) -> Bool
-  return fn(id: Text) -> Bool
+function escape_callback(rules: Permissions) -> function(Text) -> Bool
+  return function(id: Text) -> Bool
     rules.cycle(id)
   end
 end
 
-fn borrow_invalid() -> fn(Text) -> Bool
+function borrow_invalid() -> function(Text) -> Bool
   let permissions = Permissions([])
   defer permissions.destroy()
   return escape_callback(permissions)

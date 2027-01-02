@@ -25,7 +25,7 @@ export struct SessionPane
   children: List<SessionPane>?
 end
 
-export fn build_tree() -> SessionPane
+export function build_tree() -> SessionPane
   return SessionPane {
     kind: "flex",
     id: none,

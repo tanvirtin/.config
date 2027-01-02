@@ -12,7 +12,7 @@ fixture accepts one outstanding ask, with a fresh request ID per ask.
 Reject overlapping asks and reused IDs at ingestion before calling receive.
 
 ```vex
-fn consume(expected: Number, key: Text) -> Bool
+function consume(expected: Number, key: Text) -> Bool
   if id != expected then return false end
   match phase
     case .waiting(request) if request.id == key => do
@@ -23,7 +23,7 @@ fn consume(expected: Number, key: Text) -> Bool
   end
 end
 
-fn stop(expected: Number) -> Bool
+function stop(expected: Number) -> Bool
   if id != expected then return false end
   if not active then return false end
   phase = .cancelled
@@ -44,7 +44,7 @@ enum Effect
   dismiss(item: Text)
 end
 
-fn decide_command(turn: Turn, command: Command) -> Effect?
+function decide_command(turn: Turn, command: Command) -> Effect?
   match command
     case .answer(id, key, allow) => do
       if turn.consume(id, key) then
@@ -60,7 +60,7 @@ fn decide_command(turn: Turn, command: Command) -> Effect?
   end
 end
 
-fn perform(port: Transport, effect: Effect) -> !Void
+function perform(port: Transport, effect: Effect) -> !Void
   match effect
     case .send(id, key, allow) => try port.answer(id, key, allow)
     case .cancel(id) => do
@@ -124,14 +124,14 @@ remote exactly-once execution.
 ### A1.2 — Keep the lease through drain
 
 ```vex
-async fn run_turn(pool: Pool, port: Transport, views: PanelHost) -> !Void
+async function run_turn(pool: Pool, port: Transport, views: PanelHost) -> !Void
   let lease = try pool.acquire()
   defer lease.release()
   let turn = Turn(lease.turn_id)
   defer turn.destroy()
   let mounts = try views.attach(turn)
   defer mounts.close()
-  let stream = try port.subscribe(turn.id, fn(update) => turn.receive(update))
+  let stream = try port.subscribe(turn.id, function(update) => turn.receive(update))
   defer stream.revoke()
   try await port.drive(turn.id)
 end
@@ -144,7 +144,7 @@ views sharing the same session queue. Failed second attachment closes the
 first. Closing just one view cannot cancel a client-owned request.
 
 The [D4](specification.md#d4--bound-a-retained-callback) adapter signature is
-`subscribe(id: Number, registered deliver: fn(Update) -> Void) -> !Registration`.
+`subscribe(id: Number, registered deliver: function(Update) -> Void) -> !Registration`.
 The adapter installs the guard before entering the host. Queue arrivals with
 original identity even during registration. Before returning failure the
 adapter must invalidate queued tokens and detach their captures. No stream
@@ -171,7 +171,7 @@ adapter waits for each activation to finish. Headless mounts simulate the
 same command boundary.
 
 ```vex
-fn exercise(host: PanelHost, initial: List<Rule>) -> !Void
+function exercise(host: PanelHost, initial: List<Rule>) -> !Void
   let client = Permissions(initial)
   defer client.destroy()
   let left = try host.mount(client, "")
@@ -200,7 +200,7 @@ Run the edit, filter and rollback controls from [G1](review.md#g1--distinguish-r
 class Search(index: Index)
   state results: List<Hit> = []
 
-  async(latest) fn search(query: Text) -> !Void
+  async(latest) function search(query: Text) -> !Void
     let hits = try await index.find(query)
     results = hits
   end

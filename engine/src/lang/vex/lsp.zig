@@ -131,7 +131,7 @@ fn writeType(writer: *std.Io.Writer, module: *const ir.Module, id: ir.TypeId) st
         },
         .task => try writer.writeAll("Task"),
         .fn_ty => |func| {
-            try writer.writeAll("fn(");
+            try writer.writeAll("function(");
             for (func.params, 0..) |param, index| {
                 if (index > 0) try writer.writeAll(", ");
                 try writeType(writer, module, param);

@@ -8,7 +8,7 @@ Use [S5 identity rules](specification.md#s5--publication-events-and-tasks).
 The application assigns a stable, non-recycled ID to each logical rule.
 
 ```vex
-fn present_id(rules: List<Rule>, choice: Text?) -> Text?
+function present_id(rules: List<Rule>, choice: Text?) -> Text?
   match choice
     case some(id) => do
       for rule in rules do
@@ -24,9 +24,9 @@ end
 ```vex
 class Permissions(initial: List<Rule>)
   state rules = initial
-  derive allow_count = rules.filter(fn(rule) => rule.decision == .allow).len
+  derive allow_count = rules.filter(function(rule) => rule.decision == .allow).len
 
-  fn cycle(id: Text) -> Bool
+  function cycle(id: Text) -> Bool
     for i, rule in rules do
       if rule.id == id then
         rules[i].decision = next(rule.decision)
@@ -45,7 +45,7 @@ component SessionPanel(client: Permissions, filter: Text)
   derive summary: Text =
     format("%d visible, %d allowed", visible.len, client.allow_count)
 
-  fn activate(id: Text)
+  function activate(id: Text)
     if client.cycle(id) then choice = some(id) end
   end
 

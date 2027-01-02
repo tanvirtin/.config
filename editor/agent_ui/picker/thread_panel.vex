@@ -19,7 +19,7 @@ export struct ThreadPlan
   hits: List<ThreadHit>
 end
 
-export fn build_thread_panel(empty_text: Text, threads: List<MailThread>) -> ThreadPlan
+export function build_thread_panel(empty_text: Text, threads: List<MailThread>) -> ThreadPlan
   let lines: List<Text> = []
   let hits: List<ThreadHit> = []
 

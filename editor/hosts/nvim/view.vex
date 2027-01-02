@@ -38,22 +38,22 @@ struct EditorDiagInfo
 end
 
 extern "_G"
-  fn rt_del_timer(t: Map<Text, ActiveTimer>, k: Text, v: ActiveTimer?) = "rawset"
-  fn rt_box_timer_map(idx: Number, t: Map<Text, ActiveTimer>) -> RtAny = "select"
-  fn rt_box_buf_info(idx: Number, v: EditorBufferInfo) -> RtAny = "select"
-  fn rt_box_cur_info(idx: Number, v: EditorCursorInfo) -> RtAny = "select"
-  fn rt_box_diag_list(idx: Number, v: List<EditorDiagInfo>) -> RtAny = "select"
-  fn rt_box_status_part(idx: Number, v: fn(Text?, Text?) -> Text) -> RtAny = "select"
-  fn rt_box_resolve_fill(idx: Number, v: fn(Text?, Text?) -> Text?) -> RtAny = "select"
-  fn rt_box_new_plan(idx: Number, v: fn(RtAny?) -> RenderPlan) -> RtAny = "select"
-  fn rt_box_emit_line(idx: Number, v: fn(RenderPlan, RtAny?, RtAny?)) -> RtAny = "select"
-  fn rt_box_emit_text_line(idx: Number, v: fn(RenderPlan, Text, Text?, RtAny?, RtAny?)) -> RtAny = "select"
-  fn rt_box_emit_span(idx: Number, v: fn(RenderPlan, Text?, Text?)) -> RtAny = "select"
-  fn rt_box_emit_gap(idx: Number, v: fn(RenderPlan)) -> RtAny = "select"
-  fn rt_unbox_direct_sl(v: RtAny) -> fn(RtAny, RtAny) -> Text = "assert"
+  function rt_del_timer(t: Map<Text, ActiveTimer>, k: Text, v: ActiveTimer?) = "rawset"
+  function rt_box_timer_map(idx: Number, t: Map<Text, ActiveTimer>) -> RtAny = "select"
+  function rt_box_buf_info(idx: Number, v: EditorBufferInfo) -> RtAny = "select"
+  function rt_box_cur_info(idx: Number, v: EditorCursorInfo) -> RtAny = "select"
+  function rt_box_diag_list(idx: Number, v: List<EditorDiagInfo>) -> RtAny = "select"
+  function rt_box_status_part(idx: Number, v: function(Text?, Text?) -> Text) -> RtAny = "select"
+  function rt_box_resolve_fill(idx: Number, v: function(Text?, Text?) -> Text?) -> RtAny = "select"
+  function rt_box_new_plan(idx: Number, v: function(RtAny?) -> RenderPlan) -> RtAny = "select"
+  function rt_box_emit_line(idx: Number, v: function(RenderPlan, RtAny?, RtAny?)) -> RtAny = "select"
+  function rt_box_emit_text_line(idx: Number, v: function(RenderPlan, Text, Text?, RtAny?, RtAny?)) -> RtAny = "select"
+  function rt_box_emit_span(idx: Number, v: function(RenderPlan, Text?, Text?)) -> RtAny = "select"
+  function rt_box_emit_gap(idx: Number, v: function(RenderPlan)) -> RtAny = "select"
+  function rt_unbox_direct_sl(v: RtAny) -> function(RtAny, RtAny) -> Text = "assert"
 end
 
-fn status_part_fast(val: Text?, pref: Text?) -> Text
+function status_part_fast(val: Text?, pref: Text?) -> Text
   const v = val ?? ""
   if byte_len(v) == 0 then
     return ""
@@ -61,7 +61,7 @@ fn status_part_fast(val: Text?, pref: Text?) -> Text
   return concat(pref ?? "", v, "%*")
 end
 
-fn emit_line_fast(plan: RenderPlan, action: RtAny?, arg: RtAny?)
+function emit_line_fast(plan: RenderPlan, action: RtAny?, arg: RtAny?)
   let p = plan
   const i = p._ln + 1
   p._ln = i
@@ -90,7 +90,7 @@ fn emit_line_fast(plan: RenderPlan, action: RtAny?, arg: RtAny?)
   end
 end
 
-fn emit_text_line_fast(plan: RenderPlan, text: Text, hl: Text?, action: RtAny?, arg: RtAny?)
+function emit_text_line_fast(plan: RenderPlan, text: Text, hl: Text?, action: RtAny?, arg: RtAny?)
   let p = plan
   const i = p._ln + 1
   p._ln = i
@@ -130,7 +130,7 @@ fn emit_text_line_fast(plan: RenderPlan, text: Text, hl: Text?, action: RtAny?, 
   end
 end
 
-fn emit_span_fast(plan: RenderPlan, text: Text?, hl: Text?)
+function emit_span_fast(plan: RenderPlan, text: Text?, hl: Text?)
   let p = plan
   const t = text ?? ""
   const i = p._ln
@@ -150,7 +150,7 @@ fn emit_span_fast(plan: RenderPlan, text: Text?, hl: Text?)
   end
 end
 
-fn emit_gap_fast(plan: RenderPlan)
+function emit_gap_fast(plan: RenderPlan)
   let p = plan
   const i = p._ln
   if i > 0 then
@@ -161,7 +161,7 @@ fn emit_gap_fast(plan: RenderPlan)
   end
 end
 
-fn merge_style(parent: TextStyle, attrs_opt: Map<Text, RtAny>?, defs: Map<Text, Map<Text, RtAny>>) -> TextStyle
+function merge_style(parent: TextStyle, attrs_opt: Map<Text, RtAny>?, defs: Map<Text, Map<Text, RtAny>>) -> TextStyle
   let fill = parent.fill
   let weight = parent.weight
   if let attrs = attrs_opt then
@@ -189,7 +189,7 @@ fn merge_style(parent: TextStyle, attrs_opt: Map<Text, RtAny>?, defs: Map<Text, 
   return TextStyle { fill: fill, weight: weight }
 end
 
-fn get_or_create_global_map(g: Map<Text, RtAny>, key_name: Text) -> Map<Text, RtAny>
+function get_or_create_global_map(g: Map<Text, RtAny>, key_name: Text) -> Map<Text, RtAny>
   if let existing = rt_as_map(rt_rawget(g, key_name)) then
     return existing
   end
@@ -198,10 +198,10 @@ fn get_or_create_global_map(g: Map<Text, RtAny>, key_name: Text) -> Map<Text, Rt
   return fresh
 end
 
-fn attach_editor_ops(rt: Map<Text, RtAny>)
+function attach_editor_ops(rt: Map<Text, RtAny>)
   let opt_buf = BufferOptScope {}
 
-  rt_rawset(rt, "editor_read", rt_box_fn_ed_read(1, fn(kind: Text) -> RtAny?
+  rt_rawset(rt, "editor_read", rt_box_fn_ed_read(1, function(kind: Text) -> RtAny?
     if kind == "buffer" then
       let cur_buf = rt_get_cur_buf()
       if let sb = rt_as_num(rt["_source_buf"]) then
@@ -264,7 +264,7 @@ fn attach_editor_ops(rt: Map<Text, RtAny>)
     return none
   end))
 
-  rt_rawset(rt, "editor_action", rt_box_fn_ed_act(1, fn(kind: Text, a: RtAny?, b: RtAny?, c: RtAny?)
+  rt_rawset(rt, "editor_action", rt_box_fn_ed_act(1, function(kind: Text, a: RtAny?, b: RtAny?, c: RtAny?)
     if kind == "jump" then
       let target_win: Number = 0
       if let sw = rt_as_num(rt["_source_win"]) then
@@ -294,8 +294,8 @@ fn attach_editor_ops(rt: Map<Text, RtAny>)
   end))
 end
 
-fn subscribe_view_stores(spec: Map<Text, RtAny>, mod_tbl: Map<Text, RtAny>, cb: fn()) -> List<fn()>
-  let out: List<fn()> = []
+function subscribe_view_stores(spec: Map<Text, RtAny>, mod_tbl: Map<Text, RtAny>, cb: function()) -> List<function()>
+  let out: List<function()> = []
   if let raw_deps = spec["store_deps"] then
     for dep_any in rt_unbox_list_any(raw_deps) do
       if let dm = rt_as_map(dep_any) then
@@ -312,7 +312,7 @@ fn subscribe_view_stores(spec: Map<Text, RtAny>, mod_tbl: Map<Text, RtAny>, cb: 
   return out
 end
 
-fn open_host_window(host_kind: Text, cfg: Map<Text, RtAny>, buf: Number) -> Number
+function open_host_window(host_kind: Text, cfg: Map<Text, RtAny>, buf: Number) -> Number
   const width = rt_as_num(cfg["width"]) ?? 60
   const height = rt_as_num(cfg["height"]) ?? 12
   if host_kind == "panel" then
@@ -337,13 +337,13 @@ fn open_host_window(host_kind: Text, cfg: Map<Text, RtAny>, buf: Number) -> Numb
   return rt_open_win(buf, true, wcfg)
 end
 
-fn attach_view_autocmds(
+function attach_view_autocmds(
   vname: Text,
   buf: Number,
   win: Number,
   ed_deps: Map<Text, RtAny>,
-  close_fn: fn(),
-  on_change: fn(),
+  close_fn: function(),
+  on_change: function(),
 ) -> Number
   const gid = rt_create_augroup(format("VexView_%s_%d", vname, buf), Map { "clear": rt_box_bool(1, true) })
   rt_create_autocmd(["WinClosed"], Map {
@@ -373,11 +373,11 @@ fn attach_view_autocmds(
   return gid
 end
 
-fn sync_view_timers(
+function sync_view_timers(
   spec: Map<Text, RtAny>,
   st: Map<Text, RtAny>,
   timers: Map<Text, ActiveTimer>,
-  is_mounted: fn() -> Bool,
+  is_mounted: function() -> Bool,
 )
   let active_timers = timers
   if let raw_timers = spec["timers"] then
@@ -392,13 +392,13 @@ fn sync_view_timers(
         const cur_opt = active_timers[tname]
         if active then
           if cur_opt == none then
-            const dfn = td["delay_fn"] ?? rt_box_fn1_ret(1, fn(_s: RtAny?) -> RtAny? return rt_box_num(1, 1) end)
+            const dfn = td["delay_fn"] ?? rt_box_fn1_ret(1, function(_s: RtAny?) -> RtAny? return rt_box_num(1, 1) end)
             const delay = rt_max(1, div(rt_as_num(rt_unbox_fn1_ret(dfn)(rt_box_map(1, st))) ?? 1, 1))
             const t = rt_new_timer()
             active_timers[tname] = ActiveTimer { handle: t, delay: delay }
             const afn = td["action_fn"]
-            t.start(delay, if is_every then delay else 0 end, fn()
-              rt_schedule(fn()
+            t.start(delay, if is_every then delay else 0 end, function()
+              rt_schedule(function()
                 if !is_mounted() then
                   return
                 end
@@ -425,16 +425,16 @@ fn sync_view_timers(
 end
 
 struct InputController
-  sync: fn(Map<Text, RtAny>)
-  cleanup: fn()
+  sync: function(Map<Text, RtAny>)
+  cleanup: function()
 end
 
-fn create_input_controller(
+function create_input_controller(
   vname: Text,
   win: Number,
   handle: Map<Text, RtAny>,
   empty_map: Map<Text, RtAny>,
-  is_mounted: fn() -> Bool,
+  is_mounted: function() -> Bool,
 ) -> InputController
   let debounce_timer: RtTimer? = none
   let debounce_pending = false
@@ -445,7 +445,7 @@ fn create_input_controller(
   let input_augroup: Number? = none
   let input_syncing = false
 
-  const sync = fn(plan: Map<Text, RtAny>)
+  const sync = function(plan: Map<Text, RtAny>)
     const raw_inputs = plan["inputs"]
     if raw_inputs == none then
       return
@@ -485,7 +485,7 @@ fn create_input_controller(
       rt_rawset(handle, "input_win", rt_box_num(1, iwin))
       const igid = rt_create_augroup(format("VexInput_%s_%d", vname, ibuf), Map { "clear": rt_box_bool(1, true) })
       input_augroup = igid
-      const on_text = fn()
+      const on_text = function()
         if input_syncing or !is_mounted() or !rt_buf_is_valid(ibuf) then
           return
         end
@@ -504,8 +504,8 @@ fn create_input_controller(
               end
               debounce_pending = true
               dt.stop()
-              dt.start(db, 0, fn()
-                rt_schedule(fn()
+              dt.start(db, 0, function()
+                rt_schedule(function()
                   debounce_pending = false
                   if is_mounted() then
                     if let live_inp = active_input then
@@ -534,7 +534,7 @@ fn create_input_controller(
         "buffer": rt_box_num(1, ibuf),
         "callback": rt_box_fn0(1, on_text),
       })
-      rt_keymap_set(rt_box_list_text(1, ["n", "i"]), "<CR>", fn()
+      rt_keymap_set(rt_box_list_text(1, ["n", "i"]), "<CR>", function()
         if !is_mounted() or !rt_buf_is_valid(ibuf) then
           return
         end
@@ -560,7 +560,7 @@ fn create_input_controller(
     end
   end
 
-  const cleanup = fn()
+  const cleanup = function()
     if let dt = debounce_timer then
       dt.stop() catch do end
       dt.close() catch do end
@@ -585,20 +585,20 @@ fn create_input_controller(
   return InputController { sync: sync, cleanup: cleanup }
 end
 
-fn attach_statusline_host(
+function attach_statusline_host(
   vw: Map<Text, RtAny>,
   vname: Text,
   spec: Map<Text, RtAny>,
   mod_tbl: Map<Text, RtAny>,
-  make_state: fn(fn()?) -> Map<Text, RtAny>,
-  status_fn: fn(Map<Text, RtAny>) -> Text,
+  make_state: function(function()?) -> Map<Text, RtAny>,
+  status_fn: function(Map<Text, RtAny>) -> Text,
   empty_map: Map<Text, RtAny>,
 )
   let last_token: RtAny? = none
   const g = rt_getfenv(0)
   const g_opt = BufferOptScope {}
 
-  rt_rawset(vw, "activate", rt_box_fn1_ret(1, fn(_u: RtAny?) -> RtAny?
+  rt_rawset(vw, "activate", rt_box_fn1_ret(1, function(_u: RtAny?) -> RtAny?
     const sl_tbl = get_or_create_global_map(g, "__VEX_STATUSLINES")
     const own_tbl = get_or_create_global_map(g, "__VEX_STATUSLINE_OWNERS")
     const my_token = rt_box_map(1, Map {})
@@ -613,14 +613,14 @@ fn attach_statusline_host(
       saved_prev = rt_get_opt_str("statusline", g_opt) catch do none end
     end
     const st = make_state(none)
-    rt_rawset(sl_tbl, vname, rt_box_fn0_text(1, fn() -> Text
+    rt_rawset(sl_tbl, vname, rt_box_fn0_text(1, function() -> Text
       return status_fn(st)
     end))
     const expr = concat("%!v:lua.__VEX_STATUSLINES.", vname, "()")
     rt_set_opt_str("statusline", expr, g_opt) catch do end
 
     let redraw_pending = false
-    const is_current = fn() -> Bool
+    const is_current = function() -> Bool
       if let cur = rt_as_map(rt_rawget(own_tbl, vname)) then
         if let tok = cur["token"] then
           return rt_eq_any(tok, my_token)
@@ -628,7 +628,7 @@ fn attach_statusline_host(
       end
       return false
     end
-    const schedule_redraw = fn()
+    const schedule_redraw = function()
       if redraw_pending or !is_current() then
         return
       end
@@ -637,7 +637,7 @@ fn attach_statusline_host(
         return
       end
       redraw_pending = true
-      rt_schedule(fn()
+      rt_schedule(function()
         redraw_pending = false
         const live_sl = rt_get_opt_str("statusline", g_opt) catch do "" end
         if is_current() and live_sl == expr then
@@ -647,7 +647,7 @@ fn attach_statusline_host(
     end
 
     let sl_unsubs = subscribe_view_stores(spec, mod_tbl, schedule_redraw)
-    const cleanup_subs = fn()
+    const cleanup_subs = function()
       for u in sl_unsubs do
         u() catch do end
       end
@@ -682,7 +682,7 @@ fn attach_statusline_host(
       })
     end
 
-    const deactivate_owned = fn()
+    const deactivate_owned = function()
       if !is_current() then
         return
       end
@@ -717,7 +717,7 @@ fn attach_statusline_host(
     return rt_box_map(1, ret_handle)
   end))
 
-  rt_rawset(vw, "deactivate", rt_box_fn0(1, fn()
+  rt_rawset(vw, "deactivate", rt_box_fn0(1, function()
     if let own_tbl = rt_as_map(rt_rawget(g, "__VEX_STATUSLINE_OWNERS")) then
       if let cur = rt_as_map(rt_rawget(own_tbl, vname)) then
         if let tok = cur["token"] then
@@ -734,23 +734,23 @@ fn attach_statusline_host(
   end))
 end
 
-fn attach_popup_host(
+function attach_popup_host(
   vw: Map<Text, RtAny>,
   rt: Map<Text, RtAny>,
   vname: Text,
   host_kind: Text,
   spec: Map<Text, RtAny>,
   mod_tbl: Map<Text, RtAny>,
-  make_state: fn(fn()?) -> Map<Text, RtAny>,
-  project_fn: fn(Map<Text, RtAny>, RtAny) -> RtAny?,
-  patch_buffer: fn(Map<Text, RtAny>, Number, Map<Text, RtAny>, Bool),
-  set_viewport: fn(Map<Text, RtAny>, Bool),
+  make_state: function(function()?) -> Map<Text, RtAny>,
+  project_fn: function(Map<Text, RtAny>, RtAny) -> RtAny?,
+  patch_buffer: function(Map<Text, RtAny>, Number, Map<Text, RtAny>, Bool),
+  set_viewport: function(Map<Text, RtAny>, Bool),
   empty_map: Map<Text, RtAny>,
   empty_any: RtAny,
 )
   let active_handle: Map<Text, RtAny>? = none
 
-  const open_fn = fn(props_in: RtAny?) -> RtAny?
+  const open_fn = function(props_in: RtAny?) -> RtAny?
     if let ah = active_handle then
       if rt_is_true(ah["mounted"]) then
         if let cfn = ah["close"] then
@@ -774,7 +774,7 @@ fn attach_popup_host(
 
     let mounted = true
     let render_count: Number = 0
-    let unsubs: List<fn()> = []
+    let unsubs: List<function()> = []
     let timers: Map<Text, ActiveTimer> = Map {}
     let augroup: Number? = none
 
@@ -786,11 +786,11 @@ fn attach_popup_host(
       "timers": rt_box_timer_map(1, timers),
     }
 
-    let rerender: fn() = fn() end
-    const is_mounted = fn() -> Bool
+    let rerender: function() = function() end
+    const is_mounted = function() -> Bool
       return mounted
     end
-    const st = make_state(fn()
+    const st = make_state(function()
       if mounted then
         rerender()
       end
@@ -799,7 +799,7 @@ fn attach_popup_host(
 
     const inp_ctrl = create_input_controller(vname, win, handle, empty_map, is_mounted)
 
-    const close_fn = fn()
+    const close_fn = function()
       if !mounted then
         return
       end
@@ -840,7 +840,7 @@ fn attach_popup_host(
       end
     end
 
-    const activate_line_fn = fn(line_nr: RtAny?)
+    const activate_line_fn = function(line_nr: RtAny?)
       const ln = rt_as_num(line_nr) ?? (if rt_win_is_valid(win) then rt_win_get_cursor(win)[0] else 1 end)
         if let p = rt_as_map(handle["plan"]) then
           if let afn_raw = p["_afn"] then
@@ -864,7 +864,7 @@ fn attach_popup_host(
       rt_rawset(handle, "close", rt_box_fn0(1, close_fn))
 
       const props_val = props_in ?? empty_any
-      rerender = fn()
+      rerender = function()
         if !mounted then
           return
         end
@@ -881,7 +881,7 @@ fn attach_popup_host(
         sync_view_timers(spec, st, timers, is_mounted)
       end
 
-      const on_change = fn()
+      const on_change = function()
         if mounted then
           rerender()
         end
@@ -891,7 +891,7 @@ fn attach_popup_host(
       augroup = attach_view_autocmds(vname, buf, win, ed_deps, close_fn, on_change)
 
       const km_opts: Map<Text, RtAny> = Map { "buffer": rt_box_num(1, buf), "silent": rt_box_bool(1, true) }
-      rt_keymap_set(rt_box_text(1, "n"), "<CR>", fn() activate_line_fn(none) end, km_opts)
+      rt_keymap_set(rt_box_text(1, "n"), "<CR>", function() activate_line_fn(none) end, km_opts)
       rt_keymap_set(rt_box_text(1, "n"), "q", close_fn, km_opts)
       rt_keymap_set(rt_box_text(1, "n"), "<Esc>", close_fn, km_opts)
 
@@ -902,7 +902,7 @@ fn attach_popup_host(
 
     rt_rawset(vw, "open", rt_box_fn1_ret(1, open_fn))
 
-    rt_rawset(vw, "activate", rt_box_fn1_ret(1, fn(_u: RtAny?) -> RtAny?
+    rt_rawset(vw, "activate", rt_box_fn1_ret(1, function(_u: RtAny?) -> RtAny?
       const cfg = rt_as_map(spec["host_configs"]) ?? empty_map
       const g = rt_getfenv(0)
       const owners = get_or_create_global_map(g, "__VEX_POPUP_OWNERS")
@@ -914,16 +914,16 @@ fn attach_popup_host(
       let owner: Map<Text, RtAny> = Map {}
       const owner_any = rt_box_map(1, owner)
       if let k = rt_as_text(cfg["key"]) then
-        rt_keymap_set(rt_box_text(1, "n"), k, fn()
+        rt_keymap_set(rt_box_text(1, "n"), k, function()
           const _ = open_fn(none)
         end, Map { "desc": rt_box_text(1, concat("Open ", vname)) })
       end
       if let cmd_name = rt_as_text(cfg["command"]) then
-        rt_create_user_cmd(cmd_name, fn()
+        rt_create_user_cmd(cmd_name, function()
           const _ = open_fn(none)
         end, Map {})
       end
-      const deact = fn()
+      const deact = function()
         if let cur = rt_rawget(owners, vname) then
           if !rt_eq_any(cur, owner_any) then
             return
@@ -952,7 +952,7 @@ fn attach_popup_host(
 
   const SHARED_BUF_RT = create_buffer_runtime()
 
-  export fn attach_views(rt_any: RtAny) -> RtAny
+  export function attach_views(rt_any: RtAny) -> RtAny
     const rt = rt_unbox_map(rt_any)
     const buf_rt = SHARED_BUF_RT
     const ensure_hl = buf_rt.ensure_hl
@@ -965,7 +965,7 @@ fn attach_popup_host(
     attach_editor_ops(rt)
 
     const plan_mt: Map<Text, RtAny> = Map {
-      "__index": rt_box_fn2_ret(1, fn(t_any: RtAny?, k_any: RtAny?) -> RtAny?
+      "__index": rt_box_fn2_ret(1, function(t_any: RtAny?, k_any: RtAny?) -> RtAny?
         if rt_as_text(k_any) != "spans" then
           return none
         end
@@ -993,10 +993,10 @@ fn attach_popup_host(
       end),
     }
 
-    const project_svg_fn = fn(root_in: RtAny?) -> RtAny?
+    const project_svg_fn = function(root_in: RtAny?) -> RtAny?
       let defs: Map<Text, Map<Text, RtAny>> = Map {}
-      let scan_defs: fn(RtAny) = fn(_x: RtAny) end
-      scan_defs = fn(node_any: RtAny)
+      let scan_defs: function(RtAny) = function(_x: RtAny) end
+      scan_defs = function(node_any: RtAny)
         if let node = rt_as_map(node_any) then
           if rt_as_text(node["tag"]) == "defs" then
             if let raw_ch = node["children"] then
@@ -1029,10 +1029,10 @@ fn attach_popup_host(
       let inputs: List<RtAny> = []
       let vectors: List<RtAny> = []
 
-      let append_chunks: fn(RtAny, TextStyle, Text, fn(RowSpan)) -> Text = fn(_n: RtAny, _s: TextStyle, b: Text, _add: fn(RowSpan)) -> Text
+      let append_chunks: function(RtAny, TextStyle, Text, function(RowSpan)) -> Text = function(_n: RtAny, _s: TextStyle, b: Text, _add: function(RowSpan)) -> Text
         return b
       end
-      append_chunks = fn(node_any: RtAny, style: TextStyle, buf_in: Text, add_span: fn(RowSpan)) -> Text
+      append_chunks = function(node_any: RtAny, style: TextStyle, buf_in: Text, add_span: function(RowSpan)) -> Text
         let buf = buf_in
         const k = rt_type(node_any)
         if k == "string" then
@@ -1074,8 +1074,8 @@ fn attach_popup_host(
         return buf
       end
 
-      let walk: fn(RtAny, TextStyle, RtAny?) = fn(_n: RtAny, _s: TextStyle, _a: RtAny?) end
-      walk = fn(node_any: RtAny, style: TextStyle, cur_action: RtAny?)
+      let walk: function(RtAny, TextStyle, RtAny?) = function(_n: RtAny, _s: TextStyle, _a: RtAny?) end
+      walk = function(node_any: RtAny, style: TextStyle, cur_action: RtAny?)
         const node_opt = rt_as_map(node_any)
         if node_opt == none then
           return
@@ -1157,7 +1157,7 @@ fn attach_popup_host(
 
         if tag == "text" then
           let row_spans: List<RowSpan> = []
-          const text = append_chunks(node_any, st, "", fn(sp: RowSpan)
+          const text = append_chunks(node_any, st, "", function(sp: RowSpan)
             row_spans.push(sp)
           end)
           lines.push(text)
@@ -1186,7 +1186,7 @@ fn attach_popup_host(
               if ci > 0 and byte_len(text) > 0 then
                 text = concat(text, " ")
               end
-              text = append_chunks(c_any, st, text, fn(sp: RowSpan)
+              text = append_chunks(c_any, st, text, function(sp: RowSpan)
                 row_spans.push(sp)
               end)
             end
@@ -1229,7 +1229,7 @@ fn attach_popup_host(
       return rt_box_map(1, plan)
     end
 
-    const project_statusline_fn = fn(root_in: RtAny?) -> RtAny?
+    const project_statusline_fn = function(root_in: RtAny?) -> RtAny?
       const plan = rt_as_map(project_svg_fn(root_in)) ?? Map {}
       const lines = if let pl = plan["lines"] then rt_unbox_list_text(pl) else new_arr_text(0) end
       if lines.len == 0 then
@@ -1272,7 +1272,7 @@ fn attach_popup_host(
     rt_rawset(rt, "resolve_fill", rt_box_resolve_fill(1, ensure_hl))
     rt_rawset(rt, "status_part", rt_box_status_part(1, status_part_fast))
     let plan_hint: Number = 0
-    rt_rawset(rt, "new_plan", rt_box_new_plan(1, fn(_unused: RtAny?) -> RenderPlan
+    rt_rawset(rt, "new_plan", rt_box_new_plan(1, function(_unused: RtAny?) -> RenderPlan
       const n = plan_hint
       let actions: Map<Number, RtAny> = Map {}
       let plan = RenderPlan {
@@ -1294,7 +1294,7 @@ fn attach_popup_host(
     rt_rawset(rt, "emit_span", rt_box_emit_span(1, emit_span_fast))
     rt_rawset(rt, "emit_gap", rt_box_emit_gap(1, emit_gap_fast))
 
-    rt_rawset(rt, "emit_input", rt_box_fn2_ret(1, fn(plan_any: RtAny?, attrs_any: RtAny?) -> RtAny?
+    rt_rawset(rt, "emit_input", rt_box_fn2_ret(1, function(plan_any: RtAny?, attrs_any: RtAny?) -> RtAny?
       const plan = rt_as_map(plan_any) ?? Map {}
       const attrs = rt_as_map(attrs_any) ?? Map {}
       let lines = rt_unbox_list_text(plan["lines"] ?? rt_box_list_text(1, new_arr_text(0)))
@@ -1322,12 +1322,12 @@ fn attach_popup_host(
       return none
     end))
 
-    rt_rawset(rt, "create_view", rt_box_fn2_ret(1, fn(mod_any: RtAny?, spec_any: RtAny?) -> RtAny?
+    rt_rawset(rt, "create_view", rt_box_fn2_ret(1, function(mod_any: RtAny?, spec_any: RtAny?) -> RtAny?
       const mod_tbl = rt_as_map(mod_any) ?? Map {}
       const spec = rt_as_map(spec_any) ?? Map {}
       const vname = rt_as_text(spec["name"]) ?? ""
       const host_kind = rt_as_text(spec["host_kind"]) ?? "view"
-      const render_fn = rt_unbox_fn2_ret(spec["render"] ?? rt_box_fn2_ret(1, fn(_a: RtAny?, _b: RtAny?) -> RtAny? return none end))
+      const render_fn = rt_unbox_fn2_ret(spec["render"] ?? rt_box_fn2_ret(1, function(_a: RtAny?, _b: RtAny?) -> RtAny? return none end))
       const direct_any = spec["direct"]
 
       if let raw_colors = spec["colors"] then
@@ -1352,7 +1352,7 @@ fn attach_popup_host(
         state_keys.push(k)
       end
 
-      const make_state = fn(on_change: fn()?) -> Map<Text, RtAny>
+      const make_state = function(on_change: function()?) -> Map<Text, RtAny>
         if state_keys.len == 0 and on_change == none then
           return empty_map
         end
@@ -1363,7 +1363,7 @@ fn attach_popup_host(
           end
         end
         if let oc = on_change then
-          rt_rawset(st, "_set", rt_box_fn2_ret(1, fn(k_any: RtAny?, v_any: RtAny?) -> RtAny?
+          rt_rawset(st, "_set", rt_box_fn2_ret(1, function(k_any: RtAny?, v_any: RtAny?) -> RtAny?
             if let k = rt_as_text(k_any) then
               const cur = st[k]
               if let cv = cur then
@@ -1385,14 +1385,14 @@ fn attach_popup_host(
         return st
       end
 
-      rt_rawset(vw, "render", rt_box_fn2_ret(1, fn(st_in: RtAny?, props_in: RtAny?) -> RtAny?
+      rt_rawset(vw, "render", rt_box_fn2_ret(1, function(st_in: RtAny?, props_in: RtAny?) -> RtAny?
         const st_arg = st_in ?? rt_box_map(1, make_state(none))
         const pr_arg = props_in ?? empty_any
         return render_fn(st_arg, pr_arg)
       end))
 
       let last_n: Number = 0
-      const project_fn = fn(st: Map<Text, RtAny>, props: RtAny) -> RtAny?
+      const project_fn = function(st: Map<Text, RtAny>, props: RtAny) -> RtAny?
         if let df = direct_any then
           if host_kind != "statusline" then
             plan_hint = last_n
@@ -1410,11 +1410,11 @@ fn attach_popup_host(
         return project_svg_fn(render_fn(rt_box_map(1, st), props))
       end
 
-      rt_rawset(vw, "project", rt_box_fn1_ret(1, fn(props_in: RtAny?) -> RtAny?
+      rt_rawset(vw, "project", rt_box_fn1_ret(1, function(props_in: RtAny?) -> RtAny?
         return project_fn(make_state(none), props_in ?? empty_any)
       end))
 
-      const status_fn = fn(st: Map<Text, RtAny>) -> Text
+      const status_fn = function(st: Map<Text, RtAny>) -> Text
         if let df = direct_any then
           if host_kind == "statusline" then
             return rt_unbox_direct_sl(df)(rt_box_map(1, st), empty_any)
@@ -1426,16 +1426,16 @@ fn attach_popup_host(
       if host_kind == "statusline" and state_keys.len == 0 then
         if let df = direct_any then
           const direct_sl = rt_unbox_direct_sl(df)
-          rt_rawset(vw, "statusline_text", rt_box_fn0_text(1, fn() -> Text
+          rt_rawset(vw, "statusline_text", rt_box_fn0_text(1, function() -> Text
             return direct_sl(empty_any, empty_any)
           end))
         else
-          rt_rawset(vw, "statusline_text", rt_box_fn0_text(1, fn() -> Text
+          rt_rawset(vw, "statusline_text", rt_box_fn0_text(1, function() -> Text
             return status_fn(empty_map)
           end))
         end
       else
-        rt_rawset(vw, "statusline_text", rt_box_fn0_text(1, fn() -> Text
+        rt_rawset(vw, "statusline_text", rt_box_fn0_text(1, function() -> Text
           return status_fn(if state_keys.len > 0 then make_state(none) else empty_map end)
         end))
       end

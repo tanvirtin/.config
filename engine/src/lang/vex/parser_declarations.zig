@@ -248,7 +248,7 @@ test "missing struct end reports opener and recovers the next declaration" {
     const source =
         \\struct Rule
         \\  id: Text
-        \\fn next()
+        \\function next()
         \\end
     ;
     var diags = diagnostic.Bag{};
@@ -257,8 +257,8 @@ test "missing struct end reports opener and recovers the next declaration" {
     defer parsed.deinit();
     try std.testing.expect(diags.hasErrors());
     const first_err = diags.items.items[0];
-    try std.testing.expectEqualStrings("expected 'end' to close struct 'Rule', found fn", first_err.message);
-    try std.testing.expectEqual(@as(usize, std.mem.indexOf(u8, source, "fn next").?), first_err.span.start);
+    try std.testing.expectEqualStrings("expected 'end' to close struct 'Rule', found function", first_err.message);
+    try std.testing.expectEqual(@as(usize, std.mem.indexOf(u8, source, "function next").?), first_err.span.start);
     try std.testing.expectEqual(@as(usize, 2), parsed.program.decls.len);
     try std.testing.expect(parsed.program.decls[0].kind == .invalid);
     try std.testing.expect(parsed.program.decls[1].kind == .fn_decl);

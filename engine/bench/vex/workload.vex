@@ -8,8 +8,8 @@ export store Totals
   derive f: Number = e + 1
   derive g: Number = f + 1
   derive h: Number = g + 1
-  fn update(v: Number) value = v end
-  fn validate_value(v: Number) -> Number, Error?
+  function update(v: Number) value = v end
+  function validate_value(v: Number) -> Number, Error?
     if v < 0 then return none, Error("negative value") end
     value = v
     return v, none
@@ -18,8 +18,8 @@ end
 
 export store Stream
   state rows: List<Text> = []
-  fn replace(input: List<Text>) rows = input end
-  fn append(line: Text) rows.push(line) end
+  function replace(input: List<Text>) rows = input end
+  function append(line: Text) rows.push(line) end
 end
 
 export panel LogPanel

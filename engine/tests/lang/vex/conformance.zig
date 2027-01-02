@@ -158,15 +158,15 @@ const Suite = struct {
                 const name = try std.fmt.allocPrint(self.alloc, "index_{s}_{d}.vex", .{ kind.ty, len });
                 const list = try std.mem.join(self.alloc, ", ", kind.values[0..len]);
                 const src = try std.fmt.allocPrint(self.alloc,
-                    \\export fn read(i: Number) -> {0s}
+                    \\export function read(i: Number) -> {0s}
                     \\  const xs: List<{0s}> = [{1s}]
                     \\  return xs[i]
                     \\end
-                    \\export fn lookup(i: Number) -> {0s}?
+                    \\export function lookup(i: Number) -> {0s}?
                     \\  const xs: List<{0s}> = [{1s}]
                     \\  return xs.get(i)
                     \\end
-                    \\export fn write(i: Number) -> List<{0s}>
+                    \\export function write(i: Number) -> List<{0s}>
                     \\  let xs: List<{0s}> = [{1s}]
                     \\  xs[i] = {2s}
                     \\  return xs

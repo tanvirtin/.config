@@ -3,7 +3,7 @@ export struct HelpRow
   desc: Text
 end
 
-export fn render_markdown(rows: List<HelpRow>) -> Text
+export function render_markdown(rows: List<HelpRow>) -> Text
   let out = "| Key | Does |\n| --- | --- |"
   for row in rows do
     out = format("%s\n| `%s` | %s |", out, row.lhs, row.desc)

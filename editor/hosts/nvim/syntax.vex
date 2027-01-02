@@ -3,7 +3,7 @@ use ./api
 
 struct Query
   captures: List<Text>
-  iter_captures: fn(Query, Node, Text, Number, Number) -> Captures
+  iter_captures: function(Query, Node, Text, Number, Number) -> Captures
 end
 
 struct ParseOptions
@@ -16,31 +16,31 @@ extern "_G"
   opaque Tree
   opaque Captures
   opaque Iterator
-  fn Parser.parse(self: Parser, full: Bool) -> List<Tree>
-  fn Parser.for_each_tree(self: Parser, visit: fn(Tree, Parser))
-  fn Parser.lang(self: Parser) -> Text
-  fn Tree.root(self: Tree) -> Node
-  fn Iterator.each(self: Iterator, visit: fn(Number, Node, Any))
-  fn as_group(value: Any) -> fn() -> Text? = "assert"
+  function Parser.parse(self: Parser, full: Bool) -> List<Tree>
+  function Parser.for_each_tree(self: Parser, visit: function(Tree, Parser))
+  function Parser.lang(self: Parser) -> Text
+  function Tree.root(self: Tree) -> Node
+  function Iterator.each(self: Iterator, visit: function(Number, Node, Any))
+  function as_group(value: Any) -> function() -> Text? = "assert"
 end
 
 extern "vim"
-  fn iterate(captures: Captures) -> Iterator = "iter"
+  function iterate(captures: Captures) -> Iterator = "iter"
 end
 
 extern "vim.treesitter"
-  fn get_string_parser(text: Text, lang: Text, opts: ParseOptions) -> Parser
-  fn get_range(node: Node, text: Text, data: Any?) -> List<Number>
+  function get_string_parser(text: Text, lang: Text, opts: ParseOptions) -> Parser
+  function get_range(node: Node, text: Text, data: Any?) -> List<Number>
 end
 
 extern "vim.treesitter.query"
-  fn get_query(lang: Text, name: Text) -> Query? = "get"
-  fn query_files(lang: Text, name: Text) -> List<Text> = "get_files"
-  fn parse_query(lang: Text, source: Text) -> Query = "parse"
+  function get_query(lang: Text, name: Text) -> Query? = "get"
+  function query_files(lang: Text, name: Text) -> List<Text> = "get_files"
+  function parse_query(lang: Text, source: Text) -> Query = "parse"
 end
 
 extern "vim.fn"
-  fn read_file(path: Text) -> List<Text> = "readfile"
+  function read_file(path: Text) -> List<Text> = "readfile"
 end
 
 struct Span
@@ -80,22 +80,22 @@ struct Source
   offset: Number
 end
 
-fn option(data: Any, id: Number, field: Text) -> Any?
+function option(data: Any, id: Number, field: Text) -> Any?
   if let value = unbox_map(data)[field] then return value end
   if let local_opts = any_as_map(rawget_index(data, id)) then return local_opts[field] end
   return none
 end
 
-fn priority(data: Any, id: Number, fallback: Number) -> Number
+function priority(data: Any, id: Number, fallback: Number) -> Number
   if let value = option(data, id, "priority") then return to_number(value) ?? fallback end
   return fallback
 end
 
-fn visible(name: Text) -> Bool
+function visible(name: Text) -> Bool
   return str_sub(name, 1, 1) != "_" and name != "spell" and name != "nospell"
 end
 
-fn parse_line(text: Text, lang: Text, fallback: Number) -> List<Span>
+function parse_line(text: Text, lang: Text, fallback: Number) -> List<Span>
   let spans: List<Span> = []
   const found = get_query(lang, "highlights") catch do return spans end
   if let query = found then
@@ -105,7 +105,7 @@ fn parse_line(text: Text, lang: Text, fallback: Number) -> List<Span>
     const trees = parser.parse(true)
     if trees.len == 0 then return spans end
     const stream = iterate(query.iter_captures(query, trees[0].root(), text, 0, 1))
-    stream.each(fn(id: Number, node: Node, data: Any)
+    stream.each(function(id: Number, node: Node, data: Any)
       const name = query.captures[id - 1]
       if !visible(name) or name == "conceal" then return end
       const range = get_range(node, text, rawget_index(data, id))
@@ -122,7 +122,7 @@ fn parse_line(text: Text, lang: Text, fallback: Number) -> List<Span>
   return spans
 end
 
-fn resolve_group(value: Any?) -> Text?
+function resolve_group(value: Any?) -> Text?
   if let raw = value then
     if lua_type(raw) == "function" then return as_group(raw)() end
     return any_as_text(raw)
@@ -130,7 +130,7 @@ fn resolve_group(value: Any?) -> Text?
   return none
 end
 
-fn build_mark(row: Number, col: Number, span: Span, group: Text) -> Paint
+function build_mark(row: Number, col: Number, span: Span, group: Text) -> Paint
   return Paint {
     row: row,
     col: col + span.first,
@@ -159,7 +159,7 @@ struct TreeMark
   opts: TreeOptions
 end
 
-fn read_query(lang: Text) -> Query?
+function read_query(lang: Text) -> Query?
   let sources: List<Text> = []
   for path in query_files(lang, "highlights") do
     sources.push(table_concat(read_file(path), "\n"))
@@ -168,11 +168,11 @@ fn read_query(lang: Text) -> Query?
   return parse_query(lang, table_concat(sources, "\n"))
 end
 
-fn collect_tree(out: List<TreeMark>, tree: Tree, lang: Text, query: Query, src: Source, first: Number, last: Number, fallback: Number, previous: Map<Text, Bool>)
+function collect_tree(out: List<TreeMark>, tree: Tree, lang: Text, query: Query, src: Source, first: Number, last: Number, fallback: Number, previous: Map<Text, Bool>)
   let marks = out
   let seen = previous
   const stream = iterate(query.iter_captures(query, tree.root(), src.text, first, last))
-  stream.each(fn(id: Number, node: Node, data: Any)
+  stream.each(function(id: Number, node: Node, data: Any)
     const name = query.captures[id - 1]
     if !visible(name) then return end
     const range = get_range(node, src.text, rawget_index(data, id))
@@ -199,19 +199,19 @@ fn collect_tree(out: List<TreeMark>, tree: Tree, lang: Text, query: Query, src: 
 end
 
 export struct Highlighter
-  highlights: fn(Text) -> Query?
-  highlight_trees: fn(List<TreeMark>, Parser, Source, Number, Number)
-  json_hit: fn(Block, Number, Number) -> Hit?
-  ready: fn(Text, fn()?) -> Bool
-  syntax: fn(Text, Text) -> List<Span>
-  code: fn(List<Paint>, Text, Text, Number, Number) -> List<Paint>
-  content: fn(Block?, Spec?) -> List<Paint>
+  highlights: function(Text) -> Query?
+  highlight_trees: function(List<TreeMark>, Parser, Source, Number, Number)
+  json_hit: function(Block, Number, Number) -> Hit?
+  ready: function(Text, function()?) -> Bool
+  syntax: function(Text, Text) -> List<Span>
+  code: function(List<Paint>, Text, Text, Number, Number) -> List<Paint>
+  content: function(Block?, Spec?) -> List<Paint>
 end
 
-export fn create(fallback: Number, capacity: Number) -> Highlighter
+export function create(fallback: Number, capacity: Number) -> Highlighter
   let cache: Map<Text, Map<Text, List<Span>>> = Map {}
   let size = 0
-  const syntax = fn(text: Text, lang: Text) -> List<Span>
+  const syntax = function(text: Text, lang: Text) -> List<Span>
     if let entries = cache[lang] then
       if let cached = entries[text] then return cached end
     end
@@ -226,12 +226,12 @@ export fn create(fallback: Number, capacity: Number) -> Highlighter
     size += 1
     return spans
   end
-  const code = fn(marks: List<Paint>, text: Text, lang: Text, row: Number, col: Number) -> List<Paint>
+  const code = function(marks: List<Paint>, text: Text, lang: Text, row: Number, col: Number) -> List<Paint>
     let out = marks
     for span in syntax(text, lang) do out.push(build_mark(row, col, span, span.group)) end
     return out
   end
-  const content = fn(block: Block?, spec: Spec?) -> List<Paint>
+  const content = function(block: Block?, spec: Spec?) -> List<Paint>
     let out: List<Paint> = []
     const source = block ?? Block {}
     const opts = spec ?? Spec {}
@@ -256,7 +256,7 @@ export fn create(fallback: Number, capacity: Number) -> Highlighter
     end
     return out
   end
-  const json_hit = fn(block: Block, row: Number, col: Number) -> Hit?
+  const json_hit = function(block: Block, row: Number, col: Number) -> Hit?
     const index = row - (block.start ?? 0)
     if let lines = block.lines then
       if index < 0 or index >= lines.len or lines[index] == "" then return none end
@@ -271,7 +271,7 @@ export fn create(fallback: Number, capacity: Number) -> Highlighter
   end
   let queries: Map<Text, Query> = Map {}
   let loaded: Map<Text, Bool> = Map {}
-  const highlights = fn(lang: Text) -> Query?
+  const highlights = function(lang: Text) -> Query?
     if loaded[lang] == none then
       loaded[lang] = true
       const found = read_query(lang) catch do return none end
@@ -279,9 +279,9 @@ export fn create(fallback: Number, capacity: Number) -> Highlighter
     end
     return queries[lang]
   end
-  const highlight_trees = fn(out: List<TreeMark>, parser: Parser, src: Source, first: Number, last: Number)
+  const highlight_trees = function(out: List<TreeMark>, parser: Parser, src: Source, first: Number, last: Number)
     const seen: Map<Text, Bool> = Map {}
-    parser.for_each_tree(fn(tree: Tree, child: Parser)
+    parser.for_each_tree(function(tree: Tree, child: Parser)
       const lang = child.lang()
       if let query = highlights(lang) then
         collect_tree(out, tree, lang, query, src, first, last, fallback, seen)
@@ -289,15 +289,15 @@ export fn create(fallback: Number, capacity: Number) -> Highlighter
     end)
   end
   let warm: Map<Text, Bool> = Map {}
-  let waiting: Map<Text, List<fn()>> = Map {}
-  const ready = fn(lang: Text, on_ready: fn()?) -> Bool
+  let waiting: Map<Text, List<function()>> = Map {}
+  const ready = function(lang: Text, on_ready: function()?) -> Bool
     if warm[lang] != none then return true end
     if let callback = on_ready then
-      let callbacks: List<fn()> = waiting[lang] ?? []
+      let callbacks: List<function()> = waiting[lang] ?? []
       callbacks.push(callback)
       waiting[lang] = callbacks
       if callbacks.len == 1 then
-        schedule(fn()
+        schedule(function()
           const _ = get_query(lang, "highlights") catch do none end
           warm[lang] = true
           waiting[lang] = []
@@ -337,10 +337,10 @@ end
 test "warm a language once and notify all pending callers"
   const highlighter = create(100, 2)
   let calls = 0
-  const notify = fn() calls += 1 end
+  const notify = function() calls += 1 end
   eq(false, highlighter.ready("lua", notify))
   eq(false, highlighter.ready("lua", notify))
-  eq(true, wait(500, fn() -> Bool return calls == 2 end, 1))
+  eq(true, wait(500, function() -> Bool return calls == 2 end, 1))
   eq(true, highlighter.ready("lua", notify))
   eq(2, calls)
 end

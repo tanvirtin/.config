@@ -8,7 +8,7 @@ case requires it. The detailed checks below are proposals for review.
 ## 00.share — Two panels, one client
 
 ```vex
-fn run(initial: List<Rule>)
+function run(initial: List<Rule>)
   let rules = Permissions(initial)
   defer rules.destroy()
 

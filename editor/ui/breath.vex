@@ -1,11 +1,11 @@
 export const STEPS: Number = 8
 export const PERIOD: Number = 2400
 
-export fn step(now: Number?) -> Number
+export function step(now: Number?) -> Number
   let t = now ?? 0
   return div(t, PERIOD / STEPS) % STEPS + 1
 end
 
-export fn group(tint: Text, now: Number?) -> Text
+export function group(tint: Text, now: Number?) -> Text
   return format("UiBreath%s%d", tint, step(now))
 end

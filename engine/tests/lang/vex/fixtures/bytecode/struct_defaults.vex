@@ -5,7 +5,7 @@ struct WinOpts
   zindex: Number? = none
 end
 
-export fn main() -> Number
+export function main() -> Number
   const opts = WinOpts { border: none }
   return opts.width
 end

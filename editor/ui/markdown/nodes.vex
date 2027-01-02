@@ -5,24 +5,24 @@ use ./table { lines, ALIGN }
 
 extern "_G"
   opaque Node
-  fn Node.kind(self: Node) -> Text = "type"
-  fn Node.parent(self: Node) -> Node?
-  fn Node.child_count(self: Node) -> Number
-  fn Node.child(self: Node, i: Number) -> Node
-  fn Node.named_child(self: Node, i: Number) -> Node?
-  fn Node.next_named_sibling(self: Node) -> Node?
+  function Node.kind(self: Node) -> Text = "type"
+  function Node.parent(self: Node) -> Node?
+  function Node.child_count(self: Node) -> Number
+  function Node.child(self: Node, i: Number) -> Node
+  function Node.named_child(self: Node, i: Number) -> Node?
+  function Node.next_named_sibling(self: Node) -> Node?
 end
 
 extern "vim.treesitter"
-  fn node_range(node: Node, text: Text) -> List<Number> = "get_range"
-  fn node_text(node: Node, text: Text) -> Text = "get_node_text"
+  function node_range(node: Node, text: Text) -> List<Number> = "get_range"
+  function node_text(node: Node, text: Text) -> Text = "get_node_text"
 end
 
 extern "string"
-  fn lower(text: Text) -> Text
-  fn upper(text: Text) -> Text
-  fn repeat_glyph(text: Text, count: Number) -> Text = "rep"
-  fn replace(text: Text, pattern: Text, replacement: Text) -> Text = "gsub"
+  function lower(text: Text) -> Text
+  function upper(text: Text) -> Text
+  function repeat_glyph(text: Text, count: Number) -> Text = "rep"
+  function replace(text: Text, pattern: Text, replacement: Text) -> Text = "gsub"
 end
 
 struct Source
@@ -50,21 +50,21 @@ struct Style
   defer_callouts: Bool
 end
 
-fn source(input: List<Text>, offset: Number) -> Source
+function source(input: List<Text>, offset: Number) -> Source
   return Source { text: concat(table_concat(input, "\n"), "\n"), lines: input, offset: offset }
 end
 
-fn line_at(src: Source, row: Number) -> Text
+function line_at(src: Source, row: Number) -> Text
   const i = row - src.offset
   if i < 0 or i >= src.lines.len then return "" end
   return src.lines[i]
 end
 
-fn last_row(range: List<Number>, offset: Number) -> Number
+function last_row(range: List<Number>, offset: Number) -> Number
   return range[3] + offset - (if range[4] == 0 then 1 else 0 end)
   end
 
-  fn add(marks: List<Mark>, row: Number, col: Number, opts: MarkOptions, style: Style)
+  function add(marks: List<Mark>, row: Number, col: Number, opts: MarkOptions, style: Style)
     let config = opts
     config.strict = false
     config.priority = opts.priority ?? style.SYNTAX_PRIORITY
@@ -72,7 +72,7 @@ fn last_row(range: List<Number>, offset: Number) -> Number
     out.push(Mark { row: row, col: col, opts: config })
   end
 
-  fn heading(out: List<Mark>, node: Node, src: Source, style: Style)
+  function heading(out: List<Mark>, node: Node, src: Source, style: Style)
     const marker = node.child(0)
     const range = node_range(marker, src.text)
     const row = range[0] + src.offset
@@ -91,7 +91,7 @@ fn last_row(range: List<Number>, offset: Number) -> Number
     add(out, row, 0, opts, style)
   end
 
-  fn code(out: List<Mark>, node: Node, src: Source, style: Style)
+  function code(out: List<Mark>, node: Node, src: Source, style: Style)
     const range = node_range(node, src.text)
     const start = range[0] + src.offset
     const last = last_row(range, src.offset)
@@ -123,7 +123,7 @@ fn last_row(range: List<Number>, offset: Number) -> Number
     end
   end
 
-  fn bullet(out: List<Mark>, node: Node, src: Source, style: Style)
+  function bullet(out: List<Mark>, node: Node, src: Source, style: Style)
     const range = node_range(node, src.text)
     const row = range[0] + src.offset
     if let sibling = node.next_named_sibling() then
@@ -149,7 +149,7 @@ fn last_row(range: List<Number>, offset: Number) -> Number
     }, style)
   end
 
-  fn checkbox(out: List<Mark>, node: Node, src: Source, style: Style)
+  function checkbox(out: List<Mark>, node: Node, src: Source, style: Style)
     const range = node_range(node, src.text)
     const row = range[0] + src.offset
     const done = node.kind() == "task_list_marker_checked"
@@ -159,7 +159,7 @@ fn last_row(range: List<Number>, offset: Number) -> Number
     add(out, row, range[1], MarkOptions { virt_text: [[icon, hl]], virt_text_pos: "inline" }, style)
   end
 
-  fn quote(out: List<Mark>, node: Node, src: Source, style: Style)
+  function quote(out: List<Mark>, node: Node, src: Source, style: Style)
     const range = node_range(node, src.text)
     const start = range[0] + src.offset
     const last = last_row(range, src.offset)
@@ -199,7 +199,7 @@ fn last_row(range: List<Number>, offset: Number) -> Number
     end
   end
 
-  fn draw_rule(out: List<Mark>, node: Node, src: Source, style: Style)
+  function draw_rule(out: List<Mark>, node: Node, src: Source, style: Style)
     const row = node_range(node, src.text)[0] + src.offset
     add(out, row, 0, MarkOptions {
       virt_text: [[repeat_glyph(LINE.rule, style.RULE_WIDTH), "UiMarkdownRule"]],
@@ -208,7 +208,7 @@ fn last_row(range: List<Number>, offset: Number) -> Number
     }, style)
   end
 
-  fn alignment(cell: Node) -> Text
+  function alignment(cell: Node) -> Text
     let left = false
     let right = false
     let i = 0
@@ -222,7 +222,7 @@ fn last_row(range: List<Number>, offset: Number) -> Number
     return if right then ALIGN.right else ALIGN.left end
   end
 
-  fn collect_cells(row: Node, src: Source) -> List<Text>
+  function collect_cells(row: Node, src: Source) -> List<Text>
     let cells: List<Text> = []
     let i = 0
     while i < row.child_count() do
@@ -235,7 +235,7 @@ fn last_row(range: List<Number>, offset: Number) -> Number
     return cells
   end
 
-  fn draw_table(out: List<Mark>, node: Node, src: Source, style: Style)
+  function draw_table(out: List<Mark>, node: Node, src: Source, style: Style)
     let header: List<Text>? = none
     let rows: List<List<Text>> = []
     let aligns: List<Text> = []
@@ -279,15 +279,15 @@ fn last_row(range: List<Number>, offset: Number) -> Number
   end
 
   struct Library
-    source: fn(List<Text>, Number) -> Source
+    source: function(List<Text>, Number) -> Source
     HEADING_ICONS: List<Text>
     BULLETS: List<Text>
     RULE_WIDTH: Number
     CALLOUTS: Map<Text, Callout>
-    NODES: Map<Text, fn(List<Mark>, Node, Source, Style)>
+    NODES: Map<Text, function(List<Mark>, Node, Source, Style)>
   end
 
-  export fn __init() -> Library
+  export function __init() -> Library
     const info = Callout { icon: concat(STATUS.info, " "), hl: "UiInfo" }
     return Library {
       source: source,

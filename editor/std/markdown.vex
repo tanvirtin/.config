@@ -1,12 +1,12 @@
 use ./test
 
 extern "string"
-  fn find_marker(line: Text, pattern: Text, start: Number, plain: Bool) -> Number? = "find"
-  fn slice(line: Text, start: Number, finish: Number) -> Text = "sub"
-  fn strip(line: Text, pattern: Text, replacement: Text) -> Text = "gsub"
+  function find_marker(line: Text, pattern: Text, start: Number, plain: Bool) -> Number? = "find"
+  function slice(line: Text, start: Number, finish: Number) -> Text = "sub"
+  function strip(line: Text, pattern: Text, replacement: Text) -> Text = "gsub"
 end
 
-fn count_marker(line: Text, marker: Text) -> Number
+function count_marker(line: Text, marker: Text) -> Number
   let count = 0
   let start = 1
   while true do
@@ -18,7 +18,7 @@ fn count_marker(line: Text, marker: Text) -> Number
   return count
 end
 
-export fn closers(line: Text) -> Text
+export function closers(line: Text) -> Text
   if count_marker(line, "`") % 2 == 1 then return "`" end
   if find_marker(line, "%]%(%s*[^)]*$", 1, false) != none then return ")" end
   if count_marker(line, "**") % 2 == 1 then return "**" end
@@ -29,7 +29,7 @@ export fn closers(line: Text) -> Text
   return ""
 end
 
-export fn complete(lines: List<Text>) -> List<Text>
+export function complete(lines: List<Text>) -> List<Text>
   if lines.len == 0 then return lines end
   const last = lines[lines.len - 1]
   if last == "" then return lines end
@@ -63,11 +63,11 @@ export struct Mark
   opts: MarkOptions
 end
 
-export fn reaches(row: Number, opts: MarkOptions, first: Number) -> Bool
+export function reaches(row: Number, opts: MarkOptions, first: Number) -> Bool
   return row >= first or (opts.end_row ?? row) >= first
 end
 
-export fn clamp(marks: List<Mark>, last_row: Number?, last_col: Number) -> List<Mark>
+export function clamp(marks: List<Mark>, last_row: Number?, last_col: Number) -> List<Mark>
   if let limit = last_row then
     let out: List<Mark> = []
     for item in marks do
@@ -116,9 +116,9 @@ end
 extern "_G"
   opaque RenderOptions
   opaque MarkdownBuffer
-  fn MarkdownBuffer.get_lines(self: MarkdownBuffer, first: Number, last: Number) -> List<Text>
-  fn MarkdownBuffer.is_valid(self: MarkdownBuffer) -> Bool
-  fn MarkdownBuffer.get_line_count(self: MarkdownBuffer) -> Number
+  function MarkdownBuffer.get_lines(self: MarkdownBuffer, first: Number, last: Number) -> List<Text>
+  function MarkdownBuffer.is_valid(self: MarkdownBuffer) -> Bool
+  function MarkdownBuffer.get_line_count(self: MarkdownBuffer) -> Number
 end
 
 struct SourceLines
@@ -128,12 +128,12 @@ end
 
 struct Renderer
   buffer: MarkdownBuffer
-  clear: fn(Renderer, Number, Number)
-  annotate: fn(Renderer, List<Text>, Number, Number, RenderOptions?) -> List<Mark>
-  apply: fn(Renderer, List<Mark>)
+  clear: function(Renderer, Number, Number)
+  annotate: function(Renderer, List<Text>, Number, Number, RenderOptions?) -> List<Mark>
+  apply: function(Renderer, List<Mark>)
 end
 
-export fn source_lines(renderer: Renderer, first: Number, last: Number, context: Number) -> SourceLines
+export function source_lines(renderer: Renderer, first: Number, last: Number, context: Number) -> SourceLines
   const buf = renderer.buffer
   if context < first - 1 then
     const tail = buf.get_lines(first - 1, last)
@@ -147,7 +147,7 @@ export fn source_lines(renderer: Renderer, first: Number, last: Number, context:
   return SourceLines { lines: buf.get_lines(context, last), offset: context }
 end
 
-export fn render(renderer: Renderer, first: Number, last: Number?, context: Number?, opts: RenderOptions?)
+export function render(renderer: Renderer, first: Number, last: Number?, context: Number?, opts: RenderOptions?)
   if !renderer.buffer.is_valid() then return end
   const stop = last ?? renderer.buffer.get_line_count()
   const requested = context ?? first

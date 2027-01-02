@@ -6,35 +6,35 @@ struct Tag
   text: Text
 end
 
-fn Counter.value(self: Counter) -> Number
+function Counter.value(self: Counter) -> Number
   return self.n
 end
 
-fn Counter.add(self: Counter, delta: Number) -> Counter
+function Counter.add(self: Counter, delta: Number) -> Counter
   return Counter { n: self.n + delta }
 end
 
-fn Counter.label(self: Counter) -> Text
+function Counter.label(self: Counter) -> Text
   return format("c=%d", self.n)
 end
 
-fn Counter.check(self: Counter, limit: Number) -> Number, Error?
+function Counter.check(self: Counter, limit: Number) -> Number, Error?
   if self.n > limit then
     return none, Error("too big")
   end
   return self.n * 2, none
 end
 
-fn Tag.label(self: Tag) -> Text
+function Tag.label(self: Tag) -> Text
   return format("t=%s", self.text)
 end
 
-fn run_try(c: Counter, limit: Number) -> Number, Error?
+function run_try(c: Counter, limit: Number) -> Number, Error?
   const doubled = try c.check(limit)
   return doubled + 1, none
 end
 
-export fn main() -> List<Number>
+export function main() -> List<Number>
   const base = Counter { n: 3 }
   const chained = base.add(5).add(7)
   const v1 = chained.value()

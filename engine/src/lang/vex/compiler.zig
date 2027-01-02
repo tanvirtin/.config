@@ -738,7 +738,7 @@ test "vex: compiles core language to valid LuaJIT 2.1 FR2 header and Lua oracle"
         \\  id: Number
         \\  name: Text
         \\end
-        \\export fn run(x: Number) -> Number
+        \\export function run(x: Number) -> Number
         \\  let total = 0
         \\  for i in 0..x do
         \\    if i == 2 then continue end
@@ -765,8 +765,8 @@ test "vex: emit module exports and stores beyond the byte-sized field index" {
     const allocator = std.testing.allocator;
     var src: std.Io.Writer.Allocating = .init(allocator);
     defer src.deinit();
-    for (0..300) |i| try src.writer.print("export fn f{d}() -> Number  return {d} end\n", .{ i, i });
-    try src.writer.writeAll("export store Wide  state count: Number = 0 fn bump()  count += 1 end end\n");
+    for (0..300) |i| try src.writer.print("export function f{d}() -> Number  return {d} end\n", .{ i, i });
+    try src.writer.writeAll("export store Wide  state count: Number = 0 function bump()  count += 1 end end\n");
     var diags = diag_mod.Bag{};
     defer diags.deinit(allocator);
     var result = try compileSource(allocator, "wide.vex", src.written(), .ljbc, &diags);
@@ -778,12 +778,12 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
     const allocator = std.testing.allocator;
 
     const bad_cases = [_]struct { src: []const u8, needle: []const u8 }{
-        .{ .src = "extern \"c\" \"git\"  async fn diff() -> Text end", .needle = "async extern requires a Lua host function" },
-        .{ .src = "extern \"git\"  async fn diff(repo: Text) -> Text end async fn bad()  const task = diff(1) end", .needle = "argument type mismatch" },
-        .{ .src = "store Session(id: Text)  state n: Number = 0 end fn bad()  let s = Session(\"a\") s.n = 1 end", .needle = "deeply immutable" },
-        .{ .src = "store Session(id: Text)  state n: Number = 0 end fn bad()  const s = Session(1) end", .needle = "argument type mismatch" },
+        .{ .src = "extern \"c\" \"git\"  async function diff() -> Text end", .needle = "async extern requires a Lua host function" },
+        .{ .src = "extern \"git\"  async function diff(repo: Text) -> Text end async function bad()  const task = diff(1) end", .needle = "argument type mismatch" },
+        .{ .src = "store Session(id: Text)  state n: Number = 0 end function bad()  let s = Session(\"a\") s.n = 1 end", .needle = "deeply immutable" },
+        .{ .src = "store Session(id: Text)  state n: Number = 0 end function bad()  const s = Session(1) end", .needle = "argument type mismatch" },
         .{ .src = "store Session(id: Number)  state n: Number = 0 end", .needle = "store key must be Text" },
-        .{ .src = "store Session(id: Text)  state n: Number = 0 end fn read() -> Number  return Session.n end", .needle = "select a store key" },
+        .{ .src = "store Session(id: Text)  state n: Number = 0 end function read() -> Number  return Session.n end", .needle = "select a store key" },
         .{
             .src =
             \\store Search
@@ -810,14 +810,14 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
             \\store Search
             \\  state query: Text = "a"
             \\  async derive result(term: query) -> Text  return term end
-            \\  fn reset()  result.invalidate(42) end
+            \\  function reset()  result.invalidate(42) end
             \\end
             ,
             .needle = "invalidate key must be Text",
         },
         .{
             .src =
-            \\fn f()
+            \\function f()
             \\  const xs: List<Number> = [1, 2]
             \\  xs.push(3)
             \\end
@@ -826,7 +826,7 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
         },
         .{
             .src =
-            \\fn f()
+            \\function f()
             \\  let xs: List<Number?> = []
             \\end
             ,
@@ -834,8 +834,8 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
         },
         .{
             .src =
-            \\fn may_fail() -> Number, Error?  return 1, none end
-            \\fn caller() -> Number
+            \\function may_fail() -> Number, Error?  return 1, none end
+            \\function caller() -> Number
             \\  const v, err = may_fail()
             \\  return v + 1
             \\end
@@ -845,7 +845,7 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
         .{
             .src =
             \\enum Color  red, green, blue end
-            \\fn name(c: Color) -> Text
+            \\function name(c: Color) -> Text
             \\  match c
             \\    case .red => "r"
             \\    case .green => "g"
@@ -856,7 +856,7 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
         },
         .{
             .src =
-            \\fn bad_defer() -> Number
+            \\function bad_defer() -> Number
             \\  defer return 1
             \\  return 0
             \\end
@@ -865,7 +865,7 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
         },
         .{
             .src =
-            \\fn bad_str(s: Text) -> Number
+            \\function bad_str(s: Text) -> Number
             \\  return s[0]
             \\end
             ,
@@ -898,7 +898,7 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
             \\store S
             \\  state items: List<Number> = [1, 2]
             \\end
-            \\fn hacker()
+            \\function hacker()
             \\  S.items.push(3)
             \\end
             ,
@@ -906,7 +906,7 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
         },
         .{
             .src =
-            \\fn bad_jump()
+            \\function bad_jump()
             \\  editor.jump(1, 1, 0)
             \\end
             ,
@@ -937,7 +937,7 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
             .src =
             \\export store DupMember
             \\  state count: Number = 0
-            \\  fn count()  end
+            \\  function count()  end
             \\end
             ,
             .needle = "duplicate store member",
@@ -971,15 +971,15 @@ test "vex: rejects deep const mutation, List<T?>, unchecked err, and non-exhaust
 test "parser error recovery collects multiple diagnostics and preserves surviving declarations" {
     const allocator = std.testing.allocator;
     const src =
-        \\export fn first() -> Number
+        \\export function first() -> Number
         \\  const a =
         \\  const b: Number = 2
         \\  return b
         \\end
-        \\export fn broken_sig(x: ) -> Number
+        \\export function broken_sig(x: ) -> Number
         \\  return 1
         \\end
-        \\export fn second() -> Number
+        \\export function second() -> Number
         \\  const c: Number = "wrong"
         \\  return c
         \\end
@@ -1010,18 +1010,18 @@ test "parser error recovery collects multiple diagnostics and preserves survivin
 test "vex: test blocks add zero bytes to production output and reject export test" {
     const allocator = std.testing.allocator;
     const prod_src =
-        \\fn helper(x: Number) -> Number
+        \\function helper(x: Number) -> Number
         \\  return x + 1
         \\end
-        \\export fn run(x: Number) -> Number
+        \\export function run(x: Number) -> Number
         \\  return helper(x)
         \\end
     ;
     const with_test_src =
-        \\fn helper(x: Number) -> Number
+        \\function helper(x: Number) -> Number
         \\  return x + 1
         \\end
-        \\export fn run(x: Number) -> Number
+        \\export function run(x: Number) -> Number
         \\  return helper(x)
         \\end
         \\test "helper increments input"
@@ -1058,15 +1058,15 @@ test "vex: test blocks add zero bytes to production output and reject export tes
     const tested_path = tmp ++ "/b.vex";
     try std.Io.Dir.cwd().writeFile(io, .{
         .sub_path = test_lib_path,
-        .data = "export fn eq_at(a: Number, b: Number, loc: Text)  end\nexport fn eq(a: Number, b: Number)  end\n",
+        .data = "export function eq_at(a: Number, b: Number, loc: Text)  end\nexport function eq(a: Number, b: Number)  end\n",
     });
     try std.Io.Dir.cwd().writeFile(io, .{
         .sub_path = plain_path,
-        .data = "export fn add(x: Number, y: Number) -> Number  return x + y end\n",
+        .data = "export function add(x: Number, y: Number) -> Number  return x + y end\n",
     });
     try std.Io.Dir.cwd().writeFile(io, .{
         .sub_path = tested_path,
-        .data = "use ./test { eq }\nexport fn add(x: Number, y: Number) -> Number  return x + y end\ntest \"adds\"  eq(3, add(1, 2)) end\n",
+        .data = "use ./test { eq }\nexport function add(x: Number, y: Number) -> Number  return x + y end\ntest \"adds\"  eq(3, add(1, 2)) end\n",
     });
 
     var d4 = diag_mod.Bag{};
@@ -1091,9 +1091,9 @@ test "checker resolves nested scopes, chained members, and broken buffers with z
         \\struct Root  branch: Branch end
         \\store Counter
         \\  state count: Number = 0
-        \\  fn bump(step: Number)  count += step end
+        \\  function bump(step: Number)  count += step end
         \\end
-        \\export fn demo(r: Root, maybe: Root?) -> Text
+        \\export function demo(r: Root, maybe: Root?) -> Text
         \\  if let inner = maybe then
         \\    const text = inner.branch.leaf.label
         \\    return text
@@ -1129,7 +1129,7 @@ test "checker resolves nested scopes, chained members, and broken buffers with z
     // Store action + state
     const store_pos: u32 = @intCast(std.mem.indexOf(u8, src, "Counter.bump").?);
     const hit_bump = info.hitAt(store_pos + 9).?;
-    try std.testing.expect(std.mem.indexOf(u8, hit_bump.label, "fn bump(step: Number)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, hit_bump.label, "function bump(step: Number)") != null);
 
     // Chained member after a broken statement (recovery!)
     const after_pos: u32 = @intCast(std.mem.indexOf(u8, src, "r.branch.leaf.label").?);
@@ -1148,7 +1148,7 @@ test {
 
 test "observed compilation replays and preserves both backend outputs" {
     const alloc = std.testing.allocator;
-    const source = "export fn add(x: Number, y: Number) -> Number  return x + y end";
+    const source = "export function add(x: Number, y: Number) -> Number  return x + y end";
     for ([_]EmitTarget{ .ljbc, .nvim }) |target| {
         var bag = DiagnosticBag{};
         defer bag.deinit(alloc);
@@ -1179,7 +1179,7 @@ test "observed compilation replays and preserves both backend outputs" {
 
 test "syntax failure survives trace overflow and replays with the same diagnostics" {
     const alloc = std.testing.allocator;
-    const source = "async(queue) fn run()  end";
+    const source = "async(queue) function run()  end";
     var plain = DiagnosticBag{};
     defer plain.deinit(alloc);
     try std.testing.expectError(error.SyntaxError, compileSource(alloc, "bad.vex", source, .ljbc, &plain));
@@ -1203,7 +1203,7 @@ test "syntax failure survives trace overflow and replays with the same diagnosti
 
 test "compileSource reports binding type mismatch with exact literal span" {
     const alloc = std.testing.allocator;
-    const bad_src = "fn f()  let x: Text = 1 end";
+    const bad_src = "function f()  let x: Text = 1 end";
     var bad_diags = DiagnosticBag{};
     defer bad_diags.deinit(alloc);
     try std.testing.expectError(error.TypeError, compileSource(alloc, "bad_binding.vex", bad_src, .ljbc, &bad_diags));
@@ -1220,7 +1220,7 @@ test "compileSource reports binding type mismatch with exact literal span" {
     }
     try std.testing.expect(found);
 
-    const good_src = "fn f()  let x: Text = \"ok\" end";
+    const good_src = "function f()  let x: Text = \"ok\" end";
     var good_diags = DiagnosticBag{};
     defer good_diags.deinit(alloc);
     var compiled = try compileSource(alloc, "good_binding.vex", good_src, .ljbc, &good_diags);
@@ -1233,8 +1233,8 @@ test "compileSource reports binding type mismatch with exact literal span" {
 test "action concurrency modes are restricted to store functions" {
     const alloc = std.testing.allocator;
     for ([_][]const u8{
-        "store S  async(parallel) fn run()  end end",
-        "async(queue) fn run()  end",
+        "store S  async(parallel) function run()  end end",
+        "async(queue) function run()  end",
         "store S  async(latest) derive x(k: query) -> Text  return k end end",
     }) |source| {
         var diagnostics = DiagnosticBag{};
@@ -1249,7 +1249,7 @@ test "checker distinguishes a pending task from the value after await" {
         \\store Search
         \\  state query: Text? = none
         \\  async derive result(term: query) -> Text  return term end
-        \\  async(queue) fn save() -> Text  return "saved" end
+        \\  async(queue) function save() -> Text  return "saved" end
         \\  derive saving: Bool = save.pending
         \\  derive failed: Bool = save.error != none
         \\  derive label: Text = match result
@@ -1257,8 +1257,8 @@ test "checker distinguishes a pending task from the value after await" {
         \\    case _ => ""
         \\  end
         \\end
-        \\async fn fetch() -> Text  return "done" end
-        \\async fn read() -> Text
+        \\async function fetch() -> Text  return "done" end
+        \\async function read() -> Text
         \\  const pending = fetch()
         \\  const value = await pending
         \\  return value
@@ -1309,14 +1309,14 @@ fn checkAliasExample(source: []const u8, audit: bool, expected: ?[]const u8) !vo
 test "alias audit follows aggregate paths, chains and captures only when enabled" {
     const cursor = "struct Cursor  row: Number end ";
     const cases = [_][]const u8{
-        cursor ++ "fn f(src: Cursor)  let a = src a.row = 1 end",
-        cursor ++ "fn f(src: Cursor)  let a = src let b = a b.row += 1 end",
-        cursor ++ "fn f(src: List<Cursor>)  let a = src[0] a.row = 1 end",
-        cursor ++ "fn f(src: Cursor)  let a = src const set = fn()  a.row = 1 end set() end",
-        "struct Box  items: List<Number> end fn f(src: Box)  let a = src.items a[0] = 1 end",
-        "const src: List<Number> = [1, 2] fn f()  let a = src a.push(3) end",
-        "fn f(src: List<Number>)  let a = src const item = a.pop() end",
-        "fn f(src: Map<Text, Number>)  let a = src a[\"key\"] = 1 end",
+        cursor ++ "function f(src: Cursor)  let a = src a.row = 1 end",
+        cursor ++ "function f(src: Cursor)  let a = src let b = a b.row += 1 end",
+        cursor ++ "function f(src: List<Cursor>)  let a = src[0] a.row = 1 end",
+        cursor ++ "function f(src: Cursor)  let a = src const set = function()  a.row = 1 end set() end",
+        "struct Box  items: List<Number> end function f(src: Box)  let a = src.items a[0] = 1 end",
+        "const src: List<Number> = [1, 2] function f()  let a = src a.push(3) end",
+        "function f(src: List<Number>)  let a = src const item = a.pop() end",
+        "function f(src: Map<Text, Number>)  let a = src a[\"key\"] = 1 end",
     };
     for (cases) |source| {
         try checkAliasExample(source, false, null);
@@ -1325,40 +1325,40 @@ test "alias audit follows aggregate paths, chains and captures only when enabled
 }
 
 test "alias audit follows direct returned arguments and projections" {
-    const pick = "fn pick(a: List<Number>, b: List<Number>) -> List<Number>  return b end ";
+    const pick = "function pick(a: List<Number>, b: List<Number>) -> List<Number>  return b end ";
     const cases = [_][]const u8{
-        pick ++ "fn f(src: List<Number>)  let a = pick([1], pick([2], src)) a.push(1) end",
-        "struct Box  items: List<Number> end fn get(b: Box) -> List<Number>  return b.items end fn f(src: Box)  let a = get(src) a[0] = 1 end",
-        "fn first(xs: List<List<Number>>) -> List<Number>  xs[0] end fn f(src: List<List<Number>>)  let a = [1] a = first(src) a.push(2) end",
+        pick ++ "function f(src: List<Number>)  let a = pick([1], pick([2], src)) a.push(1) end",
+        "struct Box  items: List<Number> end function get(b: Box) -> List<Number>  return b.items end function f(src: Box)  let a = get(src) a[0] = 1 end",
+        "function first(xs: List<List<Number>>) -> List<Number>  xs[0] end function f(src: List<List<Number>>)  let a = [1] a = first(src) a.push(2) end",
     };
     for (cases) |source| {
         try checkAliasExample(source, false, null);
         try checkAliasExample(source, true, "cannot mutate immutable alias of 'src'");
     }
-    try checkAliasExample(pick ++ "fn f(src: List<Number>)  let a = pick(src, [1]) a.push(2) end", true, null);
-    try checkAliasExample("fn fresh(x: List<Number>) -> List<Number>  return [1] end fn f(src: List<Number>)  let a = fresh(src) a.push(2) end", true, null);
-    try checkAliasExample(pick ++ "fn f(src: List<Number>)  const pick = fn(a: List<Number>, b: List<Number>) -> List<Number>  return [1] end let x = pick([1], src) x.push(2) end", true, null);
+    try checkAliasExample(pick ++ "function f(src: List<Number>)  let a = pick(src, [1]) a.push(2) end", true, null);
+    try checkAliasExample("function fresh(x: List<Number>) -> List<Number>  return [1] end function f(src: List<Number>)  let a = fresh(src) a.push(2) end", true, null);
+    try checkAliasExample(pick ++ "function f(src: List<Number>)  const pick = function(a: List<Number>, b: List<Number>) -> List<Number>  return [1] end let x = pick([1], src) x.push(2) end", true, null);
 }
 
 test "alias audit permits reads, scalar copies, fresh containers and shadowing" {
-    try checkAliasExample("struct Cursor  row: Number end fn f(src: Cursor)  let a = src let n = a.row n += 1 end", true, null);
-    try checkAliasExample("fn f(src: List<Number>)  let a = src if true then let a: List<Number> = [] a.push(1) end end", true, null);
-    try checkAliasExample("fn f()  let xs = [1] let ys = xs ys.push(2) end", true, null);
+    try checkAliasExample("struct Cursor  row: Number end function f(src: Cursor)  let a = src let n = a.row n += 1 end", true, null);
+    try checkAliasExample("function f(src: List<Number>)  let a = src if true then let a: List<Number> = [] a.push(1) end end", true, null);
+    try checkAliasExample("function f()  let xs = [1] let ys = xs ys.push(2) end", true, null);
 }
 
 test "alias audit handles reassignment into and out of aliases" {
-    try checkAliasExample("fn f(src: List<Number>)  let a: List<Number> = [] a = src a.push(1) end", true, "cannot mutate immutable alias of 'src'");
-    try checkAliasExample("fn f(src: List<Number>)  let a = src a = [] a.push(1) end", true, null);
+    try checkAliasExample("function f(src: List<Number>)  let a: List<Number> = [] a = src a.push(1) end", true, "cannot mutate immutable alias of 'src'");
+    try checkAliasExample("function f(src: List<Number>)  let a = src a = [] a.push(1) end", true, null);
 }
 
 test "alias audit handles both branch orderings, no else and fresh on both paths" {
-    const then_fresh = "fn f(src: List<Number>)  let a = src if true then a = [] end a.push(1) end";
-    const else_fresh = "fn f(src: List<Number>)  let a = src if true then else a = [] end a.push(1) end";
+    const then_fresh = "function f(src: List<Number>)  let a = src if true then a = [] end a.push(1) end";
+    const else_fresh = "function f(src: List<Number>)  let a = src if true then else a = [] end a.push(1) end";
     try checkAliasExample(then_fresh, true, null);
     try checkAliasExample(else_fresh, true, null);
-    try checkAliasExample("fn f(src: List<Number>)  let a = src if true then a.push(1) end end", true, "cannot mutate immutable alias of 'src'");
-    try checkAliasExample("fn f(src: List<Number>)  let a = src if true then else a.push(1) end end", true, "cannot mutate immutable alias of 'src'");
-    const fresh_both = "fn f(src: List<Number>)  let a = src if true then a = [] else a = [] end a.push(1) end";
+    try checkAliasExample("function f(src: List<Number>)  let a = src if true then a.push(1) end end", true, "cannot mutate immutable alias of 'src'");
+    try checkAliasExample("function f(src: List<Number>)  let a = src if true then else a.push(1) end end", true, "cannot mutate immutable alias of 'src'");
+    const fresh_both = "function f(src: List<Number>)  let a = src if true then a = [] else a = [] end a.push(1) end";
     try checkAliasExample(fresh_both, true, null);
 }
 

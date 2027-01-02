@@ -25,7 +25,8 @@ pub fn parseType(self: *Parser) ParseError!ast.TypeExpr {
     const start = self.current().span;
     var base: ast.TypeExpr = undefined;
 
-    if (self.current().kind == .kw_fn) {
+    if (self.current().kind == .kw_fn) return self.rejectLegacyFunction();
+    if (self.current().kind == .kw_function) {
         _ = self.advance();
         _ = try self.expect(.l_paren, "'('");
         var ptypes: std.ArrayListUnmanaged(ast.TypeExpr) = .empty;
@@ -410,7 +411,8 @@ fn parsePrimary(self: *Parser) ParseError!*ast.Expr {
         .l_brace => return self.failAt(tok.span, "brace blocks are removed; use 'end' syntax"),
         .kw_if => return parseIfExpr(self),
         .kw_match => return parseMatchExpr(self),
-        .kw_fn => return parseClosureExpr(self),
+        .kw_function => return parseClosureExpr(self),
+        .kw_fn => return self.rejectLegacyFunction(),
         .lt => return self.parseSvgNode(),
         else => {
             try self.diags.addErrorFmt(self.gpa, tok.span, "expected expression, found '{s}'", .{
@@ -737,7 +739,7 @@ pub fn parseIdentList(self: *Parser) ParseError![]const []const u8 {
 }
 
 fn parseClosureExpr(self: *Parser) ParseError!*ast.Expr {
-    const kw = try self.expect(.kw_fn, "'fn'");
+    const kw = try self.expect(.kw_function, "'function'");
     const params = try self.parseParamList();
     const ret = try self.parseOptionalReturnSig();
     self.skipNewlines();
@@ -775,10 +777,10 @@ fn isUpperIdent(name: []const u8) bool {
 test "closure argument without body rejects at delimiter and keeps later declaration" {
     const a = std.testing.allocator;
     const source =
-        \\fn main() -> Number
-        \\  f(fn(x: Number), 2)
+        \\function main() -> Number
+        \\  f(function(x: Number), 2)
         \\end
-        \\fn after() -> Number
+        \\function after() -> Number
         \\  3
         \\end
     ;

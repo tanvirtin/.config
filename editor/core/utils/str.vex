@@ -1,53 +1,53 @@
 use ../../std/test
 
 extern "vim"
-  fn str_split(value: Text, pattern: Text, opts: Map<Text, Bool>?) -> List<Text> = "split"
-  fn str_trim(value: Text) -> Text = "trim"
-  fn str_starts(value: Text, prefix: Text) -> Bool = "startswith"
-  fn str_ends(value: Text, suffix: Text) -> Bool = "endswith"
-  fn str_pesc(value: Text) -> Text = "pesc"
+  function str_split(value: Text, pattern: Text, opts: Map<Text, Bool>?) -> List<Text> = "split"
+  function str_trim(value: Text) -> Text = "trim"
+  function str_starts(value: Text, prefix: Text) -> Bool = "startswith"
+  function str_ends(value: Text, suffix: Text) -> Bool = "endswith"
+  function str_pesc(value: Text) -> Text = "pesc"
 end
 
 extern "vim.base64"
-  fn str_encode(value: Text) -> Text = "encode"
-  fn str_decode(value: Text) -> Text = "decode"
+  function str_encode(value: Text) -> Text = "encode"
+  function str_decode(value: Text) -> Text = "decode"
 end
 
 extern "string"
-  fn str_find(value: Text, pattern: Text, start: Number) -> Number? = "find"
-  fn str_byte(value: Text, at: Number) -> Number? = "byte"
-  fn str_sub(value: Text, first: Number, last: Number?) -> Text = "sub"
+  function str_find(value: Text, pattern: Text, start: Number) -> Number? = "find"
+  function str_byte(value: Text, at: Number) -> Number? = "byte"
+  function str_sub(value: Text, first: Number, last: Number?) -> Text = "sub"
 end
 
-export fn split(value: Text, pattern: Text, opts: Map<Text, Bool>?) -> List<Text>
+export function split(value: Text, pattern: Text, opts: Map<Text, Bool>?) -> List<Text>
   return str_split(value, pattern, opts)
 end
 
-export fn trim(value: Text) -> Text
+export function trim(value: Text) -> Text
   return str_trim(value)
 end
 
-export fn starts_with(value: Text, prefix: Text) -> Bool
+export function starts_with(value: Text, prefix: Text) -> Bool
   return str_starts(value, prefix)
 end
 
-export fn ends_with(value: Text, suffix: Text) -> Bool
+export function ends_with(value: Text, suffix: Text) -> Bool
   return str_ends(value, suffix)
 end
 
-export fn escape_pattern(value: Text) -> Text
+export function escape_pattern(value: Text) -> Text
   return str_pesc(value)
 end
 
-export fn encode_base64(value: Text) -> Text
+export function encode_base64(value: Text) -> Text
   return str_encode(value)
 end
 
-export fn decode_base64(value: Text) -> Text
+export function decode_base64(value: Text) -> Text
   return str_decode(value)
 end
 
-export fn clean_utf8(value: Text?) -> Text?
+export function clean_utf8(value: Text?) -> Text?
   if let text = value then
     if str_find(text, "[%z\x80-\xff]", 1) == none then return text end
     let out = ""

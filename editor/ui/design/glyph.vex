@@ -120,7 +120,7 @@ export const GRID: GridGlyphs = GridGlyphs {
   horizontal: "─",
 }
 
-export fn join(parts: List<Text>) -> Text
+export function join(parts: List<Text>) -> Text
   let out = ""
   for i, p in parts do
     if i > 0 then

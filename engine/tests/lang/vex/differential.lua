@@ -108,7 +108,7 @@ run_case(
 	"core_logic_and_lua_keywords",
 	[[const BASE = 10
 
-export fn compute(end: Number, goto: Number) -> Number
+export function compute(end: Number, goto: Number) -> Number
   let local = BASE
   for i in 0 .. end do
     if i == 2 then continue end
@@ -119,7 +119,7 @@ export fn compute(end: Number, goto: Number) -> Number
   return quotient
 end
 
-export fn inclusive_sum(n: Number) -> Number
+export function inclusive_sum(n: Number) -> Number
   let sum = 0
   for i in 1 ..= n do
     sum += i
@@ -127,7 +127,7 @@ export fn inclusive_sum(n: Number) -> Number
   sum
 end
 
-export fn while_test(limit: Number) -> Number
+export function while_test(limit: Number) -> Number
   let i = 0
   let acc = 0
   while i < limit do
@@ -147,14 +147,14 @@ end
 
 run_case(
 	"comparison_branches",
-	[[export fn branch(x: Number, y: Number) -> Number
+	[[export function branch(x: Number, y: Number) -> Number
   if x > y then return 1 end
   return 0
 end
-export fn values(x: Number, y: Number) -> List<Bool>
+export function values(x: Number, y: Number) -> List<Bool>
   return [x < y, x <= y, x > y, x >= y, x == y, x != y]
 end
-export fn conditions(x: Number, y: Number) -> List<Bool>
+export function conditions(x: Number, y: Number) -> List<Bool>
   return [
     if x < y then true else false end,
     if x <= y then true else false end,
@@ -202,7 +202,7 @@ struct Rule
   decision: Decision = .ask
 end
 
-export fn describe(kind: Number) -> Text
+export function describe(kind: Number) -> Text
   const st: TurnState = if kind == 0 then
     .idle
   else if kind == 1 then
@@ -218,7 +218,7 @@ export fn describe(kind: Number) -> Text
   end
 end
 
-export fn check_eq() -> List<Bool>
+export function check_eq() -> List<Bool>
   const a = Rule { id: 1, tool: "bash" }
   const b = Rule { id: 1, tool: "bash", decision: .ask }
   const c = Rule { id: 2, tool: "bash", decision: .allow }
@@ -240,14 +240,14 @@ end
 -- 3. Go-style (value, err) + try + Zig-style LIFO defer + narrowing
 run_case(
 	"value_err_try_defer",
-	[[fn divide_checked(a: Number, b: Number) -> Number, Error?
+	[[function divide_checked(a: Number, b: Number) -> Number, Error?
   if b == 0 then
     return none, Error("division by zero")
   end
   return a / b, none
 end
 
-export fn pipeline(a: Number, b: Number, log: List<Text>) -> Number, Error?
+export function pipeline(a: Number, b: Number, log: List<Text>) -> Number, Error?
   let mut_log: List<Text> = ["start"]
   defer mut_log.push("d1")
   defer mut_log.push("d2")
@@ -255,9 +255,9 @@ export fn pipeline(a: Number, b: Number, log: List<Text>) -> Number, Error?
   return q * 2, none
 end
 
-export fn defer_order_on_ok_and_err(should_fail: Bool) -> List<Text>
+export function defer_order_on_ok_and_err(should_fail: Bool) -> List<Text>
   let trace: List<Text> = []
-  const run_inner = fn() -> Number, Error?
+  const run_inner = function() -> Number, Error?
     trace.push("enter")
     defer trace.push("first_defer")
     defer trace.push("second_defer")
@@ -314,7 +314,7 @@ run_case(
   "ok": "#9ece6a",
 }
 
-export fn list_ops() -> List<Number>
+export function list_ops() -> List<Number>
   let xs: List<Number> = [10, 20, 30]
   xs.push(40)
   xs[1] = 25
@@ -328,7 +328,7 @@ export fn list_ops() -> List<Number>
   return [xs[0], xs[1], popped, miss, acc, xs.len]
 end
 
-export fn map_ops(k: Text) -> Text
+export function map_ops(k: Text) -> Text
   let m: Map<Text, Number> = Map { "a": 1, "b": 2 }
   m["c"] = 3
   let total = 0
@@ -339,7 +339,7 @@ export fn map_ops(k: Text) -> Text
   return format("%s:%d", col, total)
 end
 
-export fn oob_read() -> Number
+export function oob_read() -> Number
   const xs: List<Number> = [1, 2]
   return xs[5]
 end
@@ -364,10 +364,10 @@ end
 -- 5. Closures capturing loop variables (UCLO per iteration) + optionals (if let, ??, match some/none)
 run_case(
 	"closures_uclo_and_optionals",
-	[[export fn loop_closures() -> List<Number>
-  let fns: List<fn() -> Number> = []
+	[[export function loop_closures() -> List<Number>
+  let fns: List<function() -> Number> = []
   for i in 0 .. 4 do
-    fns.push(fn() -> Number return i * 10 end)
+    fns.push(function() -> Number return i * 10 end)
   end
   let out: List<Number> = []
   for f in fns do
@@ -376,7 +376,7 @@ run_case(
   out
 end
 
-export fn opt_ops(x: Text?) -> Text
+export function opt_ops(x: Text?) -> Text
   const a = if let s = x then upper(s) else "EMPTY" end
   const b = match x
     case some(v) => format("some(%s)", lower(v))
@@ -408,7 +408,7 @@ do
 	}
 	local capture = [[
     let x = i * 10
-    callbacks.push(fn() -> Number
+    callbacks.push(function() -> Number
       return x
     end)
     if mode == 1 then continue end
@@ -423,8 +423,8 @@ do
 			local body = scope == "body" and capture or ("    if i >= 0 then\n" .. capture .. "    end\n")
 			sources[#sources + 1] = string.format(
 				[[
-export fn %s(mode: Number) -> List<fn() -> Number>
-  let callbacks: List<fn() -> Number> = []
+export function %s(mode: Number) -> List<function() -> Number>
+  let callbacks: List<function() -> Number> = []
   %s
 %s  end
   callbacks
@@ -456,17 +456,17 @@ end
 
 run_case(
 	"loop_sibling_capture_mutation",
-	[[export fn make() -> List<fn() -> Number>
-  let callbacks: List<fn() -> Number> = []
+	[[export function make() -> List<function() -> Number>
+  let callbacks: List<function() -> Number> = []
   let shared = 0
   for i in 0 .. 3 do
     let x = i * 10
-    callbacks.push(fn() -> Number
+    callbacks.push(function() -> Number
       x += 1
       shared += 100
       return x
     end)
-    callbacks.push(fn() -> Number return shared + x end)
+    callbacks.push(function() -> Number return shared + x end)
   end
   callbacks
 end
@@ -486,7 +486,7 @@ end
 -- 6. Hot-loop LuaJIT trace compilation check (0 trace aborts!)
 run_case(
 	"jit_hot_loop_trace",
-	[[export fn hot_sum(n: Number) -> Number
+	[[export function hot_sum(n: Number) -> Number
   let acc = 0
   for i in 0 .. n do
     if i % 3 == 0 then
@@ -536,7 +536,7 @@ end
 run_case(
 	"store_reactive_atomic_batch",
 	[[extern "vex_test_bus"
-  fn get_count() -> Number
+  function get_count() -> Number
   event bumped() = subscribe("bump")
 end
 
@@ -561,13 +561,13 @@ export store CounterStore
     unmounted_hits += 1
   end
 
-  fn set_both(na: Number, nb: Number)
+  function set_both(na: Number, nb: Number)
     a = na
     b = nb
   end
 end
 
-export fn read_summary() -> List<Number>
+export function read_summary() -> List<Number>
   return [CounterStore.a, CounterStore.b, CounterStore.total, CounterStore.doubled, CounterStore.mounted_hits, CounterStore.unmounted_hits]
 end
 ]],
@@ -641,10 +641,10 @@ struct Rule
 end
 
 extern checked "vex_test_perm"
-  fn load_rules() -> List<Rule>, Error?
+  function load_rules() -> List<Rule>, Error?
 end
 
-export fn first_pattern() -> Text, Error?
+export function first_pattern() -> Text, Error?
   const rules = try load_rules()
   return rules[0].pattern, none
 end
@@ -672,8 +672,8 @@ end
 			"extern_err_case",
 			[[enum Decision: Text allow, ask, deny end
 struct Rule id: Text, pattern: Text, decision: Decision end
-extern checked "vex_test_perm" fn load_rules() -> List<Rule>, Error? end
-export fn first_pattern() -> Text, Error?
+extern checked "vex_test_perm" function load_rules() -> List<Rule>, Error? end
+export function first_pattern() -> Text, Error?
   const rules = try load_rules()
   return rules[0].pattern, none
 end
@@ -694,8 +694,8 @@ end
 			"extern_lie_case",
 			[[enum Decision: Text allow, ask, deny end
 struct Rule id: Text, pattern: Text, decision: Decision end
-extern checked "vex_test_perm" fn load_rules() -> List<Rule>, Error? end
-export fn first_pattern() -> Text, Error?
+extern checked "vex_test_perm" function load_rules() -> List<Rule>, Error? end
+export function first_pattern() -> Text, Error?
   const rules = try load_rules()
   return rules[0].pattern, none
 end
@@ -722,10 +722,10 @@ end
 run_case(
 	"extern_c_ffi",
 	[[extern "c" ""
-  fn fabs(x: Number) -> Number
+  function fabs(x: Number) -> Number
 end
 
-export fn abs_sum(a: Number, b: Number) -> Number
+export function abs_sum(a: Number, b: Number) -> Number
   return fabs(a) + fabs(b)
 end
 ]],
@@ -789,9 +789,9 @@ run_async_case(
     case .ready(v) => v
     case .failed(err, prev) => err.message
   end
-  fn reload() result.invalidate() end
-  fn invalidate(q: Text) result.invalidate(q) end
-  fn select(q: Text?) query = q end
+  function reload() result.invalidate() end
+  function invalidate(q: Text) result.invalidate(q) end
+  function select(q: Text?) query = q end
 end
 ]],
 	function(module, scheduler)
@@ -857,21 +857,21 @@ run_async_case(
 	[[use ./hosts/nvim/ui { input }
 use ./std/time { sleep }
 extern "vex_async_host"
-  async fn diff(repo: Text, optional: Text?) -> Text, Error? = "fetch"
-  async fn save() -> Error?
+  async function diff(repo: Text, optional: Text?) -> Text, Error? = "fetch"
+  async function save() -> Error?
 end
-export async fn read(repo: Text) -> Text
+export async function read(repo: Text) -> Text
   const value, err = await diff(repo, none)
   if let failure = err then return failure.message end
   return value ?? "missing value"
 end
-export async fn write() -> Text
+export async function write() -> Text
   const err = await save()
   if let failure = err then return failure.message end
   return "ok"
 end
-export async fn ask(prompt: Text) -> Text? return await input(prompt) end
-export async fn delay() -> Number
+export async function ask(prompt: Text) -> Text? return await input(prompt) end
+export async function delay() -> Number
   await sleep(1)
   return 42
 end
@@ -946,9 +946,9 @@ if arg[3] then
 	run_async_case(
 		"zig_worker_wakeup",
 		[[extern "vex_worker"
-  async fn start_work() -> Text
+  async function start_work() -> Text
 end
-export async fn run() -> Text
+export async function run() -> Text
   return await start_work()
 end
 ]],
@@ -1081,13 +1081,13 @@ if arg[4] then
 	run_async_case(
 		"async_protocol_bfs",
 		[[extern "vex_protocol"
-  async fn start() -> Text
+  async function start() -> Text
 end
 export store Draft(id: Text)
   state saved: Number = 0
   state preview: Number = 0
   derive busy: Bool = save.pending
-  async (queue) fn save(n: Number) -> Error?
+  async (queue) function save(n: Number) -> Error?
     preview = n
     defer on_cancel do preview = saved end
     const result = await start()
@@ -1131,14 +1131,14 @@ run_async_case(
   derive doubled = count * 2
   on mount mounts += 1 end
   on unmount stops += 1 end
-  fn bump() count += 1 end
-  async fn later()
+  function bump() count += 1 end
+  async function later()
     await yield_now()
     count += 10
   end
 end
-export fn busy(id: Text) -> Bool return Session(id).later.pending end
-export fn bump_key(id: Text) -> Number
+export function busy(id: Text) -> Bool return Session(id).later.pending end
+export function bump_key(id: Text) -> Number
   Session(id).bump()
   return Session(id).doubled
 end
@@ -1171,49 +1171,49 @@ run_async_case(
   state total: Number = 0
   state cleaned: Number = 0
   state preview: Number = 0
-  async fn preview_save(n: Number)
+  async function preview_save(n: Number)
     const previous = preview
     preview = n
     const _, err = await save(n)
     if let failure = err then preview = previous end
   end
-  async fn once(n: Number) -> Number
+  async function once(n: Number) -> Number
     await yield_now()
     total = total * 10 + n
     return n
   end
-  async (queue) fn save(n: Number) -> Number, Error?
+  async (queue) function save(n: Number) -> Number, Error?
     await yield_now()
     if n < 0 then return none, Error("negative") end
     total = total * 10 + n
     return n, none
   end
-  async (latest) fn search(n: Number)
+  async (latest) function search(n: Number)
     defer on_cancel do
       cleaned += 1
     end
     await yield_now()
     total = total * 10 + n
   end
-  async (drop) fn verify() -> Error?
+  async (drop) function verify() -> Error?
     await yield_now()
     return Error("denied")
   end
   derive denied: Bool = verify.error != none
   derive busy: Bool = once.pending or save.pending or search.pending
   derive failed: Bool = save.error != none
-  fn reset() save.reset() end
+  function reset() save.reset() end
 end
-export async fn run(n: Number) -> Number
+export async function run(n: Number) -> Number
   return await Jobs.once(n)
 end
-export async fn save_result(n: Number) -> Number
+export async function save_result(n: Number) -> Number
   const value, err = await Jobs.save(n)
   if let e = err then return -1 end
   return value ?? 0
 end
-export fn busy() -> Bool return Jobs.save.pending end
-export fn clear() Jobs.save.reset() end
+export function busy() -> Bool return Jobs.save.pending end
+export function clear() Jobs.save.reset() end
 ]],
 	function(module, scheduler)
 		local store = module.Jobs
@@ -1279,7 +1279,7 @@ run_case(
     end
   end
 
-  fn jump_first()
+  function jump_first()
     const ds = editor.diagnostics
     if ds.len > 0 then
       const d = ds[0]
@@ -1288,7 +1288,7 @@ run_case(
   end
 end
 
-export fn read_buf_info() -> Text
+export function read_buf_info() -> Text
   const b = editor.buffer
   const c = editor.cursor
   return format("%s:%d:%d", b.filetype, c.line, c.col)
@@ -1417,7 +1417,7 @@ run_case(
 	[[export store NoteStore
   state tag: Text = "v1"
 
-  fn bump(next: Text)
+  function bump(next: Text)
     tag = next
   end
 end
@@ -1579,9 +1579,9 @@ do
 			[[enum Level: Text ok, warn end
 struct Badge label: Text, level: Level end
 
-fn secret() -> Number return 42 end
+function secret() -> Number return 42 end
 
-export fn format_badge(b: Badge) -> Text
+export function format_badge(b: Badge) -> Text
   return format("[%s] %s", b.level, b.label)
 end
 
@@ -1609,7 +1609,7 @@ end
 			"beta.vex",
 			[[use ./shared
 
-export fn make_text() -> Text
+export function make_text() -> Text
   return format_badge(Badge { label: "check", level: .warn })
 end
 ]]
@@ -1641,12 +1641,12 @@ end
 			bun_lua.alpha.AlphaView.project().lines,
 			{ "[ok] build" }
 		)
-		assert_same("bundle beta fn", bun_bc.beta.make_text(), bun_lua.beta.make_text(), "[warn] check")
+		assert_same("bundle beta function", bun_bc.beta.make_text(), bun_lua.beta.make_text(), "[warn] check")
 		io.stdout:write(string.format("    (2-module dist.ljbc: %d B, load+init=%.3f ms)\n", #b_bytes, load_ms))
 
 		-- Verify cyclic import rejection
-		local cyc_a = write_f("cyc_a.vex", "use ./cyc_b\nexport fn a() -> Number return 1 end\n")
-		write_f("cyc_b.vex", "use ./cyc_a\nexport fn b() -> Number return 2 end\n")
+		local cyc_a = write_f("cyc_a.vex", "use ./cyc_b\nexport function a() -> Number return 1 end\n")
+		write_f("cyc_b.vex", "use ./cyc_a\nexport function b() -> Number return 2 end\n")
 		local r_cyc = vim.system({ vex_bin, "--check", cyc_a }):wait()
 		assert(
 			r_cyc.code ~= 0 and tostring(r_cyc.stderr):find("cyclic import", 1, true),
@@ -1654,7 +1654,7 @@ end
 		)
 
 		-- Verify non-exported symbol rejection
-		local bad_imp = write_f("bad_imp.vex", "use ./shared { secret }\nexport fn x() -> Number return 1 end\n")
+		local bad_imp = write_f("bad_imp.vex", "use ./shared { secret }\nexport function x() -> Number return 1 end\n")
 		local r_bad = vim.system({ vex_bin, "--check", bad_imp }):wait()
 		assert(
 			r_bad.code ~= 0 and tostring(r_bad.stderr):find("does not export", 1, true),
@@ -1681,19 +1681,19 @@ do
   state xs: List<Number> = [1]
   derive n: Number = xs.len
 
-  fn add()
+  function add()
     xs.push(2)
   end
 
-  fn set_first(v: Number)
+  function set_first(v: Number)
     xs[0] = v
   end
 
-  fn pop_last() -> Number?
+  function pop_last() -> Number?
     return xs.pop()
   end
 
-  fn fail_after_write()
+  function fail_after_write()
     count = 99
     xs.push(42)
     let bad = xs[99]
@@ -1701,17 +1701,17 @@ do
   end
 end
 
-export fn index_checked(i: Number) -> Number
+export function index_checked(i: Number) -> Number
   const xs: List<Number> = [10, 20, 30]
   return xs[i]
 end
 
-export fn index_opt(i: Number) -> Number?
+export function index_opt(i: Number) -> Number?
   const xs: List<Number> = [10, 20, 30]
   return xs.get(i)
 end
 
-export fn index_set_bad(i: Number)
+export function index_set_bad(i: Number)
   let xs: List<Number> = [10, 20, 30]
   xs[i] = 99
 end
@@ -2052,24 +2052,24 @@ export struct Node
   next: Node? = Node { next: none }
 end
 
-export fn make_node() -> Node
+export function make_node() -> Node
   return Node {}
 end
 
-export fn make_default_win() -> WinConfig
+export function make_default_win() -> WinConfig
   return WinConfig {}
 end
 
-export fn make_sparse_win() -> WinConfig
+export function make_sparse_win() -> WinConfig
   return WinConfig { width: 18, height: 3, border: none }
 end
 
-export fn make_dynamic_none(flag: Bool) -> WinConfig
+export function make_dynamic_none(flag: Bool) -> WinConfig
   let maybe: Text? = if flag then "single" else none end
   return WinConfig { border: maybe }
 end
 
-export fn fresh_bags() -> List<Number>
+export function fresh_bags() -> List<Number>
   let x = Bag {}
   let y = Bag {}
   x.items.push(42)
@@ -2078,16 +2078,16 @@ export fn fresh_bags() -> List<Number>
   return [x.items.len, y.items.len, y_k]
 end
 
-export fn struct_eq_check() -> Bool
+export function struct_eq_check() -> Bool
   const a = WinConfig { width: 18, height: 3, border: none }
   const b = WinConfig { width: 18, height: 3, border: none, title: none, footer: none }
   const c = WinConfig { width: 18, height: 3 }
   return (a == b) and (a != c)
 end
 
-export fn side_effect_order() -> List<Number>
+export function side_effect_order() -> List<Number>
   let log: List<Number> = []
-  const record = fn(n: Number) -> Number
+  const record = function(n: Number) -> Number
     log.push(n)
     return n
   end
@@ -2095,9 +2095,9 @@ export fn side_effect_order() -> List<Number>
   return [log[0], log[1], p.a, p.b]
 end
 
-export fn dynamic_side_effect_none() -> List<Number>
+export function dynamic_side_effect_none() -> List<Number>
   let calls = 0
-  const compute_title = fn() -> Text?
+  const compute_title = function() -> Text?
     calls += 1
     return none
   end
@@ -2184,27 +2184,27 @@ end
 run_case(
 	"direct_neovim_bindings",
 	[[extern "vim.api"
-  fn nvim_get_current_buf() -> Number
-  fn nvim_buf_is_valid(buf: Number) -> Bool
+  function nvim_get_current_buf() -> Number
+  function nvim_buf_is_valid(buf: Number) -> Bool
 end
 extern "vim.uv"
-  fn now_ms() -> Number = "now"
+  function now_ms() -> Number = "now"
 end
 struct Options
   buffer: Number
   silent: Bool = true
 end
 extern "vim.keymap"
-  fn set_keymap(mode: Text, lhs: Text, callback: fn(), opts: Options) = "set"
+  function set_keymap(mode: Text, lhs: Text, callback: function(), opts: Options) = "set"
 end
 export const initial = nvim_get_current_buf()
-export fn valid() -> Bool return nvim_buf_is_valid(initial) end
-export fn clock() -> Number return now_ms() end
-export fn install(lhs: Text, callback: fn())
+export function valid() -> Bool return nvim_buf_is_valid(initial) end
+export function clock() -> Number return now_ms() end
+export function install(lhs: Text, callback: function())
   set_keymap("n", lhs, callback, Options { buffer: initial })
 end
-export fn make(offset: Number) -> fn() -> Number
-  return fn() -> Number return nvim_get_current_buf() + offset end
+export function make(offset: Number) -> function() -> Number
+  return function() -> Number return nvim_get_current_buf() + offset end
 end
 ]],
 	function(bc, lua, _, bytes)
@@ -2231,10 +2231,10 @@ end
 
 run_case(
 	"mixed_checked_neovim_bindings",
-	[[extern "vim.api" fn nvim_get_current_buf() -> Number end
-extern checked "vim.api" fn incorrect_type() -> Text = "nvim_get_current_buf" end
-export fn current() -> Number return nvim_get_current_buf() end
-export fn invalid() -> Text return incorrect_type() end
+	[[extern "vim.api" function nvim_get_current_buf() -> Number end
+extern checked "vim.api" function incorrect_type() -> Text = "nvim_get_current_buf" end
+export function current() -> Number return nvim_get_current_buf() end
+export function invalid() -> Text return incorrect_type() end
 ]],
 	function(bc, lua)
 		assert_same("trusted beside checked", bc.current(), lua.current(), vim.api.nvim_get_current_buf())

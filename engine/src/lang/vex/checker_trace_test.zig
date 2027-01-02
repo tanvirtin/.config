@@ -4,8 +4,8 @@ const parser = @import("parser.zig");
 const types = @import("types.zig");
 const diagnostic = @import("diagnostic.zig");
 
-const source = "fn f()  const a: Text = \"a\" const b: Number = 1 const c: Number = \"bad\" const d = true return a end";
-const paired_source = "fn may_fail() -> Number, Error?  return 1, none end\nfn f()  const v: Number, err: Error? = may_fail() return v end";
+const source = "function f()  const a: Text = \"a\" const b: Number = 1 const c: Number = \"bad\" const d = true return a end";
+const paired_source = "function may_fail() -> Number, Error?  return 1, none end\nfunction f()  const v: Number, err: Error? = may_fail() return v end";
 
 fn hitsEqual(a: []const checker.Hit, b: []const checker.Hit) bool {
     if (a.len != b.len) return false;
@@ -51,10 +51,10 @@ test "checker trace records literal binding observations and preserves hits off 
     try std.testing.expect(hitsEqual(info_off.hits, info_on.hits));
 
     const expected = [_]checker.Event{
-        .{ .span = .{ .start = 24, .end = 27 }, .expected = types.ty_text, .actual = types.ty_text, .slot = .first },
-        .{ .span = .{ .start = 46, .end = 47 }, .expected = types.ty_number, .actual = types.ty_number, .slot = .first },
-        .{ .span = .{ .start = 66, .end = 71 }, .expected = types.ty_number, .actual = types.ty_text, .slot = .first },
-        .{ .span = .{ .start = 82, .end = 86 }, .expected = null, .actual = types.ty_bool, .slot = .first },
+        .{ .span = .{ .start = 30, .end = 33 }, .expected = types.ty_text, .actual = types.ty_text, .slot = .first },
+        .{ .span = .{ .start = 52, .end = 53 }, .expected = types.ty_number, .actual = types.ty_number, .slot = .first },
+        .{ .span = .{ .start = 72, .end = 77 }, .expected = types.ty_number, .actual = types.ty_text, .slot = .first },
+        .{ .span = .{ .start = 88, .end = 92 }, .expected = null, .actual = types.ty_bool, .slot = .first },
     };
     try expectEventSlices(&expected, source);
 
@@ -92,10 +92,10 @@ test "checker trace detects corrupted truncated and overflowed observations" {
     try std.testing.expect(!trace.overflow);
 
     const expected = [_]checker.Event{
-        .{ .span = .{ .start = 24, .end = 27 }, .expected = types.ty_text, .actual = types.ty_text, .slot = .first },
-        .{ .span = .{ .start = 46, .end = 47 }, .expected = types.ty_number, .actual = types.ty_number, .slot = .first },
-        .{ .span = .{ .start = 66, .end = 71 }, .expected = types.ty_number, .actual = types.ty_text, .slot = .first },
-        .{ .span = .{ .start = 82, .end = 86 }, .expected = null, .actual = types.ty_bool, .slot = .first },
+        .{ .span = .{ .start = 30, .end = 33 }, .expected = types.ty_text, .actual = types.ty_text, .slot = .first },
+        .{ .span = .{ .start = 52, .end = 53 }, .expected = types.ty_number, .actual = types.ty_number, .slot = .first },
+        .{ .span = .{ .start = 72, .end = 77 }, .expected = types.ty_number, .actual = types.ty_text, .slot = .first },
+        .{ .span = .{ .start = 88, .end = 92 }, .expected = null, .actual = types.ty_bool, .slot = .first },
     };
     try trace.verify(&expected);
 
@@ -163,8 +163,8 @@ test "checker trace pairs both binding slots with shared RHS span and slot mutat
     try std.testing.expect(std.meta.eql(trace.storage[0].slot, first_slot.slot));
     try std.testing.expect(std.meta.eql(trace.storage[1].slot, second_slot.slot));
 
-    try std.testing.expectEqual(@as(u32, 91), trace.storage[0].span.start);
-    try std.testing.expectEqual(@as(u32, 101), trace.storage[0].span.end);
+    try std.testing.expectEqual(@as(u32, 103), trace.storage[0].span.start);
+    try std.testing.expectEqual(@as(u32, 113), trace.storage[0].span.end);
     try std.testing.expectEqual(trace.storage[0].span.start, trace.storage[1].span.start);
     try std.testing.expectEqual(trace.storage[0].span.end, trace.storage[1].span.end);
     try std.testing.expectEqualStrings("may_fail()", trace.storage[0].span.slice(paired_source));
@@ -182,8 +182,8 @@ test "checker trace pairs both binding slots with shared RHS span and slot mutat
     try std.testing.expectEqual(types.ty_invalid, trace.storage[1].actual);
 
     var baseline = [_]checker.Event{
-        .{ .span = .{ .start = 91, .end = 101 }, .expected = types.ty_number, .actual = types.ty_number, .slot = .first },
-        .{ .span = .{ .start = 91, .end = 101 }, .expected = err_opt, .actual = types.ty_invalid, .slot = .second, .second_result = .error_optional },
+        .{ .span = .{ .start = 103, .end = 113 }, .expected = types.ty_number, .actual = types.ty_number, .slot = .first },
+        .{ .span = .{ .start = 103, .end = 113 }, .expected = err_opt, .actual = types.ty_invalid, .slot = .second, .second_result = .error_optional },
     };
     const pair_shape = checker.Event{ .span = .empty, .expected = null, .actual = types.ty_number, .second_result = .error_optional };
     try std.testing.expect(std.meta.eql(trace.storage[1].second_result, pair_shape.second_result));
@@ -219,8 +219,8 @@ test "checker trace pairs both binding slots with shared RHS span and slot mutat
 
     var found_v_hit = false;
     for (info_on.hits) |hit| {
-        if (hit.span.start == 109 and hit.span.end == 110 and
-            hit.def_span.start == 66 and hit.def_span.end == 67 and
+        if (hit.span.start == 121 and hit.span.end == 122 and
+            hit.def_span.start == 78 and hit.def_span.end == 79 and
             std.mem.eql(u8, hit.span.slice(paired_source), "v") and
             std.mem.eql(u8, hit.def_span.slice(paired_source), "v")) found_v_hit = true;
     }
@@ -235,9 +235,9 @@ test "checker trace pairs both binding slots with shared RHS span and slot mutat
     try std.testing.expectError(error.ObservationMismatch, short_trace.verify(&baseline));
 }
 
-const single_source = "fn plain() -> Number  return 1 end\nfn f()  const v: Number, err: Error? = plain() return v end";
-const error_only_source = "fn only_err() -> Error?  return none end\nfn f()  const v: Error, err: Error? = only_err() return v end";
-const unresolved_source = "fn f()  const v: Number, err: Error? = missing() return v end";
+const single_source = "function plain() -> Number  return 1 end\nfunction f()  const v: Number, err: Error? = plain() return v end";
+const error_only_source = "function only_err() -> Error?  return none end\nfunction f()  const v: Error, err: Error? = only_err() return v end";
+const unresolved_source = "function f()  const v: Number, err: Error? = missing() return v end";
 
 test "checker trace classifies paired second_result by call shape" {
     const alloc = std.testing.allocator;
@@ -264,16 +264,16 @@ test "checker trace classifies paired second_result by call shape" {
         try std.testing.expect(!trace.overflow);
         try std.testing.expectEqual(@as(usize, 2), trace.len);
         try std.testing.expectEqualStrings("plain()", trace.storage[1].span.slice(single_source));
-        try std.testing.expectEqual(@as(u32, 74), trace.storage[1].span.start);
-        try std.testing.expectEqual(@as(u32, 81), trace.storage[1].span.end);
+        try std.testing.expectEqual(@as(u32, 86), trace.storage[1].span.start);
+        try std.testing.expectEqual(@as(u32, 93), trace.storage[1].span.end);
         try std.testing.expectEqual(types.ty_invalid, trace.storage[1].actual);
         const err_opt = try info_on.type_table.makeOptional(info_on.arena.allocator(), types.ty_error);
         try std.testing.expectEqual(err_opt, trace.storage[1].expected.?);
         const absent_shape = checker.Event{ .span = .empty, .expected = null, .actual = types.ty_number, .second_result = .absent };
         try std.testing.expect(std.meta.eql(trace.storage[1].second_result, absent_shape.second_result));
         var baseline = [_]checker.Event{
-            .{ .span = .{ .start = 74, .end = 81 }, .expected = types.ty_number, .actual = types.ty_number, .slot = .first },
-            .{ .span = .{ .start = 74, .end = 81 }, .expected = err_opt, .actual = types.ty_invalid, .slot = .second, .second_result = .absent },
+            .{ .span = .{ .start = 86, .end = 93 }, .expected = types.ty_number, .actual = types.ty_number, .slot = .first },
+            .{ .span = .{ .start = 86, .end = 93 }, .expected = err_opt, .actual = types.ty_invalid, .slot = .second, .second_result = .absent },
         };
         try trace.verify(&baseline);
         var corrupt_shape = baseline;
@@ -281,8 +281,8 @@ test "checker trace classifies paired second_result by call shape" {
         try std.testing.expectError(error.ObservationMismatch, trace.verify(&corrupt_shape));
         var found_v = false;
         for (info_on.hits) |hit| {
-            if (hit.span.start == 89 and hit.span.end == 90 and
-                hit.def_span.start == 49 and hit.def_span.end == 50 and
+            if (hit.span.start == 101 and hit.span.end == 102 and
+                hit.def_span.start == 61 and hit.def_span.end == 62 and
                 std.mem.eql(u8, hit.span.slice(single_source), "v") and
                 std.mem.eql(u8, hit.def_span.slice(single_source), "v")) found_v = true;
         }
@@ -311,16 +311,16 @@ test "checker trace classifies paired second_result by call shape" {
         try std.testing.expect(!trace.overflow);
         try std.testing.expectEqual(@as(usize, 2), trace.len);
         try std.testing.expectEqualStrings("only_err()", trace.storage[1].span.slice(error_only_source));
-        try std.testing.expectEqual(@as(u32, 79), trace.storage[1].span.start);
-        try std.testing.expectEqual(@as(u32, 89), trace.storage[1].span.end);
+        try std.testing.expectEqual(@as(u32, 91), trace.storage[1].span.start);
+        try std.testing.expectEqual(@as(u32, 101), trace.storage[1].span.end);
         try std.testing.expectEqual(types.ty_invalid, trace.storage[1].actual);
         const err_opt = try info_on.type_table.makeOptional(info_on.arena.allocator(), types.ty_error);
         try std.testing.expectEqual(err_opt, trace.storage[1].expected.?);
         const absent_shape = checker.Event{ .span = .empty, .expected = null, .actual = types.ty_number, .second_result = .absent };
         try std.testing.expect(std.meta.eql(trace.storage[1].second_result, absent_shape.second_result));
         const baseline = [_]checker.Event{
-            .{ .span = .{ .start = 79, .end = 89 }, .expected = types.ty_error, .actual = types.ty_error, .slot = .first },
-            .{ .span = .{ .start = 79, .end = 89 }, .expected = err_opt, .actual = types.ty_invalid, .slot = .second, .second_result = .absent },
+            .{ .span = .{ .start = 91, .end = 101 }, .expected = types.ty_error, .actual = types.ty_error, .slot = .first },
+            .{ .span = .{ .start = 91, .end = 101 }, .expected = err_opt, .actual = types.ty_invalid, .slot = .second, .second_result = .absent },
         };
         try trace.verify(&baseline);
     }
@@ -347,8 +347,8 @@ test "checker trace classifies paired second_result by call shape" {
         try std.testing.expect(!trace.overflow);
         try std.testing.expectEqual(@as(usize, 2), trace.len);
         try std.testing.expectEqualStrings("missing()", trace.storage[1].span.slice(unresolved_source));
-        try std.testing.expectEqual(@as(u32, 39), trace.storage[1].span.start);
-        try std.testing.expectEqual(@as(u32, 48), trace.storage[1].span.end);
+        try std.testing.expectEqual(@as(u32, 45), trace.storage[1].span.start);
+        try std.testing.expectEqual(@as(u32, 54), trace.storage[1].span.end);
         try std.testing.expectEqual(types.ty_invalid, trace.storage[1].actual);
         try std.testing.expectEqual(types.ty_invalid, trace.storage[0].actual);
         const err_opt = try info_on.type_table.makeOptional(info_on.arena.allocator(), types.ty_error);
@@ -356,14 +356,14 @@ test "checker trace classifies paired second_result by call shape" {
         const unknown_shape = checker.Event{ .span = .empty, .expected = null, .actual = types.ty_number, .second_result = .unknown };
         try std.testing.expect(std.meta.eql(trace.storage[1].second_result, unknown_shape.second_result));
         const baseline = [_]checker.Event{
-            .{ .span = .{ .start = 39, .end = 48 }, .expected = types.ty_number, .actual = types.ty_invalid, .slot = .first },
-            .{ .span = .{ .start = 39, .end = 48 }, .expected = err_opt, .actual = types.ty_invalid, .slot = .second, .second_result = .unknown },
+            .{ .span = .{ .start = 45, .end = 54 }, .expected = types.ty_number, .actual = types.ty_invalid, .slot = .first },
+            .{ .span = .{ .start = 45, .end = 54 }, .expected = err_opt, .actual = types.ty_invalid, .slot = .second, .second_result = .unknown },
         };
         try trace.verify(&baseline);
     }
 }
 
-const optional_source = "fn f()  const a: Text? = none const b: Text? = \"B\" const c: Bool? = false const d: Bool? = none const e: Text? = 1 const g = none return a end";
+const optional_source = "function f()  const a: Text? = none const b: Text? = \"B\" const c: Bool? = false const d: Bool? = none const e: Text? = 1 const g = none return a end";
 
 test "checker trace records current optional binding evidence" {
     const alloc = std.testing.allocator;
@@ -402,12 +402,12 @@ test "checker trace records current optional binding evidence" {
     try std.testing.expectEqual(types.ty_bool, opt_bool_type.optional);
 
     const expected = [_]checker.Event{
-        .{ .span = .{ .start = 25, .end = 29 }, .expected = opt_text, .actual = types.ty_none_lit, .slot = .first },
-        .{ .span = .{ .start = 47, .end = 50 }, .expected = opt_text, .actual = types.ty_text, .slot = .first },
-        .{ .span = .{ .start = 68, .end = 73 }, .expected = opt_bool, .actual = types.ty_bool, .slot = .first },
-        .{ .span = .{ .start = 91, .end = 95 }, .expected = opt_bool, .actual = types.ty_none_lit, .slot = .first },
-        .{ .span = .{ .start = 113, .end = 114 }, .expected = opt_text, .actual = types.ty_number, .slot = .first },
-        .{ .span = .{ .start = 125, .end = 129 }, .expected = null, .actual = types.ty_none_lit, .slot = .first },
+        .{ .span = .{ .start = 31, .end = 35 }, .expected = opt_text, .actual = types.ty_none_lit, .slot = .first },
+        .{ .span = .{ .start = 53, .end = 56 }, .expected = opt_text, .actual = types.ty_text, .slot = .first },
+        .{ .span = .{ .start = 74, .end = 79 }, .expected = opt_bool, .actual = types.ty_bool, .slot = .first },
+        .{ .span = .{ .start = 97, .end = 101 }, .expected = opt_bool, .actual = types.ty_none_lit, .slot = .first },
+        .{ .span = .{ .start = 119, .end = 120 }, .expected = opt_text, .actual = types.ty_number, .slot = .first },
+        .{ .span = .{ .start = 131, .end = 135 }, .expected = null, .actual = types.ty_none_lit, .slot = .first },
     };
     try trace.verify(&expected);
 

@@ -160,11 +160,12 @@ fn parseMember(self: *Parser) ParseError!ast.StoreMember {
         .kw_async => try parseAsyncMember(self),
         .kw_on => try parseOnMember(self, mstart),
         .kw_invariant => try parseInvariant(self, mstart),
-        .kw_fn => blk: {
+        .kw_fn => return self.rejectLegacyFunction(),
+        .kw_function => blk: {
             const fd = try self.parseFnDecl(mstart, false);
             break :blk .{ .span = fd.span, .kind = .{ .fn_decl = fd.kind.fn_decl } };
         },
-        else => return self.failAt(self.current().span, "expected 'state', 'derive', 'async', 'on', 'invariant', 'fn', or 'end' inside store"),
+        else => return self.failAt(self.current().span, "expected 'state', 'derive', 'async', 'on', 'invariant', 'function', or 'end' inside store"),
     };
 }
 
@@ -268,11 +269,11 @@ test "missing store end recovers before an unambiguous declaration" {
     try std.testing.expect(parsed.program.decls[1].kind == .struct_decl);
 }
 
-test "store fn members use function end blocks inside end and brace stores" {
+test "store function members use function end blocks inside end and brace stores" {
     const a = std.testing.allocator;
     for ([_][]const u8{
-        "store S\n  fn bump() -> Number\n    1\n  end\nend\n",
-        "store S \n  fn bump() -> Number\n    1\n  end\nend\n",
+        "store S\n  function bump() -> Number\n    1\n  end\nend\n",
+        "store S \n  function bump() -> Number\n    1\n  end\nend\n",
     }) |source| {
         var diags = diagnostic.Bag{};
         defer diags.deinit(a);

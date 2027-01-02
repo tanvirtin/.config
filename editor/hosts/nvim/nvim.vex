@@ -9,7 +9,7 @@ end
 export struct AutocmdOptions
   group: Text
   pattern: List<Text>? = none
-  callback: fn(AutocmdEvent)? = none
+  callback: function(AutocmdEvent)? = none
   command: Text? = none
 end
 
@@ -25,27 +25,27 @@ export struct KeymapOptions
 end
 
 export extern "vim.api"
-  fn nvim_create_augroup(name: Text, options: AugroupOptions) -> Number
-  fn nvim_create_autocmd(events: List<Text>, options: AutocmdOptions) -> Number
-  fn nvim_get_current_buf() -> Number
-  fn nvim_buf_is_valid(buf: Number) -> Bool
-  fn nvim_buf_is_loaded(buf: Number) -> Bool
-  fn nvim_buf_get_name(buf: Number) -> Text
-  fn nvim_buf_set_lines(buf: Number, start: Number, stop: Number, strict: Bool, lines: List<Text>)
+  function nvim_create_augroup(name: Text, options: AugroupOptions) -> Number
+  function nvim_create_autocmd(events: List<Text>, options: AutocmdOptions) -> Number
+  function nvim_get_current_buf() -> Number
+  function nvim_buf_is_valid(buf: Number) -> Bool
+  function nvim_buf_is_loaded(buf: Number) -> Bool
+  function nvim_buf_get_name(buf: Number) -> Text
+  function nvim_buf_set_lines(buf: Number, start: Number, stop: Number, strict: Bool, lines: List<Text>)
 end
 
 export extern "vim.fn"
-  fn sign_define(name: Text, options: SignOptions) -> Number
+  function sign_define(name: Text, options: SignOptions) -> Number
 end
 
 export extern "vim.hl"
-  fn hl_op()
+  function hl_op()
 end
 
 export extern "vim.uv"
-  fn now_ms() -> Number = "now"
+  function now_ms() -> Number = "now"
 end
 
 export extern "vim.keymap"
-  fn set_keymap(mode: Text, lhs: Text, callback: fn(), options: KeymapOptions) = "set"
+  function set_keymap(mode: Text, lhs: Text, callback: function(), options: KeymapOptions) = "set"
 end

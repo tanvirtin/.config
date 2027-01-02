@@ -9,7 +9,7 @@ suspension and the [ownership rules](ownership.md) across queued delivery.
 class Search(index: Index)
   state results: List<Hit> = []
 
-  async(latest) fn search(query: Text) -> !Void
+  async(latest) function search(query: Text) -> !Void
     let hits = try await index.find(query)
     results = hits
   end

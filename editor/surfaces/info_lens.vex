@@ -15,7 +15,7 @@ export struct InfoLensModel
   more_refs_text: Text?
 end
 
-export fn build_info_lens(model: InfoLensModel) -> InteractivePlan
+export function build_info_lens(model: InfoLensModel) -> InteractivePlan
   let lines: List<Text> = []
   let spans: List<TextSpan> = []
   let hits: List<RowHit> = []

@@ -2,36 +2,36 @@ use ./init { features }
 use ./nvim
 
 extern "lint"
-  fn try_lint()
+  function try_lint()
 end
 
 extern "core.system.shutdown"
-  fn setup_shutdown() = "setup"
+  function setup_shutdown() = "setup"
 end
 
 extern "ui.vex"
-  fn vex_register_commands() = "register_commands"
-  fn vex_activate_plugins() = "activate_plugins"
+  function vex_register_commands() = "register_commands"
+  function vex_activate_plugins() = "activate_plugins"
 end
 
 extern "_G"
   opaque LiveReloadInstance
-  fn require_live_reload(name: Text) -> fn() -> LiveReloadInstance = "require"
-  fn LiveReloadInstance.register_events(self: LiveReloadInstance)
+  function require_live_reload(name: Text) -> function() -> LiveReloadInstance = "require"
+  function LiveReloadInstance.register_events(self: LiveReloadInstance)
 end
 
-export fn __init()
+export function __init()
   nvim_create_augroup("YankHighlight", AugroupOptions {})
   nvim_create_autocmd(["TextYankPost"], AutocmdOptions {
     group: "YankHighlight",
-    callback: fn(_args: AutocmdEvent) hl_op() end,
+    callback: function(_args: AutocmdEvent) hl_op() end,
   })
 
   if features.lint_on_save then
     nvim_create_augroup("Linting", AugroupOptions {})
     nvim_create_autocmd(["BufWritePost", "BufReadPost", "InsertLeave"], AutocmdOptions {
       group: "Linting",
-      callback: fn(_args: AutocmdEvent) try_lint() end,
+      callback: function(_args: AutocmdEvent) try_lint() end,
     })
   end
 

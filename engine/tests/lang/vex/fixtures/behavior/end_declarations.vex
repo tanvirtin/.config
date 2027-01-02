@@ -10,7 +10,7 @@ struct Note
   mode: Mode = .fast
 end
 
-fn mode_label(mode: Mode) -> Text
+function mode_label(mode: Mode) -> Text
   match mode
     case .fast => "fast"
     case .slow => "slow"
@@ -18,19 +18,19 @@ fn mode_label(mode: Mode) -> Text
   end
 end
 
-fn make_formatter(prefix: Text) -> fn(Text) -> Text
+function make_formatter(prefix: Text) -> function(Text) -> Text
   const suffix = "!"
-  return fn(value: Text) -> Text
+  return function(value: Text) -> Text
     return concat(prefix, ":", value, suffix)
   end
 end
 
-fn format_with_tag(value: Text) -> Text
+function format_with_tag(value: Text) -> Text
   const formatter = make_formatter("tag")
   return formatter(value)
 end
 
-export fn main() -> List<Text>
+export function main() -> List<Text>
   let out: List<Text> = []
   const note = Note { label: "first", weight: 4, mode: .slow }
   out.push(note.label)

@@ -16,14 +16,14 @@ function boot.check_lsp()
 	vim.fn.mkdir(dir, "p")
 	local path = dir .. "/current.vex"
 	local target = dir .. "/helper.vex"
-	vim.fn.writefile({ "// Count items", "export fn count(x: Number) -> Number", "  return x", "end" }, target)
+	vim.fn.writefile({ "// Count items", "export function count(x: Number) -> Number", "  return x", "end" }, target)
 	local lines = {
 		"use ./helper { count }",
 		"export struct Row",
 		"  key: Number",
 		"  event: Text",
 		"end",
-		"export fn run()->Number",
+		"export function run()->Number",
 		'  const row=Row{key:1,event:"🌲"}',
 		"  return count(row.key)",
 		"end",
@@ -184,7 +184,7 @@ function boot.check_format()
 		"use ./z {Z}",
 		"use ./a {A}",
 		"// Keep this comment",
-		"export fn run(x:List<Number>)->Number",
+		"export function run(x:List<Number>)->Number",
 		"  consume(Row{",
 		"key:-x[0],",
 		"})",
@@ -205,7 +205,7 @@ function boot.check_format()
 			"use ./a { A }",
 			"use ./z { Z }",
 			"// Keep this comment",
-			"export fn run(x: List<Number>) -> Number",
+			"export function run(x: List<Number>) -> Number",
 			"  consume(Row {",
 			"    key: -x[0],",
 			"  })",
@@ -218,9 +218,9 @@ function boot.check_format()
 		vim.fn.join(vim.fn.readfile(path), "\n")
 	)
 	assert(vim.system(check):wait(10000).code == 0)
-	vim.fn.writefile({ "export fn (" }, path)
+	vim.fn.writefile({ "export function (" }, path)
 	assert(vim.system({ compiler, "fmt", path }):wait(10000).code == 1)
-	assert(vim.fn.readfile(path)[1] == "export fn (")
+	assert(vim.fn.readfile(path)[1] == "export function (")
 end
 
 function boot.verify()
@@ -228,7 +228,7 @@ function boot.verify()
 	boot.check_format()
 	assert(vim.system({ "cp", "-R", arg[3], tmp .. "/vex" }):wait().code == 0)
 	vim.fn.writefile({
-		"export fn fail() -> Number",
+		"export function fail() -> Number",
 		"  const xs: List<Number> = [1]",
 		"  return xs[5]",
 		"end",
@@ -248,9 +248,9 @@ function boot.verify()
 	local original = vim.fn.readfile(composer)
 	vim.fn.writefile({
 		'extern "nvim"',
-		'  fn augroup(name: Text, clear: Bool) -> Number',
+		'  function augroup(name: Text, clear: Bool) -> Number',
 		'end',
-		'export fn setup()',
+		'export function setup()',
 		'  augroup("config.composer", true)',
 		'end',
 	}, composer)
@@ -260,7 +260,7 @@ function boot.verify()
 	assert(vim.deep_equal(bytes, vim.fn.readfile(bundle, "b")))
 	vim.fn.writefile(original, composer)
 	local broken = tmp .. "/vex/broken.vex"
-	vim.fn.writefile({ "export fn (" }, broken)
+	vim.fn.writefile({ "export function (" }, broken)
 	local importer = tmp .. "/vex/a.vex"
 	vim.fn.writefile({ "use ./broken { missing }" }, importer)
 	local failed = vim.system({ compiler, "check", "--json", tmp .. "/vex/probe.vex", importer }):wait(10000)

@@ -36,7 +36,7 @@ end
 struct AutocmdOpts
   group: Number
   pattern: List<Text>? = none
-  callback: fn(AutocmdEvent)? = none
+  callback: function(AutocmdEvent)? = none
 end
 
 struct KeymapOpts
@@ -45,58 +45,58 @@ struct KeymapOpts
 end
 
 extern "vim.api"
-  fn nvim_create_buf(listed: Bool, scratch: Bool) -> Number
-  fn nvim_buf_is_valid(buf: Number) -> Bool
-  fn nvim_buf_set_lines(buf: Number, start: Number, stop: Number, strict: Bool, lines: List<Text>)
-  fn nvim_buf_get_lines(buf: Number, start: Number, stop: Number, strict: Bool) -> List<Text>
-  fn nvim_buf_delete(buf: Number, opts: BufDeleteOpts)
-  fn nvim_open_win(buf: Number, enter: Bool, config: WinConfig) -> Number
-  fn nvim_win_is_valid(win: Number) -> Bool
-  fn nvim_win_close(win: Number, force: Bool)
-  fn nvim_feedkeys(keys: Text, mode: Text, escape_ks: Bool)
-  fn nvim_create_namespace(name: Text) -> Number
-  fn nvim_buf_set_extmark(buf: Number, ns: Number, line: Number, col: Number, opts: ExtmarkOpts) -> Number
-  fn nvim_create_augroup(name: Text, opts: AugroupOpts) -> Number
-  fn nvim_del_augroup_by_id(id: Number)
-  fn nvim_create_autocmd(events: List<Text>, opts: AutocmdOpts) -> Number
+  function nvim_create_buf(listed: Bool, scratch: Bool) -> Number
+  function nvim_buf_is_valid(buf: Number) -> Bool
+  function nvim_buf_set_lines(buf: Number, start: Number, stop: Number, strict: Bool, lines: List<Text>)
+  function nvim_buf_get_lines(buf: Number, start: Number, stop: Number, strict: Bool) -> List<Text>
+  function nvim_buf_delete(buf: Number, opts: BufDeleteOpts)
+  function nvim_open_win(buf: Number, enter: Bool, config: WinConfig) -> Number
+  function nvim_win_is_valid(win: Number) -> Bool
+  function nvim_win_close(win: Number, force: Bool)
+  function nvim_feedkeys(keys: Text, mode: Text, escape_ks: Bool)
+  function nvim_create_namespace(name: Text) -> Number
+  function nvim_buf_set_extmark(buf: Number, ns: Number, line: Number, col: Number, opts: ExtmarkOpts) -> Number
+  function nvim_create_augroup(name: Text, opts: AugroupOpts) -> Number
+  function nvim_del_augroup_by_id(id: Number)
+  function nvim_create_autocmd(events: List<Text>, opts: AutocmdOpts) -> Number
 end
 
 extern "vim.keymap"
-  fn set_keymap(mode: Text, lhs: Text, callback: fn(), opts: KeymapOpts) = "set"
-  fn del_keymap(mode: Text, lhs: Text, opts: KeymapOpts) = "del"
+  function set_keymap(mode: Text, lhs: Text, callback: function(), opts: KeymapOpts) = "set"
+  function del_keymap(mode: Text, lhs: Text, opts: KeymapOpts) = "del"
 end
 
 extern "vim.uv"
   opaque UvTimer
-  fn new_timer() -> UvTimer
-  fn UvTimer.start(self: UvTimer, timeout: Number, repeat: Number, cb: fn())
-  fn UvTimer.stop(self: UvTimer)
-  fn UvTimer.close(self: UvTimer)
-  fn UvTimer.is_closing(self: UvTimer) -> Bool
+  function new_timer() -> UvTimer
+  function UvTimer.start(self: UvTimer, timeout: Number, repeat: Number, cb: function())
+  function UvTimer.stop(self: UvTimer)
+  function UvTimer.close(self: UvTimer)
+  function UvTimer.is_closing(self: UvTimer) -> Bool
 end
 
 extern "vim"
-  fn schedule(cb: fn())
-  fn wait(ms: Number, cond: fn() -> Bool, interval: Number) -> Bool
+  function schedule(cb: function())
+  function wait(ms: Number, cond: function() -> Bool, interval: Number) -> Bool
 end
 
-fn BufHandle.is_valid(self: BufHandle) -> Bool
+function BufHandle.is_valid(self: BufHandle) -> Bool
   return nvim_buf_is_valid(self.id)
 end
 
-fn BufHandle.delete(self: BufHandle)
+function BufHandle.delete(self: BufHandle)
   nvim_buf_delete(self.id, BufDeleteOpts {}) catch do end
 end
 
-fn WinHandle.is_valid(self: WinHandle) -> Bool
+function WinHandle.is_valid(self: WinHandle) -> Bool
   return nvim_win_is_valid(self.id)
 end
 
-fn WinHandle.close(self: WinHandle)
+function WinHandle.close(self: WinHandle)
   nvim_win_close(self.id, true) catch do end
 end
 
-export fn main() -> List<Number>
+export function main() -> List<Number>
   const buf = BufHandle { id: nvim_create_buf(false, true) }
   const win = WinHandle { id: nvim_open_win(buf.id, true, WinConfig {}) }
   nvim_buf_set_lines(buf.id, 0, -1, false, ["hello vex"])
@@ -109,7 +109,7 @@ export fn main() -> List<Number>
   let timer_hits: Number = 0
   const step: Number = 5
 
-  set_keymap("n", "gV", fn()
+  set_keymap("n", "gV", function()
     key_hits = key_hits + step
   end, KeymapOpts { buffer: buf.id })
   nvim_feedkeys("gV", "x", false)
@@ -118,7 +118,7 @@ export fn main() -> List<Number>
   const _ = nvim_create_autocmd(["WinClosed"], AutocmdOpts {
     group: group,
     pattern: [format("%d", win.id)],
-    callback: fn(ev: AutocmdEvent)
+    callback: function(ev: AutocmdEvent)
       if ev.buf >= 0 then
         closed_hits = closed_hits + 1
       end
@@ -126,12 +126,12 @@ export fn main() -> List<Number>
   })
 
   const t = new_timer()
-  t.start(1, 0, fn()
-    schedule(fn()
+  t.start(1, 0, function()
+    schedule(function()
       timer_hits = timer_hits + 1
     end)
   end)
-  const waited = wait(250, fn() -> Bool
+  const waited = wait(250, function() -> Bool
     return timer_hits >= 1
   end, 1)
   t.stop()

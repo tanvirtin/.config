@@ -49,13 +49,13 @@ ATTR_NAME   ::= [A-Za-z] [A-Za-z0-9_:-]*
 ```text
 and        as         async      await      break      checked    const      continue
 defer      derive     else       enum       event      export     extern     false
-fn         for        if         in         invariant  key        let        match
+function         for        if         in         invariant  key        let        match
 none       not        on         opaque     or         panel      popup      port
 return     state      statusline store      struct     test       timer      true
 try        use        view       when       while
 ```
 
-_(Lua 5.1 words like `end`, `local`, `goto`, `then`, `repeat`, `until`, `elseif`, `function`, `nil` are **not** reserved in Vex and are legal identifiers.)_
+The parser recognizes `end`, `then`, `elseif`, `do`, `case` and `catch` in context. A bare `end` closes a declaration or block. Avoid it as a standalone enum variant. `end: Number` remains a valid field declaration.
 
 ### 2.3 Literals
 
@@ -78,14 +78,14 @@ NONE        ::= 'none'
 ### 2.4 Punctuation & Operators
 
 ```text
-( ) { } [ ] < > , . : ; ? ! = -> => .. ..=
+( ) { } [ ] < > , . : ; ? ! = -> => .. ..= |
 + - * / % == != <= >= += -= *= /=
 /> </
 ```
 
 ### 2.5 Newline & Semicolon Rules
 
-Statements are terminated by `NEWLINE`, `;`, or closing `}`.
+Statements are terminated by `NEWLINE`, `;`, or a block boundary such as `else` or `end`.
 A `NEWLINE` is **ignored (line continuation)** immediately after any of:
 
 ```text
@@ -114,7 +114,7 @@ Item         ::= UseDecl
                | 'async'? TestDecl
 
 ExportMod    ::= 'export'
-TestDecl     ::= 'test' STRING Block
+TestDecl     ::= 'async'? 'test' STRING Block
 ```
 
 ### 3.1 Imports (`use`)
@@ -131,21 +131,21 @@ ImportItem   ::= IDENT ( 'as' IDENT )?
 ```ebnf
 ConstDecl    ::= 'const' IDENT ( ':' Type )? '=' Expr
 
-StructDecl   ::= 'struct' TYPE_IDENT '{' FieldDecl* '}'
+StructDecl   ::= 'struct' TYPE_IDENT FieldDecl* 'end'
 FieldDecl    ::= IDENT ':' Type ( '=' Expr )? ','?
 
-EnumDecl     ::= 'enum' TYPE_IDENT ( ':' BackingType )? '{' VariantList? '}'
+EnumDecl     ::= 'enum' TYPE_IDENT ( ':' BackingType )? VariantList? 'end'
 BackingType  ::= 'Text' | 'Number'
-VariantList  ::= Variant ( ',' Variant )* ','?
+VariantList  ::= Variant ( ','? Variant )* ','?
 Variant      ::= IDENT ( '(' ParamList? ')' | '=' Literal )?
 ```
 
-_Rule:_ `BackingType` (`enum E: Text { ... }`) is permitted only on unit enums (no payload params). Tagged enums (`saving(rule_id: Text)`) omit `BackingType`.
+_Rule:_ `BackingType` (`enum E: Text ... end`) is permitted only on unit enums (no payload params). Tagged enums (`saving(rule_id: Text)`) omit `BackingType`.
 
-### 3.3 Functions (`fn`)
+### 3.3 Functions (`function`)
 
 ```ebnf
-FnDecl       ::= 'fn' FnName '(' ParamList? ')' ReturnSig? Block
+FnDecl       ::= 'function' FnName '(' ParamList? ')' ReturnSig? Block
 FnName       ::= IDENT ( '.' IDENT )?
 ParamList    ::= Param ( ',' Param )* ','?
 Param        ::= IDENT ':' Type ( '=' Expr )?
@@ -157,12 +157,12 @@ ReturnType   ::= Type ( ',' 'Error?' )?
 ### 3.4 Typed External Boundaries (`extern`)
 
 ```ebnf
-ExternDecl   ::= 'extern' 'checked'? ExternTarget '{' ExternMember* '}'
+ExternDecl   ::= 'extern' 'checked'? ExternTarget ExternMember* 'end'
 ExternTarget ::= STRING                      // Lua module path: "agent_ui.permissions"
                | '"c"' STRING                // Native C/Zig dylib: "c" "libtin_raster"
 
 ExternMember ::= 'opaque' TYPE_IDENT
-               | 'async'? 'fn' FnName '(' ParamList? ')' ReturnSig? ( '=' STRING )?
+               | 'async'? 'function' FnName '(' ParamList? ')' ReturnSig? ( '=' STRING )?
                | 'event' IDENT '(' ParamList? ')' '=' ExternSubscribe
 ExternSubscribe ::= IDENT '(' ArgList? ')'   // e.g. subscribe("changed")
 ```
@@ -173,7 +173,7 @@ top-level declaration form.
 ### 3.5 Reactive Data Layer (`store`)
 
 ```ebnf
-StoreDecl    ::= 'store' TYPE_IDENT ( '(' IDENT ':' 'Text' ')' )? '{' StoreMember* '}'
+StoreDecl    ::= 'store' TYPE_IDENT ( '(' IDENT ':' 'Text' ')' )? StoreMember* 'end'
 StoreMember  ::= StateDecl
                | DeriveDecl
                | AsyncDerive
@@ -198,7 +198,7 @@ Trigger      ::= 'mount'
                | PathExpr                    // e.g. policy_changed, editor.diagnostics_changed
 
 TimerDecl    ::= 'timer' IDENT ( 'every' | 'after' ) Expr ( 'when' Expr )? Block
-InvariantDecl ::= 'invariant' STRING Block
+InvariantDecl ::= 'invariant' STRING Expr 'end'
 ```
 
 A keyed store takes one immutable `Text` parameter. Select an instance before
@@ -206,20 +206,20 @@ reading fields or calling actions. Each key has its own state, derives, action
 status and subscribers.
 
 ```vex
-store Session(id: Text) {
+store Session(id: Text)
   state label: Text = id
-  fn rename(value: Text) { label = value }
-}
+  function rename(value: Text) label = value end
+end
 
-fn rename_session(id: Text, value: Text) -> Text {
+function rename_session(id: Text, value: Text) -> Text
   const session = Session(id)
   session.rename(value)
   return session.label
-}
+end
 ```
 
 The first subscriber mounts the instance. Call the function returned by
-`session.subscribe(fn() {})` to unsubscribe. Removing the last subscriber
+`session.subscribe(function() end)` to unsubscribe. Removing the last subscriber
 unmounts that key and cancels its pending work. The cache holds weak references.
 Keep an instance or its subscription handle alive to preserve state across calls.
 After collection, the next lookup starts from the initial state.
@@ -231,17 +231,17 @@ using `.idle`, `.loading`, `.refreshing(value)`, `.ready(value)`, or
 `.failed(err, prev)`.
 
 ```vex
-extern "search" {
-  async fn lookup(term: Text) -> Text
-}
+extern "search"
+  async function lookup(term: Text) -> Text
+end
 
-store Search {
+store Search
   state query: Text? = none
-  async derive result(term: query, debounce: 30, cache: 8) -> Text {
+  async derive result(term: query, debounce: 30, cache: 8) -> Text
     return await lookup(term)
-  }
-  fn refresh() { result.invalidate() }
-}
+  end
+  function refresh() result.invalidate() end
+end
 ```
 
 Each option may appear once. The defaults are one cached key, zero milliseconds
@@ -250,7 +250,7 @@ Calling `result.invalidate(term)` marks that key stale. A mounted store refreshe
 its active key immediately, subject to debounce. Unmounting cancels pending work.
 
 Store async actions return awaitable tasks. Each action has its own concurrency
-mode. Plain `async fn` inside a store defaults to `drop`.
+mode. Plain `async function` inside a store defaults to `drop`.
 
 | Mode     | What happens when another call arrives                                                       |
 | -------- | -------------------------------------------------------------------------------------------- |
@@ -259,18 +259,18 @@ mode. Plain `async fn` inside a store defaults to `drop`.
 | `latest` | The active task runs its cancellation handlers before the replacement starts.                |
 
 ```vex
-extern "drafts" {
-  async fn persist(text: Text)
-}
+extern "drafts"
+  async function persist(text: Text)
+end
 
-store Draft {
+store Draft
   state saved: Text = ""
-  async(queue) fn save(text: Text) {
+  async (queue) function save(text: Text)
     await persist(text)
     saved = text
-  }
+  end
   derive saving: Bool = save.pending
-}
+end
 ```
 
 Read `save.pending` and `save.error` in the store or use `Draft.save.pending`
@@ -317,10 +317,10 @@ From a module in the editor root, import the names you need.
 use ./std/time { sleep }
 use ./hosts/nvim/ui { input }
 
-export async fn ask_name() -> Text? {
+export async function ask_name() -> Text?
   await sleep(100)
   return await input("Name: ")
-}
+end
 ```
 
 `sleep` uses the scheduler's timer. In the pure test scheduler it completes on
@@ -350,15 +350,15 @@ Declare the arguments and result seen by Vex. For example, a Git adapter could
 expose a fallible operation like this.
 
 ```vex
-extern "tin.git" {
-  async fn diff(repo: Text) -> Text, Error?
-}
+extern "tin.git"
+  async function diff(repo: Text) -> Text, Error?
+end
 
-export async fn preview(repo: Text) -> Text {
+export async function preview(repo: Text) -> Text
   const patch, err = await diff(repo)
-  if let failure = err { return failure.message }
+  if let failure = err then return failure.message end
   return patch ?? ""
-}
+end
 ```
 
 The compiler supplies the final callback to the Lua host. The host receives
@@ -377,13 +377,13 @@ marshal completion back to the event loop.
 #### Awaiting a native worker
 
 ```vex
-extern "vex_worker" {
-  async fn start_work() -> Text
-}
+extern "vex_worker"
+  async function start_work() -> Text
+end
 
-export async fn run() -> Text {
+export async function run() -> Text
   return await start_work()
-}
+end
 ```
 
 The [worker fixture](../../engine/tests/lang/vex/worker.zig) exports a C ABI
@@ -409,7 +409,7 @@ HostKind     ::= 'statusline' | 'popup' | 'panel'
 HostConfigList ::= HostConfig ( ',' HostConfig )* ','?
 HostConfig   ::= IDENT ':' Expr
 
-ViewBody     ::= '{' ViewMember* SvgNode '}'
+ViewBody     ::= ViewMember* SvgNode 'end'
 ViewMember   ::= StateDecl
                | DeriveDecl
                | TimerDecl
@@ -428,7 +428,7 @@ Type         ::= BaseType '?'?
 BaseType     ::= 'Number' | 'Bool' | 'Text' | 'Void' | 'Error'
                | 'List' '<' Type '>'
                | 'Map' '<' Type ',' Type '>'
-               | 'fn' '(' TypeList? ')' ReturnSig?
+               | 'function' '(' TypeList? ')' ReturnSig?
                | TYPE_IDENT
 
 TypeList     ::= Type ( ',' Type )* ','?
@@ -445,7 +445,8 @@ _Restrictions checked in Ring 2 (`checker.zig`):_
 ## 5. Statements
 
 ```ebnf
-Block        ::= '{' Stmt* Expr? '}'
+Block        ::= Body 'end'
+Body         ::= Stmt* Expr?
 
 Stmt         ::= BindingStmt
                | AssignStmt
@@ -459,7 +460,8 @@ Stmt         ::= BindingStmt
                | WhileStmt
                | ExprStmt
 
-DeferStmt    ::= 'defer' ( 'on_cancel' Block | Block | Stmt )
+DeferStmt    ::= 'defer' ( 'on_cancel' 'do' Block | CallExpr )
+CallExpr     ::= PrimaryExpr PostfixOp* '(' ArgList? ')'
 
 BindingStmt  ::= ( 'const' | 'let' ) BindingPat '=' Expr
 BindingPat   ::= Pattern ( ',' Pattern )?    // e.g. const val, err = read(p)
@@ -474,14 +476,14 @@ ReturnStmt   ::= 'return' ( Expr ( ',' Expr )? )?
 BreakStmt    ::= 'break'
 ContinueStmt ::= 'continue'
 
-IfStmt       ::= 'if' IfCond Block ( 'else' ( IfStmt | Block ) )?
-IfCond       ::= 'let' IDENT '=' Expr        // optional narrowing: if let x = opt { ... }
+IfStmt       ::= 'if' IfCond 'then' Body ( 'elseif' IfCond 'then' Body )* ( 'else' Body )? 'end'
+IfCond       ::= 'let' IDENT '=' Expr        // optional narrowing: if let x = opt then ... end
                | Expr                        // strict Bool
 
-ForStmt      ::= 'for' ForVars 'in' Expr Block
+ForStmt      ::= 'for' ForVars 'in' Expr 'do' Block
 ForVars      ::= IDENT ( ',' IDENT )?        // item | i, item | k, v
 
-WhileStmt    ::= 'while' Expr Block
+WhileStmt    ::= 'while' Expr 'do' Block
 
 ExprStmt     ::= Expr
 ```
@@ -508,14 +510,16 @@ Expressions are parsed with a **Pratt parser** using these exact precedence leve
 
 ### Expression Productions
 
+Use `try` to propagate or `catch` to handle the same call locally. Combining both on one call is an error. Each branch of a value-producing `if` must yield a value. Ordinary match alternatives share bindings and a guard. Guarded arms do not establish exhaustive coverage.
+
 ```ebnf
 Expr         ::= OrExpr
 
 // (Precedence 1..8 follow table above)
 
 UnaryExpr    ::= ( '-' | '!' | 'not' | 'await' ) UnaryExpr
-               | 'try' UnaryExpr ( 'catch' IDENT? Block )?
-               | PostfixExpr
+               | 'try' UnaryExpr
+               | PostfixExpr ( 'catch' IDENT? 'do' Block )?
 
 PostfixExpr  ::= PrimaryExpr PostfixOp*
 PostfixOp    ::= '(' ArgList? ')'
@@ -529,7 +533,7 @@ PrimaryExpr  ::= Literal
                | IDENT
                | EnumShorthand
                | '(' Expr ')'
-               | Block
+               | 'do' Block
                | IfExpr
                | MatchExpr
                | ClosureExpr
@@ -542,10 +546,10 @@ Literal      ::= NUMBER | STRING | BOOL | NONE
 
 EnumShorthand ::= '.' IDENT ( '(' ArgList? ')' )?   // e.g. .idle, .saving(rule_id: id)
 
-IfExpr       ::= 'if' IfCond Block 'else' ( IfExpr | Block )
+IfExpr       ::= 'if' IfCond 'then' Body ( 'elseif' IfCond 'then' Body )* 'else' Body 'end'
 
-MatchExpr    ::= 'match' Expr '{' MatchArm* '}'
-MatchArm     ::= MatchPat '=>' ( Expr | Block ) ','?
+MatchExpr    ::= 'match' Expr MatchArm* 'end'
+MatchArm     ::= 'case' MatchPat ( '|' MatchPat )* ( 'if' Expr )? '=>' Expr
 MatchPat     ::= '_'
                | Literal
                | '.' IDENT ( '(' IdentList? ')' )?  // .failed(msg)
@@ -554,7 +558,7 @@ MatchPat     ::= '_'
                | 'none'
 IdentList    ::= IDENT ( ',' IDENT )* ','?
 
-ClosureExpr  ::= 'fn' '(' ParamList? ')' ReturnSig? ( Block | '=>' Expr )
+ClosureExpr  ::= 'function' '(' ParamList? ')' ReturnSig? ( Block | '=>' Expr )
 
 ListLit      ::= '[' ( Expr ( ',' Expr )* ','? )? ']'
 
@@ -582,7 +586,6 @@ SvgAttr      ::= ATTR_NAME '=' SvgAttrVal
                | ATTR_NAME                          // boolean shorthand: disabled => true
 SvgAttrVal   ::= STRING
                | '{' Expr '}'
-               | '{' Stmt* '}'                      // event handler block on `on:*`
 
 SvgChild     ::= SvgNode
                | '{' Expr '}'
@@ -595,10 +598,10 @@ SvgTextChild ::= '<' 'tspan' SvgAttr* '>' SvgTextChild* '</' 'tspan' '>'
                | '{' Expr '}'                       // inline conditional: {if dirty then "[+]" else "" end}
                | SVG_TEXT                           // raw UTF-8 text outside < and {
 
-SvgIf        ::= 'if' IfCond '{' SvgChild* '}' ( 'else' ( SvgIf | '{' SvgChild* '}' ) )?
-SvgFor       ::= 'for' ForVars 'in' Expr ( 'key' Expr )? '{' SvgChild* '}'
-SvgMatch     ::= 'match' Expr '{' SvgMatchArm* '}'
-SvgMatchArm  ::= MatchPat '=>' ( SvgNode | '{' SvgChild* '}' ) ','?
+SvgIf        ::= 'if' IfCond 'then' SvgChild* ( 'else' SvgChild* )? 'end'
+SvgFor       ::= 'for' ForVars 'in' Expr ( 'key' Expr )? 'do' SvgChild* 'end'
+SvgMatch     ::= 'match' Expr SvgMatchArm* 'end'
+SvgMatchArm  ::= 'case' MatchPat '=>' ( SvgNode | 'do' SvgChild* 'end' )
 ```
 
 ### Standard Pure SVG Element Set
@@ -609,24 +612,21 @@ SvgMatchArm  ::= MatchPat '=>' ( SvgNode | '{' SvgChild* '}' ) ','?
 
 ---
 
-## 8. Disambiguation Rules (Zero Grammar Ambiguities)
-
-Designed so `parser.zig` is strictly **LL(1) + Pratt** and `tree-sitter-vex` compiles with **0 GLR conflicts**:
+## 8. Disambiguation Rules
 
 1. **`<` (Comparison vs. SVG vs. Generics):**
    - Inside `Type`: `<` always opens generic type arguments (`List<T>`, `Map<K, V>`).
    - In **prefix** expression position (`<` immediately followed by `[A-Za-z]` with no space): starts an `SvgNode`.
    - In **infix** expression position: always less-than (`a < b`).
-2. **`{` (Block vs. Map Literal vs. Struct Literal):**
-   - `{ ... }` is **always** a `Block` (never a map literal!).
-   - `Map { ... }` (and `Map {}`) is **always** a `MapLit`.
-   - `TYPE_IDENT { ... }` is **always** a `StructLit` — except inside condition headers (`if`, `while`, `for ... in`, `match`) where `{` opens the body block (parenthesize `(Point { x: 1 })` if ever used in a condition).
-   - `[ ... ]` is **always** a `ListLit`.
+2. **Block boundaries and braces**
+   - Close a block with `end`. Use `do ... end` for a block expression.
+   - Braces delimit import lists, map and record literals, and SVG interpolation. Use `on:activate={do ... end}` for a multi-statement event handler.
+   - Parenthesize a record literal in a condition to disambiguate the header, as in `(Point { x: 1 })`.
 3. **SVG Container vs. Text Mode:**
    - Inside `<svg>` / `<g>` / `<defs>` / `<clipPath>`: normal Vex token mode (no raw text) — `if`, `for`, `match`, `{expr}`, and child tags parse unambiguously.
-   - Inside `<text>` / `<tspan>`: raw text mode — every word including `"if"`, `"for"`, `"match"` is literal text; only `<tspan`, `</text>`, `</tspan>`, and `{expr}` exit text mode. Control flow inside text uses `{expr}` interpolation, such as a fragment `{<>if cond then <tspan>...</tspan> end</>}`.
+   - Inside `<text>` and `<tspan>`, words like `if`, `for`, `match` and `end` are literal text. Use `{expr}` for dynamic content. A closing tag cannot replace `end` in a container.
 4. **Error Binding vs. Normal Assignment:**
-   - `const a, b = expr` is valid **only** when `expr` has return type `T, Error?` (enforced by `checker.zig`).
+   - `const a, b = expr` is valid **only** when `expr` has return type `T, Error?` (enforced during lowering).
    - `a` stays `T?` until control flow proves `b == none`; `const a, _ = expr` keeps `a` as `T?`.
    - `try expr` is valid **only** inside a function/handler whose return signature ends in `Error?`.
 5. **Comments vs. Division:**

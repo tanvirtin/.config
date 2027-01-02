@@ -1,4 +1,4 @@
-export fn main() -> Number
+export function main() -> Number
   if 1 then
     return 1
   end

@@ -11,10 +11,10 @@ store Cart
   on mount, unmount
     mounts += 1
   end
-  fn add()
+  function add()
     items.push(2)
   end
-  async (queue) fn save(text: Text) -> Text
+  async (queue) function save(text: Text) -> Text
     await yield_now()
     return text
   end
@@ -23,7 +23,7 @@ store Cart
   end
 end
 
-export fn main() -> List<Number>
+export function main() -> List<Number>
   let out: List<Number> = []
   out.push(Cart.count)
   out.push(Cart.next_count)

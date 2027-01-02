@@ -2,7 +2,7 @@ struct Bucket
   value: Number
 end
 
-fn mutate() -> List<Number>
+function mutate() -> List<Number>
   let out: List<Number> = []
   let value = 1
   defer out.push(value)
@@ -13,10 +13,10 @@ fn mutate() -> List<Number>
   return out
 end
 
-fn side_effect_once() -> List<Number>
+function side_effect_once() -> List<Number>
   let log: List<Number> = []
   let calls = 0
-  const probe = fn() -> Number
+  const probe = function() -> Number
     calls += 1
     log.push(calls)
     return calls
@@ -26,7 +26,7 @@ fn side_effect_once() -> List<Number>
   return log
 end
 
-fn early_return() -> List<Number>
+function early_return() -> List<Number>
   let out: List<Number> = []
   let value = 10
   defer out.push(value)
@@ -38,7 +38,7 @@ fn early_return() -> List<Number>
   return out
 end
 
-fn shadowed() -> List<Number>
+function shadowed() -> List<Number>
   let out: List<Number> = []
   let value = 1
   defer out.push(value)
@@ -49,7 +49,7 @@ fn shadowed() -> List<Number>
   return out
 end
 
-fn Bucket.run(self: Bucket) -> List<Number>
+function Bucket.run(self: Bucket) -> List<Number>
   let out: List<Number> = []
   defer out.push(self.value)
   let value = self.value + 1
@@ -57,7 +57,7 @@ fn Bucket.run(self: Bucket) -> List<Number>
   return out
 end
 
-export fn main() -> List<List<Number>>
+export function main() -> List<List<Number>>
   let out: List<List<Number>> = []
   out.push(mutate())
   out.push(side_effect_once())

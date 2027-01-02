@@ -2,7 +2,7 @@ struct BadScope
   x: Number = local_x
 end
 
-export fn main() -> Number
+export function main() -> Number
   const local_x = 10
   const s = BadScope {}
   return s.x + local_x

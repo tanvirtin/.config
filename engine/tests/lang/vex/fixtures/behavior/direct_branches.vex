@@ -1,6 +1,6 @@
-export fn main() -> List<Number>
+export function main() -> List<Number>
   let order = 0
-  const record = fn(value: Number) -> Number
+  const record = function(value: Number) -> Number
     order = order * 10 + value
     return value
   end

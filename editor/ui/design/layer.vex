@@ -1,5 +1,5 @@
 extern "_G"
-  fn fail(msg: Text) = "error"
+  function fail(msg: Text) = "error"
 end
 
 export const ORDER: List<Text> = [
@@ -34,7 +34,7 @@ export const PRIORITY: Map<Text, Number> = Map {
   "animation": 4000,
 }
 
-export fn of(name: Text) -> Number
+export function of(name: Text) -> Number
   if let priority = PRIORITY[name] then
     return priority
   end
@@ -42,7 +42,7 @@ export fn of(name: Text) -> Number
   return 0
 end
 
-export fn above(name: Text, steps: Number?) -> Number
+export function above(name: Text, steps: Number?) -> Number
   let delta = steps ?? 1
   return of(name) + delta
 end

@@ -2,34 +2,34 @@ use ../../std/test
 
 extern "vim"
   opaque Any
-  fn json_empty_dict() -> Any = "empty_dict"
+  function json_empty_dict() -> Any = "empty_dict"
 end
 
 extern "vim.json"
-  fn json_encode(value: Any) -> Text = "encode"
-  fn json_decode(value: Text) -> Any = "decode"
+  function json_encode(value: Any) -> Text = "encode"
+  function json_decode(value: Text) -> Any = "decode"
 end
 
 export struct Library
-  encode: fn(Any) -> Text
-  decode: fn(Text) -> Any
+  encode: function(Any) -> Text
+  decode: function(Text) -> Any
   null: Any
-  empty_object: fn() -> Any
+  empty_object: function() -> Any
 end
 
-fn encode(value: Any) -> Text
+function encode(value: Any) -> Text
   return json_encode(value)
 end
 
-fn decode(value: Text) -> Any
+function decode(value: Text) -> Any
   return json_decode(value)
 end
 
-fn empty_object() -> Any
+function empty_object() -> Any
   return json_empty_dict()
 end
 
-export fn __init() -> Library
+export function __init() -> Library
   return Library {
     encode: encode,
     decode: decode,

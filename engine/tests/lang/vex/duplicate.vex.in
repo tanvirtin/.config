@@ -1,7 +1,7 @@
 store Counter
   state total: Number = 0
   invariant "no duplicate" total <= 1 end
-  async (queue) fn bump()
+  async (queue) function bump()
     await yield_now()
     total += 1
   end

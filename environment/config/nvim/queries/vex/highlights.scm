@@ -16,7 +16,7 @@
   "store"
   "struct"
   "enum"
-  "fn"
+  "function"
   "test"
   "async"
   "await"

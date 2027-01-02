@@ -1,14 +1,14 @@
 extern "string"
-  fn str_gsub(s: Text, pat: Text, repl: Text) -> Text = "gsub"
-  fn str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
-  fn str_find(s: Text, pat: Text, init: Number, plain: Bool) -> Number? = "find"
+  function str_gsub(s: Text, pat: Text, repl: Text) -> Text = "gsub"
+  function str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
+  function str_find(s: Text, pat: Text, init: Number, plain: Bool) -> Number? = "find"
 end
 
-fn str_trim(s: Text) -> Text
+function str_trim(s: Text) -> Text
   return str_gsub(s, "^%s*(.-)%s*$", "%1")
 end
 
-fn str_find_plain(s: Text, pat: Text, init: Number?) -> Number?
+function str_find_plain(s: Text, pat: Text, init: Number?) -> Number?
   return str_find(s, pat, init ?? 1, true)
 end
 
@@ -19,11 +19,11 @@ end
 
 export const PATTERN: Text = "^<mail from=\"([^\"]+)\">\n(.-)\n</mail>$"
 
-export fn wrap(from: Text, text: Text) -> Text
+export function wrap(from: Text, text: Text) -> Text
   return format("<mail from=\"%s\">\n%s\n</mail>", from, str_trim(text))
 end
 
-export fn parse(text: Text?) -> MailMessage?
+export function parse(text: Text?) -> MailMessage?
   if let raw = text then
     const trimmed = str_trim(raw)
     const open_prefix = "<mail from=\""

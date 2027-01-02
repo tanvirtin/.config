@@ -1,15 +1,15 @@
 use ../std/test
 
 extern "string"
-  fn find_break(text: Text, pattern: Text, start: Number, plain: Bool) -> Number? = "find"
-  fn slice_text(text: Text, start: Number, finish: Number?) -> Text = "sub"
+  function find_break(text: Text, pattern: Text, start: Number, plain: Bool) -> Number? = "find"
+  function slice_text(text: Text, start: Number, finish: Number?) -> Text = "sub"
 end
 
 extern "_G"
-  fn stringify(value: Text) -> Text = "tostring"
+  function stringify(value: Text) -> Text = "tostring"
 end
 
-export fn panel_rows(lines: List<Text>) -> List<Text>
+export function panel_rows(lines: List<Text>) -> List<Text>
   let rows: List<Text> = []
   for raw in lines do
     const line = stringify(raw)
@@ -27,7 +27,7 @@ export fn panel_rows(lines: List<Text>) -> List<Text>
   return rows
 end
 
-export fn write_markdown(lines: List<Text>, markdown: Text, append: Bool?) -> List<Text>
+export function write_markdown(lines: List<Text>, markdown: Text, append: Bool?) -> List<Text>
   let result: List<Text> = []
   if append ?? false then
     for line in lines do result.push(line) end
@@ -57,7 +57,7 @@ test "writing replaces or appends markdown without changing the input"
   eq("", replaced[0])
 end
 
-export fn panel_lines(title: Text, body: List<Text>) -> List<Text>
+export function panel_lines(title: Text, body: List<Text>) -> List<Text>
   let lines = [format("# %s", title), ""]
   for row in panel_rows(body) do lines.push(row) end
   return lines

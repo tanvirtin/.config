@@ -2,15 +2,15 @@ use ../../std/test
 use ../design/glyph { GRID }
 
 extern "vim.fn"
-  fn display_width(text: Text) -> Number = "strdisplaywidth"
+  function display_width(text: Text) -> Number = "strdisplaywidth"
 end
 
 extern "string"
-  fn repeat_text(text: Text, count: Number) -> Text = "rep"
+  function repeat_text(text: Text, count: Number) -> Text = "rep"
 end
 
 extern "table"
-  fn join_cells(parts: List<Text>, delimiter: Text) -> Text = "concat"
+  function join_cells(parts: List<Text>, delimiter: Text) -> Text = "concat"
 end
 
 export struct Alignment
@@ -28,7 +28,7 @@ end
 export const ALIGN: Alignment = Alignment {}
 export const HL: TableColors = TableColors {}
 
-export fn widths(rows: List<List<Text>>) -> List<Number>
+export function widths(rows: List<List<Text>>) -> List<Number>
   let sizes: List<Number> = []
   for row in rows do
     for i, cell in row do
@@ -40,20 +40,20 @@ export fn widths(rows: List<List<Text>>) -> List<Number>
   return sizes
 end
 
-fn pad(text: Text, size: Number, align: Text) -> Text
+function pad(text: Text, size: Number, align: Text) -> Text
   const gap = size - display_width(text)
   const left = if align == ALIGN.right then gap else if align == ALIGN.center then div(gap, 2) else 0 end
   end
   return concat(repeat_text(" ", left), text, repeat_text(" ", gap - left))
 end
 
-fn rule(sizes: List<Number>, parts: List<Text>) -> List<List<Text>>
+function rule(sizes: List<Number>, parts: List<Text>) -> List<List<Text>>
   let segments: List<Text> = []
   for size in sizes do segments.push(repeat_text(GRID.horizontal, size + 2)) end
   return [[concat(parts[0], join_cells(segments, parts[1]), parts[2]), HL.border]]
 end
 
-fn row_chunks(cells: List<Text>, sizes: List<Number>, aligns: List<Text>, hl: Text) -> List<List<Text>>
+function row_chunks(cells: List<Text>, sizes: List<Number>, aligns: List<Text>, hl: Text) -> List<List<Text>>
   let chunks = [[GRID.vertical, HL.border]]
   for i, size in sizes do
     const cell = if i < cells.len then cells[i] else "" end
@@ -64,7 +64,7 @@ fn row_chunks(cells: List<Text>, sizes: List<Number>, aligns: List<Text>, hl: Te
   return chunks
 end
 
-export fn lines(header: List<Text>, rows: List<List<Text>>, aligns: List<Text>) -> List<List<List<Text>>>
+export function lines(header: List<Text>, rows: List<List<Text>>, aligns: List<Text>) -> List<List<List<Text>>>
   let all = [header]
   for row in rows do all.push(row) end
   const sizes = widths(all)
@@ -75,7 +75,7 @@ export fn lines(header: List<Text>, rows: List<List<Text>>, aligns: List<Text>) 
   return out
 end
 
-fn flatten(chunks: List<List<Text>>) -> Text
+function flatten(chunks: List<List<Text>>) -> Text
   let out = ""
   for chunk in chunks do out = concat(out, chunk[0]) end
   return out

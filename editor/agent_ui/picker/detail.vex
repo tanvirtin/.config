@@ -6,7 +6,7 @@ export struct DetailField
   tone: Text?
 end
 
-export fn build_picker_detail(
+export function build_picker_detail(
   title: Text?,
   paragraphs: List<Text>,
   fields: List<DetailField>,

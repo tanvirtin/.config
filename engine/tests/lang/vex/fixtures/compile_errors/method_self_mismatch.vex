@@ -2,11 +2,11 @@ struct Box
   value: Number
 end
 
-fn Box.get(other: Number) -> Number
+function Box.get(other: Number) -> Number
   return other
 end
 
-export fn main() -> Number
+export function main() -> Number
   return 0
 end
 // error: 5:1: error: first parameter of method 'Box.get' must have type 'Box'

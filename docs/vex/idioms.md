@@ -9,9 +9,9 @@ A panel never mutates a filtered copy. It names a stable ID and asks the owner.
 ```vex
 class Permissions(initial: List<Rule>)
   state rules = initial
-  derive allow_count = rules.filter(fn(rule) => rule.decision == .allow).len
+  derive allow_count = rules.filter(function(rule) => rule.decision == .allow).len
 
-  fn cycle(id: Text)
+  function cycle(id: Text)
     for i, rule in rules do
       if rule.id == id then
         rules[i].decision = next(rule.decision)
@@ -29,7 +29,7 @@ The loop index lives only for the synchronous search. Start with hidden A and vi
 Ownership lives at the outer scope. Panels borrow. Closing one revokes only its registrations.
 
 ```vex
-fn run(host: PanelHost) -> !Void
+function run(host: PanelHost) -> !Void
   let permissions = Permissions([
     Rule { id: "a", decision: .deny },
     Rule { id: "b", decision: .allow },
@@ -54,7 +54,7 @@ Here `PanelHost` is a synchronous fixture adapter for the two mounts. Closing is
 class Search(index: Index)
   state results: List<Hit> = []
 
-  async(latest) fn search(query: Text) -> !Void
+  async(latest) function search(query: Text) -> !Void
     let hits = try await index.find(query)
     results = hits
   end

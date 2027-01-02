@@ -20,10 +20,10 @@ struct Opts
   title: Text? = none
   tags: List<Text> = []
   inner: Inner = Inner {}
-  transform: fn(Number) -> Number = fn(x: Number) -> Number return x + 1 end
+  transform: function(Number) -> Number = function(x: Number) -> Number return x + 1 end
 end
 
-export fn main() -> List<Number>
+export function main() -> List<Number>
   let a = Opts { required: "a" }
   let b = Opts { required: "b", border: none, silent: false }
   a.tags.push("x")

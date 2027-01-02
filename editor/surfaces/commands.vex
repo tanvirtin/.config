@@ -3,16 +3,16 @@ use ../std/test
 extern "_G"
   opaque Value
   opaque Class
-  fn class_of(item: Receiver) -> Class = "getmetatable"
-  fn parent(cls: Class, field: Text) -> Class? = "rawget"
-  fn definitions(cls: Class, field: Text) -> Map<Text, Command>? = "rawget"
-  fn load_schema(module_name: Text) -> Schema = "require"
-  fn reject(message: Text, level: Number) = "error"
+  function class_of(item: Receiver) -> Class = "getmetatable"
+  function parent(cls: Class, field: Text) -> Class? = "rawget"
+  function definitions(cls: Class, field: Text) -> Map<Text, Command>? = "rawget"
+  function load_schema(module_name: Text) -> Schema = "require"
+  function reject(message: Text, level: Number) = "error"
 end
 
 extern "table"
-  fn join_words(xs: List<Text>, sep: Text) -> Text = "concat"
-  fn sort_commands(xs: List<Description>, less: fn(Description, Description) -> Bool) = "sort"
+  function join_words(xs: List<Text>, sep: Text) -> Text = "concat"
+  function sort_commands(xs: List<Description>, less: function(Description, Description) -> Bool) = "sort"
 end
 
 struct Field
@@ -21,14 +21,14 @@ struct Field
 end
 
 struct Schema
-  model: fn(List<Field>) -> Value
-  validate: fn(Value, Map<Text, Value>) -> Value, Error?
-  format_errors: fn(Error) -> Text
+  model: function(List<Field>) -> Value
+  validate: function(Value, Map<Text, Value>) -> Value, Error?
+  format_errors: function(Error) -> Text
 end
 
 struct SurfaceView
-  is_destroyed: fn(SurfaceView) -> Bool
-  destroy: fn(SurfaceView)
+  is_destroyed: function(SurfaceView) -> Bool
+  destroy: function(SurfaceView)
 end
 
 struct Receiver
@@ -36,17 +36,17 @@ struct Receiver
   state: Text
   title: Text
   owner: Text?
-  emit: fn(Receiver, Text, Text?)
-  set_state: fn(Receiver, Text)
+  emit: function(Receiver, Text, Text?)
+  set_state: function(Receiver, Text)
   kind: Text
   id: Text
-  is_open: fn(Receiver) -> Bool
+  is_open: function(Receiver) -> Bool
 end
 
 struct Command
   summary: Text
   params: List<Field>
-  run: fn(Receiver, Value) -> Value?
+  run: function(Receiver, Value) -> Value?
 end
 
 struct Description
@@ -55,26 +55,26 @@ struct Description
   params: List<Field>
 end
 
-export fn is_open(item: Receiver) -> Bool
+export function is_open(item: Receiver) -> Bool
   if let handle = item._view then return !handle.is_destroyed(handle) end
   return false
 end
 
-export fn set_state(item: Receiver, value: Text)
+export function set_state(item: Receiver, value: Text)
   if item.state == value then return end
   let receiver = item
   receiver.state = value
   item.emit(item, "state", value)
 end
 
-export fn close(item: Receiver)
+export function close(item: Receiver)
   if item.state == "closed" then return end
   item.set_state(item, "closed")
   if let handle = item._view then handle.destroy(handle) end
   item.emit(item, "close", none)
 end
 
-export fn commands(item: Receiver) -> List<Description>
+export function commands(item: Receiver) -> List<Description>
   let out: List<Description> = []
   let seen: Map<Text, Bool> = Map {}
   let current: Class? = class_of(item)
@@ -91,11 +91,11 @@ export fn commands(item: Receiver) -> List<Description>
       current = parent(cls, "super")
     end
   end
-  sort_commands(out, fn(a: Description, b: Description) -> Bool return a.name < b.name end)
+  sort_commands(out, function(a: Description, b: Description) -> Bool return a.name < b.name end)
   return out
 end
 
-export fn find_command(item: Receiver, name: Text) -> Command?
+export function find_command(item: Receiver, name: Text) -> Command?
   let current: Class? = class_of(item)
   while current != none do
     if let cls = current then
@@ -108,7 +108,7 @@ export fn find_command(item: Receiver, name: Text) -> Command?
   return none
 end
 
-export fn command(item: Receiver, name: Text, args: Map<Text, Value>?) -> Value?
+export function command(item: Receiver, name: Text, args: Map<Text, Value>?) -> Value?
   if let cmd = find_command(item, name) then
     if name != "close" and !item.is_open(item) then reject(concat(item.id, " is closed"), 0) end
     const schema = load_schema("core.schema")
@@ -126,7 +126,7 @@ export fn command(item: Receiver, name: Text, args: Map<Text, Value>?) -> Value?
   return none
 end
 
-fn describe_commands(entries: List<Description>) -> Text
+function describe_commands(entries: List<Description>) -> Text
   let parts: List<Text> = []
   for desc in entries do
     let args: List<Text> = []
@@ -138,11 +138,11 @@ fn describe_commands(entries: List<Description>) -> Text
   return join_words(parts, " ")
 end
 
-export fn usage(item: Receiver) -> Text
+export function usage(item: Receiver) -> Text
   return describe_commands(commands(item))
 end
 
-export fn describe(item: Receiver) -> Text
+export function describe(item: Receiver) -> Text
   const owner = if let name = item.owner then concat(" by ", name) else "" end
   return format("%s %s \"%s\" [%s]%s commands: %s", item.id, item.kind, item.title, item.state, owner, usage(item))
 end

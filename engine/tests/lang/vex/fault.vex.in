@@ -1,12 +1,12 @@
 store Probe
   state failed: Bool = false
   invariant "rollback required" not failed end
-  fn record_failure()
+  function record_failure()
     failed = true
   end
 end
 
-async fn fetch() -> Text, Error?
+async function fetch() -> Text, Error?
   return "ok", none
 end
 

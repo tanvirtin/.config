@@ -1,9 +1,9 @@
-extern "vex_alpha" fn read_tag() -> Text end
-export fn tag() -> Text return read_tag() end
+extern "vex_alpha" function read_tag() -> Text end
+export function tag() -> Text return read_tag() end
 
 export store Counter
   state total: Number = 0
-  fn increment() total += 1 end
+  function increment() total += 1 end
 end
 
 export statusline TestBar

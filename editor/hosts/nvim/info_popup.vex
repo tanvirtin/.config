@@ -40,67 +40,67 @@ export struct InfoSurface
   _element: PlanHandle? = none
   _model: InfoLensModel? = none
   _refs: List<LensReference>
-  stop: fn()? = none
-  listeners: Map<Text, List<fn(Text?)>>
-  subscribe_close: fn(InfoSurface, fn())
-  begin: fn(InfoSurface) -> InfoSurface
-  is_open: fn(InfoSurface) -> Bool
-  close: fn(InfoSurface) -> InfoSurface
-  snapshot: fn(InfoSurface, Number?) -> Text
-  describe: fn(InfoSurface) -> Text
-  usage: fn() -> Text
-  commands: fn() -> List<LensCommand>
-  command: fn(InfoSurface, Text, Any?)
+  stop: function()? = none
+  listeners: Map<Text, List<function(Text?)>>
+  subscribe_close: function(InfoSurface, function())
+  begin: function(InfoSurface) -> InfoSurface
+  is_open: function(InfoSurface) -> Bool
+  close: function(InfoSurface) -> InfoSurface
+  snapshot: function(InfoSurface, Number?) -> Text
+  describe: function(InfoSurface) -> Text
+  usage: function() -> Text
+  commands: function() -> List<LensCommand>
+  command: function(InfoSurface, Text, Any?)
 end
 
 extern "_G"
-  fn attach_listener(s: InfoSurface, field: Text, listen: fn(InfoSurface, Text, fn(Text?)) -> InfoSurface) = "rawset"
-  fn lens_error(message: Text, level: Number) = "error"
+  function attach_listener(s: InfoSurface, field: Text, listen: function(InfoSurface, Text, function(Text?)) -> InfoSurface) = "rawset"
+  function lens_error(message: Text, level: Number) = "error"
 end
 
 extern checked "vim.api"
-  fn nvim_win_get_buf(win: Number) -> Number
-  fn nvim_win_get_height(win: Number) -> Number
-  fn nvim_win_get_width(win: Number) -> Number
-  fn delete_mark(buf: Number, ns: Number, mark: Number) = "nvim_buf_del_extmark"
-  fn find_mark(buf: Number, ns: Number, mark: Number, opts: Map<Text, Any>) -> List<Number> = "nvim_buf_get_extmark_by_id"
-  fn win_word(win: Number, callback: fn() -> Text) -> Text = "nvim_win_call"
-  fn buffer_type(name: Text, scope: OptScope) -> Text = "nvim_get_option_value"
+  function nvim_win_get_buf(win: Number) -> Number
+  function nvim_win_get_height(win: Number) -> Number
+  function nvim_win_get_width(win: Number) -> Number
+  function delete_mark(buf: Number, ns: Number, mark: Number) = "nvim_buf_del_extmark"
+  function find_mark(buf: Number, ns: Number, mark: Number, opts: Map<Text, Any>) -> List<Number> = "nvim_buf_get_extmark_by_id"
+  function win_word(win: Number, callback: function() -> Text) -> Text = "nvim_win_call"
+  function buffer_type(name: Text, scope: OptScope) -> Text = "nvim_get_option_value"
 end
 
 extern checked "vim.fn"
-  fn lens_window_info(win: Number) -> List<WindowInfo> = "getwininfo"
-  fn expand_word(expr: Text) -> Text = "expand"
-  fn escape_path(path: Text) -> Text = "fnameescape"
+  function lens_window_info(win: Number) -> List<WindowInfo> = "getwininfo"
+  function expand_word(expr: Text) -> Text = "expand"
+  function escape_path(path: Text) -> Text = "fnameescape"
 end
 
 extern "vim"
-  fn lens_notify(message: Text) = "notify"
+  function lens_notify(message: Text) = "notify"
 end
 
 extern "vim.treesitter"
-  fn highlight_markdown(buf: Number, language: Text) = "start"
+  function highlight_markdown(buf: Number, language: Text) = "start"
 end
 
 extern "string"
-  fn repeat_space(text: Text, count: Number) -> Text = "rep"
+  function repeat_space(text: Text, count: Number) -> Text = "rep"
 end
 
-fn emit_lens(s: InfoSurface, name: Text)
+function emit_lens(s: InfoSurface, name: Text)
   if let listeners = s.listeners[name] then
     const value: Text? = if name == "state" then s.state else none end
     for callback in listeners do callback(value) catch do end end
   end
 end
 
-fn set_lens_state(s: InfoSurface, value: Text)
+function set_lens_state(s: InfoSurface, value: Text)
   let lens = s
   if lens.state == value then return end
   lens.state = value
   emit_lens(lens, "state")
 end
 
-fn stop_loading(s: InfoSurface)
+function stop_loading(s: InfoSurface)
   let lens = s
   if let stop = lens.stop then
     lens.stop = none
@@ -108,12 +108,12 @@ fn stop_loading(s: InfoSurface)
   end
 end
 
-fn is_visible(s: InfoSurface) -> Bool
+function is_visible(s: InfoSurface) -> Bool
   if let handle = s._element then return handle.is_valid(handle) end
   return false
 end
 
-fn close_lens(s: InfoSurface) -> InfoSurface
+function close_lens(s: InfoSurface) -> InfoSurface
   let lens = s
   if lens.state == "closed" then return lens end
   const visible = is_visible(lens)
@@ -132,13 +132,13 @@ fn close_lens(s: InfoSurface) -> InfoSurface
   return lens
 end
 
-fn lens_width(win: Number) -> Number
+function lens_width(win: Number) -> Number
   const info = lens_window_info(win)
   if info.len == 0 then return 0 end
   return nvim_win_get_width(win) - info[0].textoff
 end
 
-fn reserve_lens(s: InfoSurface, height: Number)
+function reserve_lens(s: InfoSurface, height: Number)
   let lens = s
   const ns = nvim_create_namespace("ui.lens")
   const header: List<List<Text>> = [
@@ -162,7 +162,7 @@ fn reserve_lens(s: InfoSurface, height: Number)
   })
 end
 
-fn jump_lens(s: InfoSurface, index: Number)
+function jump_lens(s: InfoSurface, index: Number)
   if index < 1 or index > s._refs.len then return end
   const ref = s._refs[index - 1]
   const _ = close_lens(s)
@@ -174,7 +174,7 @@ fn jump_lens(s: InfoSurface, index: Number)
   nvim_command("normal! zz")
 end
 
-fn reposition_lens(s: InfoSurface)
+function reposition_lens(s: InfoSurface)
   if !nvim_win_is_valid(s.origin) or nvim_win_get_buf(s.origin) != s.source then
     const _ = close_lens(s)
     return
@@ -198,10 +198,10 @@ fn reposition_lens(s: InfoSurface)
   end
 end
 
-fn show_lens(s: InfoSurface, content: LensContent, width: Number)
+function show_lens(s: InfoSurface, content: LensContent, width: Number)
   let lens = s
   reserve_lens(lens, content.height)
-  const dismiss = fn() const _ = close_lens(s) end
+  const dismiss = function() const _ = close_lens(s) end
   const handle = mount_interactive(content.plan, PopupOptions {
     window: PopupWindow {
       relative: "win",
@@ -213,7 +213,7 @@ fn show_lens(s: InfoSurface, content: LensContent, width: Number)
       height: content.height,
     },
     on_close: dismiss,
-    on_hit: fn(hit: RowHit, trigger: Text)
+    on_hit: function(hit: RowHit, trigger: Text)
       if hit.action == "open_ref" then jump_lens(s, hit.index) end
     end,
   })
@@ -223,7 +223,7 @@ fn show_lens(s: InfoSurface, content: LensContent, width: Number)
   const key_opts = KeymapOpts { buffer: buf, desc: "Close", nowait: true }
   set_keymap("n", "q", dismiss, key_opts)
   set_keymap("n", "<Esc>", dismiss, key_opts)
-  set_keymap("n", "<CR>", fn()
+  set_keymap("n", "<CR>", function()
     const _ = handle.dispatch(handle, "open", none)
   end, KeymapOpts { buffer: buf, desc: "Open the reference under the cursor", nowait: true })
   const group = nvim_create_augroup(concat("InfoLens_", s.id), AugroupOpts {})
@@ -231,17 +231,17 @@ fn show_lens(s: InfoSurface, content: LensContent, width: Number)
   const _ = nvim_create_autocmd(["WinClosed"], AutocmdOpts {
     group: group,
     pattern: [format("%d", s.origin)],
-    callback: fn(ev: AutocmdEvent) schedule(dismiss) end,
+    callback: function(ev: AutocmdEvent) schedule(dismiss) end,
   })
   const _ = nvim_create_autocmd(["BufWinEnter", "WinScrolled", "VimResized", "TextChanged", "TextChangedI"], AutocmdOpts {
     group: group,
-    callback: fn(ev: AutocmdEvent) reposition_lens(s) end,
+    callback: function(ev: AutocmdEvent) reposition_lens(s) end,
   })
   const _ = handle.focus(handle)
   set_lens_state(lens, "ready")
 end
 
-fn finish_lens(s: InfoSurface, hover: List<Text>, refs: List<LensReference>, fallback: fn(PanelContent))
+function finish_lens(s: InfoSurface, hover: List<Text>, refs: List<LensReference>, fallback: function(PanelContent))
   if s.state != "loading" then return end
   stop_loading(s)
   if !nvim_win_is_valid(s.origin) or nvim_win_get_buf(s.origin) != s.source then
@@ -264,7 +264,7 @@ fn finish_lens(s: InfoSurface, hover: List<Text>, refs: List<LensReference>, fal
   show_lens(lens, content, width)
 end
 
-fn begin_lens(s: InfoSurface, timeout: Number, fallback: fn(PanelContent)) -> InfoSurface
+function begin_lens(s: InfoSurface, timeout: Number, fallback: function(PanelContent)) -> InfoSurface
   if !can_request(s.origin) then
     lens_notify("Info lens: no language server is attached to this buffer")
     return close_lens(s)
@@ -272,7 +272,7 @@ fn begin_lens(s: InfoSurface, timeout: Number, fallback: fn(PanelContent)) -> In
   let lens = s
   const requests = LensRequests(s.id)
   set_lens_state(lens, "loading")
-  lens.stop = requests.subscribe(fn()
+  lens.stop = requests.subscribe(function()
     if requests.ready then
       const hover: List<Text> = requests.hover ?? []
       const refs: List<LensReference> = requests.refs ?? []
@@ -283,7 +283,7 @@ fn begin_lens(s: InfoSurface, timeout: Number, fallback: fn(PanelContent)) -> In
   return lens
 end
 
-fn register_listener(s: InfoSurface, name: Text, callback: fn(Text?)) -> InfoSurface
+function register_listener(s: InfoSurface, name: Text, callback: function(Text?)) -> InfoSurface
   let lens = s
   let listeners = lens.listeners[name] ?? []
   listeners.push(callback)
@@ -291,7 +291,7 @@ fn register_listener(s: InfoSurface, name: Text, callback: fn(Text?)) -> InfoSur
   return lens
 end
 
-fn snapshot_lens(s: InfoSurface, budget: Number?) -> Text
+function snapshot_lens(s: InfoSurface, budget: Number?) -> Text
   let body = ""
   if let model = s._model then
     body = table_concat(build_info_lens(model).lines, "\n")
@@ -302,9 +302,9 @@ fn snapshot_lens(s: InfoSurface, budget: Number?) -> Text
 end
 
 test "closing a loading lens publishes each transition once"
-  const lens = create(LensOptions {}, fn(content: PanelContent) end)
+  const lens = create(LensOptions {}, function(content: PanelContent) end)
   let states: List<Text> = []
-  const _ = register_listener(lens, "state", fn(value: Text?) states.push(value ?? "") end)
+  const _ = register_listener(lens, "state", function(value: Text?) states.push(value ?? "") end)
   set_lens_state(lens, "loading")
   const _ = close_lens(lens)
   const _ = close_lens(lens)
@@ -313,9 +313,9 @@ test "closing a loading lens publishes each transition once"
   eq("closed", states[1])
 end
 
-export fn create(opts: LensOptions, fallback: fn(PanelContent)) -> InfoSurface
+export function create(opts: LensOptions, fallback: function(PanelContent)) -> InfoSurface
   const win = if let origin = opts.window then origin.win_id else nvim_get_current_win() end
-  const title = win_word(win, fn() -> Text return expand_word("<cword>") catch do "" end end)
+  const title = win_word(win, function() -> Text return expand_word("<cword>") catch do "" end end)
   const timeout = opts.timeout ?? 2000
   const lens = InfoSurface {
     title: title,
@@ -324,23 +324,23 @@ export fn create(opts: LensOptions, fallback: fn(PanelContent)) -> InfoSurface
     source: nvim_win_get_buf(win),
     line: opts.line ?? nvim_win_get_cursor(win)[0],
     listeners: Map {},
-    subscribe_close: fn(s: InfoSurface, callback: fn())
-      const _ = register_listener(s, "close", fn(value: Text?) callback() end)
+    subscribe_close: function(s: InfoSurface, callback: function())
+      const _ = register_listener(s, "close", function(value: Text?) callback() end)
     end,
     _refs: [],
-    begin: fn(s: InfoSurface) -> InfoSurface return begin_lens(s, timeout, fallback) end,
+    begin: function(s: InfoSurface) -> InfoSurface return begin_lens(s, timeout, fallback) end,
     close: close_lens,
     is_open: is_visible,
     snapshot: snapshot_lens,
-    describe: fn(s: InfoSurface) -> Text
+    describe: function(s: InfoSurface) -> Text
       const owner = if let name = s.owner then concat(" by ", name) else "" end
       return format("%s info \"%s\" [%s]%s commands: close()", s.id, s.title, s.state, owner)
     end,
-    usage: fn() -> Text return "close()" end,
-    commands: fn() -> List<LensCommand>
+    usage: function() -> Text return "close()" end,
+    commands: function() -> List<LensCommand>
       return [LensCommand { name: "close", summary: "Close it.", params: [] }]
     end,
-    command: fn(s: InfoSurface, name: Text, args: Any?)
+    command: function(s: InfoSurface, name: Text, args: Any?)
       if name != "close" then lens_error(concat("info has no command ", name, " (commands: close)"), 0) end
       const _ = close_lens(s)
     end,

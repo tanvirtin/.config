@@ -1,6 +1,6 @@
 extern "_G"
   opaque Module
-  fn require_lazy(name: Text) -> fn(Text) -> Module = "require"
+  function require_lazy(name: Text) -> function(Text) -> Module = "require"
 end
 
 const lazy_mod = require_lazy("core.lazy")

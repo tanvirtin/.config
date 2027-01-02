@@ -1,4 +1,4 @@
-export fn main() -> Number
+export function main() -> Number
   const x: Number = 1
   x = 2
   return x

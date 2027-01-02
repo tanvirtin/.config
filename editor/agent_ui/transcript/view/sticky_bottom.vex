@@ -19,55 +19,55 @@ end
 
 export struct Buffer
   bufnr: Number
-  is_valid: fn(Buffer) -> Bool
-  get_line_count: fn(Buffer) -> Number
-  set_extmark: fn(Buffer, Number, Number, Number, AnchorOpts) -> Number
-  del_extmark: fn(Buffer, Number, Number)
-  get_extmark_row: fn(Buffer, Number, Number) -> Number?
+  is_valid: function(Buffer) -> Bool
+  get_line_count: function(Buffer) -> Number
+  set_extmark: function(Buffer, Number, Number, Number, AnchorOpts) -> Number
+  del_extmark: function(Buffer, Number, Number)
+  get_extmark_row: function(Buffer, Number, Number) -> Number?
 end
 
 export struct Window
   win_id: Number
-  is_valid: fn(Window) -> Bool
-  get_buffer: fn(Window) -> Buffer
-  get_view: fn(Window) -> View
-  set_view: fn(Window, View)
-  get_visible_range: fn(Window) -> Visible
-  get_height: fn(Window) -> Number
-  get_width: fn(Window) -> Number
-  get_text_height: fn(Window, Number, Number, Number?) -> Number
-  scroll_down: fn(Window, Number)
-  get_cursor: fn(Window) -> List<Number>
-  set_cursor: fn(Window, List<Number>)
+  is_valid: function(Window) -> Bool
+  get_buffer: function(Window) -> Buffer
+  get_view: function(Window) -> View
+  set_view: function(Window, View)
+  get_visible_range: function(Window) -> Visible
+  get_height: function(Window) -> Number
+  get_width: function(Window) -> Number
+  get_text_height: function(Window, Number, Number, Number?) -> Number
+  scroll_down: function(Window, Number)
+  get_cursor: function(Window) -> List<Number>
+  set_cursor: function(Window, List<Number>)
 end
 
 struct Geometry
-  footprint: fn() -> Number
+  footprint: function() -> Number
 end
 
 extern "_G"
-  fn load_geometry(name: Text) -> Geometry = "require"
+  function load_geometry(name: Text) -> Geometry = "require"
 end
 
-export fn clamp(value: Number, low: Number, high: Number) -> Number
+export function clamp(value: Number, low: Number, high: Number) -> Number
   if value < low then return low end
   if value > high then return high end
   return value
 end
 
-export fn margin(win: Window) -> Number
+export function margin(win: Window) -> Number
   const footprint = load_geometry("agent_ui.composer.geometry").footprint()
   const limit = div(win.get_height(win), 3)
   return if footprint < limit then footprint else limit end
 end
 
-export fn at_end(win: Window) -> Bool
+export function at_end(win: Window) -> Bool
   if !win.is_valid(win) then return false end
   const buf = win.get_buffer(win)
   return win.get_visible_range(win).bottom >= buf.get_line_count(buf)
 end
 
-export fn room(win: Window, saved: View?) -> Number
+export function room(win: Window, saved: View?) -> Number
   const buf = win.get_buffer(win)
   const last = buf.get_line_count(buf)
   if last == 0 then return win.get_height(win) end
@@ -77,14 +77,14 @@ export fn room(win: Window, saved: View?) -> Number
   return win.get_height(win) - used
 end
 
-export fn edge(win: Window, reserve: Number?)
+export function edge(win: Window, reserve: Number?)
   if !win.is_valid(win) then return end
   const available = room(win, none)
   const needed = reserve ?? margin(win)
   if available < needed then win.scroll_down(win, needed - available) end
 end
 
-export fn pin(win: Window, reserve: Number?)
+export function pin(win: Window, reserve: Number?)
   if !win.is_valid(win) then return end
   const buf = win.get_buffer(win)
   win.set_cursor(win, [buf.get_line_count(buf), 0])

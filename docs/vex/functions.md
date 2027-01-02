@@ -6,7 +6,7 @@ The [current compiler](language.md#errors) still expects error pairs.
 ## 03.lookup — A successful miss
 
 ```vex
-fn find_rule(path: Text, id: Text) -> !Rule?
+function find_rule(path: Text, id: Text) -> !Rule?
   let file = try open(path)
   defer file.close()
 
@@ -16,7 +16,7 @@ fn find_rule(path: Text, id: Text) -> !Rule?
   return none
 end
 
-fn decision(path: Text, id: Text) -> !Decision
+function decision(path: Text, id: Text) -> !Decision
   let found = try find_rule(path, id)
   match found
     case some(Rule { decision, .. }) => decision
@@ -47,7 +47,7 @@ A handler that continues must produce the success type, here `Rule?`.
 | `-> !Void`  | Bare return or fall through | `fail err` |
 
 The outer `!` applies to the entire successful result. It belongs to a
-function signature, including a callback such as `fn(Text) -> !Rule?`.
+function signature, including a callback such as `function(Text) -> !Rule?`.
 An omitted result means `Void`. Named functions declare parameter types.
 Evaluate the callee and arguments once, left to right. Every reachable
 value-returning path must return explicitly or finish in a value expression.
@@ -69,9 +69,9 @@ An explicit result enum remains useful for storing outcomes in a list.
 ## 03.capture — How long can a closure live?
 
 ```vex
-let selected = rules.filter(fn(rule) => rule.id == id)
+let selected = rules.filter(function(rule) => rule.id == id)
 
-let on_activate = fn(rule: Rule)
+let on_activate = function(rule: Rule)
   let _ = permissions.cycle(rule.id)
 end
 ```

@@ -4,26 +4,26 @@ enum Mode
   off
 end
 
-export fn main() -> List<Text>
+export function main() -> List<Text>
   let log: List<Text> = []
   let results: List<Text> = []
 
-  const note = fn(label: Text, value: Number) -> Number
+  const note = function(label: Text, value: Number) -> Number
     log.push(label)
     return value
   end
 
-  const check = fn(label: Text, ok: Bool) -> Bool
+  const check = function(label: Text, ok: Bool) -> Bool
     log.push(label)
     return ok
   end
 
-  const mark = fn(label: Text, result: Text) -> Text
+  const mark = function(label: Text, result: Text) -> Text
     log.push(label)
     return result
   end
 
-  const maybe = fn(label: Text, value: Number) -> Number?
+  const maybe = function(label: Text, value: Number) -> Number?
     log.push(label)
     if value > 0 then
       return value
@@ -31,7 +31,7 @@ export fn main() -> List<Text>
     return none
   end
 
-  const pick_mode = fn(label: Text, value: Mode) -> Mode
+  const pick_mode = function(label: Text, value: Mode) -> Mode
     log.push(label)
     return value
   end

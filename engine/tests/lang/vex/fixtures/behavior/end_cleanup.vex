@@ -1,4 +1,4 @@
-fn run_normal() -> List<Text>
+function run_normal() -> List<Text>
   let trace: List<Text> = []
   defer trace.push("normal:first")
   defer trace.push("normal:middle")
@@ -9,11 +9,11 @@ fn run_normal() -> List<Text>
   return trace
 end
 
-fn risky(values: List<Number>, index: Number) -> Number
+function risky(values: List<Number>, index: Number) -> Number
   return values[index]
 end
 
-fn read_guarded(values: List<Number>, index: Number) -> List<Text>
+function read_guarded(values: List<Number>, index: Number) -> List<Text>
   let trace: List<Text> = []
   const value = risky(values, index) catch err do
     if len(err.message) > 0 then
@@ -31,7 +31,7 @@ fn read_guarded(values: List<Number>, index: Number) -> List<Text>
   return trace
 end
 
-async fn cancel_cleanup() -> List<Text>
+async function cancel_cleanup() -> List<Text>
   let trace: List<Text> = []
   defer on_cancel do
     trace.push("cancel:on_cancel")
@@ -42,11 +42,11 @@ async fn cancel_cleanup() -> List<Text>
   return trace
 end
 
-fn failure_step() -> Number, Error?
+function failure_step() -> Number, Error?
   return none, Error("step failed")
 end
 
-export fn main() -> List<Text>
+export function main() -> List<Text>
   let out: List<Text> = []
 
   const normal_trace = run_normal()
@@ -65,7 +65,7 @@ export fn main() -> List<Text>
   end
 
   let failure_trace: List<Text> = []
-  const run_failure = fn() -> Number, Error?
+  const run_failure = function() -> Number, Error?
     defer failure_trace.push("failure:first")
     defer failure_trace.push("failure:middle")
     defer failure_trace.push("failure:last")
@@ -123,7 +123,7 @@ test "defer cleanup and local catch"
   end
 
   let failure_trace: List<Text> = []
-  const run_failure = fn() -> Number, Error?
+  const run_failure = function() -> Number, Error?
     defer failure_trace.push("failure:first")
     defer failure_trace.push("failure:middle")
     defer failure_trace.push("failure:last")

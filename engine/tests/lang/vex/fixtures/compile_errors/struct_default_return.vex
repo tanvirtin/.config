@@ -2,7 +2,7 @@ struct BadReturn
   x: Number = do return 1 end
 end
 
-export fn main() -> Number
+export function main() -> Number
   return 0
 end
 // error: 2:18: error: 'return' is not allowed inside a struct default expression

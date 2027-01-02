@@ -1,12 +1,12 @@
 use ./test
 
 extern "_G"
-  fn layout_tonumber(s: Text) -> Number? = "tonumber"
+  function layout_tonumber(s: Text) -> Number? = "tonumber"
 end
 
 extern "string"
-  fn layout_str_match(s: Text, pat: Text) -> Text? = "match"
-  fn layout_str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
+  function layout_str_match(s: Text, pat: Text) -> Text? = "match"
+  function layout_str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
 end
 
 export struct Rect
@@ -40,15 +40,15 @@ export struct FlexChild
   max_size: Number? = none
 end
 
-export fn max_num(a: Number, b: Number) -> Number
+export function max_num(a: Number, b: Number) -> Number
   return if a > b then a else b end
 end
 
-export fn min_num(a: Number, b: Number) -> Number
+export function min_num(a: Number, b: Number) -> Number
   return if a < b then a else b end
 end
 
-export fn clamp_num(v: Number, lo: Number, hi: Number) -> Number
+export function clamp_num(v: Number, lo: Number, hi: Number) -> Number
   if v < lo then
     return lo
   end
@@ -58,7 +58,7 @@ export fn clamp_num(v: Number, lo: Number, hi: Number) -> Number
   return v
 end
 
-export fn resolve_dim_text(s: Text, total: Number) -> Number?
+export function resolve_dim_text(s: Text, total: Number) -> Number?
   let pct: Text? = layout_str_match(s, "^(%d+)vw$")
   if pct == none then
     pct = layout_str_match(s, "^(%d+)vh$")
@@ -77,7 +77,7 @@ export fn resolve_dim_text(s: Text, total: Number) -> Number?
   return none
 end
 
-export fn convert_dim_text(s: Text, parent_dim: Number?, vp: Viewport) -> Number?
+export function convert_dim_text(s: Text, parent_dim: Number?, vp: Viewport) -> Number?
   if let pct = layout_str_match(s, "^(.-)%%$") then
     if let n = layout_tonumber(pct) then
       if let pd = parent_dim then
@@ -105,7 +105,7 @@ export fn convert_dim_text(s: Text, parent_dim: Number?, vp: Viewport) -> Number
   return none
 end
 
-export fn apply_bounds(value: Number, min_v: Number?, max_v: Number?) -> Number
+export function apply_bounds(value: Number, min_v: Number?, max_v: Number?) -> Number
   let res = value
   if let mn = min_v then
     if res < mn then
@@ -120,7 +120,7 @@ export fn apply_bounds(value: Number, min_v: Number?, max_v: Number?) -> Number
   return res
 end
 
-export fn anchor_rect(parent: Rect, anchor: Text, child_w: Number, child_h: Number, row_off: Number, col_off: Number) -> Pos
+export function anchor_rect(parent: Rect, anchor: Text, child_w: Number, child_h: Number, row_off: Number, col_off: Number) -> Pos
   let vertical: Text = "center"
   if contains(anchor, "top") then
     vertical = "top"
@@ -154,7 +154,7 @@ export fn anchor_rect(parent: Rect, anchor: Text, child_w: Number, child_h: Numb
   return Pos { row: row, col: col }
 end
 
-export fn center_rect(vp: Viewport, width: Number, height: Number) -> Rect
+export function center_rect(vp: Viewport, width: Number, height: Number) -> Rect
   const w = max_num(1, min_num(width, vp.width))
   const h = max_num(1, min_num(height, vp.height))
   return Rect {
@@ -165,7 +165,7 @@ export fn center_rect(vp: Viewport, width: Number, height: Number) -> Rect
   }
 end
 
-export fn inset_rect(rect: Rect, pad: Edges) -> Rect
+export function inset_rect(rect: Rect, pad: Edges) -> Rect
   return Rect {
     row: rect.row + pad.top,
     col: rect.col + pad.left,
@@ -174,7 +174,7 @@ export fn inset_rect(rect: Rect, pad: Edges) -> Rect
   }
 end
 
-fn solve_flex_axis(total: Number, items: List<FlexChild>, gap: Number) -> List<Number>
+function solve_flex_axis(total: Number, items: List<FlexChild>, gap: Number) -> List<Number>
   const count = items.len
   let sizes: List<Number> = []
   if count == 0 then
@@ -210,7 +210,7 @@ fn solve_flex_axis(total: Number, items: List<FlexChild>, gap: Number) -> List<N
     return sizes
   end
 
-  export fn solve_flex_row(bounds: Rect, items: List<FlexChild>, gap: Number) -> List<Rect>
+  export function solve_flex_row(bounds: Rect, items: List<FlexChild>, gap: Number) -> List<Rect>
     const widths = solve_flex_axis(bounds.width, items, gap)
     let out: List<Rect> = []
     let col = bounds.col
@@ -228,7 +228,7 @@ fn solve_flex_axis(total: Number, items: List<FlexChild>, gap: Number) -> List<N
     return out
   end
 
-  export fn solve_flex_col(bounds: Rect, items: List<FlexChild>, gap: Number) -> List<Rect>
+  export function solve_flex_col(bounds: Rect, items: List<FlexChild>, gap: Number) -> List<Rect>
     const heights = solve_flex_axis(bounds.height, items, gap)
     let out: List<Rect> = []
     let row = bounds.row

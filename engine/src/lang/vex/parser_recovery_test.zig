@@ -13,7 +13,7 @@ pub const broken_source =
     \\  </Col>
     \\end
     \\
-    \\fn trailing() -> Number
+    \\function trailing() -> Number
     \\  1
     \\end
 ;
@@ -37,7 +37,7 @@ pub const valid_source =
     \\  </Col>
     \\end
     \\
-    \\fn trailing() -> Number
+    \\function trailing() -> Number
     \\  1
     \\end
 ;
@@ -46,7 +46,7 @@ test "golden spans point at structural boundaries" {
     try std.testing.expectEqualStrings("for row", broken_source[row_at .. row_at + 7]);
     try std.testing.expectEqualStrings("match row", broken_source[match_at .. match_at + 9]);
     try std.testing.expectEqualStrings("</Col>", broken_source[closing_tag_at .. closing_tag_at + 6]);
-    try std.testing.expectEqualStrings("fn trailing()", broken_source[following_decl_at .. following_decl_at + 13]);
+    try std.testing.expectEqualStrings("function trailing()", broken_source[following_decl_at .. following_decl_at + "function trailing()".len]);
 }
 
 test "inserting the missing end preserves the following declaration" {
@@ -56,7 +56,7 @@ test "inserting the missing end preserves the following declaration" {
     try std.testing.expectEqualStrings(broken_source[following_decl_at..], valid_source[following_decl_at + insertion_text.len ..]);
 }
 
-test "valid fixtures emit and report the trailing fn span" {
+test "valid fixtures emit and report the trailing function span" {
     const a = std.testing.allocator;
     const valid = try parser_blocks.parse(valid_source, a);
     try std.testing.expectEqual(@as(usize, 0), valid.errors);
@@ -67,7 +67,7 @@ test "valid fixtures emit and report the trailing fn span" {
     try std.testing.expectEqualStrings("trailing", decl.name);
     try std.testing.expectEqual(following_decl_at + insertion_text.len, decl.start);
 }
-test "broken fixtures suppress emission but keep the trailing fn span" {
+test "broken fixtures suppress emission but keep the trailing function span" {
     const a = std.testing.allocator;
     const broken = try parser_blocks.parse(broken_source, a);
     try std.testing.expectEqual(@as(usize, 1), broken.errors);
@@ -85,7 +85,7 @@ test "lexer errors block emission" {
 }
 test "mismatched closing tags block emission" {
     const a = std.testing.allocator;
-    const source = "component Rows()\n  <Row>\n  </Col>\nend\n\nfn after() -> Number\n  1\nend\n";
+    const source = "component Rows()\n  <Row>\n  </Col>\nend\n\nfunction after() -> Number\n  1\nend\n";
     const parsed = try parser_blocks.parse(source, a);
     try std.testing.expect(parsed.errors >= 1);
     try std.testing.expect(!parsed.canEmit());
@@ -93,7 +93,7 @@ test "mismatched closing tags block emission" {
 }
 test "nested self-closing tags consume their own closure" {
     const a = std.testing.allocator;
-    const source = "component Rows()\n  <Row>\n    <Col><Cell /></Col>\n  </Row>\nend\n\nfn after() -> Number\n  1\nend\n";
+    const source = "component Rows()\n  <Row>\n    <Col><Cell /></Col>\n  </Row>\nend\n\nfunction after() -> Number\n  1\nend\n";
     const parsed = try parser_blocks.parse(source, a);
     try std.testing.expectEqual(@as(usize, 0), parsed.errors);
     try std.testing.expect(parsed.at == null);

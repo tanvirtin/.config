@@ -6,33 +6,33 @@ end
 
 struct BufKeymapEntry
   lhsraw: Text?
-  callback: fn()?
+  callback: function()?
 end
 
 extern "agent_ui"
-  fn open_composer() = "compose"
+  function open_composer() = "compose"
 end
 
 extern "vim.api"
-  fn nvim_get_option_str(name: Text, opts: BufOptScope) -> Text = "nvim_get_option_value"
-  fn nvim_get_option_bool(name: Text, opts: BufOptScope) -> Bool = "nvim_get_option_value"
-  fn nvim_buf_get_keymap(buf: Number, mode: Text) -> List<BufKeymapEntry>
+  function nvim_get_option_str(name: Text, opts: BufOptScope) -> Text = "nvim_get_option_value"
+  function nvim_get_option_bool(name: Text, opts: BufOptScope) -> Bool = "nvim_get_option_value"
+  function nvim_buf_get_keymap(buf: Number, mode: Text) -> List<BufKeymapEntry>
 end
 
 extern "vim.keymap"
-  fn del_keymap(mode: Text, lhs: Text, options: KeymapOptions) = "del"
+  function del_keymap(mode: Text, lhs: Text, options: KeymapOptions) = "del"
 end
 
 extern "vim"
-  fn keycode(s: Text) -> Text
+  function keycode(s: Text) -> Text
 end
 
 extern "string"
-  fn str_match(s: Text, pat: Text) -> Text? = "match"
+  function str_match(s: Text, pat: Text) -> Text? = "match"
 end
 
 extern "_G"
-  fn rawequal_fn(a: fn(), b: fn()) -> Bool = "rawequal"
+  function rawequal_fn(a: function(), b: function()) -> Bool = "rawequal"
 end
 
 const KEYS: List<Text> = ["<leader>a", "<leader>i"]
@@ -45,7 +45,7 @@ const SUPPORTED: Map<Text, Bool> = Map {
   "snacks_picker_list": true,
 }
 
-fn sync_buf_keymap(buf: Number, mode: Text, keys: List<Text>, cb: fn(), desc: Text, enabled: Bool)
+function sync_buf_keymap(buf: Number, mode: Text, keys: List<Text>, cb: function(), desc: Text, enabled: Bool)
   let existing: Map<Text, BufKeymapEntry> = Map {}
   for entry in nvim_buf_get_keymap(buf, mode) do
     if let raw = entry.lhsraw then
@@ -70,11 +70,11 @@ fn sync_buf_keymap(buf: Number, mode: Text, keys: List<Text>, cb: fn(), desc: Te
   end
 end
 
-export fn open()
+export function open()
   open_composer()
 end
 
-export fn attach(args: AutocmdEvent)
+export function attach(args: AutocmdEvent)
   if !nvim_buf_is_valid(args.buf) then
     return
   end
@@ -97,7 +97,7 @@ export fn attach(args: AutocmdEvent)
   sync_buf_keymap(args.buf, "t", KEYS, open, desc, terminal)
 end
 
-export fn setup()
+export function setup()
   nvim_create_augroup("config.composer", AugroupOptions {})
   nvim_create_autocmd(["BufEnter", "BufWinEnter", "FileType", "TermOpen"], AutocmdOptions {
     group: "config.composer",

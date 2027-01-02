@@ -4,7 +4,7 @@ const diag = @import("diagnostic.zig");
 const blocks = @import("parser_blocks.zig");
 const fixture = @import("parser_recovery_test.zig");
 
-const eof_source = "fn example()";
+const eof_source = "function example()";
 const Expected = enum { broken, eof, lexical };
 
 const Spy = struct {
@@ -45,7 +45,7 @@ const Spy = struct {
                 try std.testing.expectEqualStrings("D3.missing-end", d.code);
                 try std.testing.expectEqual(spanAt(eof_source.len, eof_source.len), d.span);
                 try std.testing.expectEqual(@as(usize, 1), d.related.len);
-                try std.testing.expectEqual(spanAt(0, 2), d.related[0].span);
+                try std.testing.expectEqual(spanAt(0, 8), d.related[0].span);
                 try std.testing.expectEqual(@as(usize, 1), d.suggestions.len);
                 try std.testing.expectEqual(spanAt(eof_source.len, eof_source.len), d.suggestions[0].span);
                 try std.testing.expectEqualStrings("\nend\n", d.suggestions[0].replacement);

@@ -1,28 +1,28 @@
 extern "vim.uv"
   opaque UvTimer
-  fn new_timer() -> UvTimer
-  fn UvTimer.start(self: UvTimer, timeout: Number, repeat: Number, cb: fn())
-  fn UvTimer.stop(self: UvTimer)
-  fn UvTimer.close(self: UvTimer)
-  fn UvTimer.is_closing(self: UvTimer) -> Bool
+  function new_timer() -> UvTimer
+  function UvTimer.start(self: UvTimer, timeout: Number, repeat: Number, cb: function())
+  function UvTimer.stop(self: UvTimer)
+  function UvTimer.close(self: UvTimer)
+  function UvTimer.is_closing(self: UvTimer) -> Bool
 end
 
 extern "vim"
-  fn wait(ms: Number, cond: fn() -> Bool, interval: Number) -> Bool
+  function wait(ms: Number, cond: function() -> Bool, interval: Number) -> Bool
 end
 
-fn UvTimer.is_open(self: UvTimer) -> Bool
+function UvTimer.is_open(self: UvTimer) -> Bool
   return !self.is_closing()
 end
 
-export fn main() -> List<Number>
+export function main() -> List<Number>
   let fired: Number = 0
   const t = new_timer()
   const open_before = if t.is_open() then 1 else 0 end
-  t.start(1, 0, fn()
+  t.start(1, 0, function()
     fired = fired + 1
   end)
-  const waited = wait(200, fn() -> Bool
+  const waited = wait(200, function() -> Bool
     return fired >= 1
   end, 1)
   t.stop()

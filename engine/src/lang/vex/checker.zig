@@ -1210,7 +1210,7 @@ const Checker = struct {
                         else if (std.mem.eql(u8, f.name, "error"))
                             "error: Error?"
                         else if (std.mem.eql(u8, f.name, "reset"))
-                            "fn reset()"
+                            "function reset()"
                         else
                             return types.ty_invalid;
                         try self.recordHit(field_span, .{ .path = "", .span = .empty, .label = label });

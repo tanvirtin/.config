@@ -1,8 +1,8 @@
 extern "vim.api"
-  fn nvim_strwidth(text: Text) -> Number
+  function nvim_strwidth(text: Text) -> Number
 end
 
-fn measure() -> Number
+function measure() -> Number
   return nvim_strwidth("view")
 end
 
@@ -18,7 +18,7 @@ export view Card(title: Text)
   </svg>
 end
 
-export fn main() -> List<Number>
+export function main() -> List<Number>
   return [measure()]
 end
 // expect: [4]

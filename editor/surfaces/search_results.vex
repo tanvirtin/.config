@@ -11,7 +11,7 @@ export struct SearchResultRow
   description: Text?
 end
 
-export fn build_search_results(rows: List<SearchResultRow>, empty_text: Text?, more_text: Text?) -> TextPlan
+export function build_search_results(rows: List<SearchResultRow>, empty_text: Text?, more_text: Text?) -> TextPlan
   let lines: List<Text> = []
   let spans: List<TextSpan> = []
 

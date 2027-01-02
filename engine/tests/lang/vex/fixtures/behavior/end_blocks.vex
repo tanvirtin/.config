@@ -1,4 +1,4 @@
-export fn score(level: Number, index: Number, active: Bool) -> Number
+export function score(level: Number, index: Number, active: Bool) -> Number
   match level
     case 1 | 2 if active => match index
       case 0 | 1 if active => 11
@@ -12,7 +12,7 @@ export fn score(level: Number, index: Number, active: Bool) -> Number
   end
 end
 
-export fn main() -> List<Number>
+export function main() -> List<Number>
   let out: List<Number> = []
   out.push(score(1, 1, true))
   out.push(score(2, 0, true))

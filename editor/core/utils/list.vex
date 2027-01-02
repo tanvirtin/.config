@@ -2,29 +2,29 @@ use ../../std/test
 
 extern "vim"
   opaque Any
-  fn list_is_list(value: Any) -> Bool = "islist"
-  fn list_extend(target: List<Any>, added: List<Any>, start: Number?, finish: Number?) -> List<Any> = "list_extend"
-  fn list_slice(items: List<Any>, start: Number?, finish: Number?) -> List<Any> = "list_slice"
-  fn list_is_empty(value: Any) -> Bool = "tbl_isempty"
+  function list_is_list(value: Any) -> Bool = "islist"
+  function list_extend(target: List<Any>, added: List<Any>, start: Number?, finish: Number?) -> List<Any> = "list_extend"
+  function list_slice(items: List<Any>, start: Number?, finish: Number?) -> List<Any> = "list_slice"
+  function list_is_empty(value: Any) -> Bool = "tbl_isempty"
 end
 
-fn is_list(value: Any) -> Bool
+function is_list(value: Any) -> Bool
   return list_is_list(value)
 end
 
-fn extend(target: List<Any>, added: List<Any>, start: Number?, finish: Number?) -> List<Any>
+function extend(target: List<Any>, added: List<Any>, start: Number?, finish: Number?) -> List<Any>
   return list_extend(target, added, start, finish)
 end
 
-fn slice(items: List<Any>, start: Number?, finish: Number?) -> List<Any>
+function slice(items: List<Any>, start: Number?, finish: Number?) -> List<Any>
   return list_slice(items, start, finish)
 end
 
-fn is_empty(value: Any) -> Bool
+function is_empty(value: Any) -> Bool
   return list_is_empty(value)
 end
 
-fn append(items: List<Any>, added: List<Any>) -> List<Any>
+function append(items: List<Any>, added: List<Any>) -> List<Any>
   let target = items
   let i = 0
   while i < added.len do
@@ -34,7 +34,7 @@ fn append(items: List<Any>, added: List<Any>) -> List<Any>
   return target
 end
 
-fn filter(items: List<Any>, keep: fn(Any, Number) -> Bool) -> List<Any>
+function filter(items: List<Any>, keep: function(Any, Number) -> Bool) -> List<Any>
   let out: List<Any> = []
   let i = 0
   while i < items.len do
@@ -45,7 +45,7 @@ fn filter(items: List<Any>, keep: fn(Any, Number) -> Bool) -> List<Any>
   return out
 end
 
-fn reduce(items: List<Any>, accumulator: Any, step: fn(Any, Any, Number) -> Any) -> Any
+function reduce(items: List<Any>, accumulator: Any, step: function(Any, Any, Number) -> Any) -> Any
   let total = accumulator
   let i = 0
   while i < items.len do
@@ -56,16 +56,16 @@ fn reduce(items: List<Any>, accumulator: Any, step: fn(Any, Any, Number) -> Any)
 end
 
 export struct Library
-  is_list: fn(Any) -> Bool
-  extend: fn(List<Any>, List<Any>, Number?, Number?) -> List<Any>
-  slice: fn(List<Any>, Number?, Number?) -> List<Any>
-  is_empty: fn(Any) -> Bool
-  concat: fn(List<Any>, List<Any>) -> List<Any>
-  filter: fn(List<Any>, fn(Any, Number) -> Bool) -> List<Any>
-  reduce: fn(List<Any>, Any, fn(Any, Any, Number) -> Any) -> Any
+  is_list: function(Any) -> Bool
+  extend: function(List<Any>, List<Any>, Number?, Number?) -> List<Any>
+  slice: function(List<Any>, Number?, Number?) -> List<Any>
+  is_empty: function(Any) -> Bool
+  concat: function(List<Any>, List<Any>) -> List<Any>
+  filter: function(List<Any>, function(Any, Number) -> Bool) -> List<Any>
+  reduce: function(List<Any>, Any, function(Any, Any, Number) -> Any) -> Any
 end
 
-export fn __init() -> Library
+export function __init() -> Library
   return Library {
     is_list: is_list,
     extend: extend,
@@ -78,14 +78,14 @@ export fn __init() -> Library
 end
 
 extern "_G"
-  fn list_box(index: Number, value: List<Number>) -> Any = "select"
-  fn list_box_number(index: Number, value: Number) -> Any = "select"
-  fn list_box_map(index: Number, value: Map<Text, Text>) -> Any = "select"
-  fn list_items(value: Any) -> List<Any> = "assert"
-  fn list_number(value: Any) -> Number = "assert"
+  function list_box(index: Number, value: List<Number>) -> Any = "select"
+  function list_box_number(index: Number, value: Number) -> Any = "select"
+  function list_box_map(index: Number, value: Map<Text, Text>) -> Any = "select"
+  function list_items(value: Any) -> List<Any> = "assert"
+  function list_number(value: Any) -> Number = "assert"
 end
 
-fn raw_list(numbers: List<Number>) -> List<Any>
+function raw_list(numbers: List<Number>) -> List<Any>
   return list_items(list_box(1, numbers))
 end
 
@@ -128,20 +128,20 @@ test "appends one list onto another and returns the first"
 end
 
 test "keeps the items whose callback passes, with the item index"
-  const kept = filter(raw_list([1, 2, 3, 4, 5]), fn(item: Any, index: Number) -> Bool
+  const kept = filter(raw_list([1, 2, 3, 4, 5]), function(item: Any, index: Number) -> Bool
     return index > 1 and index < 5
   end)
   eq(raw_list([2, 3, 4]), kept)
-  const none_kept = filter(raw_list([1, 2]), fn(item: Any, index: Number) -> Bool return false end)
+  const none_kept = filter(raw_list([1, 2]), function(item: Any, index: Number) -> Bool return false end)
   eq(0, none_kept.len)
 end
 
 test "folds a list from an initial accumulator with the item index"
   const blank: List<Number> = []
-  const kept = reduce(raw_list(blank), list_box_number(1, 7), fn(total: Any, item: Any, index: Number) -> Any return total end)
+  const kept = reduce(raw_list(blank), list_box_number(1, 7), function(total: Any, item: Any, index: Number) -> Any return total end)
   eq(7, list_number(kept))
   let seen: List<Number> = []
-  const last = reduce(raw_list([10, 20, 30]), list_box_number(1, 0), fn(total: Any, item: Any, index: Number) -> Any
+  const last = reduce(raw_list([10, 20, 30]), list_box_number(1, 0), function(total: Any, item: Any, index: Number) -> Any
     seen.push(index)
     return item
   end)

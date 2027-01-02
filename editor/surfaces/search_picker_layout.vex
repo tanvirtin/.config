@@ -21,7 +21,7 @@ export struct SearchPickerTree
   children: List<PickerPane>
 end
 
-export fn build_tree() -> SearchPickerTree
+export function build_tree() -> SearchPickerTree
   return SearchPickerTree {
     kind: "flex",
     direction: "column",

@@ -1,7 +1,7 @@
 extern "jit.opt"
-  fn jit_opt_start(a: Text, b: Text, c: Text) = "start"
+  function jit_opt_start(a: Text, b: Text, c: Text) = "start"
 end
 
-export fn __init()
+export function __init()
   jit_opt_start("maxtrace=8000", "maxmcode=16384", "sizemcode=256") catch do end
 end

@@ -31,7 +31,7 @@ export struct InteractivePlan
   hits: List<RowHit>
 end
 
-export fn format_count(n: Number, singular: Text, plural: Text) -> Text
+export function format_count(n: Number, singular: Text, plural: Text) -> Text
   if n == 1 then
     return format("1 %s", singular)
   end

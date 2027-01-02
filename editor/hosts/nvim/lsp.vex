@@ -20,43 +20,43 @@ struct LocationItem
 end
 
 extern "vim.api"
-  fn lsp_buffer(win: Number) -> Number = "nvim_win_get_buf"
+  function lsp_buffer(win: Number) -> Number = "nvim_win_get_buf"
 end
 
 extern checked "vim.lsp"
   opaque LspData
-  fn lsp_clients(filter: LspFilter) -> List<LspData> = "get_clients"
-  fn lsp_client(id: Number) -> LspClient? = "get_client_by_id"
-  async fn fetch_hover(buf: Number, method: Text, params: fn(LspClient) -> LspPosition) -> Map<Number, HoverReply> = "buf_request_all"
-  async fn fetch_refs(buf: Number, method: Text, params: fn(LspClient) -> LspPosition) -> Map<Number, ReferenceReply> = "buf_request_all"
+  function lsp_clients(filter: LspFilter) -> List<LspData> = "get_clients"
+  function lsp_client(id: Number) -> LspClient? = "get_client_by_id"
+  async function fetch_hover(buf: Number, method: Text, params: function(LspClient) -> LspPosition) -> Map<Number, HoverReply> = "buf_request_all"
+  async function fetch_refs(buf: Number, method: Text, params: function(LspClient) -> LspPosition) -> Map<Number, ReferenceReply> = "buf_request_all"
 end
 
 extern checked "vim.lsp.util"
-  fn make_position(win: Number, encoding: Text) -> LspPosition = "make_position_params"
-  fn markdown_lines(value: LspData) -> List<Text> = "convert_input_to_markdown_lines"
-  fn location_items(locations: List<LspData>, encoding: Text) -> List<LocationItem> = "locations_to_items"
+  function make_position(win: Number, encoding: Text) -> LspPosition = "make_position_params"
+  function markdown_lines(value: LspData) -> List<Text> = "convert_input_to_markdown_lines"
+  function location_items(locations: List<LspData>, encoding: Text) -> List<LocationItem> = "locations_to_items"
 end
 
 extern "_G"
-  fn next_hover(results: Map<Number, HoverReply>, id: Number?) -> Number? = "next"
-  fn next_ref(results: Map<Number, ReferenceReply>, id: Number?) -> Number? = "next"
-  fn line_text(n: Number) -> Text = "tostring"
-  fn window_number(value: Text) -> Number = "tonumber"
+  function next_hover(results: Map<Number, HoverReply>, id: Number?) -> Number? = "next"
+  function next_ref(results: Map<Number, ReferenceReply>, id: Number?) -> Number? = "next"
+  function line_text(n: Number) -> Text = "tostring"
+  function window_number(value: Text) -> Number = "tonumber"
 end
 
 extern "table"
-  fn sort_refs(rows: List<LensReference>, less: fn(LensReference, LensReference) -> Bool) = "sort"
+  function sort_refs(rows: List<LensReference>, less: function(LensReference, LensReference) -> Bool) = "sort"
 end
 
 extern "string"
-  fn blank_line(line: Text, pattern: Text) -> Text? = "match"
+  function blank_line(line: Text, pattern: Text) -> Text? = "match"
 end
 
-export fn has_clients(win: Number) -> Bool
+export function has_clients(win: Number) -> Bool
   return lsp_clients(LspFilter { bufnr: lsp_buffer(win) }).len > 0
 end
 
-fn trim_hover(lines: List<Text>) -> List<Text>
+function trim_hover(lines: List<Text>) -> List<Text>
   let first = 0
   let end_index = lines.len
   while first < end_index and blank_line(lines[first], "^%s*$") != none do first += 1 end
@@ -69,9 +69,9 @@ fn trim_hover(lines: List<Text>) -> List<Text>
   return trimmed
 end
 
-export async fn request_hover(window: Text) -> List<Text>
+export async function request_hover(window: Text) -> List<Text>
   const win = window_number(window)
-  const results = await fetch_hover(lsp_buffer(win), "textDocument/hover", fn(client: LspClient) -> LspPosition
+  const results = await fetch_hover(lsp_buffer(win), "textDocument/hover", function(client: LspClient) -> LspPosition
     return make_position(win, client.offset_encoding)
   end)
   let cursor = next_hover(results, none)
@@ -88,9 +88,9 @@ export async fn request_hover(window: Text) -> List<Text>
   return []
 end
 
-export async fn request_references(window: Text) -> List<LensReference>
+export async function request_references(window: Text) -> List<LensReference>
   const win = window_number(window)
-  const results = await fetch_refs(lsp_buffer(win), "textDocument/references", fn(client: LspClient) -> LspPosition
+  const results = await fetch_refs(lsp_buffer(win), "textDocument/references", function(client: LspClient) -> LspPosition
     let params = make_position(win, client.offset_encoding)
     params.context = LspContext { includeDeclaration: false }
     return params
@@ -116,7 +116,7 @@ export async fn request_references(window: Text) -> List<LensReference>
       cursor = next_ref(results, id)
     end
   end
-  sort_refs(rows, fn(a: LensReference, b: LensReference) -> Bool
+  sort_refs(rows, function(a: LensReference, b: LensReference) -> Bool
     if a.path != b.path then return a.path < b.path end
     return a.line < b.line
   end)

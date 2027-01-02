@@ -1,33 +1,33 @@
 use ../std/test
 
 extern "string"
-  fn text_sub(value: Text, first: Number, last: Number?) -> Text = "sub"
-  fn text_byte(value: Text, at: Number) -> Number? = "byte"
-  fn text_rep(value: Text, count: Number) -> Text = "rep"
-  fn text_find(value: Text, pattern: Text) -> Text? = "match"
+  function text_sub(value: Text, first: Number, last: Number?) -> Text = "sub"
+  function text_byte(value: Text, at: Number) -> Number? = "byte"
+  function text_rep(value: Text, count: Number) -> Text = "rep"
+  function text_find(value: Text, pattern: Text) -> Text? = "match"
 end
 
 extern "math"
-  fn text_max(a: Number, b: Number) -> Number = "max"
-  fn text_min(a: Number, b: Number) -> Number = "min"
-  fn text_floor(n: Number) -> Number = "floor"
+  function text_max(a: Number, b: Number) -> Number = "max"
+  function text_min(a: Number, b: Number) -> Number = "min"
+  function text_floor(n: Number) -> Number = "floor"
 end
 
 extern "vim"
-  fn text_diff(a: Text, b: Text, opts: Map<Text, Text>) -> List<List<Number>>? = "diff"
+  function text_diff(a: Text, b: Text, opts: Map<Text, Text>) -> List<List<Number>>? = "diff"
 end
 
 extern "vim.fn"
-  fn text_measure(value: Text) -> Number = "strdisplaywidth"
-  fn text_char_count(value: Text) -> Number = "strchars"
-  fn text_char_part(value: Text, start: Number, length: Number) -> Text = "strcharpart"
-  fn text_split(value: Text, pattern: Text) -> List<Text> = "split"
-  fn text_match_fuzzy(items: List<Entry>, query: Text, opts: MatchOptions) -> List<Entry> = "matchfuzzy"
-  fn text_read(path: Text) -> List<Text> = "readfile"
-  fn text_write(lines: List<Text>, path: Text) -> Number = "writefile"
-  fn text_temp() -> Text = "tempname"
-  fn text_delete(path: Text) -> Number = "delete"
-  fn text_modify(path: Text, mods: Text) -> Text = "fnamemodify"
+  function text_measure(value: Text) -> Number = "strdisplaywidth"
+  function text_char_count(value: Text) -> Number = "strchars"
+  function text_char_part(value: Text, start: Number, length: Number) -> Text = "strcharpart"
+  function text_split(value: Text, pattern: Text) -> List<Text> = "split"
+  function text_match_fuzzy(items: List<Entry>, query: Text, opts: MatchOptions) -> List<Entry> = "matchfuzzy"
+  function text_read(path: Text) -> List<Text> = "readfile"
+  function text_write(lines: List<Text>, path: Text) -> Number = "writefile"
+  function text_temp() -> Text = "tempname"
+  function text_delete(path: Text) -> Number = "delete"
+  function text_modify(path: Text, mods: Text) -> Text = "fnamemodify"
 end
 
 export struct Entry
@@ -37,16 +37,16 @@ export struct Entry
 end
 
 struct MatchOptions
-  text_cb: fn(Entry) -> Text
+  text_cb: function(Entry) -> Text
 end
 
-fn joined(lines: List<Text>) -> Text
+function joined(lines: List<Text>) -> Text
   let out = ""
   for line in lines do out = concat(out, line, "\n") end
   return out
 end
 
-fn reversed(items: List<Text>) -> List<Text>
+function reversed(items: List<Text>) -> List<Text>
   let out: List<Text> = []
   let i = items.len
   while i > 0 do
@@ -56,7 +56,7 @@ fn reversed(items: List<Text>) -> List<Text>
   return out
 end
 
-fn joined_range(parts: List<Text>, first: Number, last: Number) -> Text
+function joined_range(parts: List<Text>, first: Number, last: Number) -> Text
   let out = ""
   let i = first
   while i < last do
@@ -66,7 +66,7 @@ fn joined_range(parts: List<Text>, first: Number, last: Number) -> Text
   return out
 end
 
-fn wrap_tail_ascii(value: Text, limit: Number, count: Number) -> List<Text>
+function wrap_tail_ascii(value: Text, limit: Number, count: Number) -> List<Text>
   let rows: List<Text> = []
   let from = byte_len(value)
   while rows.len < count do
@@ -85,13 +85,13 @@ fn wrap_tail_ascii(value: Text, limit: Number, count: Number) -> List<Text>
   return reversed(rows)
 end
 
-export fn hunks(old: List<Text>, new: List<Text>) -> List<List<Number>>
+export function hunks(old: List<Text>, new: List<Text>) -> List<List<Number>>
   const raw = text_diff(joined(old), joined(new), Map { "result_type": "indices" })
   if let found = raw then return found end
   return []
 end
 
-export fn changed_rows(old: List<Text>, new: List<Text>) -> List<Number>
+export function changed_rows(old: List<Text>, new: List<Text>) -> List<Number>
   let rows: List<Number> = []
   for hunk in hunks(old, new) do
     const start = hunk[2]
@@ -108,24 +108,24 @@ export fn changed_rows(old: List<Text>, new: List<Text>) -> List<Number>
   return rows
 end
 
-export fn plural(n: Number, word: Text, many: Text?) -> Text
+export function plural(n: Number, word: Text, many: Text?) -> Text
   const name = if n == 1 then word else many ?? concat(word, "s") end
   return format("%d %s", n, name)
 end
 
-export fn width(value: Text) -> Number
+export function width(value: Text) -> Number
   return text_measure(value)
 end
 
-export fn get_char_count(value: Text) -> Number
+export function get_char_count(value: Text) -> Number
   return text_char_count(value)
 end
 
-export fn slice_chars(value: Text, start: Number, length: Number) -> Text
+export function slice_chars(value: Text, start: Number, length: Number) -> Text
   return text_char_part(value, start, length)
 end
 
-export fn width_of(chunks: List<List<Text>>) -> Number
+export function width_of(chunks: List<List<Text>>) -> Number
   let total = 0
   for chunk in chunks do
     total += width(chunk[0])
@@ -133,7 +133,7 @@ export fn width_of(chunks: List<List<Text>>) -> Number
   return total
 end
 
-export fn ago(ms: Number) -> Text
+export function ago(ms: Number) -> Text
   const seconds = text_floor(div(ms, 1000))
   if seconds < 5 then return "just now" end
   if seconds < 60 then return format("%ds ago", seconds) end
@@ -142,11 +142,11 @@ export fn ago(ms: Number) -> Text
   return format("%dd ago", text_floor(div(seconds, 86400)))
 end
 
-export fn chars(value: Text) -> List<Text>
+export function chars(value: Text) -> List<Text>
   return text_split(value, "\\zs")
 end
 
-export fn wrap_tail(value: Text, width: Number, count: Number) -> List<Text>
+export function wrap_tail(value: Text, width: Number, count: Number) -> List<Text>
   const limit = text_max(width, 1)
   if text_find(value, "[^ -~]") == none then return wrap_tail_ascii(value, limit, count) end
 
@@ -176,7 +176,7 @@ export fn wrap_tail(value: Text, width: Number, count: Number) -> List<Text>
   return reversed(rows)
 end
 
-export fn clip_bytes(value: Text, limit: Number) -> Text
+export function clip_bytes(value: Text, limit: Number) -> Text
   if byte_len(value) <= limit then return value end
   if limit <= 3 then return text_rep(".", text_max(0, limit)) end
   let cut = limit - 3
@@ -188,7 +188,7 @@ export fn clip_bytes(value: Text, limit: Number) -> Text
   return concat(text_sub(value, 1, cut), "...")
 end
 
-export fn truncate(value: Text, limit: Number) -> Text
+export function truncate(value: Text, limit: Number) -> Text
   if limit <= 0 then return "" end
   if width(value) <= limit then return value end
   let n = get_char_count(value) - 1
@@ -200,15 +200,15 @@ export fn truncate(value: Text, limit: Number) -> Text
   return ""
 end
 
-export fn fuzzy(items: List<Entry>, query: Text, label_of: fn(Entry) -> Text) -> List<Entry>
+export function fuzzy(items: List<Entry>, query: Text, label_of: function(Entry) -> Text) -> List<Entry>
   return text_match_fuzzy(items, query, MatchOptions { text_cb: label_of })
 end
 
-export fn read_file(path: Text) -> List<Text>
+export function read_file(path: Text) -> List<Text>
   return text_read(path)
 end
 
-export fn display_path(path: Text) -> Text
+export function display_path(path: Text) -> Text
   return text_modify(path, ":~:.")
 end
 
@@ -279,7 +279,7 @@ end
 
 test "keeps only the items whose key matches the query"
   const items = [Entry { name: "buffer_edit" }, Entry { name: "git_diff" }, Entry { name: "buffer_read" }]
-  const found = fuzzy(items, "gitdif", fn(item: Entry) -> Text return item.name ?? "" end)
+  const found = fuzzy(items, "gitdif", function(item: Entry) -> Text return item.name ?? "" end)
   eq(1, found.len)
   eq("git_diff", found[0].name ?? "")
 end

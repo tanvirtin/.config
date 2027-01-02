@@ -4,24 +4,24 @@ extern "vim"
   opaque Any
 end
 
-export fn is_nil(value: Any?) -> Bool
+export function is_nil(value: Any?) -> Bool
   return value == none
 end
 
-export fn exists(value: Any?) -> Bool
+export function exists(value: Any?) -> Bool
   return value != none
 end
 
-export fn default(value: Any?, fallback: Any?) -> Any?
+export function default(value: Any?, fallback: Any?) -> Any?
   if value == none then return fallback end
   return value
 end
 
 extern "_G"
-  fn value_box(index: Number, value: Text) -> Any = "select"
-  fn value_box_number(index: Number, value: Number) -> Any = "select"
-  fn value_text(value: Any?) -> Text = "assert"
-  fn value_number(value: Any?) -> Number = "assert"
+  function value_box(index: Number, value: Text) -> Any = "select"
+  function value_box_number(index: Number, value: Number) -> Any = "select"
+  function value_text(value: Any?) -> Text = "assert"
+  function value_number(value: Any?) -> Number = "assert"
 end
 
 test "tells a missing value from a present one"

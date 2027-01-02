@@ -230,11 +230,11 @@ The client/panel showcase fixes the canonical shape of the pre-M6 reset.
   masks, closures, or lifecycle. Classes never add metadata to data paths.
 - **`class Name(args)` — explicit reactive object.** Constructor arguments are
   immutable private fields. Members are `state`, `private state`, `derive`,
-  `async derive`, `fn`, `private fn`, `async (latest) fn`, `invariant`,
+  `async derive`, `function`, `private function`, `async (latest) function`, `invariant`,
   `on destroy`, and `timer name every ms when condition`. Construction
   activates the instance.
 - **`component Name(props...)` — render component.** Typed props plus
-  `Children`, render-local `state`, `derive`, `const`, and `fn`, and events
+  `Children`, render-local `state`, `derive`, `const`, and `function`, and events
   `on:change`, `on:submit`, `on:activate`. Inputs own `value`, `debounce`,
   `prompt`, and `placeholder`; lists use keyed `for item in visible key item.key`.
   No lifecycle, timers, async work, or effects.
@@ -242,14 +242,14 @@ The client/panel showcase fixes the canonical shape of the pre-M6 reset.
   and built-ins. Built-ins are compiler intrinsics; a user-declared method on a
   `struct` is a compile error.
 - **No statics.** Classes are types/constructors only. Static constants are
-  module `const`, static helpers module `fn`, and shared reactive objects are
+  module `const`, static helpers module `function`, and shared reactive objects are
   explicit exported `const` instances composed at the app/host root and
   destroyed by their owner. No static mutable/reactive state, no companion
   namespace, and no keyed or singleton store syntax.
 - **No `self` receiver.** Members resolve in class scope without `self.`;
   nested closures capture the receiver. A read-only `self` value exists only for
   passing the instance outward, and method values are not detached — pass
-  `fn() { client.refresh() }`.
+  `function() { client.refresh() }`.
 
 ### `state` versus `derive`
 
@@ -320,8 +320,8 @@ The client/panel showcase fixes the canonical shape of the pre-M6 reset.
   restore snapshots, recompute, and propagate only net changes.
 - **Cycles and API.** Same-class derive cycles are compile errors; cross-instance
   cycles are rejected at runtime like invariant violations. Public surface is
-  coarse `subscribe(fn()) -> fn()` for external/headless observers and
-  `on_destroy(fn()) -> fn()`; components observe implicitly.
+  coarse `subscribe(function()) -> function()` for external/headless observers and
+  `on_destroy(function()) -> function()`; components observe implicitly.
 
 ### Hosts, capabilities, and headless use
 
@@ -331,7 +331,7 @@ The client/panel showcase fixes the canonical shape of the pre-M6 reset.
   declarations.
 - **Capabilities are values.** Host boundaries use typed `extern "agent"` async
   functions (`-> T, Error?`) and injected callback structs (`Transport` with
-  `fn()` and `fn(Text, Text) -> Text` fields) instead of ambient globals.
+  `function()` and `function(Text, Text) -> Text` fields) instead of ambient globals.
 - **Headless by construction.** Classes and module helpers run under colocated
   `test` blocks without mounting a component or host.
 

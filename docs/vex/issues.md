@@ -19,7 +19,7 @@ rename its call to `floor`. Leave the display helper unchanged.
 
 ```vex
 extern "math" {
-  fn floor(n: Number) -> Number
+  function floor(n: Number) -> Number
 }
 ```
 

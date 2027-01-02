@@ -3,7 +3,7 @@ enum Phase
   busy
 end
 
-fn phase_code(phase: Phase) -> Number
+function phase_code(phase: Phase) -> Number
   match phase
     case .idle => 1
     case .busy => 2
@@ -11,18 +11,18 @@ fn phase_code(phase: Phase) -> Number
 end
 
 struct Box
-  cb: fn(Phase) -> Number
+  cb: function(Phase) -> Number
 end
 
-fn direct_calls() -> List<Number>
+function direct_calls() -> List<Number>
   let log: List<Number> = []
-  const get_cb = fn() -> fn(Phase) -> Number
-    return fn(phase: Phase) -> Number
+  const get_cb = function() -> function(Phase) -> Number
+    return function(phase: Phase) -> Number
       log.push(101 + phase_code(phase))
       return 101 + phase_code(phase)
     end
   end
-  const box = Box { cb: fn(phase: Phase) -> Number
+  const box = Box { cb: function(phase: Phase) -> Number
     log.push(201 + phase_code(phase))
     return 201 + phase_code(phase)
   end }
@@ -33,14 +33,14 @@ fn direct_calls() -> List<Number>
   return log
 end
 
-fn defer_returned_closure() -> List<Number>
+function defer_returned_closure() -> List<Number>
   let log: List<Number> = []
   let calls = 0
-  const get_cb = fn() -> fn(Phase) -> Number
+  const get_cb = function() -> function(Phase) -> Number
     calls += 1
     const tag = calls
     log.push(10 + tag)
-    return fn(phase: Phase) -> Number
+    return function(phase: Phase) -> Number
       log.push(20 + tag + phase_code(phase))
       return tag * 100 + phase_code(phase)
     end
@@ -51,14 +51,14 @@ fn defer_returned_closure() -> List<Number>
   return log
 end
 
-fn defer_struct_field() -> List<Number>
+function defer_struct_field() -> List<Number>
   let log: List<Number> = []
-  let box = Box { cb: fn(phase: Phase) -> Number
+  let box = Box { cb: function(phase: Phase) -> Number
     log.push(30 + phase_code(phase))
     return 300 + phase_code(phase)
   end }
   defer box.cb(.idle)
-  box.cb = fn(phase: Phase) -> Number
+  box.cb = function(phase: Phase) -> Number
     log.push(40 + phase_code(phase))
     return 400 + phase_code(phase)
   end
@@ -66,7 +66,7 @@ fn defer_struct_field() -> List<Number>
   return log
 end
 
-export fn main() -> List<List<Number>>
+export function main() -> List<List<Number>>
   let out: List<List<Number>> = []
   out.push(direct_calls())
   out.push(defer_returned_closure())

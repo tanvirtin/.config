@@ -655,7 +655,7 @@
         },
         {
           "type": "STRING",
-          "value": "fn"
+          "value": "function"
         },
         {
           "type": "CHOICE",
@@ -948,7 +948,7 @@
             },
             {
               "type": "STRING",
-              "value": "fn"
+              "value": "function"
             },
             {
               "type": "CHOICE",
@@ -1450,7 +1450,7 @@
         },
         {
           "type": "STRING",
-          "value": "fn"
+          "value": "function"
         },
         {
           "type": "FIELD",
@@ -2096,7 +2096,7 @@
                 "members": [
                   {
                     "type": "STRING",
-                    "value": "fn"
+                    "value": "function"
                   },
                   {
                     "type": "STRING",
@@ -3309,7 +3309,7 @@
       "members": [
         {
           "type": "STRING",
-          "value": "fn"
+          "value": "function"
         },
         {
           "type": "STRING",

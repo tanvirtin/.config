@@ -9,7 +9,7 @@ struct Rule
   decision: Decision
 end
 
-fn decision_color(d: Decision) -> Text
+function decision_color(d: Decision) -> Text
   match d
     case .allow => "#9ece6a"
     case .ask => "#e0af68"
@@ -17,7 +17,7 @@ fn decision_color(d: Decision) -> Text
   end
 end
 
-fn next_decision(d: Decision) -> Decision
+function next_decision(d: Decision) -> Decision
   match d
     case .allow => .ask
     case .ask => .deny
@@ -36,11 +36,11 @@ export store PermissionsStore
     n
   end
 
-  fn load(items: List<Rule>)
+  function load(items: List<Rule>)
     rules = items
   end
 
-  fn cycle(idx: Number)
+  function cycle(idx: Number)
     let list = rules
     let r = list[idx]
     r.decision = next_decision(r.decision)

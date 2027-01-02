@@ -1,9 +1,9 @@
 use ../std/test
 
 extern "string"
-  fn find_run(text: Text, pattern: Text) -> Text? = "match"
-  fn repeat_tick(text: Text, count: Number) -> Text = "rep"
-  fn substring(text: Text, first: Number, last: Number?) -> Text = "sub"
+  function find_run(text: Text, pattern: Text) -> Text? = "match"
+  function repeat_tick(text: Text, count: Number) -> Text = "rep"
+  function substring(text: Text, first: Number, last: Number?) -> Text = "sub"
 end
 
 export struct Opening
@@ -21,7 +21,7 @@ export struct Body
   last: Number
 end
 
-export fn fence_for(lines: List<Text>) -> Text
+export function fence_for(lines: List<Text>) -> Text
   let size = 3
   for line in lines do
     if let run = find_run(line, "^ ? ? ?(`+)") then
@@ -31,7 +31,7 @@ export fn fence_for(lines: List<Text>) -> Text
   return repeat_tick("`", size)
 end
 
-export fn wrap(body: List<Text>, language: Text?) -> List<Text>
+export function wrap(body: List<Text>, language: Text?) -> List<Text>
   const marker = fence_for(body)
   let out = [concat(marker, language ?? "")]
   for line in body do out.push(line) end
@@ -39,7 +39,7 @@ export fn wrap(body: List<Text>, language: Text?) -> List<Text>
   return out
 end
 
-export fn fences(lines: List<Text>, first: Number?) -> Parsed
+export function fences(lines: List<Text>, first: Number?) -> Parsed
   let spans: List<List<Number>> = []
   let active: Opening? = none
   let i = (first ?? 1) - 1
@@ -64,7 +64,7 @@ export fn fences(lines: List<Text>, first: Number?) -> Parsed
   return Parsed { spans: spans, unfinished: active }
 end
 
-export fn fenced_at(lines: List<Text>, index: Number) -> Body?
+export function fenced_at(lines: List<Text>, index: Number) -> Body?
   const parsed = fences(lines, none)
   for span in parsed.spans do
     if index > span[0] and index < span[1] then return Body { first: span[0] + 1, last: span[1] - 1 } end
@@ -75,7 +75,7 @@ export fn fenced_at(lines: List<Text>, index: Number) -> Body?
   return none
 end
 
-export fn open(lines: List<Text>) -> Text?
+export function open(lines: List<Text>) -> Text?
   if let opened = fences(lines, none).unfinished then return opened.marker end
   return none
 end

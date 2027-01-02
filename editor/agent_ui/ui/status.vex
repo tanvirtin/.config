@@ -1,4 +1,4 @@
-export fn format_summary(running: Text?, agents: Text?, waiting: Text?, separator: Text) -> Text
+export function format_summary(running: Text?, agents: Text?, waiting: Text?, separator: Text) -> Text
   let parts: List<Text> = []
   if let r = running then parts.push(r) end
   if let a = agents then parts.push(a) end
@@ -11,6 +11,6 @@ export fn format_summary(running: Text?, agents: Text?, waiting: Text?, separato
   return out
 end
 
-export fn format_current(icon: Text, session_key: Text, title: Text, separator: Text, status_label: Text) -> Text
+export function format_current(icon: Text, session_key: Text, title: Text, separator: Text, status_label: Text) -> Text
   return format("%s %s %s%s%s", icon, session_key, title, separator, status_label)
 end

@@ -1,4 +1,4 @@
-export fn branch_label(value: Number) -> Text
+export function branch_label(value: Number) -> Text
   if value < 0 then
     if value < -10 then
       return "branch:negative:far"
@@ -15,7 +15,7 @@ export fn branch_label(value: Number) -> Text
   return "branch:unexpected"
 end
 
-export fn while_total(limit: Number) -> Number
+export function while_total(limit: Number) -> Number
   let index = 0
   let total = 0
   while index < limit do
@@ -25,7 +25,7 @@ export fn while_total(limit: Number) -> Number
   return total
 end
 
-export fn count_items(items: List<Text>) -> Number
+export function count_items(items: List<Text>) -> Number
   let count = 0
   for item in items do
     count += 1
@@ -33,7 +33,7 @@ export fn count_items(items: List<Text>) -> Number
   return count
 end
 
-export fn main() -> List<Text>
+export function main() -> List<Text>
   let out: List<Text> = []
 
   out.push(branch_label(-20))

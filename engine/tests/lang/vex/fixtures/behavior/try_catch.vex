@@ -1,27 +1,27 @@
 extern "vim.api"
-  fn nvim_win_close(win: Number, force: Bool)
+  function nvim_win_close(win: Number, force: Bool)
 end
 
-fn fallible_add(x: Number) -> Number, Error?
+function fallible_add(x: Number) -> Number, Error?
   if x < 0 then
     return none, Error("neg")
   end
   return x + 10, none
 end
 
-fn propagate_ok(x: Number) -> Number, Error?
+function propagate_ok(x: Number) -> Number, Error?
   const v = try fallible_add(x)
   return v, none
 end
 
-fn safe_index_or_return(xs: List<Number>, idx: Number) -> Number
+function safe_index_or_return(xs: List<Number>, idx: Number) -> Number
   const v = xs[idx] catch do
     return -99
   end
   return v + 1
 end
 
-export fn main() -> List<Number>
+export function main() -> List<Number>
   const xs = [10, 20, 30]
   const ok_v = xs[1] catch do -1 end
   const fallback_v = xs[99] catch do 42 end

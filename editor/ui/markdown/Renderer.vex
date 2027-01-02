@@ -17,41 +17,41 @@ struct Instance
 end
 
 struct Object
-  extend: fn(Object) -> Map<Text, Any>
+  extend: function(Object) -> Map<Text, Any>
 end
 
 struct SyntaxModule
-  create: fn(Number, Number) -> Map<Text, Any>
+  create: function(Number, Number) -> Map<Text, Any>
 end
 
 struct Layers
-  of: fn(Text) -> Number
+  of: function(Text) -> Number
 end
 
 extern "_G"
-  fn require_object(name: Text) -> Object = "require"
-  fn require_module(name: Text) -> Map<Text, Any> = "require"
-  fn require_syntax(name: Text) -> SyntaxModule = "require"
-  fn require_layers(name: Text) -> Layers = "require"
-  fn require_buffer(name: Text) -> fn(Number) -> Any = "require"
-  fn constructor_value(i: Number, create: fn(Any, Number, Options?) -> Instance) -> Any = "select"
-  fn alias_value(i: Number, register: fn(Text) -> Any) -> Any = "select"
-  fn scan_value(i: Number, scan: fn(List<Text>)) -> Any = "select"
-  fn as_renderer(value: Map<Text, Any>) -> fn(Number, Options) -> Any = "assert"
-  fn as_annotate(value: Any) -> fn(Any, List<Text>, Number) = "assert"
-  fn as_enum(value: Any) -> fn(List<Text>) -> Any = "assert"
+  function require_object(name: Text) -> Object = "require"
+  function require_module(name: Text) -> Map<Text, Any> = "require"
+  function require_syntax(name: Text) -> SyntaxModule = "require"
+  function require_layers(name: Text) -> Layers = "require"
+  function require_buffer(name: Text) -> function(Number) -> Any = "require"
+  function constructor_value(i: Number, create: function(Any, Number, Options?) -> Instance) -> Any = "select"
+  function alias_value(i: Number, register: function(Text) -> Any) -> Any = "select"
+  function scan_value(i: Number, scan: function(List<Text>)) -> Any = "select"
+  function as_renderer(value: Map<Text, Any>) -> function(Number, Options) -> Any = "assert"
+  function as_annotate(value: Any) -> function(Any, List<Text>, Number) = "assert"
+  function as_enum(value: Any) -> function(List<Text>) -> Any = "assert"
 end
 
 extern "vim.treesitter.language"
-  fn add_language(lang: Text) = "add"
-  fn register_language(lang: Text, label: Text) = "register"
+  function add_language(lang: Text) = "add"
+  function register_language(lang: Text, label: Text) = "register"
 end
 
 extern "vim.treesitter.query"
-  fn parse_query(lang: Text, source: Text) -> Any = "parse"
+  function parse_query(lang: Text, source: Text) -> Any = "parse"
 end
 
-fn construct(cls: Any, buf: Number, opts: Options?) -> Instance
+function construct(cls: Any, buf: Number, opts: Options?) -> Instance
   const options = opts ?? Options { hidden_labels: none, code_hl: none, resolve: none, defer_callouts: none }
   return Instance {
     bufnr: buf,
@@ -63,7 +63,7 @@ fn construct(cls: Any, buf: Number, opts: Options?) -> Instance
   }
 end
 
-fn copy_methods(target: Map<Text, Any>, module_name: Text, names: List<Text>)
+function copy_methods(target: Map<Text, Any>, module_name: Text, names: List<Text>)
   let cls = target
   const methods = require_module(module_name)
   for name in names do
@@ -71,7 +71,7 @@ fn copy_methods(target: Map<Text, Any>, module_name: Text, names: List<Text>)
   end
 end
 
-export fn __init() -> Map<Text, Any>
+export function __init() -> Map<Text, Any>
   require_void("ui.hl")
   const base = require_object("core.Object")
   let cls = base.extend(base)
@@ -106,7 +106,7 @@ export fn __init() -> Map<Text, Any>
   ], "\n"))
   cls["INLINE_QUERY"] = parse_query("markdown_inline", "(inline_link (link_destination) @link)\n(code_span) @code")
   let aliases: Map<Text, Any> = Map {}
-  const register = fn(label: Text) -> Any
+  const register = function(label: Text) -> Any
     if let known = aliases[label] then return known end
     aliases[label] = any_bool(false)
     if let lang = str_match(label, "^%w+_(%w+)$") then
@@ -118,16 +118,16 @@ export fn __init() -> Map<Text, Any>
     return any_bool(false)
   end
   cls["alias"] = alias_value(1, register)
-  cls["_register_aliases"] = scan_value(1, fn(lines: List<Text>)
+  cls["_register_aliases"] = scan_value(1, function(lines: List<Text>)
     for line in lines do
       if let label = str_match(line, "^%s*```+(%w+_%w+)%s*$") then const _ = register(label) end
     end
   end)
   const sample = ["# a", "> [!note]", "> b", "", "- c `d` [e](f)", "", "```lua", "local x = 1", "```", "", "| a |", "| - |"]
   cls["WARM_SAMPLE"] = box_list_text(1, sample)
-  cls["warm"] = box_fn0(1, fn()
+  cls["warm"] = box_fn0(1, function()
     if let annotate = cls["annotate"] then
-      const opts = Options { hidden_labels: none, code_hl: none, resolve: box_fn0(1, fn() end), defer_callouts: none }
+      const opts = Options { hidden_labels: none, code_hl: none, resolve: box_fn0(1, function() end), defer_callouts: none }
       const renderer = as_renderer(cls)(0, opts) catch do return end
       as_annotate(annotate)(renderer, sample, 0) catch do end
     end

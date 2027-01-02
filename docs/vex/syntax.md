@@ -23,7 +23,7 @@ struct Rule
   decision: Decision
 end
 
-fn next(d: Decision) -> Decision
+function next(d: Decision) -> Decision
   match d
     case .allow => .ask
     case .ask   => .deny
@@ -34,7 +34,7 @@ end
 class Permissions(initial: List<Rule>)
   state rules = initial
 
-  fn cycle(id: Text) -> Bool
+  function cycle(id: Text) -> Bool
     for i, rule in rules do
       if rule.id == id then
         rules[i].decision = next(rule.decision)
@@ -49,7 +49,7 @@ end
 This is the same [draft 01](values.md) operation. The loop index is valid
 only during the synchronous search. The final expression of a value-returning
 function supplies its result. Use `return` for early exits. A named function
-and an inline `fn(x: T) ... end` share one body syntax.
+and an inline `function(x: T) ... end` share one body syntax.
 
 ## Give each delimiter a job
 
@@ -86,7 +86,7 @@ enum Load
   failed(error: Error)
 end
 
-fn label(load: Load, selected: Text) -> Text
+function label(load: Load, selected: Text) -> Text
   match load
     case .idle | .loading => "Waiting"
     case .ready(Rule { id, decision: .deny }) if id == selected => "Blocked"
@@ -121,7 +121,7 @@ Adding a variant to `Decision` must point at the incomplete `next` function.
 ## Keep absence separate from failure
 
 ```vex
-fn find(path: Text, id: Text) -> !Rule?
+function find(path: Text, id: Text) -> !Rule?
   let file = try open(path)
   defer file.close()
 
@@ -132,7 +132,7 @@ fn find(path: Text, id: Text) -> !Rule?
   return none
 end
 
-fn describe(path: Text, id: Text) -> Text
+function describe(path: Text, id: Text) -> Text
   let found = find(path, id) catch err do
     return err.message
   end

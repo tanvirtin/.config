@@ -3,14 +3,14 @@ struct OptScope
 end
 
 extern "vim.api"
-  fn set_g_str(name: Text, val: Text) = "nvim_set_var"
-  fn set_opt_str(name: Text, val: Text, opts: OptScope) = "nvim_set_option_value"
-  fn set_opt_bool(name: Text, val: Bool, opts: OptScope) = "nvim_set_option_value"
-  fn set_opt_num(name: Text, val: Number, opts: OptScope) = "nvim_set_option_value"
-  fn cmd(command: Text) = "nvim_command"
+  function set_g_str(name: Text, val: Text) = "nvim_set_var"
+  function set_opt_str(name: Text, val: Text, opts: OptScope) = "nvim_set_option_value"
+  function set_opt_bool(name: Text, val: Bool, opts: OptScope) = "nvim_set_option_value"
+  function set_opt_num(name: Text, val: Number, opts: OptScope) = "nvim_set_option_value"
+  function cmd(command: Text) = "nvim_command"
 end
 
-export fn __init()
+export function __init()
   const global = OptScope {}
   set_g_str("mapleader", ",")
   set_g_str("maplocalleader", ",")

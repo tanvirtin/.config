@@ -6,7 +6,7 @@ use ../../std/test
 use ../../surfaces/info_lens { ReferenceRow, InfoLensModel, build_info_lens }
 
 extern "vim.fn"
-  fn display_path(path: Text, modifiers: Text) -> Text = "fnamemodify"
+  function display_path(path: Text, modifiers: Text) -> Text = "fnamemodify"
 end
 
 export struct LensContent
@@ -15,7 +15,7 @@ export struct LensContent
   height: Number
 end
 
-export fn compose(hover: List<Text>, refs: List<LensReference>) -> LensContent
+export function compose(hover: List<Text>, refs: List<LensReference>) -> LensContent
   let lines: List<Text> = []
   let rows: List<ReferenceRow> = []
   while lines.len < hover.len and lines.len < 8 do
@@ -72,7 +72,7 @@ test "singular reference heading"
   eq("**Used in 1 place**", content.plan.lines[2])
 end
 
-export fn can_request(win: Number) -> Bool
+export function can_request(win: Number) -> Bool
   return has_clients(win)
 end
 
@@ -107,7 +107,7 @@ export store LensRequests(id: Text)
   derive ready: Bool = expired or (hover != none and refs != none)
   invariant "a lens needs a source before publishing" not ready or source != none end
 
-  async (queue) fn load(window: Text, timeout: Number)
+  async (queue) function load(window: Text, timeout: Number)
     source = window
     await sleep(timeout)
     expired = true

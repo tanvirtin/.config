@@ -1,24 +1,24 @@
 use ../../std/test
 
 extern "vim.fn"
-  fn measure(text: Text) -> Number = "strdisplaywidth"
-  fn char_count(text: Text, skip_combining: Bool) -> Number = "strchars"
-  fn chars(text: Text, start: Number, length: Number, skip_combining: Bool) -> Text = "strcharpart"
+  function measure(text: Text) -> Number = "strdisplaywidth"
+  function char_count(text: Text, skip_combining: Bool) -> Number = "strchars"
+  function chars(text: Text, start: Number, length: Number, skip_combining: Bool) -> Text = "strcharpart"
 end
 
 extern "math"
-  fn floor(n: Number) -> Number
+  function floor(n: Number) -> Number
 end
 
 extern "string"
-  fn replace(text: Text, pattern: Text, replacement: Text) -> Text = "gsub"
+  function replace(text: Text, pattern: Text, replacement: Text) -> Text = "gsub"
 end
 
-export fn cells(text: Text) -> Number
+export function cells(text: Text) -> Number
   return measure(text)
 end
 
-export fn compact_line(text: Text, limit: Number) -> Text
+export function compact_line(text: Text, limit: Number) -> Text
   if limit <= 0 then return "" end
   const flat = replace(text, "%s+", " ")
   const line = replace(replace(flat, "^ ", ""), " $", "")

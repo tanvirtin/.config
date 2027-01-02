@@ -18,7 +18,7 @@ fn needsSpace(left: Token, right: Token) bool {
     }
     return switch (right.kind) {
         .comma, .semicolon, .colon, .question, .r_paren, .r_bracket => false,
-        .l_paren => left.kind != .ident and left.kind != .kw_fn,
+        .l_paren => left.kind != .ident and left.kind != .kw_function,
         else => true,
     };
 }
@@ -635,7 +635,7 @@ pub fn format(allocator: std.mem.Allocator, source: []const u8, diagnostics: *Ba
 test "formats end blocks with canonical indentation" {
     const a = std.testing.allocator;
     const source =
-        \\fn next(d: Decision) -> Decision
+        \\function next(d: Decision) -> Decision
         \\match d
         \\case .allow => .ask
         \\case .ask => .deny
@@ -647,7 +647,7 @@ test "formats end blocks with canonical indentation" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("fn next(d: Decision) -> Decision\n  match d\n    case .allow => .ask\n    case .ask => .deny\n  end\nend\n", formatted);
+    try std.testing.expectEqualStrings("function next(d: Decision) -> Decision\n  match d\n    case .allow => .ask\n    case .ask => .deny\n  end\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -656,7 +656,7 @@ test "formats end blocks with canonical indentation" {
 test "formats nested case and rejects braces" {
     const a = std.testing.allocator;
     const nested =
-        \\fn pick(a: A, b: B) -> Number
+        \\function pick(a: A, b: B) -> Number
         \\match a
         \\case .x => match b
         \\case .y => 1
@@ -671,12 +671,12 @@ test "formats nested case and rejects braces" {
     const formatted = try format(a, nested, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("fn pick(a: A, b: B) -> Number\n  match a\n    case .x => match b\n      case .y => 1\n      case .z => 2\n    end\n    case .w => 3\n  end\nend\n", formatted);
+    try std.testing.expectEqualStrings("function pick(a: A, b: B) -> Number\n  match a\n    case .x => match b\n      case .y => 1\n      case .z => 2\n    end\n    case .w => 3\n  end\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
     const braced =
-        \\fn double(x: Number) -> Number {
+        \\function double(x: Number) -> Number {
         \\return x * 2
         \\}
     ;
@@ -688,7 +688,7 @@ test "formats nested case and rejects braces" {
 test "formats badly indented control end blocks and else alignment" {
     const a = std.testing.allocator;
     const source =
-        \\fn run(n: Number) -> Number
+        \\function run(n: Number) -> Number
         \\if n > 0 then
         \\while n > 0 do
         \\for i in 0..n do
@@ -711,7 +711,7 @@ test "formats badly indented control end blocks and else alignment" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("fn run(n: Number) -> Number\n  if n > 0 then\n    while n > 0 do\n      for i in 0 .. n do\n        const y = i\n      end\n      n = n - 1\n    end\n  elseif n == 0 then\n    while n > 0 do\n      n = n - 1\n    end\n  else\n    n = 0\n  end\n  return n\nend\n", formatted);
+    try std.testing.expectEqualStrings("function run(n: Number) -> Number\n  if n > 0 then\n    while n > 0 do\n      for i in 0 .. n do\n        const y = i\n      end\n      n = n - 1\n    end\n  elseif n == 0 then\n    while n > 0 do\n      n = n - 1\n    end\n  else\n    n = 0\n  end\n  return n\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -720,15 +720,15 @@ test "formats badly indented control end blocks and else alignment" {
 test "formats nested end closures with literal braces and arrow closures" {
     const a = std.testing.allocator;
     const source =
-        \\fn make(x: Number) -> Number
-        \\const inner = fn(n: Number) -> Number
+        \\function make(x: Number) -> Number
+        \\const inner = function(n: Number) -> Number
         \\const r = Rule { id: "read", count: n }
         \\if r.count > x then
         \\return r.count
         \\end
         \\return x
         \\end
-        \\const bump = fn(n: Number) => n + 1
+        \\const bump = function(n: Number) => n + 1
         \\return inner(x) + bump(x)
         \\end
     ;
@@ -737,7 +737,7 @@ test "formats nested end closures with literal braces and arrow closures" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("fn make(x: Number) -> Number\n  const inner = fn(n: Number) -> Number\n    const r = Rule { id: \"read\", count: n }\n    if r.count > x then\n      return r.count\n    end\n    return x\n  end\n  const bump = fn(n: Number) => n + 1\n  return inner(x) + bump(x)\nend\n", formatted);
+    try std.testing.expectEqualStrings("function make(x: Number) -> Number\n  const inner = function(n: Number) -> Number\n    const r = Rule { id: \"read\", count: n }\n    if r.count > x then\n      return r.count\n    end\n    return x\n  end\n  const bump = function(n: Number) => n + 1\n  return inner(x) + bump(x)\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -749,7 +749,7 @@ test "formats end struct and enum declarations with nested closure defaults" {
         \\struct Rule
         \\id: Text
         \\decision: Decision = .ask
-        \\score: fn(Number) -> Number = fn(n: Number) -> Number
+        \\score: function(Number) -> Number = function(n: Number) -> Number
         \\if n > 0 then
         \\return n
         \\end
@@ -768,7 +768,7 @@ test "formats end struct and enum declarations with nested closure defaults" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("struct Rule\n  id: Text\n  decision: Decision = .ask\n  score: fn(Number) -> Number = fn(n: Number) -> Number\n    if n > 0 then\n      return n\n    end\n    return 0\n  end\nend\n\nenum Decision\n  allow\n  ask\n  deny\nend\n", formatted);
+    try std.testing.expectEqualStrings("struct Rule\n  id: Text\n  decision: Decision = .ask\n  score: function(Number) -> Number = function(n: Number) -> Number\n    if n > 0 then\n      return n\n    end\n    return 0\n  end\nend\n\nenum Decision\n  allow\n  ask\n  deny\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -802,7 +802,7 @@ test "formats canonical test end blocks" {
 test "formats function on_cancel and canonical catch end blocks" {
     const a = std.testing.allocator;
     const source =
-        \\fn guarded(x: Number) -> Number
+        \\function guarded(x: Number) -> Number
         \\let value = load(x) catch err do
         \\report(err)
         \\return 0
@@ -819,7 +819,7 @@ test "formats function on_cancel and canonical catch end blocks" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("fn guarded(x: Number) -> Number\n  let value = load(x) catch err do\n    report(err)\n    return 0\n  end\n  defer on_cancel do\n    cancel(x)\n  end\n  defer release(x)\n  return value\nend\n", formatted);
+    try std.testing.expectEqualStrings("function guarded(x: Number) -> Number\n  let value = load(x) catch err do\n    report(err)\n    return 0\n  end\n  defer on_cancel do\n    cancel(x)\n  end\n  defer release(x)\n  return value\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -828,7 +828,7 @@ test "formats function on_cancel and canonical catch end blocks" {
 test "formats canonical catch end blocks" {
     const a = std.testing.allocator;
     const source =
-        \\fn fallback() -> Number
+        \\function fallback() -> Number
         \\  const value = fetch() catch do
         \\    return 0
         \\  end
@@ -840,7 +840,7 @@ test "formats canonical catch end blocks" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("fn fallback() -> Number\n  const value = fetch() catch do\n    return 0\n  end\n  return value\nend\n", formatted);
+    try std.testing.expectEqualStrings("function fallback() -> Number\n  const value = fetch() catch do\n    return 0\n  end\n  return value\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -849,7 +849,7 @@ test "formats canonical catch end blocks" {
 test "formats canonical control blocks" {
     const a = std.testing.allocator;
     const source =
-        \\fn run(n: Number) -> Number
+        \\function run(n: Number) -> Number
         \\  if n > 0 then
         \\    while n > 0 do
         \\      n = n - 1
@@ -865,7 +865,7 @@ test "formats canonical control blocks" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("fn run(n: Number) -> Number\n  if n > 0 then\n    while n > 0 do\n      n = n - 1\n    end\n  else\n    n = 0\n  end\n  return n\nend\n", formatted);
+    try std.testing.expectEqualStrings("function run(n: Number) -> Number\n  if n > 0 then\n    while n > 0 do\n      n = n - 1\n    end\n  else\n    n = 0\n  end\n  return n\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -876,13 +876,13 @@ test "formats store end blocks with AST marks" {
     const source =
         \\store Permissions
         \\state rules: List<Rule> = []
-        \\derive visible: List<Rule> = rules.filter(fn(r: Rule) -> Bool
+        \\derive visible: List<Rule> = rules.filter(function(r: Rule) -> Bool
         \\return r.allowed
         \\end)
-        \\fn clear()
+        \\function clear()
         \\rules = []
         \\end
-        \\async(latest) fn refresh(rule: Rule) -> Bool, Error?
+        \\async(latest) function refresh(rule: Rule) -> Bool, Error?
         \\let result = await save(rule)
         \\return result, none
         \\end
@@ -903,7 +903,7 @@ test "formats store end blocks with AST marks" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("store Permissions\n  state rules: List<Rule> = []\n  derive visible: List<Rule> = rules.filter(fn(r: Rule) -> Bool\n    return r.allowed\n  end)\n  fn clear()\n    rules = []\n  end\n  async (latest) fn refresh(rule: Rule) -> Bool, Error?\n    let result = await save(rule)\n    return result, none\n  end\n  async derive filtered(term: Text) -> List<Rule>\n    const found = query(term)\n    return found\n  end\n  on mount, Permissions.changed\n    refresh(none)\n  end\n  invariant \"at least one rule\"\n    rules.len > 0\n  end\nend\n", formatted);
+    try std.testing.expectEqualStrings("store Permissions\n  state rules: List<Rule> = []\n  derive visible: List<Rule> = rules.filter(function(r: Rule) -> Bool\n    return r.allowed\n  end)\n  function clear()\n    rules = []\n  end\n  async (latest) function refresh(rule: Rule) -> Bool, Error?\n    let result = await save(rule)\n    return result, none\n  end\n  async derive filtered(term: Text) -> List<Rule>\n    const found = query(term)\n    return found\n  end\n  on mount, Permissions.changed\n    refresh(none)\n  end\n  invariant \"at least one rule\"\n    rules.len > 0\n  end\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -916,7 +916,7 @@ test "formats keyed store end form with nested control blocks" {
         \\state query: Text = id
         \\state count: Number = 0
         \\derive upper: Text = query.upper()
-        \\async(queue) fn save(revision: Number) -> Number, Error?
+        \\async(queue) function save(revision: Number) -> Number, Error?
         \\if revision > count then
         \\count = revision
         \\end
@@ -940,7 +940,7 @@ test "formats keyed store end form with nested control blocks" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("store Draft(id: Text)\n  state query: Text = id\n  state count: Number = 0\n  derive upper: Text = query.upper()\n  async (queue) fn save(revision: Number) -> Number, Error?\n    if revision > count then\n      count = revision\n    end\n    while count > 0 do\n      count = count - 1\n    end\n    return revision, none\n  end\n  on unmount\n    if count > 0 then\n      count = 0\n    end\n  end\n  invariant \"nonnegative\"\n    count >= 0\n  end\nend\n", formatted);
+    try std.testing.expectEqualStrings("store Draft(id: Text)\n  state query: Text = id\n  state count: Number = 0\n  derive upper: Text = query.upper()\n  async (queue) function save(revision: Number) -> Number, Error?\n    if revision > count then\n      count = revision\n    end\n    while count > 0 do\n      count = count - 1\n    end\n    return revision, none\n  end\n  on unmount\n    if count > 0 then\n      count = 0\n    end\n  end\n  invariant \"nonnegative\"\n    count >= 0\n  end\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -956,10 +956,10 @@ test "formats store end forms" {
         \\    await sleep_ms(2)
         \\    return term
         \\  end
-        \\  async(queue) fn save(revision: Number) -> Number, Error?
+        \\  async(queue) function save(revision: Number) -> Number, Error?
         \\    return revision, none
         \\  end
-        \\  fn reset()
+        \\  function reset()
         \\    query = id
         \\  end
         \\  on mount
@@ -975,7 +975,7 @@ test "formats store end forms" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("store Draft(id: Text)\n  state query: Text = id\n  derive upper: Text = query.upper()\n  async derive preview(term: query) -> Text\n    await sleep_ms(2)\n    return term\n  end\n  async (queue) fn save(revision: Number) -> Number, Error?\n    return revision, none\n  end\n  fn reset()\n    query = id\n  end\n  on mount\n    reset()\n  end\n  invariant \"nonempty\"\n    query != \"\"\n  end\nend\n", formatted);
+    try std.testing.expectEqualStrings("store Draft(id: Text)\n  state query: Text = id\n  derive upper: Text = query.upper()\n  async derive preview(term: query) -> Text\n    await sleep_ms(2)\n    return term\n  end\n  async (queue) function save(revision: Number) -> Number, Error?\n    return revision, none\n  end\n  function reset()\n    query = id\n  end\n  on mount\n    reset()\n  end\n  invariant \"nonempty\"\n    query != \"\"\n  end\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -986,14 +986,14 @@ test "formats end view declarations with AST marks and interpolation" {
     const source =
         \\view Panel
         \\state count: Number = 0
-        \\derive label: Text = format_count(fn() -> Number
+        \\derive label: Text = format_count(function() -> Number
         \\return count
         \\end)
         \\const title: Text = "Rows"
         \\timer tick every 1000 when count > 0
         \\count += 1
         \\end
-        \\fn format_count(value: Number) -> Text
+        \\function format_count(value: Number) -> Text
         \\return "rows"
         \\end
         \\<svg><box data-label={label}><text>{title}: {count} {label}</text></box></svg>
@@ -1016,7 +1016,7 @@ test "formats end view declarations with AST marks and interpolation" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("view Panel\n  state count: Number = 0\n  derive label: Text = format_count(fn() -> Number\n    return count\n  end)\n  const title: Text = \"Rows\"\n  timer tick every 1000 when count > 0\n    count += 1\n  end\n  fn format_count(value: Number) -> Text\n    return \"rows\"\n  end\n  <svg><box data-label={label}><text>{title}: {count} {label}</text></box></svg>\nend\n\nexport statusline TestBar\n  <svg><text>{count}</text></svg>\nend\n\nexport popup TestBoard(key: \"<F8>\", command: \"VexTestBoard\", width: 30, height: 5)\n  <svg><text>{count}</text></svg>\nend\n\nexport panel TestDock(width: 20)\n  <svg><text>{count}</text></svg>\nend\n", formatted);
+    try std.testing.expectEqualStrings("view Panel\n  state count: Number = 0\n  derive label: Text = format_count(function() -> Number\n    return count\n  end)\n  const title: Text = \"Rows\"\n  timer tick every 1000 when count > 0\n    count += 1\n  end\n  function format_count(value: Number) -> Text\n    return \"rows\"\n  end\n  <svg><box data-label={label}><text>{title}: {count} {label}</text></box></svg>\nend\n\nexport statusline TestBar\n  <svg><text>{count}</text></svg>\nend\n\nexport popup TestBoard(key: \"<F8>\", command: \"VexTestBoard\", width: 30, height: 5)\n  <svg><text>{count}</text></svg>\nend\n\nexport panel TestDock(width: 20)\n  <svg><text>{count}</text></svg>\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -1027,18 +1027,18 @@ test "formats end extern blocks with nested closure marks" {
     const source =
         \\extern checked "vim.api"
         \\opaque Buffer
-        \\fn nvim_create_namespace(name: Text) -> Number
-        \\async fn schedule(cb: fn() -> Number = fn() -> Number
+        \\function nvim_create_namespace(name: Text) -> Number
+        \\async function schedule(cb: function() -> Number = function() -> Number
         \\return 1
         \\end) -> Number
-        \\event changed(buf: Number) = subscribe("changed", fn() -> Number
+        \\event changed(buf: Number) = subscribe("changed", function() -> Number
         \\return 1
         \\end)
         \\end
         \\
         \\extern "c" "tin"
         \\opaque Handle
-        \\fn open(path: Text) -> Handle = "tin_open"
+        \\function open(path: Text) -> Handle = "tin_open"
         \\end
     ;
     var diagnostics = Bag{};
@@ -1046,7 +1046,7 @@ test "formats end extern blocks with nested closure marks" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("extern checked \"vim.api\"\n  opaque Buffer\n  fn nvim_create_namespace(name: Text) -> Number\n  async fn schedule(cb: fn() -> Number = fn() -> Number\n    return 1\n  end) -> Number\n  event changed(buf: Number) = subscribe(\"changed\", fn() -> Number\n    return 1\n  end)\nend\n\nextern \"c\" \"tin\"\n  opaque Handle\n  fn open(path: Text) -> Handle = \"tin_open\"\nend\n", formatted);
+    try std.testing.expectEqualStrings("extern checked \"vim.api\"\n  opaque Buffer\n  function nvim_create_namespace(name: Text) -> Number\n  async function schedule(cb: function() -> Number = function() -> Number\n    return 1\n  end) -> Number\n  event changed(buf: Number) = subscribe(\"changed\", function() -> Number\n    return 1\n  end)\nend\n\nextern \"c\" \"tin\"\n  opaque Handle\n  function open(path: Text) -> Handle = \"tin_open\"\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -1057,7 +1057,7 @@ test "formats end view and extern forms with interpolation" {
     const source =
         \\extern "vim.api"
         \\  opaque Buffer
-        \\  fn nvim_create_namespace(name: Text) -> Number
+        \\  function nvim_create_namespace(name: Text) -> Number
         \\end
         \\
         \\export statusline TestBar
@@ -1070,7 +1070,7 @@ test "formats end view and extern forms with interpolation" {
         \\  timer tick every 1000
         \\    count += 1
         \\  end
-        \\  fn format_count(value: Number) -> Text
+        \\  function format_count(value: Number) -> Text
         \\    return "rows"
         \\  end
         \\  <svg><box data-label={label}><text>{label}: {count}</text></box></svg>
@@ -1081,7 +1081,7 @@ test "formats end view and extern forms with interpolation" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("extern \"vim.api\"\n  opaque Buffer\n  fn nvim_create_namespace(name: Text) -> Number\nend\n\nexport statusline TestBar\n  <svg><text>{count}</text></svg>\nend\n\nview Counter\n  state count: Number = 0\n  derive label: Text = format_count(count)\n  timer tick every 1000\n    count += 1\n  end\n  fn format_count(value: Number) -> Text\n    return \"rows\"\n  end\n  <svg><box data-label={label}><text>{label}: {count}</text></box></svg>\nend\n", formatted);
+    try std.testing.expectEqualStrings("extern \"vim.api\"\n  opaque Buffer\n  function nvim_create_namespace(name: Text) -> Number\nend\n\nexport statusline TestBar\n  <svg><text>{count}</text></svg>\nend\n\nview Counter\n  state count: Number = 0\n  derive label: Text = format_count(count)\n  timer tick every 1000\n    count += 1\n  end\n  function format_count(value: Number) -> Text\n    return \"rows\"\n  end\n  <svg><box data-label={label}><text>{label}: {count}</text></box></svg>\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);
@@ -1126,7 +1126,7 @@ test "formats SVG end control blocks preserving interpolation and text" {
 test "formats inline if expressions and do block expressions" {
     const a = std.testing.allocator;
     const source =
-        \\fn main() -> Number
+        \\function main() -> Number
         \\const value = do
         \\const a = 2
         \\a + 3
@@ -1140,7 +1140,7 @@ test "formats inline if expressions and do block expressions" {
     const formatted = try format(a, source, &diagnostics);
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
-    try std.testing.expectEqualStrings("fn main() -> Number\n  const value = do\n    const a = 2\n    a + 3\n  end\n  const label = Counter { n: if value > 0 then 1 else -1 end }.n\n  return label\nend\n", formatted);
+    try std.testing.expectEqualStrings("function main() -> Number\n  const value = do\n    const a = 2\n    a + 3\n  end\n  const label = Counter { n: if value > 0 then 1 else -1 end }.n\n  return label\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);

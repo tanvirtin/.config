@@ -78,18 +78,18 @@ fn parseLjbcProtos(a: std.mem.Allocator, bytes: []const u8) ![]const ProtoSummar
 test "layer 3: revision sequence valid -> broken -> repaired with zero leaks" {
     const a = std.testing.allocator;
     const v1 =
-        \\export fn add(x: Number, y: Number) -> Number
+        \\export function add(x: Number, y: Number) -> Number
         \\  return x + y
         \\end
     ;
     const v2 =
-        \\export fn add(x: Number, y: Number) -> Number
+        \\export function add(x: Number, y: Number) -> Number
         \\  const bad =
         \\  return x + "wrong"
         \\end
     ;
     const v3 =
-        \\export fn add(x: Number, y: Number) -> Number
+        \\export function add(x: Number, y: Number) -> Number
         \\  const sum = x + y
         \\  return sum
         \\end
@@ -150,7 +150,7 @@ test "layer 4: structural ljbc invariants (pure protos, UV_IMMUTABLE, hoisted lo
     // 1. Pure module emits 0 runtime prototypes (only `add` + module root)
     {
         const pure_src =
-            \\export fn add(x: Number, y: Number) -> Number
+            \\export function add(x: Number, y: Number) -> Number
             \\  let sum = 0
             \\  for i in 0..10 do
             \\    sum += i
@@ -173,10 +173,10 @@ test "layer 4: structural ljbc invariants (pure protos, UV_IMMUTABLE, hoisted lo
     // 2. `const` capture sets UV_IMMUTABLE (0x4000); `let` capture does not
     {
         const uv_src =
-            \\export fn make() -> Number
+            \\export function make() -> Number
             \\  const fixed = 10
             \\  let mutable = 20
-            \\  const f = fn() -> Number
+            \\  const f = function() -> Number
             \\    return fixed + mutable
             \\  end
             \\  mutable += 1
@@ -208,7 +208,7 @@ test "layer 4: structural ljbc invariants (pure protos, UV_IMMUTABLE, hoisted lo
         const popup_src =
             \\export store Picks
             \\  state selected: Number = 0
-            \\  fn choose(id: Number)
+            \\  function choose(id: Number)
             \\    selected = id
             \\  end
             \\end
@@ -347,7 +347,7 @@ test "layer 6: seeded malformed-input fuzzing has zero panics, hangs, or leaks" 
         \\end
         \\export store App
         \\  state items: List<Item> = []
-        \\  fn add(t: Text)
+        \\  function add(t: Text)
         \\    items.push(Item { title: t })
         \\  end
         \\end
@@ -368,7 +368,7 @@ test "layer 6: seeded malformed-input fuzzing has zero panics, hangs, or leaks" 
         "",
         "\xff\xfe\x80\xc0\xaf",
         "const x = \"\xff\xfe\"",
-        "export fn (",
+        "export function (",
         "struct S { a: ",
         "match x { .a( => ",
         "((((((((((((((((((((",
@@ -376,7 +376,7 @@ test "layer 6: seeded malformed-input fuzzing has zero panics, hangs, or leaks" 
         "[[[[[[[[[[[[[[[[[[[[",
         "<svg><g><text>{",
         "use ./a { ",
-        "extern \"vim.api\" { fn ",
+        "extern \"vim.api\" { function ",
         "store S { state x: = }",
     };
     for (edge_cases) |bad| {
@@ -385,15 +385,15 @@ test "layer 6: seeded malformed-input fuzzing has zero panics, hangs, or leaks" 
 
     // 3. Deterministic seeded random token soup (256 cases)
     const vocab = [_][]const u8{
-        "export", "fn",     "const", "let",    "struct", "enum",
-        "store",  "view",   "popup", "if",     "else",   "for",
-        "in",     "while",  "match", "return", "defer",  "try",
-        "use",    "extern", "none",  "true",   "false",  "state",
-        "derive", "Map",    "List",  "Number", "Text",   "x",
-        "y",      "(",      ")",     "{",      "}",      "[",
-        "]",      "<",      ">",     "/>",     "=",      ":",
-        ",",      ".",      "->",    "=>",     "??",     "+",
-        "-",      "/",      "\"",    "\n",     ";",      "123",
+        "export", "function", "const", "let",    "struct", "enum",
+        "store",  "view",     "popup", "if",     "else",   "for",
+        "in",     "while",    "match", "return", "defer",  "try",
+        "use",    "extern",   "none",  "true",   "false",  "state",
+        "derive", "Map",      "List",  "Number", "Text",   "x",
+        "y",      "(",        ")",     "{",      "}",      "[",
+        "]",      "<",        ">",     "/>",     "=",      ":",
+        ",",      ".",        "->",    "=>",     "??",     "+",
+        "-",      "/",        "\"",    "\n",     ";",      "123",
         "\"hi\"",
     };
     var prng = std.Random.DefaultPrng.init(0x5645_5846_555a_5a31);
@@ -436,7 +436,7 @@ test "layer 7: in-process cursor-marker LSP hover, definition, and broken-buffer
             \\struct Branch
             \\  leaf: Leaf
             \\end
-            \\export fn f(b: Branch) -> Text
+            \\export function f(b: Branch) -> Text
             \\  return b.leaf.la|bel
             \\end
             ,
@@ -448,7 +448,7 @@ test "layer 7: in-process cursor-marker LSP hover, definition, and broken-buffer
             \\struct Row
             \\  title: Text
             \\end
-            \\export fn f(rows: List<Row>) -> Text
+            \\export function f(rows: List<Row>) -> Text
             \\  for item in rows do
             \\    const t = item.ti|tle
             \\    return t
@@ -465,7 +465,7 @@ test "layer 7: in-process cursor-marker LSP hover, definition, and broken-buffer
             \\  clicked(code: Number)
             \\  closed
             \\end
-            \\export fn f(ev: Event) -> Number
+            \\export function f(ev: Event) -> Number
             \\  return match ev
             \\    case .clicked(c) => |c
             \\    case .closed => 0
@@ -479,15 +479,15 @@ test "layer 7: in-process cursor-marker LSP hover, definition, and broken-buffer
             .raw =
             \\store Counter
             \\  state total: Number = 0
-            \\  fn inc(n: Number)
+            \\  function inc(n: Number)
             \\    total += n
             \\  end
             \\end
-            \\export fn f()
+            \\export function f()
             \\  Counter.i|nc(Counter.total)
             \\end
             ,
-            .expect_hover = "fn inc(n: Number)",
+            .expect_hover = "function inc(n: Number)",
             .expect_def_substr = "inc",
         },
         .{
@@ -495,7 +495,7 @@ test "layer 7: in-process cursor-marker LSP hover, definition, and broken-buffer
             \\struct User
             \\  name: Text
             \\end
-            \\export fn broken_mid_edit(u: User?) -> Text
+            \\export function broken_mid_edit(u: User?) -> Text
             \\  const unfinished = +
             \\  if let ok = u then
             \\    return ok.na|me

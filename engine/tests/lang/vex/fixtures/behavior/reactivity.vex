@@ -1,10 +1,10 @@
 store Cart
   state items: List<Number> = [1]
   derive count: Number = items.len
-  fn add() items.push(2) end
+  function add() items.push(2) end
 end
 
-export fn main() -> Number
+export function main() -> Number
   Cart.add()
   return Cart.count
 end

@@ -3,7 +3,7 @@ struct Pair
   b: Number = 2
 end
 
-export fn main() -> Number
+export function main() -> Number
   const p = Pair { a: 10, a: 20 }
   return p.a
 end

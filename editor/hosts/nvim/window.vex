@@ -14,15 +14,15 @@ const WIN_OPT_KEYS: List<Text> = [
   "signcolumn",
 ]
 
-export fn screen_cols() -> Number
+export function screen_cols() -> Number
   return nvim_get_option_num("columns", OptScope {})
 end
 
-export fn screen_lines() -> Number
+export function screen_lines() -> Number
   return nvim_get_option_num("lines", OptScope {})
 end
 
-export fn resolve_dim(value: Any?, total: Number) -> Number?
+export function resolve_dim(value: Any?, total: Number) -> Number?
   if let raw = value then
     const kind = lua_type(raw)
     if kind == "number" then
@@ -35,7 +35,7 @@ export fn resolve_dim(value: Any?, total: Number) -> Number?
   return none
 end
 
-export fn convert_dim(value: Any?, parent_dim: Number?) -> Number?
+export function convert_dim(value: Any?, parent_dim: Number?) -> Number?
   if let raw = value then
     const kind = lua_type(raw)
     if kind == "number" then
@@ -49,14 +49,14 @@ export fn convert_dim(value: Any?, parent_dim: Number?) -> Number?
   return none
 end
 
-export fn apply_constraints(value: Number?, min_val: Any?, max_val: Any?, parent_dim: Number?) -> Number?
+export function apply_constraints(value: Number?, min_val: Any?, max_val: Any?, parent_dim: Number?) -> Number?
   if let initial = value then
     return apply_bounds(initial, convert_dim(min_val, parent_dim), convert_dim(max_val, parent_dim))
   end
   return none
 end
 
-export fn anchor_pos(parent: Rect, anchor: Text, child_w: Number, child_h: Number, offset: Any?) -> Pos
+export function anchor_pos(parent: Rect, anchor: Text, child_w: Number, child_h: Number, offset: Any?) -> Pos
   let row_off: Number = 0
   let col_off: Number = 0
   if let om = any_as_map(offset) then
@@ -66,7 +66,7 @@ export fn anchor_pos(parent: Rect, anchor: Text, child_w: Number, child_h: Numbe
   return anchor_rect(parent, anchor, child_w, child_h, row_off, col_off)
 end
 
-export fn apply_win_opts(win: Number, spec: Map<Text, Any>)
+export function apply_win_opts(win: Number, spec: Map<Text, Any>)
   if !nvim_win_is_valid(win) then
     return
   end
@@ -83,7 +83,7 @@ export fn apply_win_opts(win: Number, spec: Map<Text, Any>)
   end
 end
 
-export fn build_win_cfg(spec: Map<Text, Any>, line_count: Number) -> Map<Text, Any>
+export function build_win_cfg(spec: Map<Text, Any>, line_count: Number) -> Map<Text, Any>
   const cols = screen_cols()
   const rows = screen_lines()
   const width = resolve_dim(spec["width"], cols) ?? div(cols * 7, 10)
@@ -136,7 +136,7 @@ export fn build_win_cfg(spec: Map<Text, Any>, line_count: Number) -> Map<Text, A
     return cfg
   end
 
-  export fn open_window(buf: Number, spec_in: Map<Text, Any>?, line_count: Number) -> Number?
+  export function open_window(buf: Number, spec_in: Map<Text, Any>?, line_count: Number) -> Number?
     if let spec = spec_in then
       const mode = any_as_text(spec["mode"]) ?? "popup"
       if mode == "split" then

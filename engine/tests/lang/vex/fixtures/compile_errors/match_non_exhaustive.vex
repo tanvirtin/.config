@@ -4,7 +4,7 @@ enum Status
   done
 end
 
-export fn main(s: Status) -> Number
+export function main(s: Status) -> Number
   return match s
     case .idle => 0
     case .running => 1

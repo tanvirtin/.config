@@ -4770,11 +4770,11 @@
     "named": false
   },
   {
-    "type": "fn",
+    "type": "for",
     "named": false
   },
   {
-    "type": "for",
+    "type": "function",
     "named": false
   },
   {

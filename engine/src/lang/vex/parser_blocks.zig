@@ -282,7 +282,7 @@ const Scan = struct {
                 i += 2;
                 continue;
             }
-            const named_header = isWord(t, source, "component") or t.kind == .kw_fn;
+            const named_header = isWord(t, source, "component") or t.kind == .kw_function;
             if (named_header) {
                 if (i + 1 >= toks.len or toks[i + 1].kind != .ident) {
                     self.fail(t.span.start);
@@ -295,12 +295,12 @@ const Scan = struct {
                     i += 1;
                     continue;
                 };
-                const kind: NodeKind = if (t.kind == .kw_fn) .function else .component;
+                const kind: NodeKind = if (t.kind == .kw_function) .function else .component;
                 try self.push(.{
                     .at = t.span.start,
                     .tag = false,
                     .name = name,
-                    .decl = t.kind == .kw_fn and self.n == 0,
+                    .decl = t.kind == .kw_function and self.n == 0,
                 }, kind, self.parentIndex());
                 i = close;
                 continue;
@@ -375,7 +375,7 @@ pub fn parseTree(source: []const u8, alloc: std.mem.Allocator) !Tree {
     return tree;
 }
 
-test "golden fixtures round-trip and trailing fn survives" {
+test "golden fixtures round-trip and trailing function survives" {
     const fix = @import("parser_recovery_test.zig");
     const a = std.testing.allocator;
     const broken = try parse(fix.broken_source, a);
@@ -410,18 +410,18 @@ test "stray end and eof report boundedly" {
 test "callback typed parameter and malformed closing tag" {
     const a = std.testing.allocator;
     const src =
-        \\component Panel(onSelect: fn(Text) -> Void)
+        \\component Panel(onSelect: function(Text) -> Void)
         \\  <Col>
         \\  </Col>
         \\end
-        \\fn trailing() -> Number
+        \\function trailing() -> Number
         \\  1
         \\end
     ;
     const ok = try parse(src, a);
     try std.testing.expect(ok.canEmit());
     try std.testing.expectEqual(@as(usize, 0), ok.errors);
-    try std.testing.expectEqual(@as(?usize, std.mem.indexOf(u8, src, "fn trailing").?), if (ok.trailing_decl) |d| d.start else null);
+    try std.testing.expectEqual(@as(?usize, std.mem.indexOf(u8, src, "function trailing").?), if (ok.trailing_decl) |d| d.start else null);
     const bad =
         \\<Col>
         \\  for row in rows do
@@ -439,7 +439,7 @@ test "deep nested header reports TooDeep" {
     var ok_source: std.ArrayList(u8) = .empty;
     defer ok_source.deinit(a);
     try ok_source.appendSlice(a, "component Rows(");
-    for (0..max_depth - 1) |_| try ok_source.appendSlice(a, "fn(");
+    for (0..max_depth - 1) |_| try ok_source.appendSlice(a, "function(");
     for (0..max_depth - 1) |_| try ok_source.appendSlice(a, ")");
     try ok_source.appendSlice(a, ")\nend\n");
     const ok = try parse(ok_source.items, a);
@@ -447,7 +447,7 @@ test "deep nested header reports TooDeep" {
     var deep: std.ArrayList(u8) = .empty;
     defer deep.deinit(a);
     try deep.appendSlice(a, "component Rows(");
-    for (0..max_depth) |_| try deep.appendSlice(a, "fn(");
+    for (0..max_depth) |_| try deep.appendSlice(a, "function(");
     for (0..max_depth) |_| try deep.appendSlice(a, ")");
     try deep.appendSlice(a, ")\nend\n");
     try std.testing.expectError(error.TooDeep, parse(deep.items, a));
@@ -505,7 +505,7 @@ test "unclosed tag reports no missing end" {
 test "comparison in function body parses clean" {
     const a = std.testing.allocator;
     const src =
-        \\fn f(x: Number) -> Bool
+        \\function f(x: Number) -> Bool
         \\ x < 1
         \\end
     ;

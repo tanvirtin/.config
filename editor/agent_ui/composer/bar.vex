@@ -1,6 +1,6 @@
 use ../../std/primitives { StyledSpan, TextSpan, TextPlan }
 
-export fn build_chip_bar(chips: List<StyledSpan>) -> TextPlan
+export function build_chip_bar(chips: List<StyledSpan>) -> TextPlan
   let text = ""
   let spans: List<TextSpan> = []
   let col = 0
@@ -17,7 +17,7 @@ export fn build_chip_bar(chips: List<StyledSpan>) -> TextPlan
   return TextPlan { lines: [text], spans: spans }
 end
 
-export fn build_composer_bar(
+export function build_composer_bar(
   session_label: Text?,
   mode_label: Text?,
   chips: List<StyledSpan>,

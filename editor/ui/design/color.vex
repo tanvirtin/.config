@@ -1,7 +1,7 @@
 use ../../std/test { eq, ok }
 
 extern "_G"
-  fn raise_error(msg: Text) = "error"
+  function raise_error(msg: Text) = "error"
 end
 
 export struct MixWeights
@@ -92,7 +92,7 @@ export const RAMP: RampConfig = RampConfig {
 export const CONTRAST: Number = 3
 export const SELECTED_CONTRAST: Number = 1.25
 
-export fn source(role: Text) -> Text
+export function source(role: Text) -> Text
   if let group = ROLE[role] then
     return group
   end

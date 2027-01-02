@@ -20,9 +20,9 @@ struct BlockRenderer
   NAMESPACE: Number
   buffer: RenderBuffer
   QUERY: Query
-  NODES: Map<Text, fn(List<Mark>, Node, Source, BlockRenderer)>
-  _register_aliases: fn(List<Text>)
-  _highlight_trees: fn(List<Mark>, Parser, Source, Number, Number)
+  NODES: Map<Text, function(List<Mark>, Node, Source, BlockRenderer)>
+  _register_aliases: function(List<Text>)
+  _highlight_trees: function(List<Mark>, Parser, Source, Number, Number)
   resolve: Any?
   INLINE_QUERY: Query
   LINK_PRIORITY: Number
@@ -31,48 +31,48 @@ end
 
 struct Query
   captures: List<Text>
-  iter_captures: fn(Query, Node, Text, Number, Number) -> Captures
+  iter_captures: function(Query, Node, Text, Number, Number) -> Captures
 end
 
 extern "_G"
   opaque RenderBuffer
-  fn RenderBuffer.get_lines(self: RenderBuffer, first: Number, last: Number) -> List<Text>
-  fn RenderBuffer.clear_namespace(self: RenderBuffer, ns: Number, first: Number, last: Number)
-  fn RenderBuffer.get_extmarks(self: RenderBuffer, ns: Number, first: List<Number>, last: List<Number>, opts: Map<Text, Bool>) -> List<List<Any>>
-  fn RenderBuffer.del_extmark(self: RenderBuffer, ns: Number, id: Number)
-  fn RenderBuffer.set_extmark(self: RenderBuffer, ns: Number, row: Number, col: Number, opts: MarkOptions)
+  function RenderBuffer.get_lines(self: RenderBuffer, first: Number, last: Number) -> List<Text>
+  function RenderBuffer.clear_namespace(self: RenderBuffer, ns: Number, first: Number, last: Number)
+  function RenderBuffer.get_extmarks(self: RenderBuffer, ns: Number, first: List<Number>, last: List<Number>, opts: Map<Text, Bool>) -> List<List<Any>>
+  function RenderBuffer.del_extmark(self: RenderBuffer, ns: Number, id: Number)
+  function RenderBuffer.set_extmark(self: RenderBuffer, ns: Number, row: Number, col: Number, opts: MarkOptions)
   opaque Node
-  fn Node.kind(self: Node) -> Text = "type"
-  fn Node.parent(self: Node) -> Node?
-  fn Node.named_child_count(self: Node) -> Number
-  fn Node.named_child(self: Node, i: Number) -> Node?
-  fn Node.named_descendant_for_range(self: Node, row: Number, col: Number, last: Number, finish: Number) -> Node?
+  function Node.kind(self: Node) -> Text = "type"
+  function Node.parent(self: Node) -> Node?
+  function Node.named_child_count(self: Node) -> Number
+  function Node.named_child(self: Node, i: Number) -> Node?
+  function Node.named_descendant_for_range(self: Node, row: Number, col: Number, last: Number, finish: Number) -> Node?
   opaque Parser
   opaque Tree
   opaque Captures
   opaque Iterator
-  fn Tree.root(self: Tree) -> Node
-  fn Parser.children(self: Parser) -> Map<Text, Parser>
-  fn Parser.trees(self: Parser) -> Map<Number, Tree>
-  fn Parser.parse(self: Parser, range: Any) -> List<Tree>
-  fn Iterator.each(self: Iterator, callback: fn(Number, Node))
+  function Tree.root(self: Tree) -> Node
+  function Parser.children(self: Parser) -> Map<Text, Parser>
+  function Parser.trees(self: Parser) -> Map<Number, Tree>
+  function Parser.parse(self: Parser, range: Any) -> List<Tree>
+  function Iterator.each(self: Iterator, callback: function(Number, Node))
 end
 
 extern "vim"
-  fn iterate(captures: Captures) -> Iterator = "iter"
+  function iterate(captures: Captures) -> Iterator = "iter"
 end
 
 extern "vim.treesitter"
-  fn node_range(node: Node, text: Text) -> List<Number> = "get_range"
-  fn get_node_text(node: Node, text: Text) -> Text
-  fn string_parser(text: Text, language: Text) -> Parser = "get_string_parser"
+  function node_range(node: Node, text: Text) -> List<Number> = "get_range"
+  function get_node_text(node: Node, text: Text) -> Text
+  function string_parser(text: Text, language: Text) -> Parser = "get_string_parser"
 end
 
 extern "ui.markdown.nodes"
-  fn source(lines: List<Text>, offset: Number) -> Source
+  function source(lines: List<Text>, offset: Number) -> Source
 end
 
-export fn annotate(renderer: BlockRenderer, input: List<Text>, offset_in: Number?, from_row: Number?, opts: Options?) -> List<Mark>
+export function annotate(renderer: BlockRenderer, input: List<Text>, offset_in: Number?, from_row: Number?, opts: Options?) -> List<Mark>
   let marks: List<Mark> = []
   const offset = offset_in ?? 0
   renderer._register_aliases(input)
@@ -96,7 +96,7 @@ export fn annotate(renderer: BlockRenderer, input: List<Text>, offset_in: Number
   const query = renderer.QUERY
   const captures = query.iter_captures(query, trees[0].root(), src.text, first, lines.len)
   const stream = iterate(captures)
-  stream.each(fn(id: Number, node: Node)
+  stream.each(function(id: Number, node: Node)
     if let draw = renderer.NODES[query.captures[id - 1]] then
       draw(marks, node, src, renderer)
     end
@@ -112,7 +112,7 @@ export fn annotate(renderer: BlockRenderer, input: List<Text>, offset_in: Number
 end
 
 extern "string"
-  fn replace_pattern(text: Text, pattern: Text, replacement: Text) -> Text = "gsub"
+  function replace_pattern(text: Text, pattern: Text, replacement: Text) -> Text = "gsub"
 end
 
 struct InlineTarget
@@ -120,18 +120,18 @@ struct InlineTarget
   text: Text
 end
 
-export fn extract_inline_text(text: Text, kind: Text) -> Text
+export function extract_inline_text(text: Text, kind: Text) -> Text
   if kind != "code" then return text end
   return replace_pattern(replace_pattern(text, "^`+%s?", ""), "%s?`+$", "")
 end
 
-export fn inline_at(renderer: BlockRenderer, row: Number, col: Number) -> InlineTarget?
+export function inline_at(renderer: BlockRenderer, row: Number, col: Number) -> InlineTarget?
   const lines = renderer.buffer.get_lines(row, row + 1)
   if lines.len == 0 or lines[0] == "" then return none end
   return find_target(lines[0], col)
 end
 
-fn find_target(line: Text, col: Number) -> InlineTarget?
+function find_target(line: Text, col: Number) -> InlineTarget?
   const parser = string_parser(line, "markdown")
   const _ = parser.parse(any_bool(true))
   if let child = parser.children()["markdown_inline"] then
@@ -162,7 +162,7 @@ fn find_target(line: Text, col: Number) -> InlineTarget?
   return none
 end
 
-export fn clear(renderer: BlockRenderer, from_row: Number?, to_row: Number?)
+export function clear(renderer: BlockRenderer, from_row: Number?, to_row: Number?)
   const first = from_row ?? 0
   const ns = renderer.NAMESPACE
   const buf = renderer.buffer
@@ -178,7 +178,7 @@ export fn clear(renderer: BlockRenderer, from_row: Number?, to_row: Number?)
   end
 end
 
-export fn apply(renderer: BlockRenderer, marks: List<Mark>)
+export function apply(renderer: BlockRenderer, marks: List<Mark>)
   for mark in marks do
     renderer.buffer.set_extmark(renderer.NAMESPACE, mark.row, mark.col, mark.opts)
   end
@@ -193,10 +193,10 @@ test "inline navigation resolves link targets and code without delimiters"
 end
 
 extern "_G"
-  fn as_resolver(value: Any) -> fn(Text, Text) -> Decoration? = "assert"
+  function as_resolver(value: Any) -> function(Text, Text) -> Decoration? = "assert"
 end
 
-fn draw_inline(renderer: BlockRenderer, marks: List<Mark>, parser: Parser, src: Source, first: Number, last: Number)
+function draw_inline(renderer: BlockRenderer, marks: List<Mark>, parser: Parser, src: Source, first: Number, last: Number)
   let out = marks
   if let callback = renderer.resolve then
     const resolve = as_resolver(callback)
@@ -204,7 +204,7 @@ fn draw_inline(renderer: BlockRenderer, marks: List<Mark>, parser: Parser, src: 
       const query = renderer.INLINE_QUERY
       for index, tree in child.trees() do
         const stream = iterate(query.iter_captures(query, tree.root(), src.text, first, last))
-        stream.each(fn(id: Number, node: Node)
+        stream.each(function(id: Number, node: Node)
           const kind = query.captures[id - 1]
           const text = extract_inline_text(get_node_text(node, src.text), kind)
           if let decoration = resolve(kind, text) then

@@ -30,7 +30,7 @@ class Turn
     case .finished | .failed(_) | .cancelled => false
   end
 
-  fn receive(update: Update)
+  function receive(update: Update)
     if not active then return end
 
     match update

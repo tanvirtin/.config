@@ -122,9 +122,13 @@ pub const Parser = struct {
         return error.SyntaxError;
     }
 
+    pub fn rejectLegacyFunction(self: *Parser) ParseError {
+        return self.failAt(self.current().span, "legacy 'fn' syntax is removed; use 'function'");
+    }
+
     pub fn isDeclStart(k: Kind) bool {
         return switch (k) {
-            .kw_export, .kw_use, .kw_async, .kw_fn, .kw_struct, .kw_enum, .kw_const, .kw_store, .kw_view, .kw_statusline, .kw_popup, .kw_panel, .kw_extern, .kw_test => true,
+            .kw_export, .kw_use, .kw_async, .kw_function, .kw_fn, .kw_struct, .kw_enum, .kw_const, .kw_store, .kw_view, .kw_statusline, .kw_popup, .kw_panel, .kw_extern, .kw_test => true,
             else => false,
         };
     }
@@ -281,7 +285,8 @@ pub const Parser = struct {
             .kw_const => try self.parseConstDecl(start, is_exported),
             .kw_struct => try parser_declarations.parseStructDecl(self, start, is_exported),
             .kw_enum => try parser_declarations.parseEnumDecl(self, start, is_exported),
-            .kw_fn => try self.parseFnDecl(start, is_exported),
+            .kw_function => try self.parseFnDecl(start, is_exported),
+            .kw_fn => return self.rejectLegacyFunction(),
             .kw_extern => try self.parseExternDecl(start, is_exported),
             .kw_store => try parser_store.parseStoreDecl(self, start, is_exported),
             .kw_view => try self.parseViewDecl(start, is_exported, .view),
@@ -292,7 +297,8 @@ pub const Parser = struct {
             .kw_async => blk: {
                 _ = self.advance();
                 self.skipNewlines();
-                if (self.current().kind == .kw_fn) {
+                if (self.current().kind == .kw_fn) return self.rejectLegacyFunction();
+                if (self.current().kind == .kw_function) {
                     var decl = try self.parseFnDecl(start, is_exported);
                     decl.kind.fn_decl.is_async = true;
                     break :blk decl;
@@ -302,7 +308,7 @@ pub const Parser = struct {
                     decl.kind.test_decl.is_async = true;
                     break :blk decl;
                 }
-                return self.failAt(self.current().span, "expected 'fn' or 'test' after 'async'");
+                return self.failAt(self.current().span, "expected 'function' or 'test' after 'async'");
             },
             else => {
                 try self.diags.addErrorFmt(self.gpa, self.current().span, "expected top-level declaration, found '{s}'", .{
@@ -359,7 +365,8 @@ pub const Parser = struct {
     }
 
     pub fn parseFnDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
-        _ = try self.expect(.kw_fn, "'fn'");
+        if (self.current().kind == .kw_fn) return self.rejectLegacyFunction();
+        _ = try self.expect(.kw_function, "'function'");
         const first = try self.expectIdent("function name");
         var receiver: ?[]const u8 = null;
         var name_tok = first;
@@ -403,8 +410,8 @@ pub const Parser = struct {
         return block_syntax.parseEndBlock(self, opener);
     }
 
-    const extern_member_starts = [_]Kind{ .kw_fn, .kw_async };
-    const view_member_starts = [_]Kind{ .kw_fn, .kw_const };
+    const extern_member_starts = [_]Kind{ .kw_function, .kw_fn, .kw_async };
+    const view_member_starts = [_]Kind{ .kw_function, .kw_fn, .kw_const };
 
     fn parseExternMember(self: *Parser) ParseError!ast.ExternMember {
         const mstart = self.current().span;
@@ -417,9 +424,13 @@ pub const Parser = struct {
                     .kind = .{ .opaque_type = self.textOf(tname) },
                 };
             },
-            .kw_fn, .kw_async => blk: {
+            .kw_fn => return self.rejectLegacyFunction(),
+            .kw_function, .kw_async => blk: {
                 const is_async = self.advance().kind == .kw_async;
-                if (is_async) _ = try self.expect(.kw_fn, "'fn'");
+                if (is_async) {
+                    if (self.current().kind == .kw_fn) return self.rejectLegacyFunction();
+                    _ = try self.expect(.kw_function, "'function'");
+                }
                 const first = try self.expectIdent("extern function name");
                 var receiver: ?[]const u8 = null;
                 var fname = first;
@@ -483,7 +494,7 @@ pub const Parser = struct {
                     } },
                 };
             },
-            else => return self.failAt(self.current().span, "expected 'opaque', 'fn', or 'event' inside extern block"),
+            else => return self.failAt(self.current().span, "expected 'opaque', 'function', or 'event' inside extern block"),
         };
     }
 
@@ -603,7 +614,8 @@ pub const Parser = struct {
                         .kind = .{ .timer_decl = td },
                     });
                 },
-                .kw_fn => {
+                .kw_fn => return self.rejectLegacyFunction(),
+                .kw_function => {
                     const fd = try self.parseFnDecl(mstart, false);
                     try members.append(self.arena, .{
                         .span = fd.span,
@@ -617,7 +629,7 @@ pub const Parser = struct {
                         .kind = .{ .const_decl = cd.kind.const_decl },
                     });
                 },
-                else => return self.failAt(self.current().span, "expected state, derive, timer, fn, const, or <svg> inside view"),
+                else => return self.failAt(self.current().span, "expected state, derive, timer, function, const, or <svg> inside view"),
             }
         }
         if (self.current().kind == .eof) {

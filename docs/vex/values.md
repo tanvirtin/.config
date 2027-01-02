@@ -18,7 +18,7 @@ struct Rule {
 
 enum Decision { allow, ask, deny }
 
-fn next(d: Decision) -> Decision {
+function next(d: Decision) -> Decision {
   match d {
     .allow => .ask,
     .ask => .deny,
@@ -37,7 +37,7 @@ class Permissions(initial: List<Rule>) {
     count
   }
 
-  fn cycle(id: Text) -> Bool {
+  function cycle(id: Text) -> Bool {
     for i, rule in rules {
       if rule.id == id {
         rules[i].decision = next(rule.decision)
@@ -122,7 +122,7 @@ the cursor between calls and exposes the latest plan.
 class Panel {
   private state cursor: Cursor? = none
 
-  fn read_events(events: List<Event>) -> Plan? {
+  function read_events(events: List<Event>) -> Plan? {
     let updated = scan(cursor, events)
     cursor = updated
     return updated.latest

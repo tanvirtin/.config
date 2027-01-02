@@ -16,22 +16,22 @@ end
 
 struct Following
   ns: Number
-  reserve: fn(Window) -> Number
+  reserve: function(Window) -> Number
   windows: Map<Number, Tracking>
   applying: Bool = false
-  of: fn(Following, Window) -> Tracking
-  holds: fn(Following, Window) -> Bool
-  settled: fn(Following, Window) -> Bool
-  resized: fn(Following, Window) -> Bool
-  observe: fn(Following, Window)
-  follows: fn(Following, Window) -> Bool
-  observe_all: fn(Following, List<Window>)
-  _desired_hold: fn(Following, Tracking, Window, Bool?) -> View?
-  sync: fn(Following, Window)
-  sync_all: fn(Following, List<Window>)
-  follow: fn(Following, Window)
-  land: fn(Following, Window, fn()?)
-  forget: fn(Following, Number)
+  of: function(Following, Window) -> Tracking
+  holds: function(Following, Window) -> Bool
+  settled: function(Following, Window) -> Bool
+  resized: function(Following, Window) -> Bool
+  observe: function(Following, Window)
+  follows: function(Following, Window) -> Bool
+  observe_all: function(Following, List<Window>)
+  _desired_hold: function(Following, Tracking, Window, Bool?) -> View?
+  sync: function(Following, Window)
+  sync_all: function(Following, List<Window>)
+  follow: function(Following, Window)
+  land: function(Following, Window, function()?)
+  forget: function(Following, Number)
 end
 
 struct Class
@@ -39,27 +39,27 @@ struct Class
 end
 
 struct Factory
-  __call: fn(Class, fn(Window) -> Number) -> Following
+  __call: function(Class, function(Window) -> Number) -> Following
 end
 
 extern "_G"
-  fn callable(cls: Class, factory: Factory) -> Class = "setmetatable"
-  fn remove_window(windows: Map<Number, Tracking>, id: Number, value: Tracking?) = "rawset"
-  fn raise_error(message: Text, level: Number) = "error"
+  function callable(cls: Class, factory: Factory) -> Class = "setmetatable"
+  function remove_window(windows: Map<Number, Tracking>, id: Number, value: Tracking?) = "rawset"
+  function raise_error(message: Text, level: Number) = "error"
 end
 
 extern "vim.api"
-  fn nvim_create_namespace(name: Text) -> Number
+  function nvim_create_namespace(name: Text) -> Number
 end
 
-fn release(ns: Number, item: Tracking)
+function release(ns: Number, item: Tracking)
   if let id = item.anchor then
     const buf = item.buffer
     if buf.is_valid(buf) then buf.del_extmark(buf, ns, id) end
   end
 end
 
-fn unanchor(ns: Number, item: Tracking)
+function unanchor(ns: Number, item: Tracking)
   release(ns, item)
   let track = item
   track.anchor = none
@@ -67,7 +67,7 @@ fn unanchor(ns: Number, item: Tracking)
   track.anchor_skip = 0
 end
 
-fn anchor(ns: Number, item: Tracking, current: View)
+function anchor(ns: Number, item: Tracking, current: View)
   let track = item
   const buf = item.buffer
   track.anchor = buf.set_extmark(buf, ns, current.topline - 1, 0, AnchorOpts { id: item.anchor })
@@ -75,7 +75,7 @@ fn anchor(ns: Number, item: Tracking, current: View)
   track.anchor_skip = current.skipcol ?? 0
 end
 
-fn tracking(self: Following, win: Window) -> Tracking
+function tracking(self: Following, win: Window) -> Tracking
   const buf = win.get_buffer(win)
   if let item = self.windows[win.win_id] then
     if item.bufnr == buf.bufnr then return item end
@@ -87,26 +87,26 @@ fn tracking(self: Following, win: Window) -> Tracking
   return item
 end
 
-fn resized(self: Following, win: Window) -> Bool
+function resized(self: Following, win: Window) -> Bool
   const item = tracking(self, win)
   if item.height == none then return false end
   return item.height != win.get_height(win) or item.width != win.get_width(win)
 end
 
-fn compare(now: View, was: View) -> Number
+function compare(now: View, was: View) -> Number
   if now.topline != was.topline then return now.topline - was.topline end
   const skip = (now.skipcol ?? 0) - (was.skipcol ?? 0)
   if skip != 0 then return skip end
   return (was.topfill ?? 0) - (now.topfill ?? 0)
 end
 
-fn reached_end(item: Tracking, win: Window) -> Bool
+function reached_end(item: Tracking, win: Window) -> Bool
   if at_end(win) then return true end
   if let known = item.lines then return win.get_visible_range(win).bottom >= known end
   return false
 end
 
-fn observe(self: Following, win: Window)
+function observe(self: Following, win: Window)
   if !win.is_valid(win) then return end
   let item = tracking(self, win)
   const now = win.get_view(win)
@@ -122,17 +122,17 @@ fn observe(self: Following, win: Window)
   item.lines = item.buffer.get_line_count(item.buffer)
 end
 
-fn follows(self: Following, win: Window) -> Bool
+function follows(self: Following, win: Window) -> Bool
   if !self.applying and tracking(self, win).applied != none and !resized(self, win) then observe(self, win) end
   return tracking(self, win).mode == "follow"
 end
 
-fn anchor_row(ns: Number, item: Tracking) -> Number?
+function anchor_row(ns: Number, item: Tracking) -> Number?
   if let id = item.anchor then return item.buffer.get_extmark_row(item.buffer, ns, id) end
   return none
 end
 
-fn anchored_view(item: Tracking, win: Window, row: Number, current: View, lnum: Number) -> View
+function anchored_view(item: Tracking, win: Window, row: Number, current: View, lnum: Number) -> View
   const height = win.get_text_height(win, row, row, none)
   return View {
     topline: row + 1,
@@ -144,7 +144,7 @@ fn anchored_view(item: Tracking, win: Window, row: Number, current: View, lnum: 
   }
 end
 
-fn desired_hold(self: Following, item: Tracking, win: Window, changed: Bool?) -> View?
+function desired_hold(self: Following, item: Tracking, win: Window, changed: Bool?) -> View?
   if let row = anchor_row(self.ns, item) then
     const last = item.buffer.get_line_count(item.buffer)
     if row >= last then return none end
@@ -160,7 +160,7 @@ fn desired_hold(self: Following, item: Tracking, win: Window, changed: Bool?) ->
   return none
 end
 
-fn restore(item: Tracking, win: Window)
+function restore(item: Tracking, win: Window)
   if let was = item.applied then
     const current = win.get_view(win)
     const last = item.buffer.get_line_count(item.buffer)
@@ -177,7 +177,7 @@ fn restore(item: Tracking, win: Window)
   end
 end
 
-fn pin_reader(self: Following, item: Tracking, win: Window)
+function pin_reader(self: Following, item: Tracking, win: Window)
   const cursor = win.get_cursor(win)
   const carried = cursor[0] >= (item.lines ?? 0)
   if let row = anchor_row(self.ns, item) then
@@ -194,7 +194,7 @@ fn pin_reader(self: Following, item: Tracking, win: Window)
   anchor(self.ns, item, win.get_view(win))
 end
 
-fn pinned(self: Following, item: Tracking, win: Window) -> Bool
+function pinned(self: Following, item: Tracking, win: Window) -> Bool
   if item.mode != "follow" or item.lines != item.buffer.get_line_count(item.buffer) then return false end
   if let was = item.applied then
     const current = win.get_view(win)
@@ -203,7 +203,7 @@ fn pinned(self: Following, item: Tracking, win: Window) -> Bool
   return false
 end
 
-fn apply(self: Following, action: fn())
+function apply(self: Following, action: function())
   let owner = self
   owner.applying = true
   action() catch err do
@@ -213,7 +213,7 @@ fn apply(self: Following, action: fn())
   owner.applying = false
 end
 
-fn record(item: Tracking, win: Window) -> View
+function record(item: Tracking, win: Window) -> View
   let track = item
   const current = win.get_view(win)
   track.applied = current
@@ -223,13 +223,13 @@ fn record(item: Tracking, win: Window) -> View
   return current
 end
 
-fn sync(self: Following, win: Window)
+function sync(self: Following, win: Window)
   if !win.is_valid(win) then return end
   let item = tracking(self, win)
   const changed = resized(self, win)
   if !changed and pinned(self, item, win) then return end
   const wanted: View? = if item.mode == "hold" then desired_hold(self, item, win, changed) else none end
-  apply(self, fn()
+  apply(self, function()
     if let target = wanted then
       if compare(win.get_view(win), target) != 0 then win.set_view(win, target) end
     else
@@ -241,17 +241,17 @@ fn sync(self: Following, win: Window)
   end)
 end
 
-fn begin_follow(self: Following, win: Window) -> Tracking
+function begin_follow(self: Following, win: Window) -> Tracking
   let item = tracking(self, win)
   item.mode = "follow"
   unanchor(self.ns, item)
   return item
 end
 
-fn land(self: Following, win: Window, decorate: fn()?)
+function land(self: Following, win: Window, decorate: function()?)
   const item = begin_follow(self, win)
   const reserve = self.reserve(win)
-  apply(self, fn()
+  apply(self, function()
     pin(win, reserve)
     if let draw = decorate then draw() end
     pin(win, reserve)
@@ -259,33 +259,33 @@ fn land(self: Following, win: Window, decorate: fn()?)
   end)
 end
 
-fn forget(self: Following, id: Number)
+function forget(self: Following, id: Number)
   if let item = self.windows[id] then
     release(self.ns, item)
     remove_window(self.windows, id, none)
   end
 end
 
-fn create(cls: Class, reserve: fn(Window) -> Number) -> Following
+function create(cls: Class, reserve: function(Window) -> Number) -> Following
   return Following {
     ns: cls.ANCHOR,
     reserve: reserve,
     windows: Map {},
     of: tracking,
-    holds: fn(self: Following, win: Window) -> Bool return tracking(self, win).mode == "hold" end,
-    settled: fn(self: Following, win: Window) -> Bool return tracking(self, win).applied != none end,
+    holds: function(self: Following, win: Window) -> Bool return tracking(self, win).mode == "hold" end,
+    settled: function(self: Following, win: Window) -> Bool return tracking(self, win).applied != none end,
     resized: resized,
     observe: observe,
     follows: follows,
-    observe_all: fn(self: Following, windows: List<Window>)
+    observe_all: function(self: Following, windows: List<Window>)
       for win in windows do observe(self, win) end
     end,
     _desired_hold: desired_hold,
     sync: sync,
-    sync_all: fn(self: Following, windows: List<Window>)
+    sync_all: function(self: Following, windows: List<Window>)
       for win in windows do sync(self, win) end
     end,
-    follow: fn(self: Following, win: Window)
+    follow: function(self: Following, win: Window)
       const _ = begin_follow(self, win)
       sync(self, win)
     end,
@@ -294,7 +294,7 @@ fn create(cls: Class, reserve: fn(Window) -> Number) -> Following
   }
 end
 
-export fn __init() -> Class
+export function __init() -> Class
   return callable(Class { ANCHOR: nvim_create_namespace("agent_ui.following") }, Factory { __call: create })
 end
 

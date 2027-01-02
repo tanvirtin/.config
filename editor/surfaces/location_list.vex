@@ -13,7 +13,7 @@ export struct LocationListModel
   entries: List<LocationEntry>
 end
 
-export fn build_location_list(model: LocationListModel) -> InteractivePlan
+export function build_location_list(model: LocationListModel) -> InteractivePlan
   let lines: List<Text> = []
   let spans: List<TextSpan> = []
   let hits: List<RowHit> = []
