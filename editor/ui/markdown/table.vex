@@ -1,86 +1,87 @@
 use ../../std/test
 use ../design/glyph { GRID }
 
-extern "vim.fn" {
+extern "vim.fn"
   fn display_width(text: Text) -> Number = "strdisplaywidth"
-}
+end
 
-extern "string" {
+extern "string"
   fn repeat_text(text: Text, count: Number) -> Text = "rep"
-}
+end
 
-extern "table" {
+extern "table"
   fn join_cells(parts: List<Text>, delimiter: Text) -> Text = "concat"
-}
+end
 
-export struct Alignment {
+export struct Alignment
   left: Text = "left"
   center: Text = "center"
   right: Text = "right"
-}
+end
 
-export struct TableColors {
+export struct TableColors
   border: Text = "UiMuted"
   header: Text = "UiMarkdownTableHeader"
   cell: Text = "UiMarkdownTableCell"
-}
+end
 
 export const ALIGN: Alignment = Alignment {}
 export const HL: TableColors = TableColors {}
 
-export fn widths(rows: List<List<Text>>) -> List<Number> {
+export fn widths(rows: List<List<Text>>) -> List<Number>
   let sizes: List<Number> = []
-  for row in rows {
-    for i, cell in row {
-      if i == sizes.len { sizes.push(1) }
+  for row in rows do
+    for i, cell in row do
+      if i == sizes.len then sizes.push(1) end
       const width = display_width(cell)
-      if width > sizes[i] { sizes[i] = width }
-    }
-  }
+      if width > sizes[i] then sizes[i] = width end
+    end
+  end
   return sizes
-}
+end
 
-fn pad(text: Text, size: Number, align: Text) -> Text {
+fn pad(text: Text, size: Number, align: Text) -> Text
   const gap = size - display_width(text)
-  const left = if align == ALIGN.right { gap } else if align == ALIGN.center { div(gap, 2) } else { 0 }
+  const left = if align == ALIGN.right then gap else if align == ALIGN.center then div(gap, 2) else 0 end
+  end
   return concat(repeat_text(" ", left), text, repeat_text(" ", gap - left))
-}
+end
 
-fn rule(sizes: List<Number>, parts: List<Text>) -> List<List<Text>> {
+fn rule(sizes: List<Number>, parts: List<Text>) -> List<List<Text>>
   let segments: List<Text> = []
-  for size in sizes { segments.push(repeat_text(GRID.horizontal, size + 2)) }
+  for size in sizes do segments.push(repeat_text(GRID.horizontal, size + 2)) end
   return [[concat(parts[0], join_cells(segments, parts[1]), parts[2]), HL.border]]
-}
+end
 
-fn row_chunks(cells: List<Text>, sizes: List<Number>, aligns: List<Text>, hl: Text) -> List<List<Text>> {
+fn row_chunks(cells: List<Text>, sizes: List<Number>, aligns: List<Text>, hl: Text) -> List<List<Text>>
   let chunks = [[GRID.vertical, HL.border]]
-  for i, size in sizes {
-    const cell = if i < cells.len { cells[i] } else { "" }
-    const align = if i < aligns.len { aligns[i] } else { ALIGN.left }
+  for i, size in sizes do
+    const cell = if i < cells.len then cells[i] else "" end
+    const align = if i < aligns.len then aligns[i] else ALIGN.left end
     chunks.push([concat(" ", pad(cell, size, align), " "), hl])
     chunks.push([GRID.vertical, HL.border])
-  }
+  end
   return chunks
-}
+end
 
-export fn lines(header: List<Text>, rows: List<List<Text>>, aligns: List<Text>) -> List<List<List<Text>>> {
+export fn lines(header: List<Text>, rows: List<List<Text>>, aligns: List<Text>) -> List<List<List<Text>>>
   let all = [header]
-  for row in rows { all.push(row) }
+  for row in rows do all.push(row) end
   const sizes = widths(all)
   let out = [rule(sizes, GRID.top), row_chunks(header, sizes, aligns, HL.header)]
-  if rows.len > 0 { out.push(rule(sizes, GRID.middle)) }
-  for row in rows { out.push(row_chunks(row, sizes, aligns, HL.cell)) }
+  if rows.len > 0 then out.push(rule(sizes, GRID.middle)) end
+  for row in rows do out.push(row_chunks(row, sizes, aligns, HL.cell)) end
   out.push(rule(sizes, GRID.bottom))
   return out
-}
+end
 
-fn flatten(chunks: List<List<Text>>) -> Text {
+fn flatten(chunks: List<List<Text>>) -> Text
   let out = ""
-  for chunk in chunks { out = concat(out, chunk[0]) }
+  for chunk in chunks do out = concat(out, chunk[0]) end
   return out
-}
+end
 
-test "size boxed columns to the widest cell" {
+test "size boxed columns to the widest cell"
   const box = lines(["a", "bb"], [["ccc", "d"]], [])
   eq(5, box.len)
   eq("┌─────┬────┐", flatten(box[0]))
@@ -88,26 +89,26 @@ test "size boxed columns to the widest cell" {
   eq("├─────┼────┤", flatten(box[2]))
   eq("│ ccc │ d  │", flatten(box[3]))
   eq("└─────┴────┘", flatten(box[4]))
-}
+end
 
-test "align right and center using display width" {
+test "align right and center using display width"
   const box = lines(["n", "name"], [["7", "日本"], ["10", "x"]], [ALIGN.right, ALIGN.center])
   eq("│  7 │ 日本 │", flatten(box[3]))
   eq("│ 10 │  x   │", flatten(box[4]))
-}
+end
 
-test "fill missing cells and draw header-only tables" {
+test "fill missing cells and draw header-only tables"
   const box = lines(["a", "b"], [], [])
   eq(3, box.len)
   eq("┌───┬───┐", flatten(box[0]))
   eq("│ a │ b │", flatten(box[1]))
   eq("└───┴───┘", flatten(box[2]))
   eq("│ x │   │", flatten(lines(["a", "b"], [["x"]], [])[3]))
-}
+end
 
-test "color borders, headers and body cells separately" {
+test "color borders, headers and body cells separately"
   const box = lines(["a"], [["b"]], [])
   eq(HL.border, box[0][0][1])
   eq(HL.header, box[1][1][1])
   eq(HL.cell, box[3][1][1])
-}
+end

@@ -1,4 +1,4 @@
-export struct ComposerPaneSpec {
+export struct ComposerPaneSpec
   kind: Text
   id: Text
   buftype: Text
@@ -24,7 +24,7 @@ export struct ComposerPaneSpec {
   relativenumber: Bool
   signcolumn: Text
   winhl: Text
-}
+end
 
 export fn build_pane(
   inline: Bool,
@@ -32,7 +32,7 @@ export fn build_pane(
   filetype: Text,
   anchor_win: Number,
   height: Number,
-) -> ComposerPaneSpec {
+) -> ComposerPaneSpec
   return ComposerPaneSpec {
     kind: "pane",
     id: "composer",
@@ -46,9 +46,9 @@ export fn build_pane(
     win: anchor_win,
     height: height,
     focus: true,
-    winbar: if inline { none } else { winbar },
-    winfixheight: if inline { none } else { true },
-    winpinned: if inline { none } else { true },
+    winbar: if inline then none else winbar end,
+    winfixheight: if inline then none else true end,
+    winpinned: if inline then none else true end,
     fillchars: "eob: ",
     wrap: true,
     smoothscroll: true,
@@ -60,4 +60,4 @@ export fn build_pane(
     signcolumn: "no",
     winhl: "Normal:UiComposer,EndOfBuffer:UiComposer",
   }
-}
+end

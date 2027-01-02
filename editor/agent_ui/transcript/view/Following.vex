@@ -1,7 +1,7 @@
 use ../../../std/test
 use ./sticky_bottom
 
-struct Tracking {
+struct Tracking
   bufnr: Number
   buffer: Buffer
   mode: Text? = none
@@ -12,9 +12,9 @@ struct Tracking {
   lines: Number? = none
   height: Number? = none
   width: Number? = none
-}
+end
 
-struct Following {
+struct Following
   ns: Number
   reserve: fn(Window) -> Number
   windows: Map<Number, Tracking>
@@ -32,188 +32,188 @@ struct Following {
   follow: fn(Following, Window)
   land: fn(Following, Window, fn()?)
   forget: fn(Following, Number)
-}
+end
 
-struct Class {
+struct Class
   ANCHOR: Number
-}
+end
 
-struct Factory {
+struct Factory
   __call: fn(Class, fn(Window) -> Number) -> Following
-}
+end
 
-extern "_G" {
+extern "_G"
   fn callable(cls: Class, factory: Factory) -> Class = "setmetatable"
   fn remove_window(windows: Map<Number, Tracking>, id: Number, value: Tracking?) = "rawset"
   fn raise_error(message: Text, level: Number) = "error"
-}
+end
 
-extern "vim.api" {
+extern "vim.api"
   fn nvim_create_namespace(name: Text) -> Number
-}
+end
 
-fn release(ns: Number, item: Tracking) {
-  if let id = item.anchor {
+fn release(ns: Number, item: Tracking)
+  if let id = item.anchor then
     const buf = item.buffer
-    if buf.is_valid(buf) { buf.del_extmark(buf, ns, id) }
-  }
-}
+    if buf.is_valid(buf) then buf.del_extmark(buf, ns, id) end
+  end
+end
 
-fn unanchor(ns: Number, item: Tracking) {
+fn unanchor(ns: Number, item: Tracking)
   release(ns, item)
   let track = item
   track.anchor = none
   track.anchor_fill = 0
   track.anchor_skip = 0
-}
+end
 
-fn anchor(ns: Number, item: Tracking, current: View) {
+fn anchor(ns: Number, item: Tracking, current: View)
   let track = item
   const buf = item.buffer
   track.anchor = buf.set_extmark(buf, ns, current.topline - 1, 0, AnchorOpts { id: item.anchor })
   track.anchor_fill = current.topfill ?? 0
   track.anchor_skip = current.skipcol ?? 0
-}
+end
 
-fn tracking(self: Following, win: Window) -> Tracking {
+fn tracking(self: Following, win: Window) -> Tracking
   const buf = win.get_buffer(win)
-  if let item = self.windows[win.win_id] {
-    if item.bufnr == buf.bufnr { return item }
+  if let item = self.windows[win.win_id] then
+    if item.bufnr == buf.bufnr then return item end
     release(self.ns, item)
-  }
+  end
   const item = Tracking { bufnr: buf.bufnr, buffer: buf }
   let windows = self.windows
   windows[win.win_id] = item
   return item
-}
+end
 
-fn resized(self: Following, win: Window) -> Bool {
+fn resized(self: Following, win: Window) -> Bool
   const item = tracking(self, win)
-  if item.height == none { return false }
+  if item.height == none then return false end
   return item.height != win.get_height(win) or item.width != win.get_width(win)
-}
+end
 
-fn compare(now: View, was: View) -> Number {
-  if now.topline != was.topline { return now.topline - was.topline }
+fn compare(now: View, was: View) -> Number
+  if now.topline != was.topline then return now.topline - was.topline end
   const skip = (now.skipcol ?? 0) - (was.skipcol ?? 0)
-  if skip != 0 { return skip }
+  if skip != 0 then return skip end
   return (was.topfill ?? 0) - (now.topfill ?? 0)
-}
+end
 
-fn reached_end(item: Tracking, win: Window) -> Bool {
-  if at_end(win) { return true }
-  if let known = item.lines { return win.get_visible_range(win).bottom >= known }
+fn reached_end(item: Tracking, win: Window) -> Bool
+  if at_end(win) then return true end
+  if let known = item.lines then return win.get_visible_range(win).bottom >= known end
   return false
-}
+end
 
-fn observe(self: Following, win: Window) {
-  if !win.is_valid(win) { return }
+fn observe(self: Following, win: Window)
+  if !win.is_valid(win) then return end
   let item = tracking(self, win)
   const now = win.get_view(win)
-  if let was = item.applied {
+  if let was = item.applied then
     const direction = compare(now, was)
-    if direction == 0 { return }
-    item.mode = if direction > 0 and reached_end(item, win) { "follow" } else { "hold" }
-  } else {
-    item.mode = if at_end(win) { "follow" } else { "hold" }
-  }
+    if direction == 0 then return end
+    item.mode = if direction > 0 and reached_end(item, win) then "follow" else "hold" end
+  else
+    item.mode = if at_end(win) then "follow" else "hold" end
+  end
   anchor(self.ns, item, now)
   item.applied = now
   item.lines = item.buffer.get_line_count(item.buffer)
-}
+end
 
-fn follows(self: Following, win: Window) -> Bool {
-  if !self.applying and tracking(self, win).applied != none and !resized(self, win) { observe(self, win) }
+fn follows(self: Following, win: Window) -> Bool
+  if !self.applying and tracking(self, win).applied != none and !resized(self, win) then observe(self, win) end
   return tracking(self, win).mode == "follow"
-}
+end
 
-fn anchor_row(ns: Number, item: Tracking) -> Number? {
-  if let id = item.anchor { return item.buffer.get_extmark_row(item.buffer, ns, id) }
+fn anchor_row(ns: Number, item: Tracking) -> Number?
+  if let id = item.anchor then return item.buffer.get_extmark_row(item.buffer, ns, id) end
   return none
-}
+end
 
-fn anchored_view(item: Tracking, win: Window, row: Number, current: View, lnum: Number) -> View {
+fn anchored_view(item: Tracking, win: Window, row: Number, current: View, lnum: Number) -> View
   const height = win.get_text_height(win, row, row, none)
   return View {
     topline: row + 1,
-    topfill: clamp(item.anchor_fill, 0, if height > 0 { height - 1 } else { 0 }),
+    topfill: clamp(item.anchor_fill, 0, if height > 0 then height - 1 else 0 end),
     skipcol: item.anchor_skip,
     lnum: lnum,
     col: current.col,
     curswant: current.curswant,
   }
-}
+end
 
-fn desired_hold(self: Following, item: Tracking, win: Window, changed: Bool?) -> View? {
-  if let row = anchor_row(self.ns, item) {
+fn desired_hold(self: Following, item: Tracking, win: Window, changed: Bool?) -> View?
+  if let row = anchor_row(self.ns, item) then
     const last = item.buffer.get_line_count(item.buffer)
-    if row >= last { return none }
+    if row >= last then return none end
     const current = win.get_view(win)
     let lnum = clamp(current.lnum, 1, last)
-    if changed ?? false {
+    if changed ?? false then
       const visible = win.get_visible_range(win)
       const bound = visible.bottom + row - visible.top
-      lnum = clamp(current.lnum, row + 1, if bound < last { bound } else { last })
-    }
+      lnum = clamp(current.lnum, row + 1, if bound < last then bound else last end)
+    end
     return anchored_view(item, win, row, current, lnum)
-  }
+  end
   return none
-}
+end
 
-fn restore(item: Tracking, win: Window) {
-  if let was = item.applied {
+fn restore(item: Tracking, win: Window)
+  if let was = item.applied then
     const current = win.get_view(win)
     const last = item.buffer.get_line_count(item.buffer)
-    const top = if was.topline < last { was.topline } else { last }
+    const top = if was.topline < last then was.topline else last end
     const bound = top + win.get_height(win) - 1
     win.set_view(win, View {
       topline: top,
       topfill: was.topfill,
       skipcol: was.skipcol,
-      lnum: clamp(current.lnum, top, if bound < last { bound } else { last }),
+      lnum: clamp(current.lnum, top, if bound < last then bound else last end),
       col: current.col,
       curswant: current.curswant,
     })
-  }
-}
+  end
+end
 
-fn pin_reader(self: Following, item: Tracking, win: Window) {
+fn pin_reader(self: Following, item: Tracking, win: Window)
   const cursor = win.get_cursor(win)
   const carried = cursor[0] >= (item.lines ?? 0)
-  if let row = anchor_row(self.ns, item) {
+  if let row = anchor_row(self.ns, item) then
     const current = win.get_view(win)
     const last = item.buffer.get_line_count(item.buffer) - 1
-    const wanted = anchored_view(item, win, if row > last { last } else { row }, current, current.lnum)
-    if compare(current, wanted) != 0 { win.set_view(win, wanted) }
-  }
+    const wanted = anchored_view(item, win, if row > last then last else row end, current, current.lnum)
+    if compare(current, wanted) != 0 then win.set_view(win, wanted) end
+  end
   pin(win, self.reserve(win))
-  if !carried {
+  if !carried then
     const first = win.get_visible_range(win).top + 1
-    win.set_cursor(win, [if cursor[0] < first { first } else { cursor[0] }, cursor[1]])
-  }
+    win.set_cursor(win, [if cursor[0] < first then first else cursor[0] end, cursor[1]])
+  end
   anchor(self.ns, item, win.get_view(win))
-}
+end
 
-fn pinned(self: Following, item: Tracking, win: Window) -> Bool {
-  if item.mode != "follow" or item.lines != item.buffer.get_line_count(item.buffer) { return false }
-  if let was = item.applied {
+fn pinned(self: Following, item: Tracking, win: Window) -> Bool
+  if item.mode != "follow" or item.lines != item.buffer.get_line_count(item.buffer) then return false end
+  if let was = item.applied then
     const current = win.get_view(win)
     return compare(current, was) == 0 and room(win, current) >= self.reserve(win)
-  }
+  end
   return false
-}
+end
 
-fn apply(self: Following, action: fn()) {
+fn apply(self: Following, action: fn())
   let owner = self
   owner.applying = true
-  try action() catch err {
+  action() catch err do
     owner.applying = false
     raise_error(err.message, 0)
-  }
+  end
   owner.applying = false
-}
+end
 
-fn record(item: Tracking, win: Window) -> View {
+fn record(item: Tracking, win: Window) -> View
   let track = item
   const current = win.get_view(win)
   track.applied = current
@@ -221,84 +221,84 @@ fn record(item: Tracking, win: Window) -> View {
   track.height = win.get_height(win)
   track.width = win.get_width(win)
   return current
-}
+end
 
-fn sync(self: Following, win: Window) {
-  if !win.is_valid(win) { return }
+fn sync(self: Following, win: Window)
+  if !win.is_valid(win) then return end
   let item = tracking(self, win)
   const changed = resized(self, win)
-  if !changed and pinned(self, item, win) { return }
-  const wanted: View? = if item.mode == "hold" { desired_hold(self, item, win, changed) } else { none }
-  apply(self, fn() {
-    if let target = wanted {
-      if compare(win.get_view(win), target) != 0 { win.set_view(win, target) }
-    } else {
+  if !changed and pinned(self, item, win) then return end
+  const wanted: View? = if item.mode == "hold" then desired_hold(self, item, win, changed) else none end
+  apply(self, fn()
+    if let target = wanted then
+      if compare(win.get_view(win), target) != 0 then win.set_view(win, target) end
+    else
       item.mode = "follow"
-      if changed { restore(item, win) }
+      if changed then restore(item, win) end
       pin_reader(self, item, win)
-    }
+    end
     const _ = record(item, win)
-  })
-}
+  end)
+end
 
-fn begin_follow(self: Following, win: Window) -> Tracking {
+fn begin_follow(self: Following, win: Window) -> Tracking
   let item = tracking(self, win)
   item.mode = "follow"
   unanchor(self.ns, item)
   return item
-}
+end
 
-fn land(self: Following, win: Window, decorate: fn()?) {
+fn land(self: Following, win: Window, decorate: fn()?)
   const item = begin_follow(self, win)
   const reserve = self.reserve(win)
-  apply(self, fn() {
+  apply(self, fn()
     pin(win, reserve)
-    if let draw = decorate { draw() }
+    if let draw = decorate then draw() end
     pin(win, reserve)
     anchor(self.ns, item, record(item, win))
-  })
-}
+  end)
+end
 
-fn forget(self: Following, id: Number) {
-  if let item = self.windows[id] {
+fn forget(self: Following, id: Number)
+  if let item = self.windows[id] then
     release(self.ns, item)
     remove_window(self.windows, id, none)
-  }
-}
+  end
+end
 
-fn create(cls: Class, reserve: fn(Window) -> Number) -> Following {
+fn create(cls: Class, reserve: fn(Window) -> Number) -> Following
   return Following {
     ns: cls.ANCHOR,
     reserve: reserve,
     windows: Map {},
     of: tracking,
-    holds: fn(self: Following, win: Window) -> Bool { return tracking(self, win).mode == "hold" },
-    settled: fn(self: Following, win: Window) -> Bool { return tracking(self, win).applied != none },
+    holds: fn(self: Following, win: Window) -> Bool return tracking(self, win).mode == "hold" end,
+    settled: fn(self: Following, win: Window) -> Bool return tracking(self, win).applied != none end,
     resized: resized,
     observe: observe,
     follows: follows,
-    observe_all: fn(self: Following, windows: List<Window>) {
-      for win in windows { observe(self, win) }
-    },
+    observe_all: fn(self: Following, windows: List<Window>)
+      for win in windows do observe(self, win) end
+    end,
     _desired_hold: desired_hold,
     sync: sync,
-    sync_all: fn(self: Following, windows: List<Window>) {
-      for win in windows { sync(self, win) }
-    },
-    follow: fn(self: Following, win: Window) {
+    sync_all: fn(self: Following, windows: List<Window>)
+      for win in windows do sync(self, win) end
+    end,
+    follow: fn(self: Following, win: Window)
       const _ = begin_follow(self, win)
       sync(self, win)
-    },
+    end,
     land: land,
     forget: forget,
   }
-}
+end
 
-export fn __init() -> Class {
+export fn __init() -> Class
   return callable(Class { ANCHOR: nvim_create_namespace("agent_ui.following") }, Factory { __call: create })
-}
+end
 
-test "scroll direction accounts for wrapped lines and virtual rows" {
+test "scroll direction accounts for wrapped lines and virtual rows"
   const base = View { topline: 3, lnum: 3, col: 0 }
   const wrapped = View { topline: 3, lnum: 3, col: 0, skipcol: 5 }
   const padded = View { topline: 3, lnum: 3, col: 0, topfill: 2 }
@@ -306,4 +306,4 @@ test "scroll direction accounts for wrapped lines and virtual rows" {
   eq(true, compare(padded, base) < 0)
   eq(true, compare(base, padded) > 0)
   eq(0, compare(base, View { topline: 3, lnum: 4, col: 12, topfill: 0, skipcol: 0 }))
-}
+end

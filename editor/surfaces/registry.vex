@@ -1,121 +1,121 @@
 use ../std/test
 
-export struct Surface {
+export struct Surface
   id: Text = ""
   state: Text
   is_open: fn(Surface) -> Bool
   close: fn(Surface)
   subscribe_close: fn(Surface, fn())? = none
-}
+end
 
-extern "_G" {
+extern "_G"
   fn clear_entry(items: Map<Text, Surface>, id: Text, value: Surface?) = "rawset"
   fn require_listener(value: fn(Surface, Text, fn())?) -> fn(Surface, Text, fn()) = "assert"
   fn listeners(item: Surface) -> Map<Text, fn(Surface, Text, fn())> = "assert"
-}
+end
 
-export struct Registry {
+export struct Registry
   add: fn(Surface) -> Surface
   get: fn(Text) -> Surface?
   find: fn(Text) -> Surface?
   all: fn() -> List<Surface>
   close_all: fn()
-}
+end
 
-fn subscribe(item: Surface, callback: fn()) {
-  if let connect = item.subscribe_close {
+fn subscribe(item: Surface, callback: fn())
+  if let connect = item.subscribe_close then
     connect(item, callback)
     return
-  }
+  end
   const listen = require_listener(listeners(item)["on"])
   listen(item, "close", callback)
-}
+end
 
-export fn create() -> Registry {
+export fn create() -> Registry
   let next_id = 0
   let active: Map<Text, Surface> = Map {}
   let order: List<Text> = []
   let recent: List<Surface> = []
 
-  const forget = fn(id: Text) {
+  const forget = fn(id: Text)
     clear_entry(active, id, none)
     let kept: List<Text> = []
-    for current in order {
-      if current != id { kept.push(current) }
-    }
+    for current in order do
+      if current != id then kept.push(current) end
+    end
     order = kept
-  }
+  end
 
-  const add = fn(item: Surface) -> Surface {
+  const add = fn(item: Surface) -> Surface
     let entry = item
     next_id += 1
     const id = format("u%d", next_id)
     entry.id = id
     let closed = false
-    subscribe(entry, fn() {
-      if closed { return }
+    subscribe(entry, fn()
+      if closed then return end
       closed = true
       forget(id)
       let history = [entry]
-      for previous in recent {
-        if history.len < 20 { history.push(previous) }
-      }
+      for previous in recent do
+        if history.len < 20 then history.push(previous) end
+      end
       recent = history
-    })
-    if closed { return entry }
+    end)
+    if closed then return entry end
     active[id] = entry
     order.push(id)
     return entry
-  }
+  end
 
-  const get = fn(id: Text) -> Surface? {
-    if let item = active[id] {
-      if item.state == "loading" or item.is_open(item) { return item }
+  const get = fn(id: Text) -> Surface?
+    if let item = active[id] then
+      if item.state == "loading" or item.is_open(item) then return item end
       forget(id)
-    }
+    end
     return none
-  }
+  end
 
-  const find = fn(id: Text) -> Surface? {
-    if let item = get(id) { return item }
-    for item in recent {
-      if item.id == id { return item }
-    }
+  const find = fn(id: Text) -> Surface?
+    if let item = get(id) then return item end
+    for item in recent do
+      if item.id == id then return item end
+    end
     return none
-  }
+  end
 
-  const all = fn() -> List<Surface> {
+  const all = fn() -> List<Surface>
     let items: List<Surface> = []
     const snapshot = order
-    for id in snapshot {
-      if let item = get(id) { items.push(item) }
-    }
+    for id in snapshot do
+      if let item = get(id) then items.push(item) end
+    end
     return items
-  }
+  end
 
   return Registry {
     add: add,
     get: get,
     find: find,
     all: all,
-    close_all: fn() {
-      for item in all() { item.close(item) }
-    },
+    close_all: fn()
+      for item in all() do item.close(item) end
+    end,
   }
-}
+end
 
-fn make_surface(status: Text) -> Surface {
-  let notify = fn() {}
+fn make_surface(status: Text) -> Surface
+  let notify = fn() end
   const item = Surface {
     state: status,
-    is_open: fn(s: Surface) -> Bool { return s.state == "ready" },
-    close: fn(s: Surface) { notify() },
-    subscribe_close: fn(s: Surface, callback: fn()) { notify = callback },
+    is_open: fn(s: Surface) -> Bool return s.state == "ready" end,
+    close: fn(s: Surface) notify() end,
+    subscribe_close: fn(s: Surface, callback: fn()) notify = callback end,
   }
   return item
-}
+end
 
-test "surface registry keeps loading entries and closes a stable snapshot" {
+test "surface registry keeps loading entries and closes a stable snapshot"
   const registry = create()
   const first = registry.add(make_surface("loading"))
   const second = registry.add(make_surface("ready"))
@@ -133,18 +133,18 @@ test "surface registry keeps loading entries and closes a stable snapshot" {
   eq(true, registry.find(stale.id) == none)
   stale.close(stale)
   eq(true, registry.find(stale.id) != none)
-}
+end
 
-test "surface history keeps the last twenty closed entries" {
+test "surface history keeps the last twenty closed entries"
   const registry = create()
   let i = 0
-  while i < 21 {
+  while i < 21 do
     const item = registry.add(make_surface("ready"))
     item.close(item)
     item.close(item)
     i += 1
-  }
+  end
   eq(true, registry.find("u1") == none)
   eq(true, registry.find("u2") != none)
   eq(true, registry.find("u21") != none)
-}
+end

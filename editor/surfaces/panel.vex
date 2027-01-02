@@ -1,51 +1,51 @@
 use ../std/test
 
-extern "string" {
+extern "string"
   fn find_break(text: Text, pattern: Text, start: Number, plain: Bool) -> Number? = "find"
   fn slice_text(text: Text, start: Number, finish: Number?) -> Text = "sub"
-}
+end
 
-extern "_G" {
+extern "_G"
   fn stringify(value: Text) -> Text = "tostring"
-}
+end
 
-export fn panel_rows(lines: List<Text>) -> List<Text> {
+export fn panel_rows(lines: List<Text>) -> List<Text>
   let rows: List<Text> = []
-  for raw in lines {
+  for raw in lines do
     const line = stringify(raw)
     let start = 1
-    while true {
-      if let pos = find_break(line, "\n", start, true) {
+    while true do
+      if let pos = find_break(line, "\n", start, true) then
         rows.push(slice_text(line, start, pos - 1))
         start = pos + 1
-      } else {
+      else
         rows.push(slice_text(line, start, none))
         break
-      }
-    }
-  }
+      end
+    end
+  end
   return rows
-}
+end
 
-export fn write_markdown(lines: List<Text>, markdown: Text, append: Bool?) -> List<Text> {
+export fn write_markdown(lines: List<Text>, markdown: Text, append: Bool?) -> List<Text>
   let result: List<Text> = []
-  if append ?? false {
-    for line in lines { result.push(line) }
-  }
+  if append ?? false then
+    for line in lines do result.push(line) end
+  end
   result.push(markdown)
   return panel_rows(result)
-}
+end
 
-test "panel rows preserve blank lines and UTF-8 text" {
+test "panel rows preserve blank lines and UTF-8 text"
   const rows = panel_rows(["a\n\nb", "λ\n"])
   eq(5, rows.len)
   eq("", rows[1])
   eq("b", rows[2])
   eq("λ", rows[3])
   eq("", rows[4])
-}
+end
 
-test "writing replaces or appends markdown without changing the input" {
+test "writing replaces or appends markdown without changing the input"
   const before = ["first"]
   const after = write_markdown(before, "second\nthird", true)
   eq(1, before.len)
@@ -55,26 +55,26 @@ test "writing replaces or appends markdown without changing the input" {
   const replaced = write_markdown(after, "", none)
   eq(1, replaced.len)
   eq("", replaced[0])
-}
+end
 
-export fn panel_lines(title: Text, body: List<Text>) -> List<Text> {
+export fn panel_lines(title: Text, body: List<Text>) -> List<Text>
   let lines = [format("# %s", title), ""]
-  for row in panel_rows(body) { lines.push(row) }
+  for row in panel_rows(body) do lines.push(row) end
   return lines
-}
+end
 
-test "panel headers keep the first body row two lines below the title" {
+test "panel headers keep the first body row two lines below the title"
   const lines = panel_lines("Notes", ["first\nsecond"])
   eq("# Notes", lines[0])
   eq("", lines[1])
   eq("first", lines[2])
   eq("second", lines[3])
-}
+end
 
-export view PanelView(title: Text, body_lines: List<Text>) {
+export view PanelView(title: Text, body_lines: List<Text>)
   <svg>
-    for row in panel_lines(title, body_lines) {
+    for row in panel_lines(title, body_lines) do
       <text>{row}</text>
-    }
+    end
   </svg>
-}
+end

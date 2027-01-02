@@ -1,13 +1,13 @@
-enum Status {
-  idle,
-  running,
-  done,
-}
+enum Status
+  idle
+  running
+  done
+end
 
-export fn main(s: Status) -> Number {
-  return match s {
-    .idle => 0,
-    .running => 1,
-  }
-}
+export fn main(s: Status) -> Number
+  return match s
+    case .idle => 0
+    case .running => 1
+  end
+end
 // error: 8:10: error: non-exhaustive match on enum 'Status': missing variant '.done'

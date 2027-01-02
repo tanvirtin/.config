@@ -1,11 +1,11 @@
 use ../std/primitives { TextSpan, RowHit, InteractivePlan }
 
-export struct ReferenceRow {
+export struct ReferenceRow
   ref_index: Number
   line: Text
-}
+end
 
-export struct InfoLensModel {
+export struct InfoLensModel
   has_hover: Bool
   hover_lines: List<Text>
   hover_truncated: Bool
@@ -13,29 +13,29 @@ export struct InfoLensModel {
   refs_heading: Text
   refs: List<ReferenceRow>
   more_refs_text: Text?
-}
+end
 
-export fn build_info_lens(model: InfoLensModel) -> InteractivePlan {
+export fn build_info_lens(model: InfoLensModel) -> InteractivePlan
   let lines: List<Text> = []
   let spans: List<TextSpan> = []
   let hits: List<RowHit> = []
 
-  if model.has_hover {
-    for line in model.hover_lines {
+  if model.has_hover then
+    for line in model.hover_lines do
       lines.push(line)
-    }
-    if model.hover_truncated {
+    end
+    if model.hover_truncated then
       lines.push("…")
-    }
-  } else {
+    end
+  else
     lines.push("*No hover information*")
-  }
+  end
 
   lines.push("")
 
-  if model.has_refs {
+  if model.has_refs then
     lines.push(model.refs_heading)
-    for item in model.refs {
+    for item in model.refs do
       lines.push(item.line)
       hits.push(RowHit {
         row: lines.len - 1,
@@ -44,13 +44,13 @@ export fn build_info_lens(model: InfoLensModel) -> InteractivePlan {
         value: "",
         index: item.ref_index,
       })
-    }
-    if let more = model.more_refs_text {
+    end
+    if let more = model.more_refs_text then
       lines.push(more)
-    }
-  } else {
+    end
+  else
     lines.push("*Not used anywhere else*")
-  }
+  end
 
   return InteractivePlan { lines: lines, spans: spans, hits: hits }
-}
+end

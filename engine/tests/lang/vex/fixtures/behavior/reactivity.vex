@@ -1,11 +1,11 @@
-store Cart {
+store Cart
   state items: List<Number> = [1]
   derive count: Number = items.len
-  fn add() { items.push(2) }
-}
+  fn add() items.push(2) end
+end
 
-export fn main() -> Number {
+export fn main() -> Number
   Cart.add()
   return Cart.count
-}
+end
 // expect: 2

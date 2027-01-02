@@ -3,7 +3,7 @@ use ../../std/markdown { Mark, MarkOptions }
 use ../design/glyph { STATUS, LINE, BULLETS }
 use ./table { lines, ALIGN }
 
-extern "_G" {
+extern "_G"
   opaque Node
   fn Node.kind(self: Node) -> Text = "type"
   fn Node.parent(self: Node) -> Node?
@@ -11,34 +11,34 @@ extern "_G" {
   fn Node.child(self: Node, i: Number) -> Node
   fn Node.named_child(self: Node, i: Number) -> Node?
   fn Node.next_named_sibling(self: Node) -> Node?
-}
+end
 
-extern "vim.treesitter" {
+extern "vim.treesitter"
   fn node_range(node: Node, text: Text) -> List<Number> = "get_range"
   fn node_text(node: Node, text: Text) -> Text = "get_node_text"
-}
+end
 
-extern "string" {
+extern "string"
   fn lower(text: Text) -> Text
   fn upper(text: Text) -> Text
   fn repeat_glyph(text: Text, count: Number) -> Text = "rep"
   fn replace(text: Text, pattern: Text, replacement: Text) -> Text = "gsub"
-}
+end
 
-struct Source {
+struct Source
   text: Text
   offset: Number
   lines: List<Text>
-}
+end
 
-struct Callout {
+struct Callout
   icon: Text
   hl: Text
   label: Text? = none
   deferred: Bool = false
-}
+end
 
-struct Style {
+struct Style
   SYNTAX_PRIORITY: Number
   SURFACE_PRIORITY: Number
   HEADING_ICONS: List<Text>
@@ -48,266 +48,270 @@ struct Style {
   hidden_labels: Map<Text, Bool>
   code_hl: Map<Text, Any>
   defer_callouts: Bool
-}
+end
 
-fn source(input: List<Text>, offset: Number) -> Source {
+fn source(input: List<Text>, offset: Number) -> Source
   return Source { text: concat(table_concat(input, "\n"), "\n"), lines: input, offset: offset }
-}
+end
 
-fn line_at(src: Source, row: Number) -> Text {
+fn line_at(src: Source, row: Number) -> Text
   const i = row - src.offset
-  if i < 0 or i >= src.lines.len { return "" }
+  if i < 0 or i >= src.lines.len then return "" end
   return src.lines[i]
-}
+end
 
-fn last_row(range: List<Number>, offset: Number) -> Number {
-  return range[3] + offset - (if range[4] == 0 { 1 } else { 0 })
-}
+fn last_row(range: List<Number>, offset: Number) -> Number
+  return range[3] + offset - (if range[4] == 0 then 1 else 0 end)
+  end
 
-fn add(marks: List<Mark>, row: Number, col: Number, opts: MarkOptions, style: Style) {
-  let config = opts
-  config.strict = false
-  config.priority = opts.priority ?? style.SYNTAX_PRIORITY
-  let out = marks
-  out.push(Mark { row: row, col: col, opts: config })
-}
+  fn add(marks: List<Mark>, row: Number, col: Number, opts: MarkOptions, style: Style)
+    let config = opts
+    config.strict = false
+    config.priority = opts.priority ?? style.SYNTAX_PRIORITY
+    let out = marks
+    out.push(Mark { row: row, col: col, opts: config })
+  end
 
-fn heading(out: List<Mark>, node: Node, src: Source, style: Style) {
-  const marker = node.child(0)
-  const range = node_range(marker, src.text)
-  const row = range[0] + src.offset
-  const level = to_number(any_text(str_match(marker.kind(), "atx_h(%d)_marker") ?? "1")) ?? 1
-  const text = line_at(src, row)
-  const next = range[4] + 1
-  const hide = if str_sub(text, next, next) == " " { next } else { range[4] }
-  add(out, row, 0, MarkOptions { end_col: hide, conceal: "" }, style)
-  const group = format("UiMarkdownHeading%d", level)
-  let opts = MarkOptions { hl_group: group, end_row: row, end_col: byte_len(text) }
-  const icon = style.HEADING_ICONS[level - 1]
-  if icon != "" {
-    opts.virt_text = [[icon, group]]
-    opts.virt_text_pos = "inline"
-  }
-  add(out, row, 0, opts, style)
-}
-
-fn code(out: List<Mark>, node: Node, src: Source, style: Style) {
-  const range = node_range(node, src.text)
-  const start = range[0] + src.offset
-  const last = last_row(range, src.offset)
-  let language: Text? = none
-  let i = 0
-  while i < node.child_count() {
-    const child = node.child(i)
-    if child.kind() == "info_string" { language = node_text(child.named_child(0) ?? child, src.text) }
-    i += 1
-  }
-  let group: Text? = "UiMarkdownCode"
-  let label: Text? = none
-  if let lang = language {
-    const family = str_match(lang, "^(%w+)_%w") ?? lang
-    if let override = style.code_hl[family] { group = any_as_text(override) }
-    if !(style.hidden_labels[family] ?? false) { label = lang }
-  }
-  if let hl = group {
-    let row = start
-    while row <= last {
-      add(out, row, 0, MarkOptions { line_hl_group: hl, priority: style.SURFACE_PRIORITY }, style)
-      row += 1
-    }
-  }
-  if let lang = label {
-    if start < last {
-      add(out, start + 1, 0, MarkOptions { virt_lines: [[[lang, "UiMuted"]]], virt_lines_above: true }, style)
-    }
-  }
-}
-
-fn bullet(out: List<Mark>, node: Node, src: Source, style: Style) {
-  const range = node_range(node, src.text)
-  const row = range[0] + src.offset
-  if let sibling = node.next_named_sibling() {
-    const kind = sibling.kind()
-    if kind == "task_list_marker_checked" or kind == "task_list_marker_unchecked" {
-      add(out, row, range[1], MarkOptions { end_col: range[4], conceal: "" }, style)
-      return
-    }
-  }
-  let depth = 0
-  let current = node.parent()
-  while current != none {
-    if let ancestor = current {
-      if ancestor.kind() == "list" { depth += 1 }
-      current = ancestor.parent()
-    }
-  }
-  const icon = style.BULLETS[(depth - 1) % style.BULLETS.len]
-  add(out, row, range[1], MarkOptions {
-    end_col: range[1] + 1,
-    virt_text: [[icon, "UiMarkdownBullet"]],
-    virt_text_pos: "overlay",
-  }, style)
-}
-
-fn checkbox(out: List<Mark>, node: Node, src: Source, style: Style) {
-  const range = node_range(node, src.text)
-  const row = range[0] + src.offset
-  const done = node.kind() == "task_list_marker_checked"
-  const icon = if done { STATUS.done } else { STATUS.pending }
-  const hl = if done { "UiMarkdownChecked" } else { "UiMarkdownUnchecked" }
-  add(out, row, range[1], MarkOptions { end_col: range[4], conceal: "" }, style)
-  add(out, row, range[1], MarkOptions { virt_text: [[icon, hl]], virt_text_pos: "inline" }, style)
-}
-
-fn quote(out: List<Mark>, node: Node, src: Source, style: Style) {
-  const range = node_range(node, src.text)
-  const start = range[0] + src.offset
-  const last = last_row(range, src.offset)
-  const name = str_match(line_at(src, start), "^[%s>]*%[!(%a+)%]") ?? ""
-  const callout = style.CALLOUTS[lower(name)]
-  let row = start
-  while row <= last {
+  fn heading(out: List<Mark>, node: Node, src: Source, style: Style)
+    const marker = node.child(0)
+    const range = node_range(marker, src.text)
+    const row = range[0] + src.offset
+    const level = to_number(any_text(str_match(marker.kind(), "atx_h(%d)_marker") ?? "1")) ?? 1
     const text = line_at(src, row)
-    const markers = str_match(text, "^[%s>]*") ?? ""
-    const len = byte_len(markers)
-    let col = 1
-    while col <= len {
-      if str_sub(markers, col, col) == ">" {
-        add(out, row, col - 1, MarkOptions {
-          end_col: col,
-          virt_text: [[" "]],
-          virt_text_pos: "overlay",
-        }, style)
-      }
-      col += 1
-    }
-    if let kind = callout {
-      if row == start {
-        add(out, row, len, MarkOptions { end_col: byte_len(text), conceal: "" }, style)
-        if !kind.deferred or !style.defer_callouts {
-          const title = replace(str_sub(text, len + 1, none), "^%[!%a+%]%s*", "")
-          const label = kind.label ?? concat(upper(str_sub(name, 1, 1)), lower(str_sub(name, 2, none)))
-          const caption = concat(kind.icon, if title == "" { label } else { title })
-          add(out, row, len, MarkOptions { virt_text: [[caption, kind.hl]], virt_text_pos: "inline" }, style)
-        }
-      }
-    } else if byte_len(text) > len {
-      add(out, row, len, MarkOptions { end_col: byte_len(text), hl_group: "UiMarkdownQuote" }, style)
-    }
-    row += 1
-  }
-}
+    const next = range[4] + 1
+    const hide = if str_sub(text, next, next) == " " then next else range[4] end
+    add(out, row, 0, MarkOptions { end_col: hide, conceal: "" }, style)
+    const group = format("UiMarkdownHeading%d", level)
+    let opts = MarkOptions { hl_group: group, end_row: row, end_col: byte_len(text) }
+    const icon = style.HEADING_ICONS[level - 1]
+    if icon != "" then
+      opts.virt_text = [[icon, group]]
+      opts.virt_text_pos = "inline"
+    end
+    add(out, row, 0, opts, style)
+  end
 
-fn draw_rule(out: List<Mark>, node: Node, src: Source, style: Style) {
-  const row = node_range(node, src.text)[0] + src.offset
-  add(out, row, 0, MarkOptions {
-    virt_text: [[repeat_glyph(LINE.rule, style.RULE_WIDTH), "UiMarkdownRule"]],
-    virt_text_pos: "overlay",
-    virt_text_win_col: 0,
-  }, style)
-}
-
-fn alignment(cell: Node) -> Text {
-  let left = false
-  let right = false
-  let i = 0
-  while i < cell.child_count() {
-    const kind = cell.child(i).kind()
-    if kind == "pipe_table_align_left" { left = true }
-    if kind == "pipe_table_align_right" { right = true }
-    i += 1
-  }
-  if left and right { return ALIGN.center }
-  return if right { ALIGN.right } else { ALIGN.left }
-}
-
-fn collect_cells(row: Node, src: Source) -> List<Text> {
-  let cells: List<Text> = []
-  let i = 0
-  while i < row.child_count() {
-    const child = row.child(i)
-    if child.kind() == "pipe_table_cell" {
-      cells.push(str_match(node_text(child, src.text), "^%s*(.-)%s*$") ?? "")
-    }
-    i += 1
-  }
-  return cells
-}
-
-fn draw_table(out: List<Mark>, node: Node, src: Source, style: Style) {
-  let header: List<Text>? = none
-  let rows: List<List<Text>> = []
-  let aligns: List<Text> = []
-  let i = 0
-  while i < node.child_count() {
-    const child = node.child(i)
-    const kind = child.kind()
-    if kind == "pipe_table_header" {
-      header = collect_cells(child, src)
-    } else if kind == "pipe_table_row" {
-      rows.push(collect_cells(child, src))
-    } else if kind == "pipe_table_delimiter_row" {
-      let j = 0
-      while j < child.child_count() {
-        const cell = child.child(j)
-        if cell.kind() == "pipe_table_delimiter_cell" { aligns.push(alignment(cell)) }
-        j += 1
-      }
-    }
-    i += 1
-  }
-  if let titles = header {
+  fn code(out: List<Mark>, node: Node, src: Source, style: Style)
     const range = node_range(node, src.text)
-    const first = range[0] + src.offset
+    const start = range[0] + src.offset
     const last = last_row(range, src.offset)
-    const box = lines(titles, rows, aligns)
-    if last + 1 < src.offset + src.lines.len {
-      add(out, last + 1, 0, MarkOptions { virt_lines: box, virt_lines_above: true }, style)
-    } else if first > src.offset {
-      add(out, first - 1, 0, MarkOptions { virt_lines: box }, style)
-    } else { return }
-    let row = first
-    while row <= last {
-      add(out, row, 0, MarkOptions { conceal_lines: "" }, style)
+    let language: Text? = none
+    let i = 0
+    while i < node.child_count() do
+      const child = node.child(i)
+      if child.kind() == "info_string" then language = node_text(child.named_child(0) ?? child, src.text) end
+      i += 1
+    end
+    let group: Text? = "UiMarkdownCode"
+    let label: Text? = none
+    if let lang = language then
+      const family = str_match(lang, "^(%w+)_%w") ?? lang
+      if let override = style.code_hl[family] then group = any_as_text(override) end
+      if !(style.hidden_labels[family] ?? false) then label = lang end
+    end
+    if let hl = group then
+      let row = start
+      while row <= last do
+        add(out, row, 0, MarkOptions { line_hl_group: hl, priority: style.SURFACE_PRIORITY }, style)
+        row += 1
+      end
+    end
+    if let lang = label then
+      if start < last then
+        add(out, start + 1, 0, MarkOptions { virt_lines: [[[lang, "UiMuted"]]], virt_lines_above: true }, style)
+      end
+    end
+  end
+
+  fn bullet(out: List<Mark>, node: Node, src: Source, style: Style)
+    const range = node_range(node, src.text)
+    const row = range[0] + src.offset
+    if let sibling = node.next_named_sibling() then
+      const kind = sibling.kind()
+      if kind == "task_list_marker_checked" or kind == "task_list_marker_unchecked" then
+        add(out, row, range[1], MarkOptions { end_col: range[4], conceal: "" }, style)
+        return
+      end
+    end
+    let depth = 0
+    let current = node.parent()
+    while current != none do
+      if let ancestor = current then
+        if ancestor.kind() == "list" then depth += 1 end
+        current = ancestor.parent()
+      end
+    end
+    const icon = style.BULLETS[(depth - 1) % style.BULLETS.len]
+    add(out, row, range[1], MarkOptions {
+      end_col: range[1] + 1,
+      virt_text: [[icon, "UiMarkdownBullet"]],
+      virt_text_pos: "overlay",
+    }, style)
+  end
+
+  fn checkbox(out: List<Mark>, node: Node, src: Source, style: Style)
+    const range = node_range(node, src.text)
+    const row = range[0] + src.offset
+    const done = node.kind() == "task_list_marker_checked"
+    const icon = if done then STATUS.done else STATUS.pending end
+    const hl = if done then "UiMarkdownChecked" else "UiMarkdownUnchecked" end
+    add(out, row, range[1], MarkOptions { end_col: range[4], conceal: "" }, style)
+    add(out, row, range[1], MarkOptions { virt_text: [[icon, hl]], virt_text_pos: "inline" }, style)
+  end
+
+  fn quote(out: List<Mark>, node: Node, src: Source, style: Style)
+    const range = node_range(node, src.text)
+    const start = range[0] + src.offset
+    const last = last_row(range, src.offset)
+    const name = str_match(line_at(src, start), "^[%s>]*%[!(%a+)%]") ?? ""
+    const callout = style.CALLOUTS[lower(name)]
+    let row = start
+    while row <= last do
+      const text = line_at(src, row)
+      const markers = str_match(text, "^[%s>]*") ?? ""
+      const len = byte_len(markers)
+      let col = 1
+      while col <= len do
+        if str_sub(markers, col, col) == ">" then
+          add(out, row, col - 1, MarkOptions {
+            end_col: col,
+            virt_text: [[" "]],
+            virt_text_pos: "overlay",
+          }, style)
+        end
+        col += 1
+      end
+      if let kind = callout then
+        if row == start then
+          add(out, row, len, MarkOptions { end_col: byte_len(text), conceal: "" }, style)
+          if !kind.deferred or !style.defer_callouts then
+            const title = replace(str_sub(text, len + 1, none), "^%[!%a+%]%s*", "")
+            const label = kind.label ?? concat(upper(str_sub(name, 1, 1)), lower(str_sub(name, 2, none)))
+            const caption = concat(kind.icon, if title == "" then label else title end)
+            add(out, row, len, MarkOptions { virt_text: [[caption, kind.hl]], virt_text_pos: "inline" }, style)
+          end
+        end
+      else if byte_len(text) > len then
+        add(out, row, len, MarkOptions { end_col: byte_len(text), hl_group: "UiMarkdownQuote" }, style)
+      end
+      end
       row += 1
+    end
+  end
+
+  fn draw_rule(out: List<Mark>, node: Node, src: Source, style: Style)
+    const row = node_range(node, src.text)[0] + src.offset
+    add(out, row, 0, MarkOptions {
+      virt_text: [[repeat_glyph(LINE.rule, style.RULE_WIDTH), "UiMarkdownRule"]],
+      virt_text_pos: "overlay",
+      virt_text_win_col: 0,
+    }, style)
+  end
+
+  fn alignment(cell: Node) -> Text
+    let left = false
+    let right = false
+    let i = 0
+    while i < cell.child_count() do
+      const kind = cell.child(i).kind()
+      if kind == "pipe_table_align_left" then left = true end
+      if kind == "pipe_table_align_right" then right = true end
+      i += 1
+    end
+    if left and right then return ALIGN.center end
+    return if right then ALIGN.right else ALIGN.left end
+  end
+
+  fn collect_cells(row: Node, src: Source) -> List<Text>
+    let cells: List<Text> = []
+    let i = 0
+    while i < row.child_count() do
+      const child = row.child(i)
+      if child.kind() == "pipe_table_cell" then
+        cells.push(str_match(node_text(child, src.text), "^%s*(.-)%s*$") ?? "")
+      end
+      i += 1
+    end
+    return cells
+  end
+
+  fn draw_table(out: List<Mark>, node: Node, src: Source, style: Style)
+    let header: List<Text>? = none
+    let rows: List<List<Text>> = []
+    let aligns: List<Text> = []
+    let i = 0
+    while i < node.child_count() do
+      const child = node.child(i)
+      const kind = child.kind()
+      if kind == "pipe_table_header" then
+        header = collect_cells(child, src)
+      else if kind == "pipe_table_row" then
+        rows.push(collect_cells(child, src))
+      else if kind == "pipe_table_delimiter_row" then
+        let j = 0
+        while j < child.child_count() do
+          const cell = child.child(j)
+          if cell.kind() == "pipe_table_delimiter_cell" then aligns.push(alignment(cell)) end
+          j += 1
+        end
+      end
+      end
+      end
+      i += 1
+    end
+    if let titles = header then
+      const range = node_range(node, src.text)
+      const first = range[0] + src.offset
+      const last = last_row(range, src.offset)
+      const box = lines(titles, rows, aligns)
+      if last + 1 < src.offset + src.lines.len then
+        add(out, last + 1, 0, MarkOptions { virt_lines: box, virt_lines_above: true }, style)
+      else if first > src.offset then
+        add(out, first - 1, 0, MarkOptions { virt_lines: box }, style)
+      else return end
+      end
+      let row = first
+      while row <= last do
+        add(out, row, 0, MarkOptions { conceal_lines: "" }, style)
+        row += 1
+      end
+    end
+  end
+
+  struct Library
+    source: fn(List<Text>, Number) -> Source
+    HEADING_ICONS: List<Text>
+    BULLETS: List<Text>
+    RULE_WIDTH: Number
+    CALLOUTS: Map<Text, Callout>
+    NODES: Map<Text, fn(List<Mark>, Node, Source, Style)>
+  end
+
+  export fn __init() -> Library
+    const info = Callout { icon: concat(STATUS.info, " "), hl: "UiInfo" }
+    return Library {
+      source: source,
+      HEADING_ICONS: ["", "", "", "", "", ""],
+      BULLETS: BULLETS,
+      RULE_WIDTH: 400,
+      CALLOUTS: Map {
+        "info": info,
+        "note": info,
+        "tip": Callout { icon: concat(STATUS.hint, " "), hl: "UiHint" },
+        "important": Callout { icon: concat(STATUS.attention, " "), hl: "UiHint" },
+        "warning": Callout { icon: concat(STATUS.warning, " "), hl: "UiWarn" },
+        "caution": Callout { icon: concat(STATUS.failed, " "), hl: "UiError" },
+        "thought": Callout { icon: "", hl: "UiMuted", label: "Thought", deferred: true },
+      },
+      NODES: Map {
+        "heading": heading,
+        "code": code,
+        "bullet": bullet,
+        "checked": checkbox,
+        "unchecked": checkbox,
+        "quote": quote,
+        "rule": draw_rule,
+        "table": draw_table,
+      },
     }
-  }
-}
-
-struct Library {
-  source: fn(List<Text>, Number) -> Source
-  HEADING_ICONS: List<Text>
-  BULLETS: List<Text>
-  RULE_WIDTH: Number
-  CALLOUTS: Map<Text, Callout>
-  NODES: Map<Text, fn(List<Mark>, Node, Source, Style)>
-}
-
-export fn __init() -> Library {
-  const info = Callout { icon: concat(STATUS.info, " "), hl: "UiInfo" }
-  return Library {
-    source: source,
-    HEADING_ICONS: ["", "", "", "", "", ""],
-    BULLETS: BULLETS,
-    RULE_WIDTH: 400,
-    CALLOUTS: Map {
-      "info": info,
-      "note": info,
-      "tip": Callout { icon: concat(STATUS.hint, " "), hl: "UiHint" },
-      "important": Callout { icon: concat(STATUS.attention, " "), hl: "UiHint" },
-      "warning": Callout { icon: concat(STATUS.warning, " "), hl: "UiWarn" },
-      "caution": Callout { icon: concat(STATUS.failed, " "), hl: "UiError" },
-      "thought": Callout { icon: "", hl: "UiMuted", label: "Thought", deferred: true },
-    },
-    NODES: Map {
-      "heading": heading,
-      "code": code,
-      "bullet": bullet,
-      "checked": checkbox,
-      "unchecked": checkbox,
-      "quote": quote,
-      "rule": draw_rule,
-      "table": draw_table,
-    },
-  }
-}
+  end

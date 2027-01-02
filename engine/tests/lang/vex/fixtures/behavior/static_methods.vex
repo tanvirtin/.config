@@ -1,54 +1,54 @@
-struct Counter {
+struct Counter
   n: Number
-}
+end
 
-struct Tag {
+struct Tag
   text: Text
-}
+end
 
-fn Counter.value(self: Counter) -> Number {
+fn Counter.value(self: Counter) -> Number
   return self.n
-}
+end
 
-fn Counter.add(self: Counter, delta: Number) -> Counter {
+fn Counter.add(self: Counter, delta: Number) -> Counter
   return Counter { n: self.n + delta }
-}
+end
 
-fn Counter.label(self: Counter) -> Text {
+fn Counter.label(self: Counter) -> Text
   return format("c=%d", self.n)
-}
+end
 
-fn Counter.check(self: Counter, limit: Number) -> Number, Error? {
-  if self.n > limit {
+fn Counter.check(self: Counter, limit: Number) -> Number, Error?
+  if self.n > limit then
     return none, Error("too big")
-  }
+  end
   return self.n * 2, none
-}
+end
 
-fn Tag.label(self: Tag) -> Text {
+fn Tag.label(self: Tag) -> Text
   return format("t=%s", self.text)
-}
+end
 
-fn run_try(c: Counter, limit: Number) -> Number, Error? {
+fn run_try(c: Counter, limit: Number) -> Number, Error?
   const doubled = try c.check(limit)
   return doubled + 1, none
-}
+end
 
-export fn main() -> List<Number> {
+export fn main() -> List<Number>
   const base = Counter { n: 3 }
   const chained = base.add(5).add(7)
   const v1 = chained.value()
   const v2 = Counter.value(base)
   const tag = Tag { text: "ok" }
-  const ok_labels = if chained.label() == "c=15" and tag.label() == "t=ok" { 1 } else { 0 }
+  const ok_labels = if chained.label() == "c=15" and tag.label() == "t=ok" then 1 else 0 end
   const ok_v, ok_err = chained.check(20)
-  const v3 = if ok_err == none { ok_v } else { -1 }
+  const v3 = if ok_err == none then ok_v else -1 end
   const _, fail_err = chained.check(10)
-  const v4 = if fail_err != none { 1 } else { 0 }
+  const v4 = if fail_err != none then 1 else 0 end
   const try_v, try_err = run_try(base, 10)
-  const v5 = if try_err == none { try_v } else { -1 }
+  const v5 = if try_err == none then try_v else -1 end
   const _, try_fail = run_try(chained, 10)
-  const v6 = if try_fail != none { 1 } else { 0 }
+  const v6 = if try_fail != none then 1 else 0 end
   return [v1, v2, ok_labels, v3, v4, v5, v6]
-}
+end
 // expect: [15, 3, 1, 30, 1, 7, 1]

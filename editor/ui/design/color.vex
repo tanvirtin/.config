@@ -1,10 +1,10 @@
 use ../../std/test { eq, ok }
 
-extern "_G" {
+extern "_G"
   fn raise_error(msg: Text) = "error"
-}
+end
 
-export struct MixWeights {
+export struct MixWeights
   surface: Number
   elevated: Number
   tint: Number
@@ -17,30 +17,30 @@ export struct MixWeights {
   glint: Number
   thought: Number
   thought_stream: Number
-}
+end
 
-export struct ShimmerRamp {
+export struct ShimmerRamp
   from: Text
   to: Text
   steps: Number
-}
+end
 
-export struct BreathRamp {
+export struct BreathRamp
   floor: Number
   steps: Number
-}
+end
 
-export struct StepRamp {
+export struct StepRamp
   steps: Number
-}
+end
 
-export struct RampConfig {
+export struct RampConfig
   shimmer: ShimmerRamp
   breath: BreathRamp
   pulse: StepRamp
   tint: StepRamp
   fade: StepRamp
-}
+end
 
 export const ROLE: Map<Text, Text> = Map {
   "text": "Normal",
@@ -92,23 +92,23 @@ export const RAMP: RampConfig = RampConfig {
 export const CONTRAST: Number = 3
 export const SELECTED_CONTRAST: Number = 1.25
 
-export fn source(role: Text) -> Text {
-  if let group = ROLE[role] {
+export fn source(role: Text) -> Text
+  if let group = ROLE[role] then
     return group
-  }
+  end
   raise_error(format("unknown colour role %s", role))
   return ""
-}
+end
 
-test "source resolves known semantic roles and rejects unknown ones" {
+test "source resolves known semantic roles and rejects unknown ones"
   eq("Normal", source("text"))
   eq("Comment", source("text.muted"))
   eq("DiagnosticError", source("error"))
   let threw = false
-  try {
+  do
     const _ = source("nonexistent.role")
-  } catch {
+    end catch do
     threw = true
-  }
+  end
   ok(threw, "unknown colour role should throw")
-}
+end

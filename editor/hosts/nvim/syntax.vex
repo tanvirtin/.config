@@ -1,16 +1,16 @@
 use ../../std/test
 use ./api
 
-struct Query {
+struct Query
   captures: List<Text>
   iter_captures: fn(Query, Node, Text, Number, Number) -> Captures
-}
+end
 
-struct ParseOptions {
+struct ParseOptions
   injections: Map<Text, Text>
-}
+end
 
-extern "_G" {
+extern "_G"
   opaque Node
   opaque Parser
   opaque Tree
@@ -22,128 +22,128 @@ extern "_G" {
   fn Tree.root(self: Tree) -> Node
   fn Iterator.each(self: Iterator, visit: fn(Number, Node, Any))
   fn as_group(value: Any) -> fn() -> Text? = "assert"
-}
+end
 
-extern "vim" {
+extern "vim"
   fn iterate(captures: Captures) -> Iterator = "iter"
-}
+end
 
-extern "vim.treesitter" {
+extern "vim.treesitter"
   fn get_string_parser(text: Text, lang: Text, opts: ParseOptions) -> Parser
   fn get_range(node: Node, text: Text, data: Any?) -> List<Number>
-}
+end
 
-extern "vim.treesitter.query" {
+extern "vim.treesitter.query"
   fn get_query(lang: Text, name: Text) -> Query? = "get"
   fn query_files(lang: Text, name: Text) -> List<Text> = "get_files"
   fn parse_query(lang: Text, source: Text) -> Query = "parse"
-}
+end
 
-extern "vim.fn" {
+extern "vim.fn"
   fn read_file(path: Text) -> List<Text> = "readfile"
-}
+end
 
-struct Span {
+struct Span
   first: Number
   last: Number
   group: Text
   priority: Number
-}
+end
 
-struct Highlight {
+struct Highlight
   end_col: Number
   hl_group: Text
   priority: Number
-}
+end
 
-struct Paint {
+struct Paint
   row: Number
   col: Number
   opts: Highlight
-}
+end
 
-struct Block {
+struct Block
   start: Number? = none
   lines: List<Text>? = none
-}
+end
 
-struct Spec {
+struct Spec
   language: Text? = none
   captures: Map<Text, Any>? = none
   first: Number? = none
   last: Number? = none
   trim: Number? = none
-}
+end
 
-struct Source {
+struct Source
   text: Text
   offset: Number
-}
+end
 
-fn option(data: Any, id: Number, field: Text) -> Any? {
-  if let value = unbox_map(data)[field] { return value }
-  if let local_opts = any_as_map(rawget_index(data, id)) { return local_opts[field] }
+fn option(data: Any, id: Number, field: Text) -> Any?
+  if let value = unbox_map(data)[field] then return value end
+  if let local_opts = any_as_map(rawget_index(data, id)) then return local_opts[field] end
   return none
-}
+end
 
-fn priority(data: Any, id: Number, fallback: Number) -> Number {
-  if let value = option(data, id, "priority") { return to_number(value) ?? fallback }
+fn priority(data: Any, id: Number, fallback: Number) -> Number
+  if let value = option(data, id, "priority") then return to_number(value) ?? fallback end
   return fallback
-}
+end
 
-fn visible(name: Text) -> Bool {
+fn visible(name: Text) -> Bool
   return str_sub(name, 1, 1) != "_" and name != "spell" and name != "nospell"
-}
+end
 
-fn parse_line(text: Text, lang: Text, fallback: Number) -> List<Span> {
+fn parse_line(text: Text, lang: Text, fallback: Number) -> List<Span>
   let spans: List<Span> = []
-  const found = try get_query(lang, "highlights") catch { return spans }
-  if let query = found {
+  const found = get_query(lang, "highlights") catch do return spans end
+  if let query = found then
     let injections: Map<Text, Text> = Map {}
     injections[lang] = ""
-    const parser = try get_string_parser(text, lang, ParseOptions { injections: injections }) catch { return spans }
+    const parser = get_string_parser(text, lang, ParseOptions { injections: injections }) catch do return spans end
     const trees = parser.parse(true)
-    if trees.len == 0 { return spans }
+    if trees.len == 0 then return spans end
     const stream = iterate(query.iter_captures(query, trees[0].root(), text, 0, 1))
-    stream.each(fn(id: Number, node: Node, data: Any) {
+    stream.each(fn(id: Number, node: Node, data: Any)
       const name = query.captures[id - 1]
-      if !visible(name) or name == "conceal" { return }
+      if !visible(name) or name == "conceal" then return end
       const range = get_range(node, text, rawget_index(data, id))
-      if range[0] == 0 {
+      if range[0] == 0 then
         spans.push(Span {
           first: range[1],
-          last: if range[3] == 0 { range[4] } else { byte_len(text) },
+          last: if range[3] == 0 then range[4] else byte_len(text) end,
           group: concat("@", name, ".", lang),
           priority: priority(data, id, fallback),
         })
-      }
-    })
-  }
+      end
+    end)
+  end
   return spans
-}
+end
 
-fn resolve_group(value: Any?) -> Text? {
-  if let raw = value {
-    if lua_type(raw) == "function" { return as_group(raw)() }
+fn resolve_group(value: Any?) -> Text?
+  if let raw = value then
+    if lua_type(raw) == "function" then return as_group(raw)() end
     return any_as_text(raw)
-  }
+  end
   return none
-}
+end
 
-fn build_mark(row: Number, col: Number, span: Span, group: Text) -> Paint {
+fn build_mark(row: Number, col: Number, span: Span, group: Text) -> Paint
   return Paint {
     row: row,
     col: col + span.first,
     opts: Highlight { end_col: col + span.last, hl_group: group, priority: span.priority },
   }
-}
+end
 
-struct Hit {
+struct Hit
   text: Text
   kind: Text = "token"
-}
+end
 
-struct TreeOptions {
+struct TreeOptions
   end_row: Number
   end_col: Number
   hl_group: Text?
@@ -151,38 +151,38 @@ struct TreeOptions {
   conceal: Any?
   conceal_lines: Text?
   strict: Bool = false
-}
+end
 
-struct TreeMark {
+struct TreeMark
   row: Number
   col: Number
   opts: TreeOptions
-}
+end
 
-fn read_query(lang: Text) -> Query? {
+fn read_query(lang: Text) -> Query?
   let sources: List<Text> = []
-  for path in query_files(lang, "highlights") {
+  for path in query_files(lang, "highlights") do
     sources.push(table_concat(read_file(path), "\n"))
-  }
-  if sources.len == 0 { return none }
+  end
+  if sources.len == 0 then return none end
   return parse_query(lang, table_concat(sources, "\n"))
-}
+end
 
-fn collect_tree(out: List<TreeMark>, tree: Tree, lang: Text, query: Query, src: Source, first: Number, last: Number, fallback: Number, previous: Map<Text, Bool>) {
+fn collect_tree(out: List<TreeMark>, tree: Tree, lang: Text, query: Query, src: Source, first: Number, last: Number, fallback: Number, previous: Map<Text, Bool>)
   let marks = out
   let seen = previous
   const stream = iterate(query.iter_captures(query, tree.root(), src.text, first, last))
-  stream.each(fn(id: Number, node: Node, data: Any) {
+  stream.each(fn(id: Number, node: Node, data: Any)
     const name = query.captures[id - 1]
-    if !visible(name) { return }
+    if !visible(name) then return end
     const range = get_range(node, src.text, rawget_index(data, id))
     const rank = priority(data, id, fallback)
     const identity = format("%d:%d:%d:%d:%s:%d", range[0], range[1], range[3], range[4], name, rank)
-    if seen[identity] != none { return }
+    if seen[identity] != none then return end
     seen[identity] = true
-    const group: Text? = if name == "conceal" { none } else { concat("@", name, ".", lang) }
+    const group: Text? = if name == "conceal" then none else concat("@", name, ".", lang) end
     const hide = option(data, id, "conceal_lines")
-    const conceal_lines: Text? = if hide != none and !any_is_false(hide) { "" } else { none }
+    const conceal_lines: Text? = if hide != none and !any_is_false(hide) then "" else none end
     marks.push(TreeMark {
       row: range[0] + src.offset,
       col: range[1],
@@ -195,10 +195,10 @@ fn collect_tree(out: List<TreeMark>, tree: Tree, lang: Text, query: Query, src: 
         conceal_lines: conceal_lines,
       },
     })
-  })
-}
+  end)
+end
 
-export struct Highlighter {
+export struct Highlighter
   highlights: fn(Text) -> Query?
   highlight_trees: fn(List<TreeMark>, Parser, Source, Number, Number)
   json_hit: fn(Block, Number, Number) -> Hit?
@@ -206,107 +206,107 @@ export struct Highlighter {
   syntax: fn(Text, Text) -> List<Span>
   code: fn(List<Paint>, Text, Text, Number, Number) -> List<Paint>
   content: fn(Block?, Spec?) -> List<Paint>
-}
+end
 
-export fn create(fallback: Number, capacity: Number) -> Highlighter {
+export fn create(fallback: Number, capacity: Number) -> Highlighter
   let cache: Map<Text, Map<Text, List<Span>>> = Map {}
   let size = 0
-  const syntax = fn(text: Text, lang: Text) -> List<Span> {
-    if let entries = cache[lang] {
-      if let cached = entries[text] { return cached }
-    }
+  const syntax = fn(text: Text, lang: Text) -> List<Span>
+    if let entries = cache[lang] then
+      if let cached = entries[text] then return cached end
+    end
     const spans = parse_line(text, lang, fallback)
-    if size >= capacity {
+    if size >= capacity then
       cache = Map {}
       size = 0
-    }
+    end
     let entries = cache[lang] ?? Map {}
     entries[text] = spans
     cache[lang] = entries
     size += 1
     return spans
-  }
-  const code = fn(marks: List<Paint>, text: Text, lang: Text, row: Number, col: Number) -> List<Paint> {
+  end
+  const code = fn(marks: List<Paint>, text: Text, lang: Text, row: Number, col: Number) -> List<Paint>
     let out = marks
-    for span in syntax(text, lang) { out.push(build_mark(row, col, span, span.group)) }
+    for span in syntax(text, lang) do out.push(build_mark(row, col, span, span.group)) end
     return out
-  }
-  const content = fn(block: Block?, spec: Spec?) -> List<Paint> {
+  end
+  const content = fn(block: Block?, spec: Spec?) -> List<Paint>
     let out: List<Paint> = []
     const source = block ?? Block {}
     const opts = spec ?? Spec {}
     const lang = opts.language ?? ""
-    if lang == "" { return out }
+    if lang == "" then return out end
     const lines: List<Text> = source.lines ?? []
     const captures = opts.captures ?? Map {}
     const last = opts.last ?? (lines.len - (opts.trim ?? 0))
     const first = opts.first ?? 1
-    let i = if first < 1 { 1 } else { first }
-    while i <= last and i <= lines.len {
+    let i = if first < 1 then 1 else first end
+    while i <= last and i <= lines.len do
       const line = lines[i - 1]
-      if line != "" {
-        for span in syntax(line, lang) {
+      if line != "" then
+        for span in syntax(line, lang) do
           const name = str_match(span.group, "^@([%w_]+)") ?? ""
-          if let group = resolve_group(captures[name]) {
+          if let group = resolve_group(captures[name]) then
             out.push(build_mark((source.start ?? 0) + i - 1, 0, span, group))
-          }
-        }
-      }
+          end
+        end
+      end
       i += 1
-    }
+    end
     return out
-  }
-  const json_hit = fn(block: Block, row: Number, col: Number) -> Hit? {
+  end
+  const json_hit = fn(block: Block, row: Number, col: Number) -> Hit?
     const index = row - (block.start ?? 0)
-    if let lines = block.lines {
-      if index < 0 or index >= lines.len or lines[index] == "" { return none }
+    if let lines = block.lines then
+      if index < 0 or index >= lines.len or lines[index] == "" then return none end
       const line = lines[index]
-      for span in syntax(line, "json") {
-        if col >= span.first and col < span.last {
+      for span in syntax(line, "json") do
+        if col >= span.first and col < span.last then
           return Hit { text: str_sub(line, span.first + 1, span.last) }
-        }
-      }
-    }
+        end
+      end
+    end
     return none
-  }
+  end
   let queries: Map<Text, Query> = Map {}
   let loaded: Map<Text, Bool> = Map {}
-  const highlights = fn(lang: Text) -> Query? {
-    if loaded[lang] == none {
+  const highlights = fn(lang: Text) -> Query?
+    if loaded[lang] == none then
       loaded[lang] = true
-      const found = try read_query(lang) catch { return none }
-      if let query = found { queries[lang] = query }
-    }
+      const found = read_query(lang) catch do return none end
+      if let query = found then queries[lang] = query end
+    end
     return queries[lang]
-  }
-  const highlight_trees = fn(out: List<TreeMark>, parser: Parser, src: Source, first: Number, last: Number) {
+  end
+  const highlight_trees = fn(out: List<TreeMark>, parser: Parser, src: Source, first: Number, last: Number)
     const seen: Map<Text, Bool> = Map {}
-    parser.for_each_tree(fn(tree: Tree, child: Parser) {
+    parser.for_each_tree(fn(tree: Tree, child: Parser)
       const lang = child.lang()
-      if let query = highlights(lang) {
+      if let query = highlights(lang) then
         collect_tree(out, tree, lang, query, src, first, last, fallback, seen)
-      }
-    })
-  }
+      end
+    end)
+  end
   let warm: Map<Text, Bool> = Map {}
   let waiting: Map<Text, List<fn()>> = Map {}
-  const ready = fn(lang: Text, on_ready: fn()?) -> Bool {
-    if warm[lang] != none { return true }
-    if let callback = on_ready {
+  const ready = fn(lang: Text, on_ready: fn()?) -> Bool
+    if warm[lang] != none then return true end
+    if let callback = on_ready then
       let callbacks: List<fn()> = waiting[lang] ?? []
       callbacks.push(callback)
       waiting[lang] = callbacks
-      if callbacks.len == 1 {
-        schedule(fn() {
-          const _ = try get_query(lang, "highlights") catch { none }
+      if callbacks.len == 1 then
+        schedule(fn()
+          const _ = get_query(lang, "highlights") catch do none end
           warm[lang] = true
           waiting[lang] = []
-          for notify in callbacks { try notify() catch {} }
-        })
-      }
-    }
+          for notify in callbacks do notify() catch do end end
+        end)
+      end
+    end
     return false
-  }
+  end
   return Highlighter {
     syntax: syntax,
     code: code,
@@ -316,36 +316,36 @@ export fn create(fallback: Number, capacity: Number) -> Highlighter {
     highlight_trees: highlight_trees,
     ready: ready,
   }
-}
+end
 
-test "Lua captures preserve byte offsets and skip missing parsers" {
+test "Lua captures preserve byte offsets and skip missing parsers"
   const highlighter = create(100, 2)
   const marks = highlighter.code([], "local x = 1", "lua", 3, 7)
   let found = false
-  for mark in marks {
-    if mark.opts.hl_group == "@keyword.lua" {
+  for mark in marks do
+    if mark.opts.hl_group == "@keyword.lua" then
       eq(3, mark.row)
       eq(7, mark.col)
       eq(12, mark.opts.end_col)
       found = true
-    }
-  }
+    end
+  end
   eq(true, found)
   eq(0, highlighter.syntax("x", "no_such_language").len)
-}
+end
 
-test "warm a language once and notify all pending callers" {
+test "warm a language once and notify all pending callers"
   const highlighter = create(100, 2)
   let calls = 0
-  const notify = fn() { calls += 1 }
+  const notify = fn() calls += 1 end
   eq(false, highlighter.ready("lua", notify))
   eq(false, highlighter.ready("lua", notify))
-  eq(true, wait(500, fn() -> Bool { return calls == 2 }, 1))
+  eq(true, wait(500, fn() -> Bool return calls == 2 end, 1))
   eq(true, highlighter.ready("lua", notify))
   eq(2, calls)
-}
+end
 
-test "map a selected block range to absolute highlight rows" {
+test "map a selected block range to absolute highlight rows"
   const highlighter = create(100, 2)
   const block = Block { start: 10, lines: ["local skip", "local x", "local end_marker"] }
   const spec = Spec {
@@ -359,4 +359,4 @@ test "map a selected block range to absolute highlight rows" {
   eq(11, marks[0].row)
   eq("UiPath", marks[0].opts.hl_group)
   eq(0, highlighter.content(none, none).len)
-}
+end

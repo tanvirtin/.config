@@ -1,7 +1,7 @@
-export struct FeatureFlags {
+export struct FeatureFlags
   format_on_save: Bool
   lint_on_save: Bool
-}
+end
 
 export const colorscheme: Text = "monokai"
 

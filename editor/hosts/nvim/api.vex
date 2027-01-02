@@ -1,12 +1,12 @@
-export struct BufHandle {
+export struct BufHandle
   id: Number
-}
+end
 
-export struct WinHandle {
+export struct WinHandle
   id: Number
-}
+end
 
-export struct WinConfig {
+export struct WinConfig
   relative: Text = "editor"
   row: Number = 1
   col: Number = 1
@@ -15,52 +15,52 @@ export struct WinConfig {
   style: Text = "minimal"
   border: Text? = none
   focusable: Bool = false
-}
+end
 
-export struct BufDeleteOpts {
+export struct BufDeleteOpts
   force: Bool = true
-}
+end
 
-export struct ExtmarkOpts {
+export struct ExtmarkOpts
   priority: Number? = none
   end_col: Number? = none
   hl_group: Text? = none
-}
+end
 
-export struct VirtTextExtmarkOpts {
+export struct VirtTextExtmarkOpts
   virt_text: Any
   virt_text_pos: Text = "overlay"
-}
+end
 
-export struct AugroupOpts {
+export struct AugroupOpts
   clear: Bool = true
-}
+end
 
-export struct AutocmdEvent {
+export struct AutocmdEvent
   buf: Number
-}
+end
 
-export struct AutocmdOpts {
+export struct AutocmdOpts
   group: Number
   pattern: List<Text>? = none
   buffer: Number? = none
   once: Bool? = none
   callback: fn(AutocmdEvent)? = none
-}
+end
 
-export struct KeymapOpts {
+export struct KeymapOpts
   buffer: Number? = none
   desc: Text? = none
   silent: Bool = true
   nowait: Bool? = none
-}
+end
 
-export struct OptScope {
+export struct OptScope
   buf: Number? = none
   win: Number? = none
-}
+end
 
-export extern "_G" {
+export extern "_G"
   opaque Any
   fn lua_type(v: Any) -> Text = "type"
   fn to_number(v: Any) -> Number? = "tonumber"
@@ -89,19 +89,19 @@ export extern "_G" {
   fn require_void(name: Text) = "require"
   fn require_ctor1(name: Text) -> fn(Any?) -> Any = "require"
   fn require_ctor0(name: Text) -> fn() -> Any = "require"
-}
+end
 
-export extern "string" {
+export extern "string"
   fn str_match(s: Text, pat: Text) -> Text? = "match"
   fn str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
   fn str_find(s: Text, pat: Text, init: Number, plain: Bool) -> Number? = "find"
-}
+end
 
-export extern "table" {
+export extern "table"
   fn table_concat(xs: List<Text>, sep: Text) -> Text = "concat"
-}
+end
 
-export extern "vim.api" {
+export extern "vim.api"
   fn nvim_create_buf(listed: Bool, scratch: Bool) -> Number
   fn nvim_buf_is_valid(buf: Number) -> Bool
   fn nvim_buf_set_lines(buf: Number, start: Number, stop: Number, strict: Bool, lines: List<Text>)
@@ -134,14 +134,14 @@ export extern "vim.api" {
   fn nvim_create_augroup(name: Text, opts: AugroupOpts) -> Number
   fn nvim_del_augroup_by_id(id: Number)
   fn nvim_create_autocmd(events: List<Text>, opts: AutocmdOpts) -> Number
-}
+end
 
-export extern "vim.keymap" {
+export extern "vim.keymap"
   fn set_keymap(mode: Text, lhs: Text, callback: fn(), opts: KeymapOpts) = "set"
   fn del_keymap(mode: Text, lhs: Text, opts: KeymapOpts) = "del"
-}
+end
 
-export extern "vim.uv" {
+export extern "vim.uv"
   opaque UvTimer
   fn new_timer() -> UvTimer
   fn hrtime() -> Number
@@ -149,148 +149,148 @@ export extern "vim.uv" {
   fn UvTimer.stop(self: UvTimer)
   fn UvTimer.close(self: UvTimer)
   fn UvTimer.is_closing(self: UvTimer) -> Bool
-}
+end
 
-export extern "vim" {
+export extern "vim"
   fn schedule(cb: fn())
   fn in_fast_event() -> Bool
   fn wait(ms: Number, cond: fn() -> Bool, interval: Number) -> Bool
-}
+end
 
-export fn any_num(v: Number) -> Any {
+export fn any_num(v: Number) -> Any
   return box_num(1, v)
-}
+end
 
-export fn any_text(v: Text) -> Any {
+export fn any_text(v: Text) -> Any
   return box_text(1, v)
-}
+end
 
-export fn any_bool(v: Bool) -> Any {
+export fn any_bool(v: Bool) -> Any
   return box_bool(1, v)
-}
+end
 
-export fn any_map(v: Map<Text, Any>) -> Any {
+export fn any_map(v: Map<Text, Any>) -> Any
   return box_map(1, v)
-}
+end
 
-export fn any_list(v: List<Any>) -> Any {
+export fn any_list(v: List<Any>) -> Any
   return box_list(1, v)
-}
+end
 
-export fn any_is_false(v: Any?) -> Bool {
-  if let raw = v {
+export fn any_is_false(v: Any?) -> Bool
+  if let raw = v then
     return is_true(raw, false)
-  }
+  end
   return false
-}
+end
 
-export fn any_is_true(v: Any?) -> Bool {
-  if let raw = v {
+export fn any_is_true(v: Any?) -> Bool
+  if let raw = v then
     return is_true(raw, true)
-  }
+  end
   return false
-}
+end
 
-export fn any_as_text(v: Any?) -> Text? {
-  if let raw = v {
-    if lua_type(raw) == "string" {
+export fn any_as_text(v: Any?) -> Text?
+  if let raw = v then
+    if lua_type(raw) == "string" then
       return unbox_text(raw)
-    }
-  }
+    end
+  end
   return none
-}
+end
 
-export fn any_as_num(v: Any?) -> Number? {
-  if let raw = v {
-    if lua_type(raw) == "number" {
+export fn any_as_num(v: Any?) -> Number?
+  if let raw = v then
+    if lua_type(raw) == "number" then
       return unbox_num(raw)
-    }
-  }
+    end
+  end
   return none
-}
+end
 
-export fn any_as_map(v: Any?) -> Map<Text, Any>? {
-  if let raw = v {
-    if lua_type(raw) == "table" {
+export fn any_as_map(v: Any?) -> Map<Text, Any>?
+  if let raw = v then
+    if lua_type(raw) == "table" then
       return unbox_map(raw)
-    }
-  }
+    end
+  end
   return none
-}
+end
 
-export fn any_as_list(v: Any?) -> List<Any>? {
-  if let raw = v {
-    if lua_type(raw) == "table" {
+export fn any_as_list(v: Any?) -> List<Any>?
+  if let raw = v then
+    if lua_type(raw) == "table" then
       return unbox_list(raw)
-    }
-  }
+    end
+  end
   return none
-}
+end
 
-export fn any_as_list_text(v: Any?) -> List<Text>? {
-  if let raw = v {
-    if lua_type(raw) == "table" {
+export fn any_as_list_text(v: Any?) -> List<Text>?
+  if let raw = v then
+    if lua_type(raw) == "table" then
       return unbox_list_text(raw)
-    }
-  }
+    end
+  end
   return none
-}
+end
 
-export fn map_copy(src: Map<Text, Any>) -> Map<Text, Any> {
+export fn map_copy(src: Map<Text, Any>) -> Map<Text, Any>
   let out: Map<Text, Any> = Map {}
-  for k, v in src {
+  for k, v in src do
     out[k] = v
-  }
+  end
   return out
-}
+end
 
-export fn map_merge(dst: Map<Text, Any>, src: Map<Text, Any>) -> Map<Text, Any> {
+export fn map_merge(dst: Map<Text, Any>, src: Map<Text, Any>) -> Map<Text, Any>
   let out = map_copy(dst)
-  for k, v in src {
+  for k, v in src do
     out[k] = v
-  }
+  end
   return out
-}
+end
 
-export fn BufHandle.is_valid(self: BufHandle) -> Bool {
+export fn BufHandle.is_valid(self: BufHandle) -> Bool
   return nvim_buf_is_valid(self.id)
-}
+end
 
-export fn BufHandle.set_lines(self: BufHandle, lines: List<Text>) {
+export fn BufHandle.set_lines(self: BufHandle, lines: List<Text>)
   nvim_buf_set_lines(self.id, 0, -1, false, lines)
-}
+end
 
-export fn BufHandle.get_lines(self: BufHandle) -> List<Text> {
+export fn BufHandle.get_lines(self: BufHandle) -> List<Text>
   return nvim_buf_get_lines(self.id, 0, -1, false)
-}
+end
 
-export fn BufHandle.set_extmark(self: BufHandle, ns: Number, line: Number, col: Number, end_col: Number, hl: Text) -> Number {
+export fn BufHandle.set_extmark(self: BufHandle, ns: Number, line: Number, col: Number, end_col: Number, hl: Text) -> Number
   return nvim_buf_set_extmark(self.id, ns, line, col, ExtmarkOpts {
     end_col: end_col,
     hl_group: hl,
   })
-}
+end
 
-export fn BufHandle.delete(self: BufHandle) {
-  try nvim_buf_delete(self.id, BufDeleteOpts {}) catch {}
-}
+export fn BufHandle.delete(self: BufHandle)
+  nvim_buf_delete(self.id, BufDeleteOpts {}) catch do end
+end
 
-export fn WinHandle.is_valid(self: WinHandle) -> Bool {
+export fn WinHandle.is_valid(self: WinHandle) -> Bool
   return nvim_win_is_valid(self.id)
-}
+end
 
-export fn WinHandle.close(self: WinHandle) {
-  try nvim_win_close(self.id, true) catch {}
-}
+export fn WinHandle.close(self: WinHandle)
+  nvim_win_close(self.id, true) catch do end
+end
 
-export fn UvTimer.safe_close(self: UvTimer) {
-  try self.stop() catch {}
-  if !self.is_closing() {
-    try self.close() catch {}
-  }
-}
+export fn UvTimer.safe_close(self: UvTimer)
+  self.stop() catch do end
+  if !self.is_closing() then
+    self.close() catch do end
+  end
+end
 
-export fn run_floating_prototype() -> List<Number> {
+export fn run_floating_prototype() -> List<Number>
   const buf = BufHandle { id: nvim_create_buf(false, true) }
   const win = WinHandle {
     id: nvim_open_win(buf.id, true, WinConfig {
@@ -302,7 +302,7 @@ export fn run_floating_prototype() -> List<Number> {
 
   buf.set_lines(["vex m3 prototype", "zero runtime bridge"])
   const lines = buf.get_lines()
-  const lines_ok = if lines.len == 2 and lines[0] == "vex m3 prototype" { 1 } else { 0 }
+  const lines_ok = if lines.len == 2 and lines[0] == "vex m3 prototype" then 1 else 0 end
   const ns = nvim_create_namespace("vex_m3_proto")
   const mark_id = buf.set_extmark(ns, 0, 0, 3, "Title")
 
@@ -313,51 +313,51 @@ export fn run_floating_prototype() -> List<Number> {
   const bump: Number = 10
 
   const lhs = "gV"
-  set_keymap("n", lhs, fn() {
+  set_keymap("n", lhs, fn()
     key_hits = key_hits + bump
-  }, KeymapOpts { buffer: buf.id, desc: "vex m3 proto" })
+  end, KeymapOpts { buffer: buf.id, desc: "vex m3 proto" })
   nvim_feedkeys(lhs, "x", false)
 
   const group = nvim_create_augroup("VexM3ProtoGroup", AugroupOpts {})
   const _ = nvim_create_autocmd(["WinClosed"], AutocmdOpts {
     group: group,
     pattern: [format("%d", win.id)],
-    callback: fn(ev: AutocmdEvent) {
-      if ev.buf >= 0 {
+    callback: fn(ev: AutocmdEvent)
+      if ev.buf >= 0 then
         closed_hits = closed_hits + 1
-      }
-    },
+      end
+    end,
   })
 
   const t = new_timer()
-  t.start(1, 0, fn() {
+  t.start(1, 0, fn()
     timer_hits = timer_hits + 1
-    schedule(fn() {
+    schedule(fn()
       scheduled_hits = scheduled_hits + 1
-    })
-  })
-  const waited = wait(250, fn() -> Bool {
+    end)
+  end)
+  const waited = wait(250, fn() -> Bool
     return timer_hits >= 1 and scheduled_hits >= 1
-  }, 1)
+  end, 1)
   t.safe_close()
 
-  const valid_before = if win.is_valid() and buf.is_valid() { 1 } else { 0 }
-  try del_keymap("n", lhs, KeymapOpts { buffer: buf.id }) catch {}
+  const valid_before = if win.is_valid() and buf.is_valid() then 1 else 0 end
+  del_keymap("n", lhs, KeymapOpts { buffer: buf.id }) catch do end
   win.close()
   win.close()
   buf.delete()
-  try nvim_del_augroup_by_id(group) catch {}
+  nvim_del_augroup_by_id(group) catch do end
 
-  const cleaned_after = if !win.is_valid() and !buf.is_valid() and t.is_closing() { 1 } else { 0 }
+  const cleaned_after = if !win.is_valid() and !buf.is_valid() and t.is_closing() then 1 else 0 end
   return [
     valid_before,
     lines_ok,
-    if mark_id > 0 { 1 } else { 0 },
+    if mark_id > 0 then 1 else 0 end,
     key_hits,
-    if waited { 1 } else { 0 },
+    if waited then 1 else 0 end,
     timer_hits,
     scheduled_hits,
     closed_hits,
     cleaned_after,
   ]
-}
+end

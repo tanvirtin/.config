@@ -1,12 +1,12 @@
-struct BufHandle {
+struct BufHandle
   id: Number
-}
+end
 
-struct WinHandle {
+struct WinHandle
   id: Number
-}
+end
 
-struct WinConfig {
+struct WinConfig
   relative: Text = "editor"
   row: Number = 1
   col: Number = 1
@@ -14,37 +14,37 @@ struct WinConfig {
   height: Number = 2
   style: Text = "minimal"
   focusable: Bool = true
-}
+end
 
-struct BufDeleteOpts {
+struct BufDeleteOpts
   force: Bool = true
-}
+end
 
-struct ExtmarkOpts {
+struct ExtmarkOpts
   end_col: Number? = none
   hl_group: Text? = none
-}
+end
 
-struct AugroupOpts {
+struct AugroupOpts
   clear: Bool = true
-}
+end
 
-struct AutocmdEvent {
+struct AutocmdEvent
   buf: Number
-}
+end
 
-struct AutocmdOpts {
+struct AutocmdOpts
   group: Number
   pattern: List<Text>? = none
   callback: fn(AutocmdEvent)? = none
-}
+end
 
-struct KeymapOpts {
+struct KeymapOpts
   buffer: Number? = none
   silent: Bool = true
-}
+end
 
-extern "vim.api" {
+extern "vim.api"
   fn nvim_create_buf(listed: Bool, scratch: Bool) -> Number
   fn nvim_buf_is_valid(buf: Number) -> Bool
   fn nvim_buf_set_lines(buf: Number, start: Number, stop: Number, strict: Bool, lines: List<Text>)
@@ -59,44 +59,44 @@ extern "vim.api" {
   fn nvim_create_augroup(name: Text, opts: AugroupOpts) -> Number
   fn nvim_del_augroup_by_id(id: Number)
   fn nvim_create_autocmd(events: List<Text>, opts: AutocmdOpts) -> Number
-}
+end
 
-extern "vim.keymap" {
+extern "vim.keymap"
   fn set_keymap(mode: Text, lhs: Text, callback: fn(), opts: KeymapOpts) = "set"
   fn del_keymap(mode: Text, lhs: Text, opts: KeymapOpts) = "del"
-}
+end
 
-extern "vim.uv" {
+extern "vim.uv"
   opaque UvTimer
   fn new_timer() -> UvTimer
   fn UvTimer.start(self: UvTimer, timeout: Number, repeat: Number, cb: fn())
   fn UvTimer.stop(self: UvTimer)
   fn UvTimer.close(self: UvTimer)
   fn UvTimer.is_closing(self: UvTimer) -> Bool
-}
+end
 
-extern "vim" {
+extern "vim"
   fn schedule(cb: fn())
   fn wait(ms: Number, cond: fn() -> Bool, interval: Number) -> Bool
-}
+end
 
-fn BufHandle.is_valid(self: BufHandle) -> Bool {
+fn BufHandle.is_valid(self: BufHandle) -> Bool
   return nvim_buf_is_valid(self.id)
-}
+end
 
-fn BufHandle.delete(self: BufHandle) {
-  try nvim_buf_delete(self.id, BufDeleteOpts {}) catch {}
-}
+fn BufHandle.delete(self: BufHandle)
+  nvim_buf_delete(self.id, BufDeleteOpts {}) catch do end
+end
 
-fn WinHandle.is_valid(self: WinHandle) -> Bool {
+fn WinHandle.is_valid(self: WinHandle) -> Bool
   return nvim_win_is_valid(self.id)
-}
+end
 
-fn WinHandle.close(self: WinHandle) {
-  try nvim_win_close(self.id, true) catch {}
-}
+fn WinHandle.close(self: WinHandle)
+  nvim_win_close(self.id, true) catch do end
+end
 
-export fn main() -> List<Number> {
+export fn main() -> List<Number>
   const buf = BufHandle { id: nvim_create_buf(false, true) }
   const win = WinHandle { id: nvim_open_win(buf.id, true, WinConfig {}) }
   nvim_buf_set_lines(buf.id, 0, -1, false, ["hello vex"])
@@ -109,48 +109,48 @@ export fn main() -> List<Number> {
   let timer_hits: Number = 0
   const step: Number = 5
 
-  set_keymap("n", "gV", fn() {
+  set_keymap("n", "gV", fn()
     key_hits = key_hits + step
-  }, KeymapOpts { buffer: buf.id })
+  end, KeymapOpts { buffer: buf.id })
   nvim_feedkeys("gV", "x", false)
 
   const group = nvim_create_augroup("VexM3FixtureGroup", AugroupOpts {})
   const _ = nvim_create_autocmd(["WinClosed"], AutocmdOpts {
     group: group,
     pattern: [format("%d", win.id)],
-    callback: fn(ev: AutocmdEvent) {
-      if ev.buf >= 0 {
+    callback: fn(ev: AutocmdEvent)
+      if ev.buf >= 0 then
         closed_hits = closed_hits + 1
-      }
-    },
+      end
+    end,
   })
 
   const t = new_timer()
-  t.start(1, 0, fn() {
-    schedule(fn() {
+  t.start(1, 0, fn()
+    schedule(fn()
       timer_hits = timer_hits + 1
-    })
-  })
-  const waited = wait(250, fn() -> Bool {
+    end)
+  end)
+  const waited = wait(250, fn() -> Bool
     return timer_hits >= 1
-  }, 1)
+  end, 1)
   t.stop()
   t.close()
 
-  try del_keymap("n", "gV", KeymapOpts { buffer: buf.id }) catch {}
+  del_keymap("n", "gV", KeymapOpts { buffer: buf.id }) catch do end
   win.close()
   win.close()
   buf.delete()
-  try nvim_del_augroup_by_id(group) catch {}
+  nvim_del_augroup_by_id(group) catch do end
 
   return [
-    if got.len == 1 and got[0] == "hello vex" { 1 } else { 0 },
-    if mark > 0 { 1 } else { 0 },
+    if got.len == 1 and got[0] == "hello vex" then 1 else 0 end,
+    if mark > 0 then 1 else 0 end,
     key_hits,
-    if waited { 1 } else { 0 },
+    if waited then 1 else 0 end,
     timer_hits,
     closed_hits,
-    if !win.is_valid() and !buf.is_valid() and t.is_closing() { 1 } else { 0 },
+    if !win.is_valid() and !buf.is_valid() and t.is_closing() then 1 else 0 end,
   ]
-}
+end
 // expect: [1, 1, 5, 1, 1, 1, 1]

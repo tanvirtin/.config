@@ -1,10 +1,10 @@
 use ../../std/primitives { TextSpan, TextPlan }
 
-export struct DetailField {
+export struct DetailField
   label: Text
   value: Text
   tone: Text?
-}
+end
 
 export fn build_picker_detail(
   title: Text?,
@@ -12,53 +12,53 @@ export fn build_picker_detail(
   fields: List<DetailField>,
   warning: Text?,
   empty_text: Text?,
-) -> TextPlan {
+) -> TextPlan
   let lines: List<Text> = []
   let spans: List<TextSpan> = []
 
-  if let t = title {
+  if let t = title then
     lines.push(t)
     let n = byte_len(t)
-    if n > 0 {
+    if n > 0 then
       spans.push(TextSpan { line: lines.len, col_start: 0, col_end: n, hl: "UiTitle" })
-    }
-  }
-  for p in paragraphs {
+    end
+  end
+  for p in paragraphs do
     lines.push(p)
     let n = byte_len(p)
-    if n > 0 {
+    if n > 0 then
       spans.push(TextSpan { line: lines.len, col_start: 0, col_end: n, hl: "UiMuted" })
-    }
-  }
-  for item in fields {
+    end
+  end
+  for item in fields do
     let line = format(" %s  %s", item.label, item.value)
     lines.push(line)
     let row = lines.len
     let ll = byte_len(item.label)
-    if ll > 0 {
+    if ll > 0 then
       spans.push(TextSpan { line: row, col_start: 1, col_end: 1 + ll, hl: "UiMuted" })
-    }
-    if let tone = item.tone {
+    end
+    if let tone = item.tone then
       let vl = byte_len(item.value)
-      if vl > 0 {
+      if vl > 0 then
         let start = 1 + ll + 2
         spans.push(TextSpan { line: row, col_start: start, col_end: start + vl, hl: tone })
-      }
-    }
-  }
-  if let w = warning {
+      end
+    end
+  end
+  if let w = warning then
     lines.push(w)
     let n = byte_len(w)
-    if n > 0 {
+    if n > 0 then
       spans.push(TextSpan { line: lines.len, col_start: 0, col_end: n, hl: "UiWarn" })
-    }
-  }
-  if let e = empty_text {
+    end
+  end
+  if let e = empty_text then
     lines.push(e)
     let n = byte_len(e)
-    if n > 0 {
+    if n > 0 then
       spans.push(TextSpan { line: lines.len, col_start: 0, col_end: n, hl: "UiMuted" })
-    }
-  }
+    end
+  end
   return TextPlan { lines: lines, spans: spans }
-}
+end

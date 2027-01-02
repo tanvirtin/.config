@@ -11,7 +11,6 @@ make -C environment/config/nvim vex-test          # colocated tests under editor
 make -C environment/config/nvim check              # vex check, lint, format
 engine/zig-out/bin/vex test --pure                 # pure-LuaJIT tests
 engine/zig-out/bin/vex inventory --root editor     # parser-marked legacy brace blocks
-engine/tools/migrate_legacy_braces.py --check <files...>  # preview brace-to-end migration
 engine/zig-out/bin/vex test --differential editor/hosts/nvim
 engine/zig-out/bin/vex test --rattle 500 --differential engine/tests/lang/vex/rattle.vex
 cd engine && zig build test-vex                    # compiler + conformance + boot + hosts

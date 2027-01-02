@@ -1,30 +1,30 @@
-export struct AugroupOptions {
+export struct AugroupOptions
   clear: Bool = true
-}
+end
 
-export struct AutocmdEvent {
+export struct AutocmdEvent
   buf: Number
-}
+end
 
-export struct AutocmdOptions {
+export struct AutocmdOptions
   group: Text
   pattern: List<Text>? = none
   callback: fn(AutocmdEvent)? = none
   command: Text? = none
-}
+end
 
-export struct SignOptions {
+export struct SignOptions
   text: Text
   texthl: Text
-}
+end
 
-export struct KeymapOptions {
+export struct KeymapOptions
   buffer: Number? = none
   desc: Text? = none
   silent: Bool = true
-}
+end
 
-export extern "vim.api" {
+export extern "vim.api"
   fn nvim_create_augroup(name: Text, options: AugroupOptions) -> Number
   fn nvim_create_autocmd(events: List<Text>, options: AutocmdOptions) -> Number
   fn nvim_get_current_buf() -> Number
@@ -32,20 +32,20 @@ export extern "vim.api" {
   fn nvim_buf_is_loaded(buf: Number) -> Bool
   fn nvim_buf_get_name(buf: Number) -> Text
   fn nvim_buf_set_lines(buf: Number, start: Number, stop: Number, strict: Bool, lines: List<Text>)
-}
+end
 
-export extern "vim.fn" {
+export extern "vim.fn"
   fn sign_define(name: Text, options: SignOptions) -> Number
-}
+end
 
-export extern "vim.hl" {
+export extern "vim.hl"
   fn hl_op()
-}
+end
 
-export extern "vim.uv" {
+export extern "vim.uv"
   fn now_ms() -> Number = "now"
-}
+end
 
-export extern "vim.keymap" {
+export extern "vim.keymap"
   fn set_keymap(mode: Text, lhs: Text, callback: fn(), options: KeymapOptions) = "set"
-}
+end

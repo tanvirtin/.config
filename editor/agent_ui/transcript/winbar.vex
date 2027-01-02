@@ -1,17 +1,17 @@
 use ../../std/primitives { KeyHint }
 
-export struct ContextRing {
+export struct ContextRing
   glyph: Text
   hl: Text
-}
+end
 
-export struct WinbarContextData {
+export struct WinbarContextData
   percent: Number
   group: Text
   ring: ContextRing?
-}
+end
 
-export struct WinbarStatusData {
+export struct WinbarStatusData
   target_prefix: Text?
   external: Bool
   state_kind: Text
@@ -25,21 +25,21 @@ export struct WinbarStatusData {
   model_text: Text?
   context: WinbarContextData?
   cost_text: Text?
-}
+end
 
-export view ContextReadout(ctx: WinbarContextData) {
+export view ContextReadout(ctx: WinbarContextData)
   <>
-    if let ring = ctx.ring {
+    if let ring = ctx.ring then
       <tspan fill={ctx.group}>{"  "}</tspan>
       <tspan fill={ring.hl}>{ring.glyph}</tspan>
       <tspan fill={ctx.group}>{format(" %d%%", ctx.percent)}</tspan>
-    } else {
+    else
       <tspan fill={ctx.group}>{format("  ctx %d%%", ctx.percent)}</tspan>
-    }
+    end
   </>
-}
+end
 
-export view WinbarHints(write_key: Text, sessions_key: Text, help_key: Text) {
+export view WinbarHints(write_key: Text, sessions_key: Text, help_key: Text)
   <svg>
     <text>
       <KeyHint lhs={write_key} label="write to this session   " />
@@ -47,69 +47,69 @@ export view WinbarHints(write_key: Text, sessions_key: Text, help_key: Text) {
       <KeyHint lhs={help_key} label="keys" />
     </text>
   </svg>
-}
+end
 
-export view WinbarSticky(head: Text, body: Text) {
+export view WinbarSticky(head: Text, body: Text)
   <svg>
     <text>
       <tspan fill="UiPromptBar">{head}</tspan>
       <tspan fill="UiMuted">{body}</tspan>
     </text>
   </svg>
-}
+end
 
-export view WinbarContext(ctx: WinbarContextData) {
+export view WinbarContext(ctx: WinbarContextData)
   <svg>
     <text>
       <ContextReadout ctx={ctx} />
     </text>
   </svg>
-}
+end
 
-export view WinbarStatus(status: WinbarStatusData) {
+export view WinbarStatus(status: WinbarStatusData)
   <svg>
     <text>
       {<>if let prefix = status.target_prefix then
-        <tspan fill="UiAccent">{prefix}</tspan>
+      <tspan fill="UiAccent">{prefix}</tspan>
       end</>}
       {<>if status.external then
-        <tspan fill="UiWarn">{"⇄ external  "}</tspan>
+      <tspan fill="UiWarn">{"⇄ external  "}</tspan>
       end</>}
       {<>if status.state_kind == "running" then
-        <tspan fill={status.state_icon_hl}>{status.state_icon}</tspan>
-        <tspan fill="UiAccent">{"running"}</tspan>
+      <tspan fill={status.state_icon_hl}>{status.state_icon}</tspan>
+      <tspan fill="UiAccent">{"running"}</tspan>
       else
-        if status.state_kind == "closed" then
-          <tspan fill={status.state_icon_hl}>{format("%sclosed", status.state_icon)}</tspan>
-        else
-          <tspan fill={status.state_icon_hl}>{format("%sidle", status.state_icon)}</tspan>
-        end
+      if status.state_kind == "closed" then
+      <tspan fill={status.state_icon_hl}>{format("%sclosed", status.state_icon)}</tspan>
+      else
+      <tspan fill={status.state_icon_hl}>{format("%sidle", status.state_icon)}</tspan>
+      end
       end</>}
       {<>if let agents = status.agents_text then
-        <tspan fill="UiAccent">{agents}</tspan>
+      <tspan fill="UiAccent">{agents}</tspan>
       end</>}
       {<>if status.waiting then
-        <tspan fill="UiWarn">{"  waiting for you"}</tspan>
+      <tspan fill="UiWarn">{"  waiting for you"}</tspan>
       end</>}
       {<>if let turns = status.turns_text then
-        <tspan fill="UiMuted">{format("  %s", turns)}</tspan>
+      <tspan fill="UiMuted">{format("  %s", turns)}</tspan>
       end</>}
       {<>if status.auto_edits then
-        <tspan fill="UiMuted">{"  edits unasked"}</tspan>
+      <tspan fill="UiMuted">{"  edits unasked"}</tspan>
       end</>}
       {<>if let mode = status.mode_text then
-        <tspan fill="UiAccent">{format("  %s", mode)}</tspan>
+      <tspan fill="UiAccent">{format("  %s", mode)}</tspan>
       end</>}
       {<>if let model_name = status.model_text then
-        <tspan fill="UiMuted">{format("  %s", model_name)}</tspan>
+      <tspan fill="UiMuted">{format("  %s", model_name)}</tspan>
       end</>}
       {<>if let ctx = status.context then
-        <ContextReadout ctx={ctx} />
+      <ContextReadout ctx={ctx} />
       end</>}
       {<>if let cost = status.cost_text then
-        <tspan fill="UiMuted">{cost}</tspan>
+      <tspan fill="UiMuted">{cost}</tspan>
       end</>}
       <tspan>{" "}</tspan>
     </text>
   </svg>
-}
+end

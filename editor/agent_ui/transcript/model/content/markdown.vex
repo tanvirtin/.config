@@ -1,16 +1,16 @@
 use ../../../../std/test
 
-struct Block {
+struct Block
   start: Number? = none
   lines: List<Text>? = none
-}
+end
 
-struct Cell {
+struct Cell
   text: Text
   kind: Text = "cell"
-}
+end
 
-extern "_G" {
+extern "_G"
   fn load_registry(name: Text) -> Registry = "require"
   opaque Parser
   opaque Tree
@@ -20,55 +20,55 @@ extern "_G" {
   fn Node.kind(self: Node) -> Text = "type"
   fn Node.parent(self: Node) -> Node?
   fn Node.named_descendant_for_range(self: Node, row: Number, col: Number, last: Number, finish: Number) -> Node?
-}
+end
 
-extern "table" {
+extern "table"
   fn join_lines(lines: List<Text>, separator: Text) -> Text = "concat"
-}
+end
 
-extern "string" {
+extern "string"
   fn match_text(text: Text, pattern: Text) -> Text? = "match"
-}
+end
 
-extern "vim.treesitter" {
+extern "vim.treesitter"
   fn get_string_parser(text: Text, lang: Text) -> Parser
   fn get_node_text(node: Node, text: Text) -> Text
-}
+end
 
-struct Registry {
+struct Registry
   bind: fn(Text, fn(Block, Number, Number) -> Cell?)
-}
+end
 
-fn cell(block: Block, row: Number, col: Number) -> Cell? {
+fn cell(block: Block, row: Number, col: Number) -> Cell?
   const relative = row - (block.start ?? 0)
-  if let lines = block.lines {
-    if relative < 0 or relative >= lines.len or col < 0 { return none }
+  if let lines = block.lines then
+    if relative < 0 or relative >= lines.len or col < 0 then return none end
     const text = join_lines(lines, "\n")
-    const parser = try get_string_parser(text, "markdown") catch { return none }
+    const parser = get_string_parser(text, "markdown") catch do return none end
     const trees = parser.parse(true)
-    if trees.len == 0 { return none }
+    if trees.len == 0 then return none end
     let current = trees[0].root().named_descendant_for_range(relative, col, relative, col)
-    while current != none {
-      if let node = current {
-        if node.kind() == "pipe_table_cell" {
+    while current != none do
+      if let node = current then
+        if node.kind() == "pipe_table_cell" then
           return Cell { text: match_text(get_node_text(node, text), "^%s*(.-)%s*$") ?? "" }
-        }
+        end
         current = node.parent()
-      }
-    }
-  }
+      end
+    end
+  end
   return none
-}
+end
 
-export fn __init() {
+export fn __init()
   const registry = load_registry("agent_ui.transcript.model.content.hit_test")
   registry.bind("markdown", cell)
-}
+end
 
-test "resolve Markdown cells relative to a transcript block" {
+test "resolve Markdown cells relative to a transcript block"
   const block = Block { start: 10, lines: ["| a | b |", "| --- | --- |", "| 1 | 2 |"] }
-  eq("1", if let hit = cell(block, 12, 2) { hit.text } else { "" })
-  eq("2", if let hit = cell(block, 12, 6) { hit.text } else { "" })
+  eq("1", if let hit = cell(block, 12, 2) then hit.text else "" end)
+  eq("2", if let hit = cell(block, 12, 6) then hit.text else "" end)
   eq(true, cell(block, 9, 0) == none)
   eq(true, cell(block, 13, 0) == none)
-}
+end

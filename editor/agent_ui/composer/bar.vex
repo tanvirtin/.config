@@ -1,21 +1,21 @@
 use ../../std/primitives { StyledSpan, TextSpan, TextPlan }
 
-export fn build_chip_bar(chips: List<StyledSpan>) -> TextPlan {
+export fn build_chip_bar(chips: List<StyledSpan>) -> TextPlan
   let text = ""
   let spans: List<TextSpan> = []
   let col = 0
-  for chip in chips {
+  for chip in chips do
     let n = byte_len(chip.text)
     text = format("%s%s", text, chip.text)
-    if let hl = chip.hl {
-      if n > 0 {
+    if let hl = chip.hl then
+      if n > 0 then
         spans.push(TextSpan { line: 1, col_start: col, col_end: col + n, hl: hl })
-      }
-    }
+      end
+    end
     col += n
-  }
+  end
   return TextPlan { lines: [text], spans: spans }
-}
+end
 
 export fn build_composer_bar(
   session_label: Text?,
@@ -25,66 +25,67 @@ export fn build_composer_bar(
   has_external: Bool,
   answering_label: Text?,
   waiting_label: Text?,
-) -> TextPlan {
+) -> TextPlan
   let text = ""
   let spans: List<TextSpan> = []
   let col = 0
 
-  if let s = session_label {
+  if let s = session_label then
     let n = byte_len(s)
     text = format("%s%s", text, s)
-    if n > 0 {
+    if n > 0 then
       spans.push(TextSpan { line: 1, col_start: col, col_end: col + n, hl: "UiTitle" })
       col += n
-    }
-  }
-  if let m = mode_label {
+    end
+  end
+  if let m = mode_label then
     let n = byte_len(m)
     text = format("%s%s", text, m)
-    if n > 0 {
+    if n > 0 then
       spans.push(TextSpan { line: 1, col_start: col, col_end: col + n, hl: "UiAccent" })
       col += n
-    }
-  }
-  for chip in chips {
+    end
+  end
+  for chip in chips do
     let n = byte_len(chip.text)
     text = format("%s%s", text, chip.text)
-    if let hl = chip.hl {
-      if n > 0 {
+    if let hl = chip.hl then
+      if n > 0 then
         spans.push(TextSpan { line: 1, col_start: col, col_end: col + n, hl: hl })
-      }
-    }
+      end
+    end
     col += n
-  }
-  if let q = queue_label {
+  end
+  if let q = queue_label then
     let n = byte_len(q)
     text = format("%s%s", text, q)
-    if n > 0 {
+    if n > 0 then
       spans.push(TextSpan { line: 1, col_start: col, col_end: col + n, hl: "UiMuted" })
       col += n
-    }
-  }
-  if has_external {
+    end
+  end
+  if has_external then
     const ext = "⇄ also driven elsewhere: sending forks it "
     let n = byte_len(ext)
     text = format("%s%s", text, ext)
     spans.push(TextSpan { line: 1, col_start: col, col_end: col + n, hl: "UiWarn" })
     col += n
-  }
-  if let a = answering_label {
+  end
+  if let a = answering_label then
     let n = byte_len(a)
     text = format("%s%s", text, a)
-    if n > 0 {
+    if n > 0 then
       spans.push(TextSpan { line: 1, col_start: col, col_end: col + n, hl: "UiWarn" })
       col += n
-    }
-  } else if let w = waiting_label {
+    end
+  else if let w = waiting_label then
     let n = byte_len(w)
     text = format("%s%s", text, w)
-    if n > 0 {
+    if n > 0 then
       spans.push(TextSpan { line: 1, col_start: col, col_end: col + n, hl: "UiWarn" })
       col += n
-    }
-  }
+    end
+  end
+  end
   return TextPlan { lines: [text], spans: spans }
-}
+end

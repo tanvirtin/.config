@@ -2,6 +2,30 @@
 
 ## Resume here
 
+**2027-01-01 — all .vex legacy braces migrated; script removed.** h11 migrated
+every `.vex` file in the repository to end-only syntax: editor 3350 to 0,
+fixtures 202 to 0, plus `engine/bench/vex/workload.vex` and
+`engine/tests/lang/vex/rattle.vex`. Added canonical `do ... end` block
+expression parsing and formatter support; fixed formatter `markSpan` duplicate
+open/close tracking and canonical if-expression spans; made SVG `on:*`
+attributes parse canonical `{expr}`/`{do ... end}` handlers instead of legacy
+braced blocks and migrated the two statement handlers plus the differential
+input handler; updated five compile-error fixture line/column annotations.
+Removed `engine/tools/migrate_legacy_braces.py` per direction once inventory
+reached zero. Added compiler and formatter coverage for `do` blocks and inline
+if expressions. Verified fresh-cache `zig build -j2 --cache-dir "$(mktemp -d)"
+test-unit test-vex architecture --summary all`: 37/37 steps and 465/465 tests
+passed, differential 30/30 both JIT modes, fixtures 840/96 both JIT modes;
+editor `vex check --root editor` clean, `vex test --root editor` 116/116,
+bundle built, `vex fmt --check --root editor` and fixtures clean; targeted
+vusted 101/101 including syntax/markdown/winbar/PlanPanel/status_line; `git
+diff --check .` clean. Live Neovim stale LSP and bundle were restarted/reloaded
+and messages cleared; only the expected compile-error fixture diagnostic
+remains. Next hard cutover: migrate remaining embedded test sources (notably
+differential.lua), remove legacy brace parser branches and positive brace
+fixtures, and make former block forms reject with diagnostics. Do not mark the
+full redesign done.
+
 **2027-01-01 — migration automation validated on subset; row released.** h11
 added `engine/tools/migrate_legacy_braces.py` and extended `vex inventory
 --json` with paired closing-brace `end_line`/`end_col`. The script converts
@@ -205,11 +229,11 @@ Use the [agent guide](agent-guide.md) for assignments, dependencies,
 verification and optimization loops. The next task above is available until
 claimed. A proposed split in the guide does not assign work.
 
-No active rows. All rows released 2027-01-01. Migration automation is validated
-on the 13-file editor subset in the entry above. Next extend automation to the
-remaining legacy forms (match, catch, else-if, handlers, bare blocks) and
-migrate the remaining inventory in batches; hard cutover is pending. Do not
-mark the full redesign done.
+No active rows. All rows released 2027-01-01. All `.vex` source inventory is
+migrated to end-only syntax and the migration script is removed; see the entry
+above. Next hard cutover: migrate embedded legacy test sources, remove legacy
+brace parser branches and positive brace fixtures, and add rejection
+diagnostics. Do not mark the full redesign done.
 
 ## Design sequence
 
@@ -935,6 +959,38 @@ architecture --summary all` 37/37 steps and 463/463 tests, differential 30/30
   match/else-if likewise unsupported. Remaining inventory: 3350 editor blocks,
   202 fixture blocks. Hard cutover and legacy parser removal remain; do not
   mark the full redesign done.
+
+### 2027-01-01 — h11, all .vex legacy braces migrated and script removed
+
+- **Decision.** Complete the `.vex` migration with the parser-marked script,
+  add canonical `do ... end` block expressions and canonical SVG `on:*` handler
+  values (`{expr}` or `{do ... end}`), fix formatter mark tracking for inline
+  if/do expressions, then delete `engine/tools/migrate_legacy_braces.py` once
+  repository `.vex` inventory reached zero.
+- **Rationale and alternatives.** Canonical `do ... end` is required by the
+  syntax study for multi-statement expressions and catch/finally blocks;
+  converting `on:*` statement handlers to `{do ... end}` keeps attribute braces
+  as interpolation delimiters while removing braced handler blocks. Rejected
+  keeping the migration script as permanent tooling because the user requested
+  removal and hard cutover should leave no migration helper.
+- **Changed paths.** `engine/src/lang/vex/{parser_expr,parser_block_syntax,
+parser_svg,fmt}.zig`, `compiler_twins_test.zig`, all editor/fixture `.vex`
+  files, `engine/bench/vex/workload.vex`, `engine/tests/lang/vex/rattle.vex`,
+  `engine/tests/lang/vex/differential.lua` (handler input),
+  `docs/vex/{testing,ledger}.md`, deleted
+  `engine/tools/migrate_legacy_braces.py`.
+- **Evidence and checks.** Fresh-cache `zig build -j2 --cache-dir "$(mktemp
+-d)" test-unit test-vex architecture --summary all` 37/37 steps and 465/465
+  tests passed; differential 30/30 JIT off/on; fixtures 840/96 both JIT modes;
+  editor `vex check --root editor` clean; `vex test --root editor` 116/116;
+  editor bundle built; `vex fmt --check --root editor` and fixtures clean;
+  targeted vusted 101/101; repo `.vex` inventory zero outside build cache;
+  `git diff --check .` clean. Live Neovim: reloaded bundle, attached fresh vex
+  LSP, cleared messages; only expected compile-error fixture diagnostic.
+- **Remaining risks.** Embedded legacy source in `differential.lua` and Zig
+  parser/compiler tests still parses as migration input; legacy brace parser
+  branches and positive brace fixtures remain for hard cutover; block-form
+  constructs must reject with diagnostics before declaring the redesign done.
 
 ## Updating this ledger
 

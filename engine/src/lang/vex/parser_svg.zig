@@ -90,30 +90,26 @@ pub fn parseSvgElement(self: *Parser) ParseError!*ast.Expr {
                 aval = .{ .string = s };
                 end_sp = stok.span;
             } else if (self.current().kind == .l_brace) {
+                const lb = self.advance();
+                const saved = self.allow_struct_lit;
+                self.allow_struct_lit = true;
+                self.skipNewlines();
+                const e = self.parseExpr() catch |err| {
+                    self.allow_struct_lit = saved;
+                    return err;
+                };
+                self.allow_struct_lit = saved;
+                self.skipNewlines();
+                const rb = try self.expect(.r_brace, "'}'");
+                end_sp = rb.span;
                 if (std.mem.startsWith(u8, aname.name, "on:")) {
-                    const saved = self.allow_struct_lit;
-                    self.allow_struct_lit = true;
-                    const blk = self.parseBlock() catch |err| {
-                        self.allow_struct_lit = saved;
-                        return err;
+                    const blk = switch (e.kind) {
+                        .block => |b| b,
+                        else => ast.Block{ .span = lb.span.join(rb.span), .stmts = &.{}, .tail = e },
                     };
-                    self.allow_struct_lit = saved;
                     aval = .{ .handler = blk };
-                    end_sp = blk.span;
                 } else {
-                    _ = self.advance(); // '{'
-                    const saved = self.allow_struct_lit;
-                    self.allow_struct_lit = true;
-                    self.skipNewlines();
-                    const e = self.parseExpr() catch |err| {
-                        self.allow_struct_lit = saved;
-                        return err;
-                    };
-                    self.allow_struct_lit = saved;
-                    self.skipNewlines();
-                    const rb = try self.expect(.r_brace, "'}'");
                     aval = .{ .expr = e };
-                    end_sp = rb.span;
                 }
             } else {
                 return self.failAt(self.current().span, "expected string or '{expr}' attribute value");

@@ -1,6 +1,6 @@
-export fn main() -> Number {
+export fn main() -> Number
   const x: Number = 1
   x = 2
   return x
-}
+end
 // error: 3:3: error: cannot mutate 'const' binding or deeply immutable value

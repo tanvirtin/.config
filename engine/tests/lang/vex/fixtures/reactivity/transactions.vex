@@ -1,16 +1,16 @@
-export store Cart {
+export store Cart
   state items: List<Number> = [1]
   state selection: Number? = none
   derive count: Number = items.len
 
-  fn add() { items.push(2) }
-  fn select() { selection = 1 }
-  fn clear() { selection = none }
-  fn fail() {
+  fn add() items.push(2) end
+  fn select() selection = 1 end
+  fn clear() selection = none end
+  fn fail()
     selection = 99
     items.push(42)
     selection = items[999]
-  }
-}
+  end
+end
 // replay: fail
 // model: cart

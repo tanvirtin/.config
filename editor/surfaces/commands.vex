@@ -1,6 +1,6 @@
 use ../std/test
 
-extern "_G" {
+extern "_G"
   opaque Value
   opaque Class
   fn class_of(item: Receiver) -> Class = "getmetatable"
@@ -8,30 +8,30 @@ extern "_G" {
   fn definitions(cls: Class, field: Text) -> Map<Text, Command>? = "rawget"
   fn load_schema(module_name: Text) -> Schema = "require"
   fn reject(message: Text, level: Number) = "error"
-}
+end
 
-extern "table" {
+extern "table"
   fn join_words(xs: List<Text>, sep: Text) -> Text = "concat"
   fn sort_commands(xs: List<Description>, less: fn(Description, Description) -> Bool) = "sort"
-}
+end
 
-struct Field {
+struct Field
   name: Text
   optional: Bool?
-}
+end
 
-struct Schema {
+struct Schema
   model: fn(List<Field>) -> Value
   validate: fn(Value, Map<Text, Value>) -> Value, Error?
   format_errors: fn(Error) -> Text
-}
+end
 
-struct SurfaceView {
+struct SurfaceView
   is_destroyed: fn(SurfaceView) -> Bool
   destroy: fn(SurfaceView)
-}
+end
 
-struct Receiver {
+struct Receiver
   _view: SurfaceView?
   state: Text
   title: Text
@@ -41,113 +41,113 @@ struct Receiver {
   kind: Text
   id: Text
   is_open: fn(Receiver) -> Bool
-}
+end
 
-struct Command {
+struct Command
   summary: Text
   params: List<Field>
   run: fn(Receiver, Value) -> Value?
-}
+end
 
-struct Description {
+struct Description
   name: Text
   summary: Text
   params: List<Field>
-}
+end
 
-export fn is_open(item: Receiver) -> Bool {
-  if let handle = item._view { return !handle.is_destroyed(handle) }
+export fn is_open(item: Receiver) -> Bool
+  if let handle = item._view then return !handle.is_destroyed(handle) end
   return false
-}
+end
 
-export fn set_state(item: Receiver, value: Text) {
-  if item.state == value { return }
+export fn set_state(item: Receiver, value: Text)
+  if item.state == value then return end
   let receiver = item
   receiver.state = value
   item.emit(item, "state", value)
-}
+end
 
-export fn close(item: Receiver) {
-  if item.state == "closed" { return }
+export fn close(item: Receiver)
+  if item.state == "closed" then return end
   item.set_state(item, "closed")
-  if let handle = item._view { handle.destroy(handle) }
+  if let handle = item._view then handle.destroy(handle) end
   item.emit(item, "close", none)
-}
+end
 
-export fn commands(item: Receiver) -> List<Description> {
+export fn commands(item: Receiver) -> List<Description>
   let out: List<Description> = []
   let seen: Map<Text, Bool> = Map {}
   let current: Class? = class_of(item)
-  while current != none {
-    if let cls = current {
-      if let defs = definitions(cls, "COMMANDS") {
-        for name, cmd in defs {
-          if seen[name] == none {
+  while current != none do
+    if let cls = current then
+      if let defs = definitions(cls, "COMMANDS") then
+        for name, cmd in defs do
+          if seen[name] == none then
             seen[name] = true
             out.push(Description { name: name, summary: cmd.summary, params: cmd.params })
-          }
-        }
-      }
+          end
+        end
+      end
       current = parent(cls, "super")
-    }
-  }
-  sort_commands(out, fn(a: Description, b: Description) -> Bool { return a.name < b.name })
+    end
+  end
+  sort_commands(out, fn(a: Description, b: Description) -> Bool return a.name < b.name end)
   return out
-}
+end
 
-export fn find_command(item: Receiver, name: Text) -> Command? {
+export fn find_command(item: Receiver, name: Text) -> Command?
   let current: Class? = class_of(item)
-  while current != none {
-    if let cls = current {
-      if let defs = definitions(cls, "COMMANDS") {
-        if let cmd = defs[name] { return cmd }
-      }
+  while current != none do
+    if let cls = current then
+      if let defs = definitions(cls, "COMMANDS") then
+        if let cmd = defs[name] then return cmd end
+      end
       current = parent(cls, "super")
-    }
-  }
+    end
+  end
   return none
-}
+end
 
-export fn command(item: Receiver, name: Text, args: Map<Text, Value>?) -> Value? {
-  if let cmd = find_command(item, name) {
-    if name != "close" and !item.is_open(item) { reject(concat(item.id, " is closed"), 0) }
+export fn command(item: Receiver, name: Text, args: Map<Text, Value>?) -> Value?
+  if let cmd = find_command(item, name) then
+    if name != "close" and !item.is_open(item) then reject(concat(item.id, " is closed"), 0) end
     const schema = load_schema("core.schema")
     const validate = schema.validate
     const value, err = validate(schema.model(cmd.params), args ?? Map {})
-    if let errors = err {
+    if let errors = err then
       reject(concat("invalid arguments for ", name, ": ", schema.format_errors(errors)), 0)
-    }
-    if let coerced = value { return cmd.run(item, coerced) }
+    end
+    if let coerced = value then return cmd.run(item, coerced) end
     return none
-  }
+  end
   let names: List<Text> = []
-  for desc in commands(item) { names.push(desc.name) }
+  for desc in commands(item) do names.push(desc.name) end
   reject(format("%s has no command %s (commands: %s)", item.kind, name, join_words(names, ", ")), 0)
   return none
-}
+end
 
-fn describe_commands(entries: List<Description>) -> Text {
+fn describe_commands(entries: List<Description>) -> Text
   let parts: List<Text> = []
-  for desc in entries {
+  for desc in entries do
     let args: List<Text> = []
-    for field in desc.params {
-      args.push(if field.optional ?? false { concat(field.name, "?") } else { field.name })
-    }
+    for field in desc.params do
+      args.push(if field.optional ?? false then concat(field.name, "?") else field.name end)
+    end
     parts.push(format("%s(%s)", desc.name, join_words(args, ", ")))
-  }
+  end
   return join_words(parts, " ")
-}
+end
 
-export fn usage(item: Receiver) -> Text {
+export fn usage(item: Receiver) -> Text
   return describe_commands(commands(item))
-}
+end
 
-export fn describe(item: Receiver) -> Text {
-  const owner = if let name = item.owner { concat(" by ", name) } else { "" }
+export fn describe(item: Receiver) -> Text
+  const owner = if let name = item.owner then concat(" by ", name) else "" end
   return format("%s %s \"%s\" [%s]%s commands: %s", item.id, item.kind, item.title, item.state, owner, usage(item))
-}
+end
 
-test "command usage labels optional parameters" {
+test "command usage labels optional parameters"
   const fields = [Field { name: "markdown", optional: none }, Field { name: "append", optional: true }]
   eq("write(markdown, append?)", describe_commands([Description { name: "write", summary: "", params: fields }]))
-}
+end

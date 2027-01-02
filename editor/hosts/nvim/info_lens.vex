@@ -5,31 +5,31 @@ use ../../std/primitives { InteractivePlan, format_count }
 use ../../std/test
 use ../../surfaces/info_lens { ReferenceRow, InfoLensModel, build_info_lens }
 
-extern "vim.fn" {
+extern "vim.fn"
   fn display_path(path: Text, modifiers: Text) -> Text = "fnamemodify"
-}
+end
 
-export struct LensContent {
+export struct LensContent
   model: InfoLensModel
   plan: InteractivePlan
   height: Number
-}
+end
 
-export fn compose(hover: List<Text>, refs: List<LensReference>) -> LensContent {
+export fn compose(hover: List<Text>, refs: List<LensReference>) -> LensContent
   let lines: List<Text> = []
   let rows: List<ReferenceRow> = []
-  while lines.len < hover.len and lines.len < 8 {
+  while lines.len < hover.len and lines.len < 8 do
     lines.push(hover[lines.len])
-  }
-  while rows.len < refs.len and rows.len < 5 {
+  end
+  while rows.len < refs.len and rows.len < 5 do
     const ref = refs[rows.len]
     rows.push(ReferenceRow {
       ref_index: rows.len + 1,
       line: format("- %s:%d", display_path(ref.path, ":~:."), ref.line),
     })
-  }
+  end
   let more: Text? = none
-  if refs.len > rows.len { more = format("… %d more", refs.len - rows.len) }
+  if refs.len > rows.len then more = format("… %d more", refs.len - rows.len) end
   const model = InfoLensModel {
     has_hover: hover.len > 0,
     hover_lines: lines,
@@ -40,14 +40,14 @@ export fn compose(hover: List<Text>, refs: List<LensReference>) -> LensContent {
     more_refs_text: more,
   }
   const plan = build_info_lens(model)
-  return LensContent { model: model, plan: plan, height: if plan.lines.len > 15 { 15 } else { plan.lines.len } }
-}
+  return LensContent { model: model, plan: plan, height: if plan.lines.len > 15 then 15 else plan.lines.len end }
+end
 
-test "trim long hover and count remaining references" {
+test "trim long hover and count remaining references"
   let refs: List<LensReference> = []
-  while refs.len < 7 {
+  while refs.len < 7 do
     refs.push(LensReference { path: "/w/a.lua", line: refs.len + 1 })
-  }
+  end
   const content = compose(["1", "2", "3", "4", "5", "6", "7", "8", "9"], refs)
   eq("8", content.plan.lines[7])
   eq("…", content.plan.lines[8])
@@ -57,59 +57,59 @@ test "trim long hover and count remaining references" {
   eq(11, content.plan.hits[0].row)
   eq(1, content.plan.hits[0].index)
   eq(15, content.height)
-}
+end
 
-test "empty lens has no navigation targets" {
+test "empty lens has no navigation targets"
   const content = compose([], [])
   eq("*No hover information*", content.plan.lines[0])
   eq("", content.plan.lines[1])
   eq("*Not used anywhere else*", content.plan.lines[2])
   eq(0, content.plan.hits.len)
-}
+end
 
-test "singular reference heading" {
+test "singular reference heading"
   const content = compose(["x"], [LensReference { path: "/w/a.lua", line: 1 }])
   eq("**Used in 1 place**", content.plan.lines[2])
-}
+end
 
-export fn can_request(win: Number) -> Bool {
+export fn can_request(win: Number) -> Bool
   return has_clients(win)
-}
+end
 
-export store LensRequests(id: Text) {
+export store LensRequests(id: Text)
   state source: Text? = none
   state expired: Bool = false
 
-  async derive documentation(win: source, cache: 0) -> List<Text> {
+  async derive documentation(win: source, cache: 0) -> List<Text>
     return await request_hover(win)
-  }
+  end
 
-  async derive locations(win: source, cache: 0) -> List<LensReference> {
+  async derive locations(win: source, cache: 0) -> List<LensReference>
     return await request_references(win)
-  }
+  end
 
-  derive hover: List<Text>? = match documentation {
-    .idle => none,
-    .loading => none,
-    .refreshing(old) => old,
-    .ready(lines) => lines,
-    .failed(err, prev) => [],
-  }
+  derive hover: List<Text>? = match documentation
+    case .idle => none
+    case .loading => none
+    case .refreshing(old) => old
+    case .ready(lines) => lines
+    case .failed(err, prev) => []
+  end
 
-  derive refs: List<LensReference>? = match locations {
-    .idle => none,
-    .loading => none,
-    .refreshing(old) => old,
-    .ready(items) => items,
-    .failed(err, prev) => [],
-  }
+  derive refs: List<LensReference>? = match locations
+    case .idle => none
+    case .loading => none
+    case .refreshing(old) => old
+    case .ready(items) => items
+    case .failed(err, prev) => []
+  end
 
   derive ready: Bool = expired or (hover != none and refs != none)
-  invariant "a lens needs a source before publishing" { not ready or source != none }
+  invariant "a lens needs a source before publishing" not ready or source != none end
 
-  async (queue) fn load(window: Text, timeout: Number) {
+  async (queue) fn load(window: Text, timeout: Number)
     source = window
     await sleep(timeout)
     expired = true
-  }
-}
+  end
+end

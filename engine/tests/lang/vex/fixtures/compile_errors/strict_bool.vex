@@ -1,7 +1,7 @@
-export fn main() -> Number {
-  if 1 {
+export fn main() -> Number
+  if 1 then
     return 1
-  }
+  end
   return 0
-}
+end
 // error: 2:6: error: 'if' condition must be Bool

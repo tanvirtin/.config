@@ -1,18 +1,18 @@
 const DEFAULT_WIDTH: Number = 60
 
-struct Inner {
+struct Inner
   pad: Number = 2
   label: Text? = none
-}
+end
 
 const DEFAULT_INNER: Inner = Inner {}
 
-struct Node {
+struct Node
   value: Number = 1
   next: Node? = Node { next: none }
-}
+end
 
-struct Opts {
+struct Opts
   required: Text
   width: Number = DEFAULT_WIDTH
   silent: Bool = true
@@ -20,36 +20,36 @@ struct Opts {
   title: Text? = none
   tags: List<Text> = []
   inner: Inner = Inner {}
-  transform: fn(Number) -> Number = fn(x: Number) -> Number { return x + 1 }
-}
+  transform: fn(Number) -> Number = fn(x: Number) -> Number return x + 1 end
+end
 
-export fn main() -> List<Number> {
+export fn main() -> List<Number>
   let a = Opts { required: "a" }
   let b = Opts { required: "b", border: none, silent: false }
   a.tags.push("x")
   const same_a = a == Opts { required: "a", width: 60, silent: true, border: "rounded", title: none, tags: a.tags, inner: a.inner, transform: a.transform }
-  const b_no_border = if let _ = b.border { 0 } else { 1 }
-  const a_no_title = if let _ = a.title { 0 } else { 1 }
+  const b_no_border = if let _ = b.border then 0 else 1 end
+  const a_no_title = if let _ = a.title then 0 else 1 end
   const t_fn = a.transform
   const node = Node {}
-  const next_val = if let nxt = node.next {
-    if let _ = nxt.next { 99 } else { nxt.value }
-  } else {
+  const next_val = if let nxt = node.next then
+    if let _ = nxt.next then 99 else nxt.value end
+  else
     0
-  }
+  end
   return [
     a.width,
     a.inner.pad,
     DEFAULT_INNER.pad,
     a.tags.len,
     b.tags.len,
-    if same_a { 1 } else { 0 },
+    if same_a then 1 else 0 end,
     b_no_border,
     a_no_title,
-    if b.silent { 1 } else { 0 },
+    if b.silent then 1 else 0 end,
     t_fn(41),
     node.value,
     next_val,
   ]
-}
+end
 // expect: [60, 2, 2, 1, 0, 1, 1, 1, 0, 42, 1, 1]

@@ -1,10 +1,10 @@
-struct Pair {
+struct Pair
   a: Number = 1
   b: Number = 2
-}
+end
 
-export fn main() -> Number {
+export fn main() -> Number
   const p = Pair { a: 10, a: 20 }
   return p.a
-}
+end
 // error: 7:27: error: duplicate field 'a' in struct 'Pair'

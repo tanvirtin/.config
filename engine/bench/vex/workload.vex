@@ -1,4 +1,4 @@
-export store Totals {
+export store Totals
   state value: Number = 0
   derive a: Number = value + 1
   derive b: Number = a + 1
@@ -8,24 +8,24 @@ export store Totals {
   derive f: Number = e + 1
   derive g: Number = f + 1
   derive h: Number = g + 1
-  fn update(v: Number) { value = v }
-  fn validate_value(v: Number) -> Number, Error? {
-    if v < 0 { return none, Error("negative value") }
+  fn update(v: Number) value = v end
+  fn validate_value(v: Number) -> Number, Error?
+    if v < 0 then return none, Error("negative value") end
     value = v
     return v, none
-  }
-}
+  end
+end
 
-export store Stream {
+export store Stream
   state rows: List<Text> = []
-  fn replace(input: List<Text>) { rows = input }
-  fn append(line: Text) { rows.push(line) }
-}
+  fn replace(input: List<Text>) rows = input end
+  fn append(line: Text) rows.push(line) end
+end
 
-export panel LogPanel {
+export panel LogPanel
   <svg>
-    for row in Stream.rows key row {
+    for row in Stream.rows key row do
       <text fill="#7aa2f7">{row}</text>
-    }
+    end
   </svg>
-}
+end

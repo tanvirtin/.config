@@ -1,7 +1,7 @@
 use ../../std/primitives { RowHit }
 use ./api
 
-export struct PopupWindow {
+export struct PopupWindow
   relative: Text = "editor"
   win: Number? = none
   bufpos: List<Number>? = none
@@ -23,23 +23,23 @@ export struct PopupWindow {
   signcolumn: Text = "no"
   cursorline: Bool = false
   winhl: Text = "Normal:UiComposer,EndOfBuffer:UiComposer"
-}
+end
 
-export struct PopupBounds {
+export struct PopupBounds
   win: Number
   row: Number
   col: Number
   width: Number
   height: Number
-}
+end
 
-export struct PopupOptions {
+export struct PopupOptions
   window: PopupWindow
   on_close: fn()? = none
   on_hit: fn(RowHit, Text)? = none
-}
+end
 
-export struct PlanHandle {
+export struct PlanHandle
   bufnr: Number
   buf: Number
   win: Number?
@@ -63,4 +63,4 @@ export struct PlanHandle {
   update: fn(PlanHandle, Any?, Number?) -> PlanHandle
   unmount: fn(PlanHandle)
   destroy: fn(PlanHandle)
-}
+end

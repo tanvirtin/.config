@@ -1,46 +1,46 @@
 use ../../std/test
 
-extern "vim" {
+extern "vim"
   opaque Any
   fn json_empty_dict() -> Any = "empty_dict"
-}
+end
 
-extern "vim.json" {
+extern "vim.json"
   fn json_encode(value: Any) -> Text = "encode"
   fn json_decode(value: Text) -> Any = "decode"
-}
+end
 
-export struct Library {
+export struct Library
   encode: fn(Any) -> Text
   decode: fn(Text) -> Any
   null: Any
   empty_object: fn() -> Any
-}
+end
 
-fn encode(value: Any) -> Text {
+fn encode(value: Any) -> Text
   return json_encode(value)
-}
+end
 
-fn decode(value: Text) -> Any {
+fn decode(value: Text) -> Any
   return json_decode(value)
-}
+end
 
-fn empty_object() -> Any {
+fn empty_object() -> Any
   return json_empty_dict()
-}
+end
 
-export fn __init() -> Library {
+export fn __init() -> Library
   return Library {
     encode: encode,
     decode: decode,
     null: json_decode("null"),
     empty_object: empty_object,
   }
-}
+end
 
-test "encodes and decodes through the library fields" {
+test "encodes and decodes through the library fields"
   const lib = __init()
   eq("{\"a\":1}", lib.encode(lib.decode("{\"a\":1}")))
   eq("null", lib.encode(lib.null))
   eq("{}", lib.encode(lib.empty_object()))
-}
+end

@@ -1,66 +1,66 @@
 use ../std/primitives { format_count, StatusBadge }
 
-enum Decision: Text { allow, ask, deny }
+enum Decision: Text allow, ask, deny end
 
-struct Rule {
+struct Rule
   id: Text
   tool: Text
   pattern: Text
   decision: Decision
-}
+end
 
-fn decision_color(d: Decision) -> Text {
-  match d {
-    .allow => "#9ece6a",
-    .ask => "#e0af68",
-    .deny => "#f7768e",
-  }
-}
+fn decision_color(d: Decision) -> Text
+  match d
+    case .allow => "#9ece6a"
+    case .ask => "#e0af68"
+    case .deny => "#f7768e"
+  end
+end
 
-fn next_decision(d: Decision) -> Decision {
-  match d {
-    .allow => .ask,
-    .ask => .deny,
-    .deny => .allow,
-  }
-}
+fn next_decision(d: Decision) -> Decision
+  match d
+    case .allow => .ask
+    case .ask => .deny
+    case .deny => .allow
+  end
+end
 
-export store PermissionsStore {
+export store PermissionsStore
   state rules: List<Rule> = []
 
-  derive allow_count: Number = {
+  derive allow_count: Number = do
     let n = 0
-    for r in rules {
-      if r.decision == .allow { n += 1 }
-    }
+    for r in rules do
+      if r.decision == .allow then n += 1 end
+    end
     n
-  }
+  end
 
-  fn load(items: List<Rule>) {
+  fn load(items: List<Rule>)
     rules = items
-  }
+  end
 
-  fn cycle(idx: Number) {
+  fn cycle(idx: Number)
     let list = rules
     let r = list[idx]
     r.decision = next_decision(r.decision)
     rules = list
-  }
-}
+  end
+end
 
-export popup PermissionsPopup(key: "<leader>ap", command: "VexPermissions", width: 72, height: 14, border: "rounded") {
+export popup PermissionsPopup(key: "<leader>ap", command: "VexPermissions", width: 72, height: 14, border: "rounded")
   state query: Text = ""
 
-  derive visible: List<Rule> = {
+  derive visible: List<Rule> = do
     let out: List<Rule> = []
-    for r in PermissionsStore.rules {
-      if byte_len(query) > 0 and !contains(lower(r.tool), lower(query)) and !contains(lower(r.pattern), lower(query)) {
+    for r in PermissionsStore.rules do
+      if byte_len(query) > 0 and !contains(lower(r.tool), lower(query)) and !contains(lower(r.pattern), lower(query)) then
         continue
-      }
+      end
       out.push(r)
-    }
+    end
     out
-  }
+  end
 
   <svg>
     <defs>
@@ -71,16 +71,16 @@ export popup PermissionsPopup(key: "<leader>ap", command: "VexPermissions", widt
       debounce={80}
       placeholder="Filter permissions..."
       prompt="> "
-      on:change={query = value}
+      on:change={do query = value end}
     />
     <text fill="#7aa2f7" font-weight="bold">
       Permissions — {format_count(visible.len, "rule", "rules")} ({PermissionsStore.allow_count} allow)
     </text>
-    for i, r in visible key r.id {
+    for i, r in visible key r.id do
       <g direction="row" on:activate={PermissionsStore.cycle(i)}>
         <StatusBadge label={format("%-5s", r.decision)} color={decision_color(r.decision)} />
         <text fill="#c0caf5">{r.tool}  {r.pattern}</text>
       </g>
-    }
+    end
   </svg>
-}
+end

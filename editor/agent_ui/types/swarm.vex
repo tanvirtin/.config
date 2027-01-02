@@ -1,18 +1,18 @@
-extern "string" {
+extern "string"
   fn str_gsub(s: Text, pat: Text, repl: Text) -> Text = "gsub"
   fn str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
   fn str_match(s: Text, pat: Text) -> Text? = "match"
-}
+end
 
-fn str_trim(s: Text) -> Text {
+fn str_trim(s: Text) -> Text
   return str_gsub(s, "^%s*(.-)%s*$", "%1")
-}
+end
 
-export struct SwarmCommand {
+export struct SwarmCommand
   name: Text
   hint: Text
   description: Text
-}
+end
 
 export const COMMAND: SwarmCommand = SwarmCommand {
   name: "swarm",
@@ -27,43 +27,43 @@ const BRIEF_TAIL: Text = "\n\nSplit it into parts that other agents can do side 
 
 export const BRIEF: Text = "You lead a swarm of agent sessions on this goal:\n\n%s\n\nSplit it into parts that other agents can do side by side, and start a session for each part with\nsession_new, on the cheapest model that can do it. Give each one a task it can finish on its own:\nwhat to change, where, and how to know it is done. Keep the parts that need the whole picture for yourself.\n\nCoordinate with session_message. Members mail you when they finish, get stuck or find something the\nothers need; answer them and pass on what matters. Wait with session_wait rather than reading in a loop.\n\nWhen the goal is met, check the members' work, close the sessions you started, and report here what\nwas done, by whom, and anything left open. If the goal is small enough to do alone, just do it."
 
-export fn brief(goal: Text?) -> Text {
+export fn brief(goal: Text?) -> Text
   const cleaned = str_trim(goal ?? "")
-  const chosen = if byte_len(cleaned) > 0 { cleaned } else { CONVERSATION }
+  const chosen = if byte_len(cleaned) > 0 then cleaned else CONVERSATION end
   return format(BRIEF, chosen)
-}
+end
 
-export fn parse(text: Text?) -> Text? {
-  if let raw = text {
+export fn parse(text: Text?) -> Text?
+  if let raw = text then
     const trimmed = str_trim(raw)
     const hlen = byte_len(BRIEF_HEAD)
     const tlen = byte_len(BRIEF_TAIL)
     const n = byte_len(trimmed)
-    if n < hlen + tlen {
+    if n < hlen + tlen then
       return none
-    }
-    if str_sub(trimmed, 1, hlen) != BRIEF_HEAD {
+    end
+    if str_sub(trimmed, 1, hlen) != BRIEF_HEAD then
       return none
-    }
-    if str_sub(trimmed, n - tlen + 1, n) != BRIEF_TAIL {
+    end
+    if str_sub(trimmed, n - tlen + 1, n) != BRIEF_TAIL then
       return none
-    }
+    end
     const goal = str_trim(str_sub(trimmed, hlen + 1, n - tlen))
-    if goal == CONVERSATION {
+    if goal == CONVERSATION then
       return ""
-    }
+    end
     return goal
-  }
+  end
   return none
-}
+end
 
-export fn expand(text: Text?) -> Text? {
+export fn expand(text: Text?) -> Text?
   const trimmed = str_trim(text ?? "")
-  if trimmed == "/swarm" {
+  if trimmed == "/swarm" then
     return brief(none)
-  }
-  if let goal = str_match(trimmed, "^/swarm(%s.*)$") {
+  end
+  if let goal = str_match(trimmed, "^/swarm(%s.*)$") then
     return brief(goal)
-  }
+  end
   return none
-}
+end

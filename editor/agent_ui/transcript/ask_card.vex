@@ -1,19 +1,19 @@
 use ../../std/primitives { KeyHint, IndentedRow }
 
-export struct AskChoice {
+export struct AskChoice
   id: Text?
   key_label: Text
   check_text: Text?
   label_text: Text
   description_text: Text?
-}
+end
 
-export struct AskStep {
+export struct AskStep
   text: Text
   bar: Text
-}
+end
 
-export struct AskCardData {
+export struct AskCardData
   kind: Text
   icon: Text
   icon_hl: Text
@@ -28,11 +28,11 @@ export struct AskCardData {
   decline_key: Text
   interrupt_key: Text
   choices: List<AskChoice>
-}
+end
 
-export view AskCard(card: AskCardData) {
+export view AskCard(card: AskCardData)
   <svg>
-    if card.kind == "permission" {
+    if card.kind == "permission" then
       <text>
         <tspan fill={card.icon_hl}>{card.icon}</tspan>
         {<>if let asker = card.asker then <tspan fill="UiAccent">{asker}</tspan> end</>}
@@ -41,43 +41,43 @@ export view AskCard(card: AskCardData) {
         <tspan fill="UiWarn">{"?"}</tspan>
         {<>if let more = card.more_text then <tspan fill="UiMuted">{more}</tspan> end</>}
       </text>
-      for choice in card.choices {
+      for choice in card.choices do
         <text>
           <tspan>{"   "}</tspan>
           <tspan fill="UiAccent">{choice.key_label}</tspan>
           <tspan>{choice.label_text}</tspan>
         </text>
-      }
+      end
       <text>
         <tspan>{"   "}</tspan>
         <KeyHint lhs={card.interrupt_key} label=" interrupt" />
       </text>
-    } else {
+    else
       <text>
         <tspan fill={card.icon_hl}>{card.icon}</tspan>
         {<>if let asker = card.asker then <tspan fill="UiAccent">{asker}</tspan> end</>}
         <tspan fill="UiPromptBar">{card.prompt_text}</tspan>
         {<>if let step = card.step then
-          <tspan fill="UiMuted">{step.text}</tspan>
-          <tspan fill="UiAccent">{step.bar}</tspan>
+        <tspan fill="UiMuted">{step.text}</tspan>
+        <tspan fill="UiAccent">{step.bar}</tspan>
         end</>}
         {<>if let more = card.more_text then <tspan fill="UiMuted">{more}</tspan> end</>}
       </text>
-      if let label = card.label_text {
+      if let label = card.label_text then
         <IndentedRow content={label} tone="UiWarn" />
-      }
-      if let url = card.url_text {
+      end
+      if let url = card.url_text then
         <IndentedRow content={url} tone="UiPath" />
-      }
-      if let writing = card.writing_text {
+      end
+      if let writing = card.writing_text then
         <text>
           <tspan>{"   "}</tspan>
           <tspan fill="UiMuted">{"write "}</tspan>
           <tspan fill="UiPromptBar">{writing}</tspan>
           <tspan fill="UiMuted">{" in the composer, or close it to go back"}</tspan>
         </text>
-      }
-      for choice in card.choices {
+      end
+      for choice in card.choices do
         <text>
           <tspan>{"   "}</tspan>
           <tspan fill="UiAccent">{choice.key_label}</tspan>
@@ -86,15 +86,15 @@ export view AskCard(card: AskCardData) {
           <tspan>{choice.label_text}</tspan>
           {<>if let desc = choice.description_text then <tspan fill="UiMuted">{desc}</tspan> end</>}
         </text>
-      }
-      if let err_text = card.error_text {
+      end
+      if let err_text = card.error_text then
         <IndentedRow content={err_text} tone="UiWarn" />
-      }
+      end
       <text>
         <tspan>{"   "}</tspan>
         <KeyHint lhs={card.decline_key} label=" decline   " />
         <KeyHint lhs={card.interrupt_key} label=" interrupt" />
       </text>
-    }
+    end
   </svg>
-}
+end

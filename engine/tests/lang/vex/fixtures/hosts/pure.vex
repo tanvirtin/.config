@@ -1,1 +1,1 @@
-export fn answer() -> Number { return 42 }
+export fn answer() -> Number return 42 end

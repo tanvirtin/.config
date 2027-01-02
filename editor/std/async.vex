@@ -1,4 +1,4 @@
-extern "_G" {
+extern "_G"
   opaque AsyncAny
   fn inherit_module(scope: Map<Text, AsyncAny>, parent: ModuleParent) -> Map<Text, AsyncAny> = "setmetatable"
   fn weak_instances(values: Map<Text, AsyncAny>, mode: WeakValues) -> Map<Text, AsyncAny> = "setmetatable"
@@ -7,45 +7,45 @@ extern "_G" {
   fn as_error(value: AsyncAny) -> Error = "assert"
   fn same_task(left: AsyncTask?, right: AsyncTask) -> Bool = "rawequal"
   fn a_error(msg: Text, level: Number) = "error"
-}
+end
 
-struct ModuleParent { __index: Map<Text, AsyncAny> }
-struct WeakValues { __mode: Text }
+struct ModuleParent __index: Map<Text, AsyncAny> end
+struct WeakValues __mode: Text end
 
-export fn create_keyed(parent: Map<Text, AsyncAny>, build: fn(Map<Text, AsyncAny>) -> AsyncAny) -> fn(Text) -> AsyncAny {
+export fn create_keyed(parent: Map<Text, AsyncAny>, build: fn(Map<Text, AsyncAny>) -> AsyncAny) -> fn(Text) -> AsyncAny
   let instances: Map<Text, AsyncAny> = Map {}
   let cache = weak_instances(instances, WeakValues { __mode: "v" })
-  return fn(id: Text) -> AsyncAny {
-    if let live = cache[id] { return live }
+  return fn(id: Text) -> AsyncAny
+    if let live = cache[id] then return live end
     const scope: Map<Text, AsyncAny> = Map { "$key": box_text(1, id) }
     const instance = build(inherit_module(scope, ModuleParent { __index: parent }))
     cache[id] = instance
     return instance
-  }
-}
+  end
+end
 
-extern "coroutine" {
+extern "coroutine"
   fn co_create(f: fn()) -> Coroutine = "create"
   fn co_resume(co: Coroutine) -> Bool = "resume"
   fn co_yield() = "yield"
   fn co_running() -> Coroutine? = "running"
   fn co_status(co: Coroutine) -> Text = "status"
-}
+end
 
-extern "table" {
+extern "table"
   fn remove_entry(xs: List<CacheEntry>, idx: Number) = "remove"
   fn remove_cancel(xs: List<CancelEntry>, idx: Number) = "remove"
   fn a_table_remove_fn(xs: List<fn()>, idx: Number) -> fn()? = "remove"
-}
+end
 
 const CANCEL_SENTINEL: Text = "__VEX_ASYNC_CANCELLED__"
 
-export struct CancelEntry {
+export struct CancelEntry
   id: Number
   cb: fn()
-}
+end
 
-export struct AsyncTask {
+export struct AsyncTask
   state: Text
   val: AsyncAny? = none
   err_val: Error? = none
@@ -56,209 +56,211 @@ export struct AsyncTask {
   waiters: List<fn()>
   cancels: List<CancelEntry>
   next_cancel_id: Number = 1
-}
+end
 
-export struct AsyncHost {
+export struct AsyncHost
   schedule: fn(fn())
   defer_ms: fn(Number, fn()) -> fn()
   wait: fn(fn() -> Bool)
-}
+end
 
-struct Scheduler {
+struct Scheduler
   host: AsyncHost? = none
   current: AsyncTask? = none
   queue: List<fn()>
   running: Bool = false
-}
+end
 
 const scheduler = Scheduler { queue: [] }
 
-export fn install_host(host: AsyncHost) {
+export fn install_host(host: AsyncHost)
   let sched = scheduler
   sched.host = host
-}
+end
 
-fn schedule_cb(cb: fn()) {
-  if let host = scheduler.host {
+fn schedule_cb(cb: fn())
+  if let host = scheduler.host then
     host.schedule(cb)
     return
-  }
+  end
   let queue = scheduler.queue
   queue.push(cb)
-}
+end
 
-export fn pump_queue() {
-  if scheduler.running {
+export fn pump_queue()
+  if scheduler.running then
     return
-  }
+  end
   let sched = scheduler
   sched.running = true
   let steps: Number = 0
-  while scheduler.queue.len > 0 and steps < 100000 {
+  while scheduler.queue.len > 0 and steps < 100000 do
     steps = steps + 1
-    if let next_cb = a_table_remove_fn(scheduler.queue, 1) {
+    if let next_cb = a_table_remove_fn(scheduler.queue, 1) then
       next_cb()
-    }
-  }
+    end
+  end
   sched.running = false
-}
+end
 
-fn run_cancels_lifo(task: AsyncTask) {
+fn run_cancels_lifo(task: AsyncTask)
   let t = task
   const entries = t.cancels
   t.cancels = []
   let i = entries.len
-  while i > 0 {
+  while i > 0 do
     i = i - 1
-    try entries[i].cb() catch {}
-  }
-}
+    entries[i].cb() catch do end
+  end
+end
 
-fn wake_waiters(task: AsyncTask) {
+fn wake_waiters(task: AsyncTask)
   let t = task
-  if let action = t.owner {
+  if let action = t.owner then
     t.owner = none
     finish_action(action, t)
-  }
+  end
   const list = t.waiters
   t.waiters = []
-  for w in list {
+  for w in list do
     schedule_cb(w)
-  }
-}
+  end
+end
 
-fn settle_resolved(task: AsyncTask, val: AsyncAny?, err_val: Error?) {
+fn settle_resolved(task: AsyncTask, val: AsyncAny?, err_val: Error?)
   let t = task
-  if t.state != "pending" {
+  if t.state != "pending" then
     return
-  }
+  end
   t.cancels = []
   t.state = "resolved"
   t.val = val
   t.err_val = err_val
   t.awaited = none
   wake_waiters(t)
-}
+end
 
-fn settle_rejected(task: AsyncTask, msg: Text) {
+fn settle_rejected(task: AsyncTask, msg: Text)
   let t = task
-  if t.state != "pending" {
+  if t.state != "pending" then
     return
-  }
-  if msg == CANCEL_SENTINEL or t.cancelled {
+  end
+  if msg == CANCEL_SENTINEL or t.cancelled then
     t.state = "cancelled"
     t.cancelled = true
     run_cancels_lifo(t)
-  } else {
+  else
     t.cancels = []
     t.state = "rejected"
     t.fail_msg = msg
-  }
+  end
   t.awaited = none
   wake_waiters(t)
-}
+end
 
-fn resume_task_co(task: AsyncTask, co: Coroutine) {
-  if task.state != "pending" or co_status(co) == "dead" {
+fn resume_task_co(task: AsyncTask, co: Coroutine)
+  if task.state != "pending" or co_status(co) == "dead" then
     return
-  }
+  end
   const prev = scheduler.current
   let sched = scheduler
   sched.current = task
   const resumed = co_resume(co)
   sched.current = prev
-  if not resumed {
+  if not resumed then
     settle_rejected(task, "async coroutine failed to resume")
-  }
-}
+  end
+end
 
-fn create_pending() -> AsyncTask {
+fn create_pending() -> AsyncTask
   return AsyncTask { state: "pending", waiters: [], cancels: [] }
-}
+end
 
-export fn spawn_task(thunk: fn() -> AsyncAny?) -> AsyncTask {
+export fn spawn_task(thunk: fn() -> AsyncAny?) -> AsyncTask
   const task = create_pending()
-  const co = co_create(fn() {
+  const co = co_create(fn()
     let failed = false
     let fail_msg: Text = ""
     let res: AsyncAny? = none
-    try {
+    do
       res = thunk()
-    } catch e {
+      end catch e do
       failed = true
       fail_msg = e.message
-    }
-    if failed {
+    end
+    if failed then
       settle_rejected(task, fail_msg)
-    } else if task.cancelled {
+    else if task.cancelled then
       settle_rejected(task, CANCEL_SENTINEL)
-    } else {
+    else
       settle_resolved(task, res, none)
-    }
-  })
+    end
+    end
+  end)
   resume_task_co(task, co)
   return task
-}
+end
 
-export fn spawn_pair_task(thunk: fn() -> AsyncAny, Error?) -> AsyncTask {
+export fn spawn_pair_task(thunk: fn() -> AsyncAny, Error?) -> AsyncTask
   const task = create_pending()
   start_pair(task, thunk, false)
   return task
-}
+end
 
-fn start_pair(task: AsyncTask, thunk: fn() -> AsyncAny, Error?, error_only: Bool) {
-  const co = co_create(fn() {
+fn start_pair(task: AsyncTask, thunk: fn() -> AsyncAny, Error?, error_only: Bool)
+  const co = co_create(fn()
     let failed = false
     let fail_msg: Text = ""
     let res_v: AsyncAny? = none
     let res_e: Error? = none
-    try {
+    do
       const invoke = thunk
       const v, e = invoke()
       res_v = v
       res_e = e
-      if error_only {
-        if let failure = v {
+      if error_only then
+        if let failure = v then
           res_e = as_error(failure)
-        }
-      }
-    } catch err_txt {
+        end
+      end
+      end catch err_txt do
       failed = true
       fail_msg = err_txt.message
-    }
-    if failed {
+    end
+    if failed then
       settle_rejected(task, fail_msg)
-    } else if task.cancelled {
+    else if task.cancelled then
       settle_rejected(task, CANCEL_SENTINEL)
-    } else {
+    else
       settle_resolved(task, res_v, res_e)
-    }
-  })
+    end
+    end
+  end)
   resume_task_co(task, co)
-}
+end
 
-export fn cancel_task(task: AsyncTask) {
+export fn cancel_task(task: AsyncTask)
   let t = task
-  if t.state != "pending" {
+  if t.state != "pending" then
     return
-  }
+  end
   t.cancelled = true
   t.state = "cancelled"
-  if let child = t.awaited {
+  if let child = t.awaited then
     t.awaited = none
     cancel_task(child)
-  }
+  end
   run_cancels_lifo(t)
   wake_waiters(t)
-}
+end
 
-struct ActionRequest {
+struct ActionRequest
   next: ActionRequest? = none
   task: AsyncTask
   start: fn()
-}
+end
 
-export struct AsyncAction {
+export struct AsyncAction
   mode: Text
   pending: Bool = false
   error: Error? = none
@@ -266,49 +268,49 @@ export struct AsyncAction {
   head: ActionRequest? = none
   tail: ActionRequest? = none
   notify: fn()
-}
+end
 
-export fn create_action(mode: Text, notify: fn()) -> AsyncAction {
+export fn create_action(mode: Text, notify: fn()) -> AsyncAction
   return AsyncAction { mode: mode, notify: notify }
-}
+end
 
-export fn reset_action(action: AsyncAction) {
-  if action.error != none {
+export fn reset_action(action: AsyncAction)
+  if action.error != none then
     let a = action
     a.error = none
     a.notify()
-  }
-}
+  end
+end
 
-fn finish_action(action: AsyncAction, task: AsyncTask) {
+fn finish_action(action: AsyncAction, task: AsyncTask)
   let a = action
-  if not same_task(a.active, task) {
+  if not same_task(a.active, task) then
     return
-  }
+  end
   a.active = none
   a.error = task.err_val
-  if let msg = task.fail_msg {
+  if let msg = task.fail_msg then
     a.error = Error(msg)
-  }
-  while a.head != none {
-    if let request = a.head {
+  end
+  while a.head != none do
+    if let request = a.head then
       a.head = request.next
-      if a.head == none {
+      if a.head == none then
         a.tail = none
-      }
-      if request.task.state == "pending" {
+      end
+      if request.task.state == "pending" then
         a.active = request.task
         schedule_cb(request.start)
         a.notify()
         return
-      }
-    }
-  }
+      end
+    end
+  end
   a.pending = false
   a.notify()
-}
+end
 
-export fn stop_action(action: AsyncAction) {
+export fn stop_action(action: AsyncAction)
   let a = action
   const active = a.active
   let waiting = a.head
@@ -316,180 +318,180 @@ export fn stop_action(action: AsyncAction) {
   a.head = none
   a.tail = none
   a.pending = false
-  while waiting != none {
-    if let request = waiting {
+  while waiting != none do
+    if let request = waiting then
       waiting = request.next
       cancel_task(request.task)
-    }
-  }
-  if let task = active {
+    end
+  end
+  if let task = active then
     cancel_task(task)
     a.notify()
-  }
-}
+  end
+end
 
-export fn submit_action(action: AsyncAction, thunk: fn() -> AsyncAny, Error?, error_only: Bool) -> AsyncTask {
+export fn submit_action(action: AsyncAction, thunk: fn() -> AsyncAny, Error?, error_only: Bool) -> AsyncTask
   let a = action
   const previous = a.active
-  if let current = previous {
-    if a.mode == "drop" {
+  if let current = previous then
+    if a.mode == "drop" then
       return current
-    }
-  }
+    end
+  end
   let task = create_pending()
   task.owner = a
-  const start = fn() {
-    if same_task(a.active, task) and task.state == "pending" {
+  const start = fn()
+    if same_task(a.active, task) and task.state == "pending" then
       start_pair(task, thunk, error_only)
-    }
-  }
-  if previous != none and a.mode == "queue" {
+    end
+  end
+  if previous != none and a.mode == "queue" then
     const request = ActionRequest { task: task, start: start }
-    if let last = a.tail {
+    if let last = a.tail then
       let tail = last
       tail.next = request
-    } else {
+    else
       a.head = request
-    }
+    end
     a.tail = request
     return task
-  }
+  end
   a.active = task
   a.pending = true
   a.error = none
-  if let old = previous {
+  if let old = previous then
     cancel_task(old)
-  }
+  end
   a.notify()
   start()
   return task
-}
+end
 
-export fn push_cancel(cb: fn()) -> Number {
-  if let cur = scheduler.current {
+export fn push_cancel(cb: fn()) -> Number
+  if let cur = scheduler.current then
     let t = cur
     const id = t.next_cancel_id
     t.next_cancel_id = id + 1
     let cancels = t.cancels
     cancels.push(CancelEntry { id: id, cb: cb })
     return id
-  }
+  end
   return 0
-}
+end
 
-export fn pop_cancel(id: Number) {
-  if id <= 0 {
+export fn pop_cancel(id: Number)
+  if id <= 0 then
     return
-  }
-  if let cur = scheduler.current {
+  end
+  if let cur = scheduler.current then
     let i = cur.cancels.len
-    while i > 0 {
+    while i > 0 do
       i = i - 1
-      if cur.cancels[i].id == id {
+      if cur.cancels[i].id == id then
         remove_cancel(cur.cancels, i + 1)
         return
-      }
-    }
-  }
-}
+      end
+    end
+  end
+end
 
-fn wait_for_task(child: AsyncTask) {
-  if child.state == "pending" {
+fn wait_for_task(child: AsyncTask)
+  if child.state == "pending" then
     const co_opt = co_running()
     const cur_opt = scheduler.current
-    if let co = co_opt {
-      if let cur = cur_opt {
-        if cur.cancelled {
+    if let co = co_opt then
+      if let cur = cur_opt then
+        if cur.cancelled then
           a_error(CANCEL_SENTINEL, 0)
-        }
+        end
         let mut_cur = cur
         mut_cur.awaited = child
         let mut_child = child
-        mut_child.waiters.push(fn() {
+        mut_child.waiters.push(fn()
           resume_task_co(cur, co)
-        })
+        end)
         co_yield()
         mut_cur.awaited = none
-        if cur.cancelled {
+        if cur.cancelled then
           a_error(CANCEL_SENTINEL, 0)
-        }
-      }
-    }
-  }
-  if child.state == "cancelled" {
+        end
+      end
+    end
+  end
+  if child.state == "cancelled" then
     a_error(CANCEL_SENTINEL, 0)
-  }
-  if child.state == "rejected" {
+  end
+  if child.state == "rejected" then
     a_error(child.fail_msg ?? "async task rejected", 0)
-  }
-}
+  end
+end
 
-export fn await_val(child: AsyncTask) -> AsyncAny? {
+export fn await_val(child: AsyncTask) -> AsyncAny?
   wait_for_task(child)
   return child.val
-}
+end
 
-export fn await_pair(child: AsyncTask) -> AsyncAny?, Error? {
+export fn await_pair(child: AsyncTask) -> AsyncAny?, Error?
   wait_for_task(child)
-  if let err = child.err_val {
+  if let err = child.err_val then
     return none, err
-  }
+  end
   return child.val, none
-}
+end
 
-export fn yield_now() -> AsyncTask {
+export fn yield_now() -> AsyncTask
   const task = create_pending()
-  schedule_cb(fn() {
+  schedule_cb(fn()
     settle_resolved(task, none, none)
-  })
+  end)
   return task
-}
+end
 
-export fn start_extern(start: fn(fn(AsyncAny?, Error?, Text?)) -> fn()?) -> AsyncTask {
+export fn start_extern(start: fn(fn(AsyncAny?, Error?, Text?)) -> fn()?) -> AsyncTask
   let task = create_pending()
-  const cleanup = start(fn(value: AsyncAny?, err: Error?, failure: Text?) {
-    if let message = failure {
+  const cleanup = start(fn(value: AsyncAny?, err: Error?, failure: Text?)
+    if let message = failure then
       settle_rejected(task, message)
-    } else {
+    else
       settle_resolved(task, value, err)
-    }
-  })
-  if task.state == "pending" {
-    if let stop = cleanup {
+    end
+  end)
+  if task.state == "pending" then
+    if let stop = cleanup then
       task.cancels = [CancelEntry { id: 0, cb: stop }]
-    }
-  }
+    end
+  end
   return task
-}
+end
 
-export fn sleep_ms(ms: Number) -> AsyncTask {
+export fn sleep_ms(ms: Number) -> AsyncTask
   return create_delay(ms)
-}
+end
 
-fn create_delay(ms: Number) -> AsyncTask {
+fn create_delay(ms: Number) -> AsyncTask
   let task = create_pending()
-  if let host = scheduler.host {
-    const stop = host.defer_ms(ms, fn() {
+  if let host = scheduler.host then
+    const stop = host.defer_ms(ms, fn()
       settle_resolved(task, none, none)
-    })
-    if task.state == "pending" {
+    end)
+    if task.state == "pending" then
       task.cancels = [CancelEntry { id: 0, cb: stop }]
-    }
+    end
     return task
-  }
-  schedule_cb(fn() {
+  end
+  schedule_cb(fn()
     settle_resolved(task, none, none)
-  })
+  end)
   return task
-}
+end
 
-struct CacheEntry {
+struct CacheEntry
   selected: Text
   value: AsyncAny?
   stale: Bool = false
-}
+end
 
-export struct AsyncDerive {
+export struct AsyncDerive
   selected: Text? = none
   generation: Number = 0
   phase: Text = "idle"
@@ -503,9 +505,9 @@ export struct AsyncDerive {
   keep_previous: Bool = false
   fetch: fn(Text) -> AsyncTask
   notify: fn()
-}
+end
 
-export fn create_derive(fetch: fn(Text) -> AsyncTask, notify: fn(), capacity: Number, debounce: Number, keep_previous: Bool) -> AsyncDerive {
+export fn create_derive(fetch: fn(Text) -> AsyncTask, notify: fn(), capacity: Number, debounce: Number, keep_previous: Bool) -> AsyncDerive
   return AsyncDerive {
     entries: [],
     fetch: fetch,
@@ -514,331 +516,332 @@ export fn create_derive(fetch: fn(Text) -> AsyncTask, notify: fn(), capacity: Nu
     debounce: debounce,
     keep_previous: keep_previous,
   }
-}
+end
 
-export enum AsyncSnapshot {
-  idle,
-  loading,
-  refreshing(value: AsyncAny?),
-  ready(value: AsyncAny?),
-  failed(err: Error, prev: AsyncAny?),
-}
+export enum AsyncSnapshot
+  idle
+  loading
+  refreshing(value: AsyncAny?)
+  ready(value: AsyncAny?)
+  failed(err: Error, prev: AsyncAny?)
+end
 
-export fn snapshot_derive(source: AsyncDerive) -> AsyncSnapshot {
-  if source.phase == "failed" {
+export fn snapshot_derive(source: AsyncDerive) -> AsyncSnapshot
+  if source.phase == "failed" then
     return .failed(source.failure ?? Error("async derive failed"), source.value)
-  }
-  if source.phase == "ready" {
+  end
+  if source.phase == "ready" then
     return .ready(source.value)
-  }
-  if source.phase == "refreshing" {
+  end
+  if source.phase == "refreshing" then
     return .refreshing(source.value)
-  }
-  if source.phase == "loading" {
+  end
+  if source.phase == "loading" then
     return .loading
-  }
+  end
   return .idle
-}
+end
 
-fn supersede(source: AsyncDerive) {
+fn supersede(source: AsyncDerive)
   let d = source
   d.generation = d.generation + 1
-  if let old = d.pending {
+  if let old = d.pending then
     d.pending = none
     cancel_task(old)
-  }
-}
+  end
+end
 
-fn find_entry(source: AsyncDerive, selected: Text) -> Number {
+fn find_entry(source: AsyncDerive, selected: Text) -> Number
   let i = 0
-  while i < source.entries.len {
-    if source.entries[i].selected == selected {
+  while i < source.entries.len do
+    if source.entries[i].selected == selected then
       return i
-    }
+    end
     i = i + 1
-  }
+  end
   return -1
-}
+end
 
-fn finish_fetch(source: AsyncDerive, selected: Text, generation: Number, task: AsyncTask) {
+fn finish_fetch(source: AsyncDerive, selected: Text, generation: Number, task: AsyncTask)
   let d = source
-  if generation != d.generation or not d.subscribed or not same_task(d.pending, task) {
+  if generation != d.generation or not d.subscribed or not same_task(d.pending, task) then
     return
-  }
+  end
   d.pending = none
-  if task.state == "resolved" and task.err_val == none {
+  if task.state == "resolved" and task.err_val == none then
     d.phase = "ready"
     d.value = task.val
-    if d.capacity > 0 {
+    if d.capacity > 0 then
       let entries = d.entries
       const idx = find_entry(d, selected)
-      if idx >= 0 {
+      if idx >= 0 then
         remove_entry(entries, idx + 1)
-      }
+      end
       entries.push(CacheEntry { selected: selected, value: task.val })
-      if entries.len > d.capacity {
+      if entries.len > d.capacity then
         remove_entry(entries, 1)
-      }
-    }
-  } else {
+      end
+    end
+  else
     d.phase = "failed"
     d.failure = task.err_val ?? Error(task.fail_msg ?? "async derive cancelled")
-  }
+  end
   d.notify()
-}
+end
 
-fn observe_task(task: AsyncTask, done: fn()) {
-  if task.state == "pending" {
+fn observe_task(task: AsyncTask, done: fn())
+  if task.state == "pending" then
     let waiters = task.waiters
     waiters.push(done)
-  } else {
+  else
     done()
-  }
-}
+  end
+end
 
-fn start_fetch(source: AsyncDerive, selected: Text, generation: Number) {
+fn start_fetch(source: AsyncDerive, selected: Text, generation: Number)
   let d = source
-  if generation != d.generation {
+  if generation != d.generation then
     return
-  }
+  end
   const task = d.fetch(selected)
-  if generation != d.generation {
+  if generation != d.generation then
     cancel_task(task)
     return
-  }
+  end
   d.pending = task
-  observe_task(task, fn() {
+  observe_task(task, fn()
     finish_fetch(d, selected, generation, task)
-  })
-}
+  end)
+end
 
-fn refresh_derive(source: AsyncDerive) {
+fn refresh_derive(source: AsyncDerive)
   let d = source
   const generation = d.generation + 1
   supersede(d)
-  if generation != d.generation {
+  if generation != d.generation then
     return
-  }
+  end
   d.failure = none
-  if let selected = d.selected {
+  if let selected = d.selected then
     const idx = find_entry(d, selected)
-    if idx >= 0 {
+    if idx >= 0 then
       let entries = d.entries
       const hit = entries[idx]
       remove_entry(entries, idx + 1)
       entries.push(hit)
       d.value = hit.value
-      if not hit.stale {
+      if not hit.stale then
         d.phase = "ready"
         d.notify()
         return
-      }
-    } else if not d.keep_previous {
+      end
+    else if not d.keep_previous then
       d.value = none
-    }
-    d.phase = if d.value == none { "loading" } else { "refreshing" }
+    end
+    end
+    d.phase = if d.value == none then "loading" else "refreshing" end
     d.notify()
-    if generation != d.generation {
+    if generation != d.generation then
       return
-    }
-    if d.debounce > 0 {
+    end
+    if d.debounce > 0 then
       const delay = create_delay(d.debounce)
       d.pending = delay
-      observe_task(delay, fn() {
-        if delay.state == "resolved" {
+      observe_task(delay, fn()
+        if delay.state == "resolved" then
           start_fetch(d, selected, generation)
-        }
-      })
-    } else {
+        end
+      end)
+    else
       start_fetch(d, selected, generation)
-    }
+    end
     return
-  }
+  end
   d.phase = "idle"
   d.value = none
   d.notify()
-}
+end
 
-export fn select_key(source: AsyncDerive, selected: Text?) {
+export fn select_key(source: AsyncDerive, selected: Text?)
   let d = source
-  if d.subscribed and d.selected == selected {
+  if d.subscribed and d.selected == selected then
     return
-  }
+  end
   d.selected = selected
   d.subscribed = true
   refresh_derive(d)
-}
+end
 
-export fn invalidate_key(source: AsyncDerive, requested: Text?) {
-  if let selected = requested {
+export fn invalidate_key(source: AsyncDerive, requested: Text?)
+  if let selected = requested then
     invalidate_selected(source, selected)
-  }
-}
+  end
+end
 
-fn invalidate_selected(source: AsyncDerive, selected: Text) {
+fn invalidate_selected(source: AsyncDerive, selected: Text)
   const idx = find_entry(source, selected)
-  if idx >= 0 {
+  if idx >= 0 then
     let entry = source.entries[idx]
     entry.stale = true
-  }
-  if source.subscribed and source.selected == selected {
+  end
+  if source.subscribed and source.selected == selected then
     refresh_derive(source)
-  }
-}
+  end
+end
 
-export fn unmount_derive(source: AsyncDerive) {
+export fn unmount_derive(source: AsyncDerive)
   let d = source
   d.subscribed = false
   d.phase = "idle"
   d.value = none
   d.failure = none
   supersede(d)
-}
+end
 
-export fn run_sync(task: AsyncTask) -> AsyncAny? {
-  if task.state == "pending" {
-    if let host = scheduler.host {
-      host.wait(fn() -> Bool {
+export fn run_sync(task: AsyncTask) -> AsyncAny?
+  if task.state == "pending" then
+    if let host = scheduler.host then
+      host.wait(fn() -> Bool
         return task.state != "pending"
-      })
-    }
+      end)
+    end
     pump_queue()
-  }
-  if task.state == "pending" {
+  end
+  if task.state == "pending" then
     a_error("async task did not settle before run_sync returned", 0)
-  }
-  if task.state == "rejected" {
+  end
+  if task.state == "rejected" then
     a_error(task.fail_msg ?? "async task rejected", 0)
-  }
-  if task.state == "cancelled" {
+  end
+  if task.state == "cancelled" then
     a_error("async task was cancelled", 0)
-  }
+  end
   return task.val
-}
+end
 
-test "derive ignores queued results after key changes and unmount" {
+test "derive ignores queued results after key changes and unmount"
   let requests: List<AsyncTask> = []
   let changes = 0
   const d = AsyncDerive {
     entries: [],
-    fetch: fn(selected: Text) -> AsyncTask {
+    fetch: fn(selected: Text) -> AsyncTask
       const task = create_pending()
       requests.push(task)
       return task
-    },
-    notify: fn() { changes = changes + 1 },
+    end,
+    notify: fn() changes = changes + 1 end,
   }
   select_key(d, "a")
   select_key(d, "a")
   settle_resolved(requests[0], none, none)
   select_key(d, "b")
   pump_queue()
-  if changes != 2 or requests.len != 2 or d.phase != "loading" or d.entries.len != 0 {
+  if changes != 2 or requests.len != 2 or d.phase != "loading" or d.entries.len != 0 then
     a_error("stale result committed or duplicate fetch started", 0)
-  }
+  end
   select_key(d, none)
-  if requests[1].state != "cancelled" or d.phase != "idle" {
+  if requests[1].state != "cancelled" or d.phase != "idle" then
     a_error("absent key did not cancel pending fetch", 0)
-  }
+  end
   select_key(d, "a")
   settle_resolved(requests[2], none, none)
   unmount_derive(d)
   select_key(d, "a")
   pump_queue()
-  if requests.len != 4 or d.phase != "loading" {
+  if requests.len != 4 or d.phase != "loading" then
     a_error("completion survived remount", 0)
-  }
+  end
   unmount_derive(d)
-}
+end
 
-test "derive reuses recent keys and invalidates lazily" {
+test "derive reuses recent keys and invalidates lazily"
   let calls = 0
   const d = AsyncDerive {
     entries: [],
     capacity: 2,
-    fetch: fn(selected: Text) -> AsyncTask {
+    fetch: fn(selected: Text) -> AsyncTask
       calls = calls + 1
       const task = create_pending()
       settle_resolved(task, box_text(1, selected), none)
       return task
-    },
-    notify: fn() {},
+    end,
+    notify: fn() end,
   }
   select_key(d, "a")
   select_key(d, "b")
   select_key(d, "a")
   select_key(d, "c")
-  if calls != 3 or d.entries.len != 2 or find_entry(d, "b") >= 0 {
+  if calls != 3 or d.entries.len != 2 or find_entry(d, "b") >= 0 then
     a_error("least recently used key was not evicted", 0)
-  }
+  end
   invalidate_key(d, "a")
-  if calls != 3 {
+  if calls != 3 then
     a_error("inactive key refetched", 0)
-  }
+  end
   select_key(d, "a")
   invalidate_key(d, "a")
-  if calls != 5 or d.phase != "ready" {
+  if calls != 5 or d.phase != "ready" then
     a_error("stale key did not refresh", 0)
-  }
+  end
   unmount_derive(d)
   invalidate_key(d, "a")
-  if calls != 5 {
+  if calls != 5 then
     a_error("unmounted derive started work", 0)
-  }
-}
+  end
+end
 
-test "derive debounces changes and retains the previous value on failure" {
+test "derive debounces changes and retains the previous value on failure"
   let calls = 0
-  const d = create_derive(fn(selected: Text) -> AsyncTask {
+  const d = create_derive(fn(selected: Text) -> AsyncTask
     calls = calls + 1
     const task = create_pending()
-    if selected == "bad" {
+    if selected == "bad" then
       settle_resolved(task, none, Error("offline"))
-    } else {
+    else
       settle_resolved(task, box_text(1, selected), none)
-    }
+    end
     return task
-  }, fn() {}, 1, 5, true)
+  end, fn() end, 1, 5, true)
   select_key(d, "skip")
   select_key(d, "good")
-  if calls != 0 or d.phase != "loading" {
+  if calls != 0 or d.phase != "loading" then
     a_error("debounce started a fetch early", 0)
-  }
+  end
   pump_queue()
-  if calls != 1 or d.phase != "ready" {
+  if calls != 1 or d.phase != "ready" then
     a_error("debounce did not coalesce changes", 0)
-  }
+  end
   const previous = d.value
   select_key(d, "bad")
-  if d.phase != "refreshing" or previous == none {
+  if d.phase != "refreshing" or previous == none then
     a_error("previous value lost during refresh", 0)
-  }
+  end
   pump_queue()
-  if calls != 2 or d.phase != "failed" or d.failure == none or d.value != previous {
+  if calls != 2 or d.phase != "failed" or d.failure == none or d.value != previous then
     a_error("failed refresh discarded previous result", 0)
-  }
+  end
   unmount_derive(d)
-}
+end
 
-async test "resume after yielding twice" {
+async test "resume after yielding twice"
   await yield_now()
   await yield_now()
-}
+end
 
-test "cancellation runs cleanup once in reverse order" {
+test "cancellation runs cleanup once in reverse order"
   let order = 0
   const child = AsyncTask { state: "pending", waiters: [], cancels: [] }
-  const task = spawn_task(fn() -> AsyncAny? {
-    const _ = push_cancel(fn() { order = order * 10 + 1 })
-    const removed = push_cancel(fn() { order = 999 })
-    const _ = push_cancel(fn() { order = order * 10 + 2 })
+  const task = spawn_task(fn() -> AsyncAny?
+    const _ = push_cancel(fn() order = order * 10 + 1 end)
+    const removed = push_cancel(fn() order = 999 end)
+    const _ = push_cancel(fn() order = order * 10 + 2 end)
     pop_cancel(removed)
     return await_val(child)
-  })
+  end)
   cancel_task(task)
   cancel_task(task)
   pump_queue()
-  if order != 21 or task.state != "cancelled" {
+  if order != 21 or task.state != "cancelled" then
     a_error("invalid cancellation order or terminal state", 0)
-  }
-}
+  end
+end

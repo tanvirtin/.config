@@ -73,6 +73,7 @@ const MarkCollector = struct {
         if (self.tokens[close_index].kind == .r_brace) return false;
         const open_index = tokenAtStart(self.tokens, span.start) orelse return false;
         if (open_index >= close_index) return false;
+        if (self.open[open_index] or self.close[close_index]) return false;
         self.open[open_index] = true;
         self.close[close_index] = true;
         return true;
@@ -385,7 +386,12 @@ const MarkCollector = struct {
                 self.collectExpr(index.object);
                 self.collectExpr(index.idx);
             },
-            .block => |block| self.collectBlock(block),
+            .block => |block| {
+                if (tokenAtStart(self.tokens, expr.span.start)) |idx| {
+                    if (self.tokenIsWord(idx, "do")) _ = self.markSpan(expr.span);
+                }
+                self.collectBlock(block);
+            },
             .if_expr => |if_expr| {
                 if (self.markSpan(expr.span)) self.markElse(expr.span, if_expr.then_block);
                 self.collectIfCond(if_expr.cond);
@@ -1111,6 +1117,29 @@ test "formats SVG end control blocks preserving interpolation and text" {
     defer a.free(formatted);
     try std.testing.expect(!diagnostics.hasErrors());
     try std.testing.expectEqualStrings("view Card(title: Text)\n  state ready: Bool = true\n  state rows: List<Text> = []\n  <svg>\n    <text>{title}</text>\n    if ready then\n      <text>{title}</text>\n    else\n      <text>off</text>\n    end\n    for line in rows key line do\n      <text>{line}</text>\n    end\n    match ready\n      case true => <text>yes</text>\n      case false => do\n        <text>no</text>\n      end\n    end\n  </svg>\nend\n", formatted);
+    const again = try format(a, formatted, &diagnostics);
+    defer a.free(again);
+    try std.testing.expectEqualStrings(formatted, again);
+}
+
+test "formats inline if expressions and do block expressions" {
+    const a = std.testing.allocator;
+    const source =
+        \\fn main() -> Number
+        \\const value = do
+        \\const a = 2
+        \\a + 3
+        \\end
+        \\const label = Counter { n: if value > 0 then 1 else -1 end }.n
+        \\return label
+        \\end
+    ;
+    var diagnostics = Bag{};
+    defer diagnostics.deinit(a);
+    const formatted = try format(a, source, &diagnostics);
+    defer a.free(formatted);
+    try std.testing.expect(!diagnostics.hasErrors());
+    try std.testing.expectEqualStrings("fn main() -> Number\n  const value = do\n    const a = 2\n    a + 3\n  end\n  const label = Counter { n: if value > 0 then 1 else -1 end }.n\n  return label\nend\n", formatted);
     const again = try format(a, formatted, &diagnostics);
     defer a.free(again);
     try std.testing.expectEqualStrings(formatted, again);

@@ -1,156 +1,160 @@
 use ./test
 
-extern "_G" {
+extern "_G"
   fn layout_tonumber(s: Text) -> Number? = "tonumber"
-}
+end
 
-extern "string" {
+extern "string"
   fn layout_str_match(s: Text, pat: Text) -> Text? = "match"
   fn layout_str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
-}
+end
 
-export struct Rect {
+export struct Rect
   row: Number
   col: Number
   width: Number
   height: Number
-}
+end
 
-export struct Pos {
+export struct Pos
   row: Number
   col: Number
-}
+end
 
-export struct Viewport {
+export struct Viewport
   width: Number
   height: Number
-}
+end
 
-export struct Edges {
+export struct Edges
   top: Number = 0
   right: Number = 0
   bottom: Number = 0
   left: Number = 0
-}
+end
 
-export struct FlexChild {
+export struct FlexChild
   basis: Number? = none
   flex: Number = 0
   min_size: Number = 0
   max_size: Number? = none
-}
+end
 
-export fn max_num(a: Number, b: Number) -> Number {
-  return if a > b { a } else { b }
-}
+export fn max_num(a: Number, b: Number) -> Number
+  return if a > b then a else b end
+end
 
-export fn min_num(a: Number, b: Number) -> Number {
-  return if a < b { a } else { b }
-}
+export fn min_num(a: Number, b: Number) -> Number
+  return if a < b then a else b end
+end
 
-export fn clamp_num(v: Number, lo: Number, hi: Number) -> Number {
-  if v < lo {
+export fn clamp_num(v: Number, lo: Number, hi: Number) -> Number
+  if v < lo then
     return lo
-  }
-  if v > hi {
+  end
+  if v > hi then
     return hi
-  }
+  end
   return v
-}
+end
 
-export fn resolve_dim_text(s: Text, total: Number) -> Number? {
+export fn resolve_dim_text(s: Text, total: Number) -> Number?
   let pct: Text? = layout_str_match(s, "^(%d+)vw$")
-  if pct == none {
+  if pct == none then
     pct = layout_str_match(s, "^(%d+)vh$")
-  }
-  if pct == none {
+  end
+  if pct == none then
     pct = layout_str_match(s, "^(%d+)%%$")
-  }
-  if let p = pct {
-    if let n = layout_tonumber(p) {
+  end
+  if let p = pct then
+    if let n = layout_tonumber(p) then
       return div(total * n, 100)
-    }
-  }
-  if let n = layout_tonumber(s) {
+    end
+  end
+  if let n = layout_tonumber(s) then
     return div(n, 1)
-  }
+  end
   return none
-}
+end
 
-export fn convert_dim_text(s: Text, parent_dim: Number?, vp: Viewport) -> Number? {
-  if let pct = layout_str_match(s, "^(.-)%%$") {
-    if let n = layout_tonumber(pct) {
-      if let pd = parent_dim {
+export fn convert_dim_text(s: Text, parent_dim: Number?, vp: Viewport) -> Number?
+  if let pct = layout_str_match(s, "^(.-)%%$") then
+    if let n = layout_tonumber(pct) then
+      if let pd = parent_dim then
         return div(n * pd, 100)
-      }
-    }
-  }
+      end
+    end
+  end
   const slen = byte_len(s)
-  if slen >= 2 {
+  if slen >= 2 then
     const tail = layout_str_sub(s, slen - 1, slen)
-    if tail == "vh" {
-      if let n = layout_tonumber(layout_str_sub(s, 1, slen - 2)) {
+    if tail == "vh" then
+      if let n = layout_tonumber(layout_str_sub(s, 1, slen - 2)) then
         return div(n * vp.height, 100)
-      }
-    }
-    if tail == "vw" {
-      if let n = layout_tonumber(layout_str_sub(s, 1, slen - 2)) {
+      end
+    end
+    if tail == "vw" then
+      if let n = layout_tonumber(layout_str_sub(s, 1, slen - 2)) then
         return div(n * vp.width, 100)
-      }
-    }
-  }
-  if let n = layout_tonumber(s) {
+      end
+    end
+  end
+  if let n = layout_tonumber(s) then
     return div(n, 1)
-  }
+  end
   return none
-}
+end
 
-export fn apply_bounds(value: Number, min_v: Number?, max_v: Number?) -> Number {
+export fn apply_bounds(value: Number, min_v: Number?, max_v: Number?) -> Number
   let res = value
-  if let mn = min_v {
-    if res < mn {
+  if let mn = min_v then
+    if res < mn then
       res = mn
-    }
-  }
-  if let mx = max_v {
-    if res > mx {
+    end
+  end
+  if let mx = max_v then
+    if res > mx then
       res = mx
-    }
-  }
+    end
+  end
   return res
-}
+end
 
-export fn anchor_rect(parent: Rect, anchor: Text, child_w: Number, child_h: Number, row_off: Number, col_off: Number) -> Pos {
+export fn anchor_rect(parent: Rect, anchor: Text, child_w: Number, child_h: Number, row_off: Number, col_off: Number) -> Pos
   let vertical: Text = "center"
-  if contains(anchor, "top") {
+  if contains(anchor, "top") then
     vertical = "top"
-  } else if contains(anchor, "bottom") {
+  else if contains(anchor, "bottom") then
     vertical = "bottom"
-  }
+  end
+  end
   let horizontal: Text = "center"
-  if contains(anchor, "left") {
+  if contains(anchor, "left") then
     horizontal = "left"
-  } else if contains(anchor, "right") {
+  else if contains(anchor, "right") then
     horizontal = "right"
-  }
-  const row = if vertical == "top" {
+  end
+  end
+  const row = if vertical == "top" then
     parent.row + row_off
-  } else if vertical == "bottom" {
+  else if vertical == "bottom" then
     parent.row + parent.height - child_h - row_off
-  } else {
+  else
     parent.row + div(parent.height - child_h, 2) + row_off
-  }
-  const col = if horizontal == "left" {
+  end
+  end
+  const col = if horizontal == "left" then
     parent.col + col_off
-  } else if horizontal == "right" {
+  else if horizontal == "right" then
     parent.col + parent.width - child_w - col_off
-  } else {
+  else
     parent.col + div(parent.width - child_w, 2) + col_off
-  }
+  end
+  end
   return Pos { row: row, col: col }
-}
+end
 
-export fn center_rect(vp: Viewport, width: Number, height: Number) -> Rect {
+export fn center_rect(vp: Viewport, width: Number, height: Number) -> Rect
   const w = max_num(1, min_num(width, vp.width))
   const h = max_num(1, min_num(height, vp.height))
   return Rect {
@@ -159,137 +163,137 @@ export fn center_rect(vp: Viewport, width: Number, height: Number) -> Rect {
     width: w,
     height: h,
   }
-}
+end
 
-export fn inset_rect(rect: Rect, pad: Edges) -> Rect {
+export fn inset_rect(rect: Rect, pad: Edges) -> Rect
   return Rect {
     row: rect.row + pad.top,
     col: rect.col + pad.left,
     width: max_num(0, rect.width - pad.left - pad.right),
     height: max_num(0, rect.height - pad.top - pad.bottom),
   }
-}
+end
 
-fn solve_flex_axis(total: Number, items: List<FlexChild>, gap: Number) -> List<Number> {
+fn solve_flex_axis(total: Number, items: List<FlexChild>, gap: Number) -> List<Number>
   const count = items.len
   let sizes: List<Number> = []
-  if count == 0 {
+  if count == 0 then
     return sizes
-  }
+  end
   const gap_total = max_num(0, gap) * max_num(0, count - 1)
   const avail = max_num(0, total - gap_total)
   let fixed_sum: Number = 0
   let flex_sum: Number = 0
-  for item in items {
-    if let b = item.basis {
+  for item in items do
+    if let b = item.basis then
       const s = apply_bounds(b, item.min_size, item.max_size)
       sizes.push(s)
       fixed_sum = fixed_sum + s
-    } else {
+    else
       sizes.push(0)
-      flex_sum = flex_sum + (if item.flex > 0 { item.flex } else { 1 })
-    }
-  }
-  let rem = max_num(0, avail - fixed_sum)
-  let rem_weight = flex_sum
-  for i in 0 .. count {
-    const item = items[i]
-    if item.basis == none {
-      const w = if item.flex > 0 { item.flex } else { 1 }
-      const share = if rem_weight > 0 { div(rem * w, rem_weight) } else { 0 }
-      const clamped = apply_bounds(share, item.min_size, item.max_size)
-      sizes[i] = clamped
-      rem = max_num(0, rem - clamped)
-      rem_weight = max_num(0, rem_weight - w)
-    }
-  }
-  return sizes
-}
+      flex_sum = flex_sum + (if item.flex > 0 then item.flex else 1 end)
+      end
+    end
+    let rem = max_num(0, avail - fixed_sum)
+    let rem_weight = flex_sum
+    for i in 0 .. count do
+      const item = items[i]
+      if item.basis == none then
+        const w = if item.flex > 0 then item.flex else 1 end
+        const share = if rem_weight > 0 then div(rem * w, rem_weight) else 0 end
+        const clamped = apply_bounds(share, item.min_size, item.max_size)
+        sizes[i] = clamped
+        rem = max_num(0, rem - clamped)
+        rem_weight = max_num(0, rem_weight - w)
+      end
+    end
+    return sizes
+  end
 
-export fn solve_flex_row(bounds: Rect, items: List<FlexChild>, gap: Number) -> List<Rect> {
-  const widths = solve_flex_axis(bounds.width, items, gap)
-  let out: List<Rect> = []
-  let col = bounds.col
-  const g = max_num(0, gap)
-  for i in 0 .. widths.len {
-    const w = widths[i]
-    out.push(Rect {
-      row: bounds.row,
-      col: col,
-      width: w,
-      height: bounds.height,
-    })
-    col = col + w + g
-  }
-  return out
-}
+  export fn solve_flex_row(bounds: Rect, items: List<FlexChild>, gap: Number) -> List<Rect>
+    const widths = solve_flex_axis(bounds.width, items, gap)
+    let out: List<Rect> = []
+    let col = bounds.col
+    const g = max_num(0, gap)
+    for i in 0 .. widths.len do
+      const w = widths[i]
+      out.push(Rect {
+        row: bounds.row,
+        col: col,
+        width: w,
+        height: bounds.height,
+      })
+      col = col + w + g
+    end
+    return out
+  end
 
-export fn solve_flex_col(bounds: Rect, items: List<FlexChild>, gap: Number) -> List<Rect> {
-  const heights = solve_flex_axis(bounds.height, items, gap)
-  let out: List<Rect> = []
-  let row = bounds.row
-  const g = max_num(0, gap)
-  for i in 0 .. heights.len {
-    const h = heights[i]
-    out.push(Rect {
-      row: row,
-      col: bounds.col,
-      width: bounds.width,
-      height: h,
-    })
-    row = row + h + g
-  }
-  return out
-}
+  export fn solve_flex_col(bounds: Rect, items: List<FlexChild>, gap: Number) -> List<Rect>
+    const heights = solve_flex_axis(bounds.height, items, gap)
+    let out: List<Rect> = []
+    let row = bounds.row
+    const g = max_num(0, gap)
+    for i in 0 .. heights.len do
+      const h = heights[i]
+      out.push(Rect {
+        row: row,
+        col: bounds.col,
+        width: bounds.width,
+        height: h,
+      })
+      row = row + h + g
+    end
+    return out
+  end
 
-test "resolve_dim_text parses vw, vh, percent, and integer literals" {
-  eq(40, resolve_dim_text("50vw", 80))
-  eq(12, resolve_dim_text("50vh", 24))
-  eq(25, resolve_dim_text("25%", 100))
-  eq(15, resolve_dim_text("15", 100))
-  eq(none, resolve_dim_text("invalid", 100))
-}
+  test "resolve_dim_text parses vw, vh, percent, and integer literals"
+    eq(40, resolve_dim_text("50vw", 80))
+    eq(12, resolve_dim_text("50vh", 24))
+    eq(25, resolve_dim_text("25%", 100))
+    eq(15, resolve_dim_text("15", 100))
+    eq(none, resolve_dim_text("invalid", 100))
+  end
 
-test "convert_dim_text resolves parent percent and viewport units" {
-  const vp = Viewport { width: 120, height: 40 }
-  eq(30, convert_dim_text("50%", 60, vp))
-  eq(20, convert_dim_text("50vh", 60, vp))
-  eq(60, convert_dim_text("50vw", 60, vp))
-  eq(14, convert_dim_text("14", 60, vp))
-}
+  test "convert_dim_text resolves parent percent and viewport units"
+    const vp = Viewport { width: 120, height: 40 }
+    eq(30, convert_dim_text("50%", 60, vp))
+    eq(20, convert_dim_text("50vh", 60, vp))
+    eq(60, convert_dim_text("50vw", 60, vp))
+    eq(14, convert_dim_text("14", 60, vp))
+  end
 
-test "anchor_rect positions child across corners and center" {
-  const parent = Rect { row: 2, col: 4, width: 100, height: 40 }
-  eq(Pos { row: 3, col: 6 }, anchor_rect(parent, "top-left", 20, 10, 1, 2))
-  eq(Pos { row: 31, col: 82 }, anchor_rect(parent, "bottom-right", 20, 10, 1, 2))
-  eq(Pos { row: 17, col: 44 }, anchor_rect(parent, "center", 20, 10, 0, 0))
-}
+  test "anchor_rect positions child across corners and center"
+    const parent = Rect { row: 2, col: 4, width: 100, height: 40 }
+    eq(Pos { row: 3, col: 6 }, anchor_rect(parent, "top-left", 20, 10, 1, 2))
+    eq(Pos { row: 31, col: 82 }, anchor_rect(parent, "bottom-right", 20, 10, 1, 2))
+    eq(Pos { row: 17, col: 44 }, anchor_rect(parent, "center", 20, 10, 0, 0))
+  end
 
-test "solve_flex_row distributes basis, gap, and flex weights" {
-  const bounds = Rect { row: 1, col: 2, width: 100, height: 20 }
-  const items: List<FlexChild> = [
-    FlexChild { basis: 20 },
-    FlexChild { flex: 1 },
-    FlexChild { flex: 3 },
-  ]
-  const rects = solve_flex_row(bounds, items, 2)
-  eq(3, rects.len)
-  eq(Rect { row: 1, col: 2, width: 20, height: 20 }, rects[0])
-  eq(Rect { row: 1, col: 24, width: 19, height: 20 }, rects[1])
-  eq(Rect { row: 1, col: 45, width: 57, height: 20 }, rects[2])
-}
+  test "solve_flex_row distributes basis, gap, and flex weights"
+    const bounds = Rect { row: 1, col: 2, width: 100, height: 20 }
+    const items: List<FlexChild> = [
+      FlexChild { basis: 20 },
+      FlexChild { flex: 1 },
+      FlexChild { flex: 3 },
+    ]
+    const rects = solve_flex_row(bounds, items, 2)
+    eq(3, rects.len)
+    eq(Rect { row: 1, col: 2, width: 20, height: 20 }, rects[0])
+    eq(Rect { row: 1, col: 24, width: 19, height: 20 }, rects[1])
+    eq(Rect { row: 1, col: 45, width: 57, height: 20 }, rects[2])
+  end
 
-test "solve_flex_col and inset_rect compute vertical stack geometry" {
-  const outer = Rect { row: 0, col: 0, width: 80, height: 30 }
-  const inner = inset_rect(outer, Edges { top: 1, right: 2, bottom: 1, left: 2 })
-  eq(Rect { row: 1, col: 2, width: 76, height: 28 }, inner)
-  const items: List<FlexChild> = [
-    FlexChild { basis: 3 },
-    FlexChild { flex: 1 },
-    FlexChild { basis: 1 },
-  ]
-  const rects = solve_flex_col(inner, items, 0)
-  eq(Rect { row: 1, col: 2, width: 76, height: 3 }, rects[0])
-  eq(Rect { row: 4, col: 2, width: 76, height: 24 }, rects[1])
-  eq(Rect { row: 28, col: 2, width: 76, height: 1 }, rects[2])
-}
+  test "solve_flex_col and inset_rect compute vertical stack geometry"
+    const outer = Rect { row: 0, col: 0, width: 80, height: 30 }
+    const inner = inset_rect(outer, Edges { top: 1, right: 2, bottom: 1, left: 2 })
+    eq(Rect { row: 1, col: 2, width: 76, height: 28 }, inner)
+    const items: List<FlexChild> = [
+      FlexChild { basis: 3 },
+      FlexChild { flex: 1 },
+      FlexChild { basis: 1 },
+    ]
+    const rects = solve_flex_col(inner, items, 0)
+    eq(Rect { row: 1, col: 2, width: 76, height: 3 }, rects[0])
+    eq(Rect { row: 4, col: 2, width: 76, height: 24 }, rects[1])
+    eq(Rect { row: 28, col: 2, width: 76, height: 1 }, rects[2])
+  end

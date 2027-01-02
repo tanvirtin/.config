@@ -1,23 +1,23 @@
 use ../std/test
 
-extern "string" {
+extern "string"
   fn text_sub(value: Text, first: Number, last: Number?) -> Text = "sub"
   fn text_byte(value: Text, at: Number) -> Number? = "byte"
   fn text_rep(value: Text, count: Number) -> Text = "rep"
   fn text_find(value: Text, pattern: Text) -> Text? = "match"
-}
+end
 
-extern "math" {
+extern "math"
   fn text_max(a: Number, b: Number) -> Number = "max"
   fn text_min(a: Number, b: Number) -> Number = "min"
   fn text_floor(n: Number) -> Number = "floor"
-}
+end
 
-extern "vim" {
+extern "vim"
   fn text_diff(a: Text, b: Text, opts: Map<Text, Text>) -> List<List<Number>>? = "diff"
-}
+end
 
-extern "vim.fn" {
+extern "vim.fn"
   fn text_measure(value: Text) -> Number = "strdisplaywidth"
   fn text_char_count(value: Text) -> Number = "strchars"
   fn text_char_part(value: Text, start: Number, length: Number) -> Text = "strcharpart"
@@ -28,191 +28,191 @@ extern "vim.fn" {
   fn text_temp() -> Text = "tempname"
   fn text_delete(path: Text) -> Number = "delete"
   fn text_modify(path: Text, mods: Text) -> Text = "fnamemodify"
-}
+end
 
-export struct Entry {
+export struct Entry
   name: Text? = none
   label: Text? = none
   path: Text? = none
-}
+end
 
-struct MatchOptions {
+struct MatchOptions
   text_cb: fn(Entry) -> Text
-}
+end
 
-fn joined(lines: List<Text>) -> Text {
+fn joined(lines: List<Text>) -> Text
   let out = ""
-  for line in lines { out = concat(out, line, "\n") }
+  for line in lines do out = concat(out, line, "\n") end
   return out
-}
+end
 
-fn reversed(items: List<Text>) -> List<Text> {
+fn reversed(items: List<Text>) -> List<Text>
   let out: List<Text> = []
   let i = items.len
-  while i > 0 {
+  while i > 0 do
     i -= 1
     out.push(items[i])
-  }
+  end
   return out
-}
+end
 
-fn joined_range(parts: List<Text>, first: Number, last: Number) -> Text {
+fn joined_range(parts: List<Text>, first: Number, last: Number) -> Text
   let out = ""
   let i = first
-  while i < last {
+  while i < last do
     out = concat(out, parts[i])
     i += 1
-  }
+  end
   return out
-}
+end
 
-fn wrap_tail_ascii(value: Text, limit: Number, count: Number) -> List<Text> {
+fn wrap_tail_ascii(value: Text, limit: Number, count: Number) -> List<Text>
   let rows: List<Text> = []
   let from = byte_len(value)
-  while rows.len < count {
-    while from > 0 and text_byte(value, from) == 32 { from -= 1 }
-    if from == 0 { break }
+  while rows.len < count do
+    while from > 0 and text_byte(value, from) == 32 do from -= 1 end
+    if from == 0 then break end
     let start = text_max(0, from - limit)
-    if start > 0 and text_byte(value, start) != 32 {
+    if start > 0 and text_byte(value, start) != 32 then
       let space = start + 1
-      while space < from and text_byte(value, space) != 32 { space += 1 }
-      if space < from { start = space }
-    }
-    while start < from and text_byte(value, start + 1) == 32 { start += 1 }
+      while space < from and text_byte(value, space) != 32 do space += 1 end
+      if space < from then start = space end
+    end
+    while start < from and text_byte(value, start + 1) == 32 do start += 1 end
     rows.push(text_sub(value, start + 1, from))
     from = start
-  }
+  end
   return reversed(rows)
-}
+end
 
-export fn hunks(old: List<Text>, new: List<Text>) -> List<List<Number>> {
+export fn hunks(old: List<Text>, new: List<Text>) -> List<List<Number>>
   const raw = text_diff(joined(old), joined(new), Map { "result_type": "indices" })
-  if let found = raw { return found }
+  if let found = raw then return found end
   return []
-}
+end
 
-export fn changed_rows(old: List<Text>, new: List<Text>) -> List<Number> {
+export fn changed_rows(old: List<Text>, new: List<Text>) -> List<Number>
   let rows: List<Number> = []
-  for hunk in hunks(old, new) {
+  for hunk in hunks(old, new) do
     const start = hunk[2]
     const length = hunk[3]
     const first = text_max(start - 1, 0)
-    const last = if length > 0 { start + length - 2 } else { first }
+    const last = if length > 0 then start + length - 2 else first end
     const limit = text_min(last, new.len - 1)
     let row = first
-    while row <= limit {
+    while row <= limit do
       rows.push(row)
       row += 1
-    }
-  }
+    end
+  end
   return rows
-}
+end
 
-export fn plural(n: Number, word: Text, many: Text?) -> Text {
-  const name = if n == 1 { word } else { many ?? concat(word, "s") }
+export fn plural(n: Number, word: Text, many: Text?) -> Text
+  const name = if n == 1 then word else many ?? concat(word, "s") end
   return format("%d %s", n, name)
-}
+end
 
-export fn width(value: Text) -> Number {
+export fn width(value: Text) -> Number
   return text_measure(value)
-}
+end
 
-export fn get_char_count(value: Text) -> Number {
+export fn get_char_count(value: Text) -> Number
   return text_char_count(value)
-}
+end
 
-export fn slice_chars(value: Text, start: Number, length: Number) -> Text {
+export fn slice_chars(value: Text, start: Number, length: Number) -> Text
   return text_char_part(value, start, length)
-}
+end
 
-export fn width_of(chunks: List<List<Text>>) -> Number {
+export fn width_of(chunks: List<List<Text>>) -> Number
   let total = 0
-  for chunk in chunks {
+  for chunk in chunks do
     total += width(chunk[0])
-  }
+  end
   return total
-}
+end
 
-export fn ago(ms: Number) -> Text {
+export fn ago(ms: Number) -> Text
   const seconds = text_floor(div(ms, 1000))
-  if seconds < 5 { return "just now" }
-  if seconds < 60 { return format("%ds ago", seconds) }
-  if seconds < 3600 { return format("%dm ago", text_floor(div(seconds, 60))) }
-  if seconds < 86400 { return format("%dh ago", text_floor(div(seconds, 3600))) }
+  if seconds < 5 then return "just now" end
+  if seconds < 60 then return format("%ds ago", seconds) end
+  if seconds < 3600 then return format("%dm ago", text_floor(div(seconds, 60))) end
+  if seconds < 86400 then return format("%dh ago", text_floor(div(seconds, 3600))) end
   return format("%dd ago", text_floor(div(seconds, 86400)))
-}
+end
 
-export fn chars(value: Text) -> List<Text> {
+export fn chars(value: Text) -> List<Text>
   return text_split(value, "\\zs")
-}
+end
 
-export fn wrap_tail(value: Text, width: Number, count: Number) -> List<Text> {
+export fn wrap_tail(value: Text, width: Number, count: Number) -> List<Text>
   const limit = text_max(width, 1)
-  if text_find(value, "[^ -~]") == none { return wrap_tail_ascii(value, limit, count) }
+  if text_find(value, "[^ -~]") == none then return wrap_tail_ascii(value, limit, count) end
 
   const parts = chars(value)
   let rows: List<Text> = []
   let from = parts.len
-  while rows.len < count {
-    while from > 0 and parts[from - 1] == " " { from -= 1 }
-    if from == 0 { break }
+  while rows.len < count do
+    while from > 0 and parts[from - 1] == " " do from -= 1 end
+    if from == 0 then break end
     let start = from
     let used = 0
-    while start > 0 {
+    while start > 0 do
       const step = text_measure(parts[start - 1])
-      if used > 0 and used + step > limit { break }
+      if used > 0 and used + step > limit then break end
       used += step
       start -= 1
-    }
-    if start > 0 and parts[start - 1] != " " {
+    end
+    if start > 0 and parts[start - 1] != " " then
       let space = start + 1
-      while space < from and parts[space - 1] != " " { space += 1 }
-      if space < from { start = space }
-    }
-    while start < from and parts[start] == " " { start += 1 }
+      while space < from and parts[space - 1] != " " do space += 1 end
+      if space < from then start = space end
+    end
+    while start < from and parts[start] == " " do start += 1 end
     rows.push(joined_range(parts, start, from))
     from = start
-  }
+  end
   return reversed(rows)
-}
+end
 
-export fn clip_bytes(value: Text, limit: Number) -> Text {
-  if byte_len(value) <= limit { return value }
-  if limit <= 3 { return text_rep(".", text_max(0, limit)) }
+export fn clip_bytes(value: Text, limit: Number) -> Text
+  if byte_len(value) <= limit then return value end
+  if limit <= 3 then return text_rep(".", text_max(0, limit)) end
   let cut = limit - 3
-  while cut > 0 {
+  while cut > 0 do
     const at = text_byte(value, cut + 1) ?? 0
-    if at < 128 or at >= 192 { break }
+    if at < 128 or at >= 192 then break end
     cut -= 1
-  }
+  end
   return concat(text_sub(value, 1, cut), "...")
-}
+end
 
-export fn truncate(value: Text, limit: Number) -> Text {
-  if limit <= 0 { return "" }
-  if width(value) <= limit { return value }
+export fn truncate(value: Text, limit: Number) -> Text
+  if limit <= 0 then return "" end
+  if width(value) <= limit then return value end
   let n = get_char_count(value) - 1
-  while n >= 0 {
+  while n >= 0 do
     const cut = concat(slice_chars(value, 0, n), "─")
-    if width(cut) <= limit { return cut }
+    if width(cut) <= limit then return cut end
     n -= 1
-  }
+  end
   return ""
-}
+end
 
-export fn fuzzy(items: List<Entry>, query: Text, label_of: fn(Entry) -> Text) -> List<Entry> {
+export fn fuzzy(items: List<Entry>, query: Text, label_of: fn(Entry) -> Text) -> List<Entry>
   return text_match_fuzzy(items, query, MatchOptions { text_cb: label_of })
-}
+end
 
-export fn read_file(path: Text) -> List<Text> {
+export fn read_file(path: Text) -> List<Text>
   return text_read(path)
-}
+end
 
-export fn display_path(path: Text) -> Text {
+export fn display_path(path: Text) -> Text
   return text_modify(path, ":~:.")
-}
+end
 
-test "clips to a byte budget without splitting or dropping complete characters" {
+test "clips to a byte budget without splitting or dropping complete characters"
   eq("a🙂...", clip_bytes("a🙂more", 8))
   eq("a...", clip_bytes("a🙂more", 7))
   eq("é...", clip_bytes("éabcd", 5))
@@ -220,21 +220,21 @@ test "clips to a byte budget without splitting or dropping complete characters" 
   eq("ab...", clip_bytes("abcdef", 5))
   eq("..", clip_bytes("abc", 2))
   eq("", clip_bytes("abc", 0))
-}
+end
 
-test "splits a string into its characters, whole even when they are many bytes" {
+test "splits a string into its characters, whole even when they are many bytes"
   eq(["a", "▓", "b"], chars("a▓b"))
   eq(0, chars("").len)
-}
+end
 
-test "sums the width of highlighted chunks" {
+test "sums the width of highlighted chunks"
   eq(4, width_of([["ab"], ["cd"]]))
   eq(1, width_of([["▓"]]))
   const empty: List<List<Text>> = []
   eq(0, width_of(empty))
-}
+end
 
-test "keeps the last display rows of a wrapped value, oldest first" {
+test "keeps the last display rows of a wrapped value, oldest first"
   eq(["abcd", "efgh"], wrap_tail("abcdefgh", 4, 2))
   eq(["bcde", "fghi"], wrap_tail("abcdefghi", 4, 2))
   eq(["a▓", "bc"], wrap_tail("a▓bc", 2, 2))
@@ -244,50 +244,50 @@ test "keeps the last display rows of a wrapped value, oldest first" {
     wrap_tail("the lazy dog and keeps running through the meadow until sunset", 20, 3)
   )
   eq(["tail"], wrap_tail("tail   ", 10, 3))
-}
+end
 
-test "formats ages coarsely" {
+test "formats ages coarsely"
   eq("just now", ago(4999))
   eq("5s ago", ago(5000))
   eq("2m ago", ago(120000))
   eq("2h ago", ago(7200000))
   eq("2d ago", ago(172800000))
-}
+end
 
-test "measures and truncates display cells" {
+test "measures and truncates display cells"
   eq(4, width("a界b"))
   eq(3, get_char_count("a▓b"))
   eq("▓b", slice_chars("a▓b", 1, 2))
   eq("ab─", truncate("abcdef", 3))
   eq("a─", truncate("a界界", 3))
   eq("", truncate("word", 0))
-}
+end
 
-test "counts words for one and many" {
+test "counts words for one and many"
   eq("1 item", plural(1, "item", none))
   eq("2 items", plural(2, "item", none))
   eq("3 entries", plural(3, "entry", "entries"))
-}
+end
 
-test "reports the rows a change touches" {
+test "reports the rows a change touches"
   eq([1, 2], changed_rows(["a", "b", "c"], ["a", "x", "y"]))
   eq(0, changed_rows(["a", "b"], ["a", "b"]).len)
   eq([3], changed_rows(["a", "b", "c"], ["a", "b", "c", "d"]))
   eq([2, 2, 2, 2], hunks(["a", "b", "c"], ["a", "x", "y"])[0])
   eq([3, 0, 4, 1], hunks(["a", "b", "c"], ["a", "b", "c", "d"])[0])
-}
+end
 
-test "keeps only the items whose key matches the query" {
+test "keeps only the items whose key matches the query"
   const items = [Entry { name: "buffer_edit" }, Entry { name: "git_diff" }, Entry { name: "buffer_read" }]
-  const found = fuzzy(items, "gitdif", fn(item: Entry) -> Text { return item.name ?? "" })
+  const found = fuzzy(items, "gitdif", fn(item: Entry) -> Text return item.name ?? "" end)
   eq(1, found.len)
   eq("git_diff", found[0].name ?? "")
-}
+end
 
-test "shortens home paths and reads files" {
+test "shortens home paths and reads files"
   eq("~/notes/todo.md", display_path("/Users/tanvirtin/notes/todo.md"))
   const path = text_temp()
   text_write(["first", "second"], path)
   eq(["first", "second"], read_file(path))
   text_delete(path)
-}
+end

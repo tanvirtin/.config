@@ -1,8 +1,8 @@
-struct UnusedBad {
+struct UnusedBad
   width: Number = "wide"
-}
+end
 
-export fn main() -> Number {
+export fn main() -> Number
   return 0
-}
+end
 // error: 2:19: error: default value for field 'width' in struct 'UnusedBad' has wrong type

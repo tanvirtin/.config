@@ -1,8 +1,8 @@
-struct Item {
+struct Item
   name: Text
-}
+end
 
-export fn main(item: Item?) -> Text {
+export fn main(item: Item?) -> Text
   return item.name
-}
+end
 // error: 6:10: error: cannot access '.name' on optional value; unwrap with `if let` or check `!= none` first

@@ -1,71 +1,71 @@
 use ../std/primitives { StyledSpan, TextSpan, TextPlan }
 
-export struct SearchIcon {
+export struct SearchIcon
   glyph: Text
   hl: Text
-}
+end
 
-export struct SearchResultRow {
+export struct SearchResultRow
   icon: SearchIcon?
   label_segments: List<StyledSpan>
   description: Text?
-}
+end
 
-export fn build_search_results(rows: List<SearchResultRow>, empty_text: Text?, more_text: Text?) -> TextPlan {
+export fn build_search_results(rows: List<SearchResultRow>, empty_text: Text?, more_text: Text?) -> TextPlan
   let lines: List<Text> = []
   let spans: List<TextSpan> = []
 
-  if let placeholder = empty_text {
+  if let placeholder = empty_text then
     let line = format(" %s", placeholder)
     lines.push(line)
     let pl = byte_len(placeholder)
-    if pl > 0 {
+    if pl > 0 then
       spans.push(TextSpan { line: 1, col_start: 1, col_end: 1 + pl, hl: "UiMuted" })
-    }
+    end
     return TextPlan { lines: lines, spans: spans }
-  }
+  end
 
-  for row in rows {
+  for row in rows do
     let row_nr = lines.len + 1
     let text = " "
     let col = 1
-    if let ic = row.icon {
+    if let ic = row.icon then
       let il = byte_len(ic.glyph)
       text = format("%s%s ", text, ic.glyph)
-      if il > 0 {
+      if il > 0 then
         spans.push(TextSpan { line: row_nr, col_start: col, col_end: col + il, hl: ic.hl })
-      }
+      end
       col += il + 1
-    }
-    for seg in row.label_segments {
+    end
+    for seg in row.label_segments do
       let sl = byte_len(seg.text)
       text = format("%s%s", text, seg.text)
-      if let hl = seg.hl {
-        if sl > 0 {
+      if let hl = seg.hl then
+        if sl > 0 then
           spans.push(TextSpan { line: row_nr, col_start: col, col_end: col + sl, hl: hl })
-        }
-      }
+        end
+      end
       col += sl
-    }
-    if let desc = row.description {
+    end
+    if let desc = row.description then
       let dl = byte_len(desc)
       text = format("%s  %s", text, desc)
       col += 2
-      if dl > 0 {
+      if dl > 0 then
         spans.push(TextSpan { line: row_nr, col_start: col, col_end: col + dl, hl: "UiMuted" })
-      }
-    }
+      end
+    end
     lines.push(text)
-  }
+  end
 
-  if let more = more_text {
+  if let more = more_text then
     let line = format(" %s", more)
     lines.push(line)
     let ml = byte_len(more)
-    if ml > 0 {
+    if ml > 0 then
       spans.push(TextSpan { line: lines.len, col_start: 1, col_end: 1 + ml, hl: "UiMuted" })
-    }
-  }
+    end
+  end
 
   return TextPlan { lines: lines, spans: spans }
-}
+end

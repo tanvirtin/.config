@@ -1,86 +1,86 @@
 use ./test
 
-export struct StyledSpan {
+export struct StyledSpan
   text: Text
   hl: Text?
-}
+end
 
-export struct TextSpan {
+export struct TextSpan
   line: Number
   col_start: Number
   col_end: Number
   hl: Text
-}
+end
 
-export struct TextPlan {
+export struct TextPlan
   lines: List<Text>
   spans: List<TextSpan>
-}
+end
 
-export struct RowHit {
+export struct RowHit
   row: Number
   trigger: Text
   action: Text
   value: Text
   index: Number
-}
+end
 
-export struct InteractivePlan {
+export struct InteractivePlan
   lines: List<Text>
   spans: List<TextSpan>
   hits: List<RowHit>
-}
+end
 
-export fn format_count(n: Number, singular: Text, plural: Text) -> Text {
-  if n == 1 {
+export fn format_count(n: Number, singular: Text, plural: Text) -> Text
+  if n == 1 then
     return format("1 %s", singular)
-  }
+  end
   return format("%d %s", n, plural)
-}
+end
 
-export view KeyHint(lhs: Text, label: Text) {
+export view KeyHint(lhs: Text, label: Text)
   <>
     <tspan fill="UiAccent">{lhs}</tspan>
     <tspan fill="UiMuted">{label}</tspan>
   </>
-}
+end
 
-export view StyledSpans(spans: List<StyledSpan>) {
+export view StyledSpans(spans: List<StyledSpan>)
   <>
-    for sp in spans {
+    for sp in spans do
       <tspan fill={sp.hl}>{sp.text}</tspan>
-    }
+    end
   </>
-}
+end
 
-export view IndentedRow(content: Text, tone: Text) {
+export view IndentedRow(content: Text, tone: Text)
   <text>
     <tspan>{"   "}</tspan>
     <tspan fill={tone}>{content}</tspan>
   </text>
-}
+end
 
-export view Card(title: Text, children: Children) {
+export view Card(title: Text, children: Children)
   <g>
     <text fill="UiTitle">{title}</text>
     {children}
   </g>
-}
+end
 
-export view SectionHeader(title: Text, count: Number) {
+export view SectionHeader(title: Text, count: Number)
   <text fill="#7aa2f7" font-weight="bold">{title} ({count})</text>
-}
+end
 
-export view StatusBadge(label: Text, color: Text) {
+export view StatusBadge(label: Text, color: Text)
   <g direction="row">
     <use href="#dot" fill={color} />
     <text fill={color}> {label} </text>
   </g>
-}
+end
 
-test "format_count handles singular and plural counts" {
+test "format_count handles singular and plural counts"
   eq("0 items", format_count(0, "item", "items"))
   eq("1 item", format_count(1, "item", "items"))
   eq("42 items", format_count(42, "item", "items"))
   ne("1 items", format_count(1, "item", "items"))
-}
+end

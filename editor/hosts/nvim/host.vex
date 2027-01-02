@@ -5,7 +5,7 @@ use ./pane
 use ./popup
 use ./window
 
-export struct PopupPosition {
+export struct PopupPosition
   win: Number
   bufpos: List<Number>
   width: Number
@@ -13,32 +13,32 @@ export struct PopupPosition {
   anchor: Text = "NW"
   row: Number = 0
   col: Number = 0
-}
+end
 
-export struct VirtualLines {
+export struct VirtualLines
   virt_lines: List<List<List<Text>>>
   virt_lines_above: Bool = false
   priority: Number = 100
-}
+end
 
-export extern checked "vim.api" {
+export extern checked "vim.api"
   fn position_popup(win: Number, position: PopupPosition) = "nvim_win_set_config"
   fn set_virtual_lines(buf: Number, ns: Number, row: Number, col: Number, opts: VirtualLines) -> Number = "nvim_buf_set_extmark"
-}
+end
 
-struct PaintSpan {
+struct PaintSpan
   hl: Text?
   line: Number?
   col_start: Number?
   col_end: Number?
-}
+end
 
-struct PaintInput {
+struct PaintInput
   lines: List<Text>?
   spans: List<PaintSpan>?
-}
+end
 
-extern "_G" {
+extern "_G"
   fn box_interactive(idx: Number, plan: InteractivePlan) -> Any = "select"
   fn box_bounds(idx: Number, bounds: PopupBounds) -> Any = "select"
   fn box_popup(idx: Number, opts: PopupOptions) -> Any = "select"
@@ -46,57 +46,57 @@ extern "_G" {
   fn box_plan_handle(idx: Number, v: PlanHandle) -> Any = "select"
   fn set_plan_bool(h: PlanHandle, k: Text, v: Bool) = "rawset"
   fn set_plan_any(h: PlanHandle, k: Text, v: Any?) = "rawset"
-}
+end
 
-export fn mount_interactive(plan: InteractivePlan, opts: PopupOptions) -> PlanHandle {
+export fn mount_interactive(plan: InteractivePlan, opts: PopupOptions) -> PlanHandle
   return mount_plan(box_interactive(1, plan), box_popup(1, opts))
-}
+end
 
-export fn move_popup(handle: PlanHandle, bounds: PopupBounds) {
+export fn move_popup(handle: PlanHandle, bounds: PopupBounds)
   handle.set_config(handle, box_bounds(1, bounds))
-}
+end
 
-export fn update_interactive(handle: PlanHandle, plan: InteractivePlan) -> PlanHandle {
+export fn update_interactive(handle: PlanHandle, plan: InteractivePlan) -> PlanHandle
   return handle.update(handle, box_interactive(1, plan), none)
-}
+end
 
-fn paint_plan(buf: Number, ns: Number, value: Any?) -> Number {
-  if !nvim_buf_is_valid(buf) { return 0 }
+fn paint_plan(buf: Number, ns: Number, value: Any?) -> Number
+  if !nvim_buf_is_valid(buf) then return 0 end
   let lines: List<Text> = [""]
   let spans: List<PaintSpan> = []
-  if let raw = value {
+  if let raw = value then
     const input = read_paint_input(raw)
-    if let content = input.lines {
-      if content.len > 0 { lines = content }
-    }
-    if let marks = input.spans { spans = marks }
-  }
+    if let content = input.lines then
+      if content.len > 0 then lines = content end
+    end
+    if let marks = input.spans then spans = marks end
+  end
   const scope = OptScope { buf: buf }
   nvim_set_option_bool("modifiable", true, scope)
   nvim_buf_set_lines(buf, 0, -1, false, lines)
   nvim_set_option_bool("modifiable", false, scope)
   nvim_buf_clear_namespace(buf, ns, 0, -1)
-  for span in spans {
+  for span in spans do
     const hl = span.hl ?? ""
     const first = span.col_start ?? 0
     const last = span.col_end ?? 0
-    if byte_len(hl) > 0 and last > first {
-      const _ = try nvim_buf_set_extmark(buf, ns, (span.line ?? 1) - 1, first, ExtmarkOpts {
+    if byte_len(hl) > 0 and last > first then
+      const _ = nvim_buf_set_extmark(buf, ns, (span.line ?? 1) - 1, first, ExtmarkOpts {
         end_col: last,
         hl_group: hl,
-      }) catch { 0 }
-    }
-  }
+      }) catch do 0 end
+    end
+  end
   return lines.len
-}
+end
 
-test "interactive popup dispatches matching hits and releases the window" {
+test "interactive popup dispatches matching hits and releases the window"
   let selected = ""
   const hit = RowHit { row: 0, trigger: "open", action: "jump", value: "target", index: 1 }
   const plan = InteractivePlan { lines: ["one"], spans: [], hits: [hit] }
   const handle = mount_interactive(plan, PopupOptions {
     window: PopupWindow { width: 12, height: 1 },
-    on_hit: fn(item: RowHit, trigger: Text) { selected = item.value },
+    on_hit: fn(item: RowHit, trigger: Text) selected = item.value end,
   })
   eq("one", handle.get_lines(handle)[0])
   eq(false, handle.dispatch(handle, "other", 0))
@@ -108,9 +108,9 @@ test "interactive popup dispatches matching hits and releases the window" {
   eq(false, handle.dispatch(handle, "open", 0))
   handle.unmount(handle)
   eq(false, handle.is_valid(handle))
-}
+end
 
-test "anchored popup moves in place without taking focus" {
+test "anchored popup moves in place without taking focus"
   const anchor = nvim_get_current_win()
   const plan = InteractivePlan { lines: ["step"], spans: [], hits: [] }
   const handle = mount_interactive(plan, PopupOptions {
@@ -127,11 +127,11 @@ test "anchored popup moves in place without taking focus" {
   eq(40, any_as_num(config["zindex"]) ?? 0)
   eq(true, any_is_false(config["focusable"]))
   handle.unmount(handle)
-}
+end
 
-export fn mount_plan(initial_plan: Any?, opts_in: Any?) -> PlanHandle {
+export fn mount_plan(initial_plan: Any?, opts_in: Any?) -> PlanHandle
   const opts: Map<Text, Any> = any_as_map(opts_in) ?? Map {}
-  try require_void("ui.hl") catch {}
+  require_void("ui.hl") catch do end
 
   const ns = nvim_create_namespace("")
   const ov_ns = nvim_create_namespace("")
@@ -141,11 +141,11 @@ export fn mount_plan(initial_plan: Any?, opts_in: Any?) -> PlanHandle {
   nvim_set_option_str("bufhidden", "wipe", bscope)
   nvim_set_option_bool("swapfile", false, bscope)
   nvim_set_option_bool("modifiable", false, bscope)
-  if let ft = any_as_text(opts["filetype"]) {
-    if byte_len(ft) > 0 {
-      try nvim_set_option_str("filetype", ft, bscope) catch {}
-    }
-  }
+  if let ft = any_as_text(opts["filetype"]) then
+    if byte_len(ft) > 0 then
+      nvim_set_option_str("filetype", ft, bscope) catch do end
+    end
+  end
 
   const init_line_count = paint_plan(buf, ns, initial_plan)
   const win_spec: Map<Text, Any> = any_as_map(opts["window"]) ?? Map { "mode": any_text("popup") }
@@ -155,109 +155,109 @@ export fn mount_plan(initial_plan: Any?, opts_in: Any?) -> PlanHandle {
   let unmounted_flag: Bool = false
   let handle_ref: PlanHandle? = none
 
-  const stop_ttl = fn() {
-    if let t = ttl_timer {
+  const stop_ttl = fn()
+    if let t = ttl_timer then
       t.safe_close()
       ttl_timer = none
-    }
-  }
+    end
+  end
 
-  const unmount_fn = fn(self: PlanHandle) {
-    if self.unmounted or unmounted_flag {
+  const unmount_fn = fn(self: PlanHandle)
+    if self.unmounted or unmounted_flag then
       return
-    }
+    end
     unmounted_flag = true
     set_plan_bool(self, "unmounted", true)
     stop_ttl()
-    if let ag = augroup {
-      try nvim_del_augroup_by_id(ag) catch {}
+    if let ag = augroup then
+      nvim_del_augroup_by_id(ag) catch do end
       augroup = none
-    }
-    if let w = win {
-      if nvim_win_is_valid(w) {
-        try nvim_win_close(w, true) catch {}
-      }
-    }
-    if nvim_buf_is_valid(buf) {
-      try nvim_buf_delete(buf, BufDeleteOpts { force: true }) catch {}
-    }
-    if let oc = opts["on_close"] {
-      if lua_type(oc) == "function" {
+    end
+    if let w = win then
+      if nvim_win_is_valid(w) then
+        nvim_win_close(w, true) catch do end
+      end
+    end
+    if nvim_buf_is_valid(buf) then
+      nvim_buf_delete(buf, BufDeleteOpts { force: true }) catch do end
+    end
+    if let oc = opts["on_close"] then
+      if lua_type(oc) == "function" then
         unbox_fn1(oc)(box_plan_handle(1, self))
-      }
-    }
-  }
+      end
+    end
+  end
 
-  const arm_ttl = fn(ms_in: Number?) {
+  const arm_ttl = fn(ms_in: Number?)
     stop_ttl()
-    if let ms = ms_in {
-      if ms > 0 and !unmounted_flag {
+    if let ms = ms_in then
+      if ms > 0 and !unmounted_flag then
         const t = new_timer()
         ttl_timer = t
-        t.start(ms, 0, fn() {
-          if !t.is_closing() {
+        t.start(ms, 0, fn()
+          if !t.is_closing() then
             t.close()
-          }
-          schedule(fn() {
-            if !unmounted_flag {
-              if let h = handle_ref {
+          end
+          schedule(fn()
+            if !unmounted_flag then
+              if let h = handle_ref then
                 unmount_fn(h)
-              }
-            }
-          })
-        })
-      }
-    }
-  }
+              end
+            end
+          end)
+        end)
+      end
+    end
+  end
 
-  const get_lnum_fn = fn(_self: PlanHandle) -> Number {
-    if let w = win {
-      if nvim_win_is_valid(w) {
+  const get_lnum_fn = fn(_self: PlanHandle) -> Number
+    if let w = win then
+      if nvim_win_is_valid(w) then
         const pos = nvim_win_get_cursor(w)
         return pos[0]
-      }
-    }
+      end
+    end
     return 1
-  }
+  end
 
-  const dispatch_fn = fn(self: PlanHandle, event_name: Text, row: Number?) -> Bool {
-    if let pm = any_as_map(self.plan) {
-      if let hits = any_as_list(pm["hits"]) {
+  const dispatch_fn = fn(self: PlanHandle, event_name: Text, row: Number?) -> Bool
+    if let pm = any_as_map(self.plan) then
+      if let hits = any_as_list(pm["hits"]) then
         const target_row = row ?? (get_lnum_fn(self) - 1)
-        for hit_any in hits {
-          if let hit = any_as_map(hit_any) {
+        for hit_any in hits do
+          if let hit = any_as_map(hit_any) then
             const hrow = any_as_num(hit["row"])
             const trig = any_as_text(hit["trigger"])
             const trig_ok = trig == none or trig == "" or trig == event_name
-            if hrow == target_row and trig_ok {
-              if let oh = opts["on_hit"] {
-                if lua_type(oh) == "function" {
+            if hrow == target_row and trig_ok then
+              if let oh = opts["on_hit"] then
+                if lua_type(oh) == "function" then
                   unbox_fn2(oh)(hit_any, any_text(event_name))
-                }
-              }
+                end
+              end
               return true
-            }
-          }
-        }
-      }
-    }
+            end
+          end
+        end
+      end
+    end
     return false
-  }
+  end
 
-  const is_valid_fn = fn(self: PlanHandle) -> Bool {
-    if self.unmounted or unmounted_flag {
+  const is_valid_fn = fn(self: PlanHandle) -> Bool
+    if self.unmounted or unmounted_flag then
       return false
-    }
-    if !nvim_buf_is_valid(buf) {
+    end
+    if !nvim_buf_is_valid(buf) then
       return false
-    }
-    if let w = win {
-      if !nvim_win_is_valid(w) {
+    end
+    if let w = win then
+      if !nvim_win_is_valid(w) then
         return false
-      }
-    }
+      end
+    end
     return true
-  }
+  end
 
   let handle = PlanHandle {
     bufnr: buf,
@@ -265,210 +265,212 @@ export fn mount_plan(initial_plan: Any?, opts_in: Any?) -> PlanHandle {
     win: win,
     plan: initial_plan,
     unmounted: false,
-    get_bufnr: fn(_self: PlanHandle) -> Number {
+    get_bufnr: fn(_self: PlanHandle) -> Number
       return buf
-    },
-    get_buffer: fn(_self: PlanHandle) -> Any {
+    end,
+    get_buffer: fn(_self: PlanHandle) -> Any
       const ctor = require_ctor1("core.editor.Buffer")
       return ctor(any_num(buf))
-    },
-    get_window: fn(_self: PlanHandle) -> Any? {
-      if let w = win {
+    end,
+    get_window: fn(_self: PlanHandle) -> Any?
+      if let w = win then
         const ctor = require_ctor1("core.editor.Window")
         return ctor(any_num(w))
-      }
+      end
       return none
-    },
-    get_lines: fn(_self: PlanHandle) -> List<Text> {
-      if !nvim_buf_is_valid(buf) {
+    end,
+    get_lines: fn(_self: PlanHandle) -> List<Text>
+      if !nvim_buf_is_valid(buf) then
         const empty: List<Text> = []
         return empty
-      }
+      end
       return nvim_buf_get_lines(buf, 0, -1, false)
-    },
-    bind_keys: fn(self: PlanHandle, mappings: Any?) -> PlanHandle {
-      if !nvim_buf_is_valid(buf) {
+    end,
+    bind_keys: fn(self: PlanHandle, mappings: Any?) -> PlanHandle
+      if !nvim_buf_is_valid(buf) then
         return self
-      }
-      if let mm = any_as_map(mappings) {
-        for lhs, spec in mm {
+      end
+      if let mm = any_as_map(mappings) then
+        for lhs, spec in mm do
           const kind = lua_type(spec)
-          if kind == "function" {
+          if kind == "function" then
             set_keymap("n", lhs, unbox_fn0(spec), KeymapOpts { buffer: buf, silent: true, nowait: true })
-          } else if kind == "table" {
-            if let first = rawget_index(spec, 1) {
-              if lua_type(first) == "function" {
-                const desc = if let sm = any_as_map(spec) { any_as_text(sm["desc"]) ?? "" } else { "" }
+          else if kind == "table" then
+            if let first = rawget_index(spec, 1) then
+              if lua_type(first) == "function" then
+                const desc = if let sm = any_as_map(spec) then any_as_text(sm["desc"]) ?? "" else "" end
                 set_keymap("n", lhs, unbox_fn0(first), KeymapOpts { buffer: buf, silent: true, nowait: true, desc: desc })
-              }
-            }
-          } else if kind == "string" {
+              end
+            end
+          else if kind == "string" then
             const ev_name = unbox_text(spec)
-            set_keymap("n", lhs, fn() {
-              if !unmounted_flag {
-                if let h = handle_ref {
+            set_keymap("n", lhs, fn()
+              if !unmounted_flag then
+                if let h = handle_ref then
                   const _ = dispatch_fn(h, ev_name, none)
-                }
-              }
-            }, KeymapOpts { buffer: buf, silent: true, nowait: true })
-          }
-        }
-      }
+                end
+              end
+            end, KeymapOpts { buffer: buf, silent: true, nowait: true })
+          end
+          end
+          end
+        end
+      end
       return self
-    },
+    end,
     is_valid: is_valid_fn,
-    is_destroyed: fn(self: PlanHandle) -> Bool {
+    is_destroyed: fn(self: PlanHandle) -> Bool
       return !is_valid_fn(self)
-    },
-    focus: fn(self: PlanHandle) -> PlanHandle {
-      if let w = win {
-        if nvim_win_is_valid(w) {
-          try nvim_set_current_win(w) catch {}
-        }
-      }
+    end,
+    focus: fn(self: PlanHandle) -> PlanHandle
+      if let w = win then
+        if nvim_win_is_valid(w) then
+          nvim_set_current_win(w) catch do end
+        end
+      end
       return self
-    },
-    is_focused: fn(_self: PlanHandle) -> Bool {
-      if let w = win {
+    end,
+    is_focused: fn(_self: PlanHandle) -> Bool
+      if let w = win then
         return nvim_win_is_valid(w) and nvim_get_current_win() == w
-      }
+      end
       return false
-    },
+    end,
     get_lnum: get_lnum_fn,
-    set_lnum: fn(self: PlanHandle, lnum: Number) -> PlanHandle {
-      if let w = win {
-        if nvim_win_is_valid(w) {
+    set_lnum: fn(self: PlanHandle, lnum: Number) -> PlanHandle
+      if let w = win then
+        if nvim_win_is_valid(w) then
           const count = nvim_buf_line_count(buf)
           const clamped = max_num(1, min_num(lnum, count))
-          try nvim_win_set_cursor(w, [clamped, 0]) catch {}
-        }
-      }
+          nvim_win_set_cursor(w, [clamped, 0]) catch do end
+        end
+      end
       return self
-    },
-    set_config: fn(self: PlanHandle, cfg_in: Any?) -> PlanHandle {
-      if let w = win {
-        if nvim_win_is_valid(w) {
-          if let cm = any_as_map(cfg_in) {
+    end,
+    set_config: fn(self: PlanHandle, cfg_in: Any?) -> PlanHandle
+      if let w = win then
+        if nvim_win_is_valid(w) then
+          if let cm = any_as_map(cfg_in) then
             let merged = map_copy(nvim_win_get_config(w))
             merged = map_merge(merged, cm)
-            try nvim_win_set_config(w, merged) catch {}
-          }
-        }
-      }
+            nvim_win_set_config(w, merged) catch do end
+          end
+        end
+      end
       return self
-    },
-    set_size: fn(self: PlanHandle, w_val: Number?, h_val: Number?) -> PlanHandle {
-      if let w = win {
-        if !nvim_win_is_valid(w) {
+    end,
+    set_size: fn(self: PlanHandle, w_val: Number?, h_val: Number?) -> PlanHandle
+      if let w = win then
+        if !nvim_win_is_valid(w) then
           return self
-        }
+        end
         let cur = nvim_win_get_config(w)
-        if any_as_text(cur["relative"]) == "" {
-          if let hv = h_val {
-            try nvim_win_set_height(w, max_num(1, div(hv, 1))) catch {}
-          }
-          if let wv = w_val {
-            try nvim_win_set_width(w, max_num(1, div(wv, 1))) catch {}
-          }
+        if any_as_text(cur["relative"]) == "" then
+          if let hv = h_val then
+            nvim_win_set_height(w, max_num(1, div(hv, 1))) catch do end
+          end
+          if let wv = w_val then
+            nvim_win_set_width(w, max_num(1, div(wv, 1))) catch do end
+          end
           return self
-        }
-        const width = if let wv = w_val { max_num(10, div(wv, 1)) } else { any_as_num(cur["width"]) ?? 10 }
-        const height = if let hv = h_val { max_num(1, div(hv, 1)) } else { any_as_num(cur["height"]) ?? 1 }
+        end
+        const width = if let wv = w_val then max_num(10, div(wv, 1)) else any_as_num(cur["width"]) ?? 10 end
+        const height = if let hv = h_val then max_num(1, div(hv, 1)) else any_as_num(cur["height"]) ?? 1 end
         cur["width"] = any_num(width)
         cur["height"] = any_num(height)
-        if any_as_text(cur["relative"]) == "editor" {
+        if any_as_text(cur["relative"]) == "editor" then
           cur["row"] = any_num(div(screen_lines() - height, 2))
           cur["col"] = any_num(div(screen_cols() - width, 2))
-        }
-        try nvim_win_set_config(w, cur) catch {}
-      }
+        end
+        nvim_win_set_config(w, cur) catch do end
+      end
       return self
-    },
-    set_overlay: fn(self: PlanHandle, row: Number, col: Number, texts: Any?) -> PlanHandle {
-      if !nvim_buf_is_valid(buf) {
+    end,
+    set_overlay: fn(self: PlanHandle, row: Number, col: Number, texts: Any?) -> PlanHandle
+      if !nvim_buf_is_valid(buf) then
         return self
-      }
+      end
       nvim_buf_clear_namespace(buf, ov_ns, 0, -1)
-      if let t = texts {
-        const _ = try nvim_buf_set_virt_text(buf, ov_ns, row, col, VirtTextExtmarkOpts { virt_text: t }) catch { 0 }
-      }
+      if let t = texts then
+        const _ = nvim_buf_set_virt_text(buf, ov_ns, row, col, VirtTextExtmarkOpts { virt_text: t }) catch do 0 end
+      end
       return self
-    },
+    end,
     dispatch: dispatch_fn,
-    update: fn(self: PlanHandle, new_plan: Any?, new_ttl_ms: Number?) -> PlanHandle {
+    update: fn(self: PlanHandle, new_plan: Any?, new_ttl_ms: Number?) -> PlanHandle
       set_plan_any(self, "plan", new_plan)
       const _ = paint_plan(buf, ns, new_plan)
-      if new_ttl_ms != none {
+      if new_ttl_ms != none then
         arm_ttl(new_ttl_ms)
-      }
+      end
       return self
-    },
+    end,
     unmount: unmount_fn,
     destroy: unmount_fn,
   }
   handle_ref = handle
 
-  if let keys_list = any_as_list(opts["keys"]) {
-    for k_any in keys_list {
-      if let kspec = any_as_map(k_any) {
-        if let lhs = any_as_text(kspec["lhs"]) {
-          if byte_len(lhs) > 0 {
+  if let keys_list = any_as_list(opts["keys"]) then
+    for k_any in keys_list do
+      if let kspec = any_as_map(k_any) then
+        if let lhs = any_as_text(kspec["lhs"]) then
+          if byte_len(lhs) > 0 then
             const desc = any_as_text(kspec["desc"]) ?? ""
             const fn_val = kspec["fn"]
             const ev_val = any_as_text(kspec["event"])
-            set_keymap("n", lhs, fn() {
-              if unmounted_flag {
+            set_keymap("n", lhs, fn()
+              if unmounted_flag then
                 return
-              }
-              if let h = handle_ref {
-                if let fv = fn_val {
-                  if lua_type(fv) == "function" {
+              end
+              if let h = handle_ref then
+                if let fv = fn_val then
+                  if lua_type(fv) == "function" then
                     unbox_fn1(fv)(box_plan_handle(1, h))
                     return
-                  }
-                }
-                if let ev = ev_val {
+                  end
+                end
+                if let ev = ev_val then
                   const _ = dispatch_fn(h, ev, none)
-                }
-              }
-            }, KeymapOpts { buffer: buf, silent: true, nowait: true, desc: desc })
-          }
-        }
-      }
-    }
-  }
+                end
+              end
+            end, KeymapOpts { buffer: buf, silent: true, nowait: true, desc: desc })
+          end
+        end
+      end
+    end
+  end
 
-  if let ag = augroup {
-    if let w = win {
-      if nvim_win_is_valid(w) {
+  if let ag = augroup then
+    if let w = win then
+      if nvim_win_is_valid(w) then
         const _ = nvim_create_autocmd(["WinClosed"], AutocmdOpts {
           group: ag,
           pattern: [format("%d", w)],
           once: true,
-          callback: fn(_ev: AutocmdEvent) {
-            if let h = handle_ref {
+          callback: fn(_ev: AutocmdEvent)
+            if let h = handle_ref then
               unmount_fn(h)
-            }
-          },
+            end
+          end,
         })
-      }
-    }
+      end
+    end
     const _ = nvim_create_autocmd(["BufWipeout"], AutocmdOpts {
       group: ag,
       buffer: buf,
       once: true,
-      callback: fn(_ev: AutocmdEvent) {
-        if let h = handle_ref {
+      callback: fn(_ev: AutocmdEvent)
+        if let h = handle_ref then
           unmount_fn(h)
-        }
-      },
+        end
+      end,
     })
-  }
+  end
 
   arm_ttl(any_as_num(opts["ttl_ms"]))
   return handle
-}
+end
 
-export fn mount_panes(win_spec: Any?, tree: Any?, opts: Any?) -> PaneGroupHandle {
+export fn mount_panes(win_spec: Any?, tree: Any?, opts: Any?) -> PaneGroupHandle
   return pane_mount_panes(win_spec, tree, opts)
-}
+end

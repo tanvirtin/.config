@@ -1,55 +1,55 @@
-extern "string" {
+extern "string"
   fn str_gsub(s: Text, pat: Text, repl: Text) -> Text = "gsub"
   fn str_sub(s: Text, i: Number, j: Number?) -> Text = "sub"
   fn str_find(s: Text, pat: Text, init: Number, plain: Bool) -> Number? = "find"
-}
+end
 
-fn str_trim(s: Text) -> Text {
+fn str_trim(s: Text) -> Text
   return str_gsub(s, "^%s*(.-)%s*$", "%1")
-}
+end
 
-fn str_find_plain(s: Text, pat: Text, init: Number?) -> Number? {
+fn str_find_plain(s: Text, pat: Text, init: Number?) -> Number?
   return str_find(s, pat, init ?? 1, true)
-}
+end
 
-export struct MailMessage {
+export struct MailMessage
   from: Text
   body: Text
-}
+end
 
 export const PATTERN: Text = "^<mail from=\"([^\"]+)\">\n(.-)\n</mail>$"
 
-export fn wrap(from: Text, text: Text) -> Text {
+export fn wrap(from: Text, text: Text) -> Text
   return format("<mail from=\"%s\">\n%s\n</mail>", from, str_trim(text))
-}
+end
 
-export fn parse(text: Text?) -> MailMessage? {
-  if let raw = text {
+export fn parse(text: Text?) -> MailMessage?
+  if let raw = text then
     const trimmed = str_trim(raw)
     const open_prefix = "<mail from=\""
     const close_suffix = "\n</mail>"
     const tlen = byte_len(trimmed)
     const plen = byte_len(open_prefix)
     const slen = byte_len(close_suffix)
-    if tlen < plen + slen + 3 {
+    if tlen < plen + slen + 3 then
       return none
-    }
-    if str_sub(trimmed, 1, plen) != open_prefix {
+    end
+    if str_sub(trimmed, 1, plen) != open_prefix then
       return none
-    }
-    if str_sub(trimmed, tlen - slen + 1, tlen) != close_suffix {
+    end
+    if str_sub(trimmed, tlen - slen + 1, tlen) != close_suffix then
       return none
-    }
-    if let close_head = str_find_plain(trimmed, "\">\n", plen + 1) {
+    end
+    if let close_head = str_find_plain(trimmed, "\">\n", plen + 1) then
       const from = str_sub(trimmed, plen + 1, close_head - 1)
-      if byte_len(from) == 0 or contains(from, "\"") {
+      if byte_len(from) == 0 or contains(from, "\"") then
         return none
-      }
+      end
       const body_start = close_head + 3
       const body_end = tlen - slen
-      const body = if body_start <= body_end { str_sub(trimmed, body_start, body_end) } else { "" }
+      const body = if body_start <= body_end then str_sub(trimmed, body_start, body_end) else "" end
       return MailMessage { from: from, body: body }
-    }
-  }
+    end
+  end
   return none
-}
+end

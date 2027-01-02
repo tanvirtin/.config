@@ -1,5 +1,5 @@
-export fn main() -> Bool? {
+export fn main() -> Bool?
   const values = [false, true]
   return values.get(0)
-}
+end
 // expect: false

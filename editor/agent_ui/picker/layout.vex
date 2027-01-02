@@ -1,4 +1,4 @@
-export struct SessionPane {
+export struct SessionPane
   kind: Text
   id: Text?
   direction: Text?
@@ -23,9 +23,9 @@ export struct SessionPane {
   winhl: Text?
   border: List<Text>?
   children: List<SessionPane>?
-}
+end
 
-export fn build_tree() -> SessionPane {
+export fn build_tree() -> SessionPane
   return SessionPane {
     kind: "flex",
     id: none,
@@ -210,4 +210,4 @@ export fn build_tree() -> SessionPane {
       },
     ],
   }
-}
+end

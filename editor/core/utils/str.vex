@@ -1,141 +1,146 @@
 use ../../std/test
 
-extern "vim" {
+extern "vim"
   fn str_split(value: Text, pattern: Text, opts: Map<Text, Bool>?) -> List<Text> = "split"
   fn str_trim(value: Text) -> Text = "trim"
   fn str_starts(value: Text, prefix: Text) -> Bool = "startswith"
   fn str_ends(value: Text, suffix: Text) -> Bool = "endswith"
   fn str_pesc(value: Text) -> Text = "pesc"
-}
+end
 
-extern "vim.base64" {
+extern "vim.base64"
   fn str_encode(value: Text) -> Text = "encode"
   fn str_decode(value: Text) -> Text = "decode"
-}
+end
 
-extern "string" {
+extern "string"
   fn str_find(value: Text, pattern: Text, start: Number) -> Number? = "find"
   fn str_byte(value: Text, at: Number) -> Number? = "byte"
   fn str_sub(value: Text, first: Number, last: Number?) -> Text = "sub"
-}
+end
 
-export fn split(value: Text, pattern: Text, opts: Map<Text, Bool>?) -> List<Text> {
+export fn split(value: Text, pattern: Text, opts: Map<Text, Bool>?) -> List<Text>
   return str_split(value, pattern, opts)
-}
+end
 
-export fn trim(value: Text) -> Text {
+export fn trim(value: Text) -> Text
   return str_trim(value)
-}
+end
 
-export fn starts_with(value: Text, prefix: Text) -> Bool {
+export fn starts_with(value: Text, prefix: Text) -> Bool
   return str_starts(value, prefix)
-}
+end
 
-export fn ends_with(value: Text, suffix: Text) -> Bool {
+export fn ends_with(value: Text, suffix: Text) -> Bool
   return str_ends(value, suffix)
-}
+end
 
-export fn escape_pattern(value: Text) -> Text {
+export fn escape_pattern(value: Text) -> Text
   return str_pesc(value)
-}
+end
 
-export fn encode_base64(value: Text) -> Text {
+export fn encode_base64(value: Text) -> Text
   return str_encode(value)
-}
+end
 
-export fn decode_base64(value: Text) -> Text {
+export fn decode_base64(value: Text) -> Text
   return str_decode(value)
-}
+end
 
-export fn clean_utf8(value: Text?) -> Text? {
-  if let text = value {
-    if str_find(text, "[%z\x80-\xff]", 1) == none { return text }
+export fn clean_utf8(value: Text?) -> Text?
+  if let text = value then
+    if str_find(text, "[%z\x80-\xff]", 1) == none then return text end
     let out = ""
     const size = byte_len(text)
     let i = 1
-    while i <= size {
+    while i <= size do
       const first = str_byte(text, i) ?? 0
-      if first > 0 and first < 128 {
+      if first > 0 and first < 128 then
         const next = str_find(text, "[%z\x80-\xff]", i + 1) ?? (size + 1)
         out = concat(out, str_sub(text, i, next - 1))
         i = next
-      } else if first >= 194 and first <= 223 {
+      else if first >= 194 and first <= 223 then
         const b2 = str_byte(text, i + 1) ?? -1
-        if b2 >= 128 and b2 <= 191 {
+        if b2 >= 128 and b2 <= 191 then
           out = concat(out, str_sub(text, i, i + 1))
           i += 2
-        } else {
+        else
           out = concat(out, "\u{FFFD}")
           i += 1
-        }
-      } else if first >= 224 and first <= 239 {
+        end
+      else if first >= 224 and first <= 239 then
         const b2 = str_byte(text, i + 1) ?? -1
         const b3 = str_byte(text, i + 2) ?? -1
-        const valid_second = if first == 224 {
+        const valid_second = if first == 224 then
           b2 >= 160 and b2 <= 191
-        } else if first == 237 {
+        else if first == 237 then
           b2 >= 128 and b2 <= 159
-        } else {
+        else
           b2 >= 128 and b2 <= 191
-        }
-        if valid_second and (b3 >= 128 and b3 <= 191) {
+        end
+        end
+        if valid_second and (b3 >= 128 and b3 <= 191) then
           out = concat(out, str_sub(text, i, i + 2))
           i += 3
-        } else {
+        else
           out = concat(out, "\u{FFFD}")
           i += 1
-        }
-      } else if first >= 240 and first <= 244 {
+        end
+      else if first >= 240 and first <= 244 then
         const b2 = str_byte(text, i + 1) ?? -1
         const b3 = str_byte(text, i + 2) ?? -1
         const b4 = str_byte(text, i + 3) ?? -1
-        const valid_second = if first == 240 {
+        const valid_second = if first == 240 then
           b2 >= 144 and b2 <= 191
-        } else if first == 244 {
+        else if first == 244 then
           b2 >= 128 and b2 <= 143
-        } else {
+        else
           b2 >= 128 and b2 <= 191
-        }
-        if valid_second and (b3 >= 128 and b3 <= 191) and (b4 >= 128 and b4 <= 191) {
+        end
+        end
+        if valid_second and (b3 >= 128 and b3 <= 191) and (b4 >= 128 and b4 <= 191) then
           out = concat(out, str_sub(text, i, i + 3))
           i += 4
-        } else {
+        else
           out = concat(out, "\u{FFFD}")
           i += 1
-        }
-      } else {
+        end
+      else
         out = concat(out, "\u{FFFD}")
         i += 1
-      }
+      end
+      end
+      end
+      end
 
-    }
+    end
     return out
-  }
+  end
   return none
-}
+end
 
-test "splits a string by the given delimiter" {
+test "splits a string by the given delimiter"
   eq(["a", "b", "c"], split("a,b,c", ",", none))
   eq(["a", "b"], split("a b", "%s+", Map { "trimempty": true }))
   eq(["a", "b", ""], split("a\nb\n", "\n", Map { "plain": true }))
   eq(["a", "b"], split("a\nb\n", "\n", Map { "plain": true, "trimempty": true }))
-}
+end
 
-test "trims surrounding whitespace and matches affixes" {
+test "trims surrounding whitespace and matches affixes"
   eq("x", trim(" \t x \n"))
   eq(true, starts_with("abc", "ab"))
   eq(false, starts_with("abc", "bc"))
   eq(true, ends_with("abc", "bc"))
   eq(false, ends_with("abc", "ab"))
-}
+end
 
-test "escapes a plain pattern and round trips base64" {
+test "escapes a plain pattern and round trips base64"
   eq("a%.b", escape_pattern("a.b"))
   eq("aGk=", encode_base64("hi"))
   eq("hi", decode_base64("aGk="))
-}
+end
 
-test "keeps valid utf8 and replaces broken bytes with the replacement character" {
+test "keeps valid utf8 and replaces broken bytes with the replacement character"
   eq("plain ascii", clean_utf8("plain ascii"))
   eq("こんにちは", clean_utf8("こんにちは"))
   eq("a🙂b", clean_utf8("a🙂b"))
@@ -145,4 +150,4 @@ test "keeps valid utf8 and replaces broken bytes with the replacement character"
   eq("a\u{FFFD}\u{FFFD}\u{FFFD}b", clean_utf8("a\xF0\x9F\x99b"))
   eq("a\u{FFFD}", clean_utf8("a\x80"))
   eq(none, clean_utf8(none))
-}
+end

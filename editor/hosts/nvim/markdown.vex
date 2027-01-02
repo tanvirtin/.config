@@ -3,20 +3,20 @@ use ../../std/markdown { Mark, MarkOptions, complete, clamp, reaches }
 use ../../std/test
 use ./api
 
-struct Options {
+struct Options
   live: Bool?
-}
+end
 
-struct Decoration {
+struct Decoration
   icon: List<Text>
-}
+end
 
-struct Source {
+struct Source
   text: Text
   offset: Number
-}
+end
 
-struct BlockRenderer {
+struct BlockRenderer
   NAMESPACE: Number
   buffer: RenderBuffer
   QUERY: Query
@@ -27,14 +27,14 @@ struct BlockRenderer {
   INLINE_QUERY: Query
   LINK_PRIORITY: Number
   SYNTAX_PRIORITY: Number
-}
+end
 
-struct Query {
+struct Query
   captures: List<Text>
   iter_captures: fn(Query, Node, Text, Number, Number) -> Captures
-}
+end
 
-extern "_G" {
+extern "_G"
   opaque RenderBuffer
   fn RenderBuffer.get_lines(self: RenderBuffer, first: Number, last: Number) -> List<Text>
   fn RenderBuffer.clear_namespace(self: RenderBuffer, ns: Number, first: Number, last: Number)
@@ -56,158 +56,159 @@ extern "_G" {
   fn Parser.trees(self: Parser) -> Map<Number, Tree>
   fn Parser.parse(self: Parser, range: Any) -> List<Tree>
   fn Iterator.each(self: Iterator, callback: fn(Number, Node))
-}
+end
 
-extern "vim" {
+extern "vim"
   fn iterate(captures: Captures) -> Iterator = "iter"
-}
+end
 
-extern "vim.treesitter" {
+extern "vim.treesitter"
   fn node_range(node: Node, text: Text) -> List<Number> = "get_range"
   fn get_node_text(node: Node, text: Text) -> Text
   fn string_parser(text: Text, language: Text) -> Parser = "get_string_parser"
-}
+end
 
-extern "ui.markdown.nodes" {
+extern "ui.markdown.nodes"
   fn source(lines: List<Text>, offset: Number) -> Source
-}
+end
 
-export fn annotate(renderer: BlockRenderer, input: List<Text>, offset_in: Number?, from_row: Number?, opts: Options?) -> List<Mark> {
+export fn annotate(renderer: BlockRenderer, input: List<Text>, offset_in: Number?, from_row: Number?, opts: Options?) -> List<Mark>
   let marks: List<Mark> = []
   const offset = offset_in ?? 0
   renderer._register_aliases(input)
   let lines = input
   let last_row: Number? = none
   let last_col = 0
-  if let options = opts {
-    if (options.live ?? false) and fenced_at(input, input.len) == none {
+  if let options = opts then
+    if (options.live ?? false) and fenced_at(input, input.len) == none then
       last_row = offset + input.len - 1
-      if input.len > 0 { last_col = byte_len(input[input.len - 1]) }
+      if input.len > 0 then last_col = byte_len(input[input.len - 1]) end
       lines = complete(input)
-    }
-  }
+    end
+  end
   const src = source(lines, offset)
-  const parser = try string_parser(src.text, "markdown") catch { return marks }
+  const parser = string_parser(src.text, "markdown") catch do return marks end
   const start = from_row ?? offset
-  const first = if start > offset { start - offset } else { 0 }
-  const range = if first > 0 { any_list([any_num(first), any_num(lines.len)]) } else { any_bool(true) }
+  const first = if start > offset then start - offset else 0 end
+  const range = if first > 0 then any_list([any_num(first), any_num(lines.len)]) else any_bool(true) end
   const trees = parser.parse(range)
-  if trees.len == 0 { return marks }
+  if trees.len == 0 then return marks end
   const query = renderer.QUERY
   const captures = query.iter_captures(query, trees[0].root(), src.text, first, lines.len)
   const stream = iterate(captures)
-  stream.each(fn(id: Number, node: Node) {
-    if let draw = renderer.NODES[query.captures[id - 1]] {
+  stream.each(fn(id: Number, node: Node)
+    if let draw = renderer.NODES[query.captures[id - 1]] then
       draw(marks, node, src, renderer)
-    }
-  })
+    end
+  end)
   renderer._highlight_trees(marks, parser, src, first, lines.len)
   draw_inline(renderer, marks, parser, src, first, lines.len)
-  if first == 0 { return clamp(marks, last_row, last_col) }
+  if first == 0 then return clamp(marks, last_row, last_col) end
   let kept: List<Mark> = []
-  for mark in marks {
-    if reaches(mark.row, mark.opts, offset + first) { kept.push(mark) }
-  }
+  for mark in marks do
+    if reaches(mark.row, mark.opts, offset + first) then kept.push(mark) end
+  end
   return clamp(kept, last_row, last_col)
-}
+end
 
-extern "string" {
+extern "string"
   fn replace_pattern(text: Text, pattern: Text, replacement: Text) -> Text = "gsub"
-}
+end
 
-struct InlineTarget {
+struct InlineTarget
   kind: Text
   text: Text
-}
+end
 
-export fn extract_inline_text(text: Text, kind: Text) -> Text {
-  if kind != "code" { return text }
+export fn extract_inline_text(text: Text, kind: Text) -> Text
+  if kind != "code" then return text end
   return replace_pattern(replace_pattern(text, "^`+%s?", ""), "%s?`+$", "")
-}
+end
 
-export fn inline_at(renderer: BlockRenderer, row: Number, col: Number) -> InlineTarget? {
+export fn inline_at(renderer: BlockRenderer, row: Number, col: Number) -> InlineTarget?
   const lines = renderer.buffer.get_lines(row, row + 1)
-  if lines.len == 0 or lines[0] == "" { return none }
+  if lines.len == 0 or lines[0] == "" then return none end
   return find_target(lines[0], col)
-}
+end
 
-fn find_target(line: Text, col: Number) -> InlineTarget? {
+fn find_target(line: Text, col: Number) -> InlineTarget?
   const parser = string_parser(line, "markdown")
   const _ = parser.parse(any_bool(true))
-  if let child = parser.children()["markdown_inline"] {
-    for index, tree in child.trees() {
+  if let child = parser.children()["markdown_inline"] then
+    for index, tree in child.trees() do
       let current = tree.root().named_descendant_for_range(0, col, 0, col)
-      while current != none {
-        if let node = current {
+      while current != none do
+        if let node = current then
           const kind = node.kind()
-          if kind == "inline_link" {
+          if kind == "inline_link" then
             let i = 0
-            while i < node.named_child_count() {
-              if let part = node.named_child(i) {
-                if part.kind() == "link_destination" {
+            while i < node.named_child_count() do
+              if let part = node.named_child(i) then
+                if part.kind() == "link_destination" then
                   return InlineTarget { kind: "link", text: get_node_text(part, line) }
-                }
-              }
+                end
+              end
               i += 1
-            }
-          } else if kind == "code_span" {
+            end
+          else if kind == "code_span" then
             return InlineTarget { kind: "code", text: extract_inline_text(get_node_text(node, line), "code") }
-          }
+          end
+          end
           current = node.parent()
-        }
-      }
-    }
-  }
+        end
+      end
+    end
+  end
   return none
-}
+end
 
-export fn clear(renderer: BlockRenderer, from_row: Number?, to_row: Number?) {
+export fn clear(renderer: BlockRenderer, from_row: Number?, to_row: Number?)
   const first = from_row ?? 0
   const ns = renderer.NAMESPACE
   const buf = renderer.buffer
   buf.clear_namespace(ns, first, to_row ?? -1)
-  if first == 0 { return }
+  if first == 0 then return end
   const above = first - 1
   const marks = buf.get_extmarks(ns, [above, 0], [above, -1], Map { "details": true })
-  for mark in marks {
+  for mark in marks do
     const opts = unbox_map(mark[3])
-    if opts["virt_lines"] != none and !any_is_true(opts["virt_lines_above"]) {
+    if opts["virt_lines"] != none and !any_is_true(opts["virt_lines_above"]) then
       buf.del_extmark(ns, unbox_num(mark[0]))
-    }
-  }
-}
+    end
+  end
+end
 
-export fn apply(renderer: BlockRenderer, marks: List<Mark>) {
-  for mark in marks {
+export fn apply(renderer: BlockRenderer, marks: List<Mark>)
+  for mark in marks do
     renderer.buffer.set_extmark(renderer.NAMESPACE, mark.row, mark.col, mark.opts)
-  }
-}
+  end
+end
 
-test "inline navigation resolves link targets and code without delimiters" {
+test "inline navigation resolves link targets and code without delimiters"
   const link = find_target("[label](docs/page.md)", 2)
   const code = find_target("See `example`", 6)
-  eq("docs/page.md", if let target = link { target.text } else { "" })
-  eq("example", if let target = code { target.text } else { "" })
+  eq("docs/page.md", if let target = link then target.text else "" end)
+  eq("example", if let target = code then target.text else "" end)
   eq(true, find_target("plain", 1) == none)
-}
+end
 
-extern "_G" {
+extern "_G"
   fn as_resolver(value: Any) -> fn(Text, Text) -> Decoration? = "assert"
-}
+end
 
-fn draw_inline(renderer: BlockRenderer, marks: List<Mark>, parser: Parser, src: Source, first: Number, last: Number) {
+fn draw_inline(renderer: BlockRenderer, marks: List<Mark>, parser: Parser, src: Source, first: Number, last: Number)
   let out = marks
-  if let callback = renderer.resolve {
+  if let callback = renderer.resolve then
     const resolve = as_resolver(callback)
-    if let child = parser.children()["markdown_inline"] {
+    if let child = parser.children()["markdown_inline"] then
       const query = renderer.INLINE_QUERY
-      for index, tree in child.trees() {
+      for index, tree in child.trees() do
         const stream = iterate(query.iter_captures(query, tree.root(), src.text, first, last))
-        stream.each(fn(id: Number, node: Node) {
+        stream.each(fn(id: Number, node: Node)
           const kind = query.captures[id - 1]
           const text = extract_inline_text(get_node_text(node, src.text), kind)
-          if let decoration = resolve(kind, text) {
-            const target = if kind == "link" { node.parent() ?? node } else { node }
+          if let decoration = resolve(kind, text) then
+            const target = if kind == "link" then node.parent() ?? node else node end
             const range = node_range(target, src.text)
             const row = range[0] + src.offset
             const col = range[1]
@@ -226,9 +227,9 @@ fn draw_inline(renderer: BlockRenderer, marks: List<Mark>, parser: Parser, src: 
             }
             out.push(Mark { row: row, col: col, opts: icon })
             out.push(Mark { row: row, col: col, opts: link })
-          }
-        })
-      }
-    }
-  }
-}
+          end
+        end)
+      end
+    end
+  end
+end

@@ -1,4 +1,4 @@
-export struct PickerPane {
+export struct PickerPane
   kind: Text
   id: Text
   height: Number?
@@ -13,15 +13,15 @@ export struct PickerPane {
   wrap: Bool
   winhl: Text
   border: List<Text>
-}
+end
 
-export struct SearchPickerTree {
+export struct SearchPickerTree
   kind: Text
   direction: Text
   children: List<PickerPane>
-}
+end
 
-export fn build_tree() -> SearchPickerTree {
+export fn build_tree() -> SearchPickerTree
   return SearchPickerTree {
     kind: "flex",
     direction: "column",
@@ -60,4 +60,4 @@ export fn build_tree() -> SearchPickerTree {
       },
     ],
   }
-}
+end

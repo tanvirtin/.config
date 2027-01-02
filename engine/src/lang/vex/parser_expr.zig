@@ -390,6 +390,13 @@ fn parsePrimary(self: *Parser) ParseError!*ast.Expr {
         },
         .ident => {
             const name = self.textOf(tok);
+            if (std.mem.eql(u8, name, "do")) {
+                _ = self.advance();
+                const body = try parser_block_syntax.parseEndBlock(self, .{ .span = tok.span, .kind = "block" });
+                const node = try self.arena.create(ast.Expr);
+                node.* = .{ .span = tok.span.join(body.span), .kind = .{ .block = body } };
+                return node;
+            }
             if (self.allow_struct_lit and isUpperIdent(name) and self.peekKind(1) == .l_brace) {
                 if (std.mem.eql(u8, name, "Map")) {
                     return parseMapLit(self);

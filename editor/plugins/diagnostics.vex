@@ -1,18 +1,18 @@
 use ../std/primitives { format_count }
 
-export popup DiagnosticsPopup(key: "<leader>xd", command: "VexDiagnostics", width: 76, height: 14, border: "rounded") {
+export popup DiagnosticsPopup(key: "<leader>xd", command: "VexDiagnostics", width: 76, height: 14, border: "rounded")
   state query: Text = ""
 
-  derive filtered: List<EditorDiagnostic> = {
+  derive filtered: List<EditorDiagnostic> = do
     let out: List<EditorDiagnostic> = []
-    for d in editor.diagnostics {
-      if byte_len(query) > 0 and !contains(lower(d.message), lower(query)) {
+    for d in editor.diagnostics do
+      if byte_len(query) > 0 and !contains(lower(d.message), lower(query)) then
         continue
-      }
+      end
       out.push(d)
-    }
+    end
     out
-  }
+  end
 
   <svg>
     <defs>
@@ -23,20 +23,22 @@ export popup DiagnosticsPopup(key: "<leader>xd", command: "VexDiagnostics", widt
       debounce={80}
       placeholder="Filter diagnostics..."
       prompt="> "
-      on:change={query = value}
+      on:change={do query = value end}
     />
     <text fill="#7aa2f7" font-weight="bold">Diagnostics — {format_count(filtered.len, "issue", "issues")}  [Enter: jump, q: close]</text>
-    if filtered.len == 0 {
+    if filtered.len == 0 then
       <text fill="#9ece6a">No matching diagnostics.</text>
-    } else {
-      for d in filtered key d.line {
+    else
+      for d in filtered key d.line do
         <g direction="row" on:activate={editor.jump(d.buffer, d.line, d.col)}>
-          <use href="#dot" fill={if d.severity == 1 { "#f7768e" } else if d.severity == 2 { "#e0af68" } else { "#7aa2f7" }} />
-          <text fill={if d.severity == 1 { "#f7768e" } else if d.severity == 2 { "#e0af68" } else { "#c0caf5" }}>
+          <use href="#dot" fill={if d.severity == 1 then "#f7768e"  else if d.severity == 2 then "#e0af68"  else  "#7aa2f7" end
+            end} />
+          <text fill={if d.severity == 1 then "#f7768e"  else if d.severity == 2 then "#e0af68"  else  "#c0caf5" end
+            end}>
             L{d.line}:{d.col} {d.message}
           </text>
         </g>
-      }
-    }
+      end
+    end
   </svg>
-}
+end

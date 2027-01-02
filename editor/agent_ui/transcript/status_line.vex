@@ -1,6 +1,6 @@
 use ../../std/primitives { KeyHint, StyledSpan, StyledSpans }
 
-export view HeldStatus(icon: Text, icon_hl: Text) {
+export view HeldStatus(icon: Text, icon_hl: Text)
   <svg>
     <text>
       <tspan fill={icon_hl}>{icon}</tspan>
@@ -8,23 +8,23 @@ export view HeldStatus(icon: Text, icon_hl: Text) {
       <tspan fill="UiMuted">{" (max_running)"}</tspan>
     </text>
   </svg>
-}
+end
 
-export view TailStatus(lead_spans: List<StyledSpan>, tail_text: Text) {
+export view TailStatus(lead_spans: List<StyledSpan>, tail_text: Text)
   <svg>
     <text>
       <StyledSpans spans={lead_spans} />
       <tspan fill="UiMuted">{tail_text}</tspan>
     </text>
   </svg>
-}
+end
 
 export view WaitingStatus(
   lead_spans: List<StyledSpan>,
   mid_spans: List<StyledSpan>,
   prompt_text: Text,
   interrupt_key: Text,
-) {
+)
   <svg>
     <text>
       <tspan>{" "}</tspan>
@@ -36,7 +36,7 @@ export view WaitingStatus(
       <KeyHint lhs={interrupt_key} label=" to interrupt" />
     </text>
   </svg>
-}
+end
 
 export view WorkingStatus(
   lead_spans: List<StyledSpan>,
@@ -45,7 +45,7 @@ export view WorkingStatus(
   elapsed_text: Text?,
   separator: Text,
   interrupt_key: Text,
-) {
+)
   <svg>
     <text>
       <tspan>{" "}</tspan>
@@ -57,4 +57,4 @@ export view WorkingStatus(
       <KeyHint lhs={interrupt_key} label=" interrupt" />
     </text>
   </svg>
-}
+end

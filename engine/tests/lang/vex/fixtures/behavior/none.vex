@@ -1,5 +1,5 @@
-export fn main() -> Number? {
+export fn main() -> Number?
   const values = [1]
   return values.get(1)
-}
+end
 // expect: null

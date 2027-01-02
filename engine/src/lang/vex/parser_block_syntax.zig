@@ -306,6 +306,10 @@ pub fn parseCanonicalIf(self: *Parser, start: Span, cond: ast.IfCond) ParseError
     if (!isEndWord(self)) return failMissingEnd(self, .{ .span = start, .kind = "if" });
     const end_tok = self.advance();
     stmt.span = start.join(end_tok.span);
+    switch (stmt.kind) {
+        .expr_stmt => |expr| expr.span = stmt.span,
+        else => {},
+    }
     return stmt;
 }
 

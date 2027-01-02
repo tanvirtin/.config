@@ -1,4 +1,4 @@
-extern "_G" {
+extern "_G"
   opaque TestVal
   fn t_type(v: TestVal) -> Text = "type"
   fn t_tostring(v: TestVal) -> Text = "tostring"
@@ -10,145 +10,145 @@ extern "_G" {
   fn t_next(t: TestVal, k: TestVal?) -> TestVal? = "next"
   fn t_rawget(t: TestVal, k: TestVal) -> TestVal? = "rawget"
   fn t_box_text(idx: Number, s: Text) -> TestVal = "select"
-}
+end
 
-extern "table" {
+extern "table"
   fn t_concat(xs: List<Text>, sep: Text) -> Text = "concat"
   fn t_sort(xs: List<Text>) = "sort"
-}
+end
 
-fn format_val(v_opt: TestVal?, depth: Number) -> Text {
-  if v_opt == none {
+fn format_val(v_opt: TestVal?, depth: Number) -> Text
+  if v_opt == none then
     return "none"
-  }
+  end
   const v = v_opt ?? t_box_text(1, "")
   const kind = t_type(v)
-  if kind == "string" {
+  if kind == "string" then
     return format("%q", t_as_text(v))
-  }
-  if kind == "number" {
+  end
+  if kind == "number" then
     return t_tostring(v)
-  }
-  if kind == "boolean" {
-    return if t_as_bool(v) { "true" } else { "false" }
-  }
-  if kind != "table" {
+  end
+  if kind == "boolean" then
+    return if t_as_bool(v) then "true" else "false" end
+  end
+  if kind != "table" then
     return t_tostring(v)
-  }
-  if depth > 4 {
+  end
+  if depth > 4 then
     return "{...}"
-  }
+  end
   let parts: List<Text> = []
   let k: TestVal? = t_next(v, none)
-  while k != none {
-    if let kv = k {
+  while k != none do
+    if let kv = k then
       parts.push(concat(format_val(kv, depth + 1), ": ", format_val(t_rawget(v, kv), depth + 1)))
       k = t_next(v, kv)
-    }
-  }
+    end
+  end
   t_sort(parts)
   return concat("{ ", t_concat(parts, ", "), " }")
-}
+end
 
-fn deep_eq(a_opt: TestVal?, b_opt: TestVal?) -> Bool {
-  if a_opt == none and b_opt == none {
+fn deep_eq(a_opt: TestVal?, b_opt: TestVal?) -> Bool
+  if a_opt == none and b_opt == none then
     return true
-  }
-  if a_opt == none or b_opt == none {
+  end
+  if a_opt == none or b_opt == none then
     return false
-  }
+  end
   const a = a_opt ?? t_box_text(1, "")
   const b = b_opt ?? t_box_text(1, "")
-  if t_rawequal(a, b) {
+  if t_rawequal(a, b) then
     return true
-  }
+  end
   const ta = t_type(a)
   const tb = t_type(b)
-  if ta != tb {
+  if ta != tb then
     return false
-  }
-  if ta == "number" {
+  end
+  if ta == "number" then
     const na = t_as_num(a)
     const nb = t_as_num(b)
     return na == nb or (na != na and nb != nb)
-  }
-  if ta != "table" {
+  end
+  if ta != "table" then
     return false
-  }
+  end
   let ca: Number = 0
   let ka: TestVal? = t_next(a, none)
-  while ka != none {
-    if let kv = ka {
+  while ka != none do
+    if let kv = ka then
       ca = ca + 1
-      if !deep_eq(t_rawget(a, kv), t_rawget(b, kv)) {
+      if !deep_eq(t_rawget(a, kv), t_rawget(b, kv)) then
         return false
-      }
+      end
       ka = t_next(a, kv)
-    }
-  }
+    end
+  end
   let cb: Number = 0
   let kb: TestVal? = t_next(b, none)
-  while kb != none {
-    if let kv = kb {
+  while kb != none do
+    if let kv = kb then
       cb = cb + 1
       kb = t_next(b, kv)
-    }
-  }
+    end
+  end
   return ca == cb
-}
+end
 
-export fn eq_at(expected: TestVal?, actual: TestVal?, loc: Text) {
-  if !deep_eq(expected, actual) {
+export fn eq_at(expected: TestVal?, actual: TestVal?, loc: Text)
+  if !deep_eq(expected, actual) then
     t_error(
       concat(loc, ": assertion failed (eq)\n  expected: ", format_val(expected, 0), "\n  actual:   ", format_val(actual, 0)),
       0,
     )
-  }
-}
+  end
+end
 
-export fn ne_at(unexpected: TestVal?, actual: TestVal?, loc: Text) {
-  if deep_eq(unexpected, actual) {
+export fn ne_at(unexpected: TestVal?, actual: TestVal?, loc: Text)
+  if deep_eq(unexpected, actual) then
     t_error(
       concat(loc, ": assertion failed (ne)\n  unexpected: ", format_val(unexpected, 0), "\n  actual:     ", format_val(actual, 0)),
       0,
     )
-  }
-}
+  end
+end
 
-export fn ok_at(cond: Bool, msg: Text?, loc: Text) {
-  if !cond {
+export fn ok_at(cond: Bool, msg: Text?, loc: Text)
+  if !cond then
     const detail = msg ?? "expected true, got false"
     t_error(concat(loc, ": assertion failed (ok): ", detail), 0)
-  }
-}
+  end
+end
 
-export fn err_at(e: Error?, msg: Text?, loc: Text) {
-  if e == none {
+export fn err_at(e: Error?, msg: Text?, loc: Text)
+  if e == none then
     const detail = msg ?? "expected an Error, got none"
     t_error(concat(loc, ": assertion failed (err): ", detail), 0)
-  }
-}
+  end
+end
 
-export fn fail_at(msg: Text, loc: Text) {
+export fn fail_at(msg: Text, loc: Text)
   t_error(concat(loc, ": ", msg), 0)
-}
+end
 
-export fn eq(expected: TestVal?, actual: TestVal?) {
+export fn eq(expected: TestVal?, actual: TestVal?)
   eq_at(expected, actual, "std/test.vex")
-}
+end
 
-export fn ne(unexpected: TestVal?, actual: TestVal?) {
+export fn ne(unexpected: TestVal?, actual: TestVal?)
   ne_at(unexpected, actual, "std/test.vex")
-}
+end
 
-export fn ok(cond: Bool, msg: Text?) {
+export fn ok(cond: Bool, msg: Text?)
   ok_at(cond, msg, "std/test.vex")
-}
+end
 
-export fn err(e: Error?, msg: Text?) {
+export fn err(e: Error?, msg: Text?)
   err_at(e, msg, "std/test.vex")
-}
+end
 
-export fn fail(msg: Text) {
+export fn fail(msg: Text)
   fail_at(msg, "std/test.vex")
-}
+end

@@ -1,7 +1,7 @@
-extern "vex_beta" { fn read_tag() -> Text }
-export fn tag() -> Text { return read_tag() }
+extern "vex_beta" fn read_tag() -> Text end
+export fn tag() -> Text return read_tag() end
 
-export store Counter {
+export store Counter
   state total: Number = 10
-  fn increment() { total += 1 }
-}
+  fn increment() total += 1 end
+end

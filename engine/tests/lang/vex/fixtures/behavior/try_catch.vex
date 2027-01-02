@@ -1,58 +1,58 @@
-extern "vim.api" {
+extern "vim.api"
   fn nvim_win_close(win: Number, force: Bool)
-}
+end
 
-fn fallible_add(x: Number) -> Number, Error? {
-  if x < 0 {
+fn fallible_add(x: Number) -> Number, Error?
+  if x < 0 then
     return none, Error("neg")
-  }
+  end
   return x + 10, none
-}
+end
 
-fn propagate_ok(x: Number) -> Number, Error? {
+fn propagate_ok(x: Number) -> Number, Error?
   const v = try fallible_add(x)
   return v, none
-}
+end
 
-fn safe_index_or_return(xs: List<Number>, idx: Number) -> Number {
-  const v = try xs[idx] catch {
+fn safe_index_or_return(xs: List<Number>, idx: Number) -> Number
+  const v = xs[idx] catch do
     return -99
-  }
+  end
   return v + 1
-}
+end
 
-export fn main() -> List<Number> {
+export fn main() -> List<Number>
   const xs = [10, 20, 30]
-  const ok_v = try xs[1] catch { -1 }
-  const fallback_v = try xs[99] catch { 42 }
+  const ok_v = xs[1] catch do -1 end
+  const fallback_v = xs[99] catch do 42 end
 
   let saw_oob: Number = 0
-  const caught_v = try xs[99] catch err {
-    if contains(err.message, "out of bounds") {
+  const caught_v = xs[99] catch err do
+    if contains(err.message, "out of bounds") then
       saw_oob = 1
-    }
+    end
     7
-  }
+  end
 
   let closed_err: Number = 0
-  try nvim_win_close(999999, true) catch err {
-    if len(err.message) > 0 {
+  nvim_win_close(999999, true) catch err do
+    if len(err.message) > 0 then
       closed_err = 1
-    }
-  }
-  try nvim_win_close(999999, true) catch {}
+    end
+  end
+  nvim_win_close(999999, true) catch do end
 
   let sum: Number = 0
-  for i in 0..4 {
-    const elem = try xs[i] catch { 100 }
+  for i in 0 .. 4 do
+    const elem = xs[i] catch do 100 end
     sum = sum + elem
-  }
+  end
 
   const r1 = safe_index_or_return(xs, 2)
   const r2 = safe_index_or_return(xs, 5)
   const pv, pe = propagate_ok(5)
-  const p_res = if pe == none { pv } else { -1 }
+  const p_res = if pe == none then pv else -1 end
   const catch: Number = 8
   return [ok_v, fallback_v, saw_oob, caught_v, closed_err, sum, r1, r2, p_res, catch]
-}
+end
 // expect: [20, 42, 1, 7, 1, 160, 31, -99, 15, 8]

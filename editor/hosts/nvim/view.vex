@@ -1,43 +1,43 @@
 use ./buffer
 
-struct TextStyle {
+struct TextStyle
   fill: Text?
   weight: Text?
-}
+end
 
-struct RowSpan {
+struct RowSpan
   col_start: Number
   col_end: Number
   hl: Text
-}
+end
 
-struct ActiveTimer {
+struct ActiveTimer
   handle: RtTimer
   delay: Number
-}
+end
 
-struct EditorBufferInfo {
+struct EditorBufferInfo
   id: Number
   name: Text
   path: Text
   modified: Bool
   filetype: Text
-}
+end
 
-struct EditorCursorInfo {
+struct EditorCursorInfo
   line: Number
   col: Number
-}
+end
 
-struct EditorDiagInfo {
+struct EditorDiagInfo
   buffer: RtAny
   line: Number
   col: Number
   severity: Number
   message: Text
-}
+end
 
-extern "_G" {
+extern "_G"
   fn rt_del_timer(t: Map<Text, ActiveTimer>, k: Text, v: ActiveTimer?) = "rawset"
   fn rt_box_timer_map(idx: Number, t: Map<Text, ActiveTimer>) -> RtAny = "select"
   fn rt_box_buf_info(idx: Number, v: EditorBufferInfo) -> RtAny = "select"
@@ -51,170 +51,170 @@ extern "_G" {
   fn rt_box_emit_span(idx: Number, v: fn(RenderPlan, Text?, Text?)) -> RtAny = "select"
   fn rt_box_emit_gap(idx: Number, v: fn(RenderPlan)) -> RtAny = "select"
   fn rt_unbox_direct_sl(v: RtAny) -> fn(RtAny, RtAny) -> Text = "assert"
-}
+end
 
-fn status_part_fast(val: Text?, pref: Text?) -> Text {
+fn status_part_fast(val: Text?, pref: Text?) -> Text
   const v = val ?? ""
-  if byte_len(v) == 0 {
+  if byte_len(v) == 0 then
     return ""
-  }
+  end
   return concat(pref ?? "", v, "%*")
-}
+end
 
-fn emit_line_fast(plan: RenderPlan, action: RtAny?, arg: RtAny?) {
+fn emit_line_fast(plan: RenderPlan, action: RtAny?, arg: RtAny?)
   let p = plan
   const i = p._ln + 1
   p._ln = i
   rt_rawset_list_text(p.lines, i, "")
-  if let act = action {
-    if let a = arg {
-      if let afn_m = p._afn {
+  if let act = action then
+    if let a = arg then
+      if let afn_m = p._afn then
         let fm = afn_m
         fm[i] = act
-        if let aarg_m = p._aarg {
+        if let aarg_m = p._aarg then
           let am = aarg_m
           am[i] = a
-        }
-      } else {
+        end
+      else
         let fm: Map<Number, RtAny> = Map {}
         let am: Map<Number, RtAny> = Map {}
         fm[i] = act
         am[i] = a
         p._afn = fm
         p._aarg = am
-      }
-    } else {
+      end
+    else
       let acts = p.actions
       acts[i] = act
-    }
-  }
-}
+    end
+  end
+end
 
-fn emit_text_line_fast(plan: RenderPlan, text: Text, hl: Text?, action: RtAny?, arg: RtAny?) {
+fn emit_text_line_fast(plan: RenderPlan, text: Text, hl: Text?, action: RtAny?, arg: RtAny?)
   let p = plan
   const i = p._ln + 1
   p._ln = i
   rt_rawset_list_text(p.lines, i, text)
-  if let act = action {
-    if let a = arg {
-      if let afn_m = p._afn {
+  if let act = action then
+    if let a = arg then
+      if let afn_m = p._afn then
         let fm = afn_m
         fm[i] = act
-        if let aarg_m = p._aarg {
+        if let aarg_m = p._aarg then
           let am = aarg_m
           am[i] = a
-        }
-      } else {
+        end
+      else
         let fm: Map<Number, RtAny> = Map {}
         let am: Map<Number, RtAny> = Map {}
         fm[i] = act
         am[i] = a
         p._afn = fm
         p._aarg = am
-      }
-    } else {
+      end
+    else
       let acts = p.actions
       acts[i] = act
-    }
-  }
-  if let h = hl {
+    end
+  end
+  if let h = hl then
     const tlen = byte_len(text)
-    if tlen > 0 {
+    if tlen > 0 then
       const n = p._sn + 1
       p._sn = n
       rt_rawset_list_num(p._sl, n, i)
       rt_rawset_list_num(p._ss, n, 0)
       rt_rawset_list_num(p._se, n, tlen)
       rt_rawset_list_text(p._sh, n, h)
-    }
-  }
-}
+    end
+  end
+end
 
-fn emit_span_fast(plan: RenderPlan, text: Text?, hl: Text?) {
+fn emit_span_fast(plan: RenderPlan, text: Text?, hl: Text?)
   let p = plan
   const t = text ?? ""
   const i = p._ln
   const prev = rt_rawget_list_text(p.lines, i)
   const plen = byte_len(prev)
   rt_rawset_list_text(p.lines, i, concat(prev, t))
-  if let h = hl {
+  if let h = hl then
     const tlen = byte_len(t)
-    if tlen > 0 {
+    if tlen > 0 then
       const n = p._sn + 1
       p._sn = n
       rt_rawset_list_num(p._sl, n, i)
       rt_rawset_list_num(p._ss, n, plen)
       rt_rawset_list_num(p._se, n, plen + tlen)
       rt_rawset_list_text(p._sh, n, h)
-    }
-  }
-}
+    end
+  end
+end
 
-fn emit_gap_fast(plan: RenderPlan) {
+fn emit_gap_fast(plan: RenderPlan)
   let p = plan
   const i = p._ln
-  if i > 0 {
+  if i > 0 then
     const prev = rt_rawget_list_text(p.lines, i)
-    if byte_len(prev) > 0 {
+    if byte_len(prev) > 0 then
       rt_rawset_list_text(p.lines, i, concat(prev, " "))
-    }
-  }
-}
+    end
+  end
+end
 
-fn merge_style(parent: TextStyle, attrs_opt: Map<Text, RtAny>?, defs: Map<Text, Map<Text, RtAny>>) -> TextStyle {
+fn merge_style(parent: TextStyle, attrs_opt: Map<Text, RtAny>?, defs: Map<Text, Map<Text, RtAny>>) -> TextStyle
   let fill = parent.fill
   let weight = parent.weight
-  if let attrs = attrs_opt {
-    if let st_ref = rt_as_text(attrs["style"]) {
-      if byte_len(st_ref) > 0 and rt_str_sub(st_ref, 1, 1) == "#" {
-        if let ref_node = defs[rt_str_sub(st_ref, 2, none)] {
-          if let ra = rt_as_map(ref_node["attrs"]) {
-            if let rf = rt_as_text(ra["fill"]) {
+  if let attrs = attrs_opt then
+    if let st_ref = rt_as_text(attrs["style"]) then
+      if byte_len(st_ref) > 0 and rt_str_sub(st_ref, 1, 1) == "#" then
+        if let ref_node = defs[rt_str_sub(st_ref, 2, none)] then
+          if let ra = rt_as_map(ref_node["attrs"]) then
+            if let rf = rt_as_text(ra["fill"]) then
               fill = rf
-            }
-            if let rw = rt_as_text(ra["font-weight"]) {
+            end
+            if let rw = rt_as_text(ra["font-weight"]) then
               weight = rw
-            }
-          }
-        }
-      }
-    }
-    if let af = rt_as_text(attrs["fill"]) {
+            end
+          end
+        end
+      end
+    end
+    if let af = rt_as_text(attrs["fill"]) then
       fill = af
-    }
-    if let aw = rt_as_text(attrs["font-weight"]) {
+    end
+    if let aw = rt_as_text(attrs["font-weight"]) then
       weight = aw
-    }
-  }
+    end
+  end
   return TextStyle { fill: fill, weight: weight }
-}
+end
 
-fn get_or_create_global_map(g: Map<Text, RtAny>, key_name: Text) -> Map<Text, RtAny> {
-  if let existing = rt_as_map(rt_rawget(g, key_name)) {
+fn get_or_create_global_map(g: Map<Text, RtAny>, key_name: Text) -> Map<Text, RtAny>
+  if let existing = rt_as_map(rt_rawget(g, key_name)) then
     return existing
-  }
+  end
   let fresh: Map<Text, RtAny> = Map {}
   rt_rawset(g, key_name, rt_box_map(1, fresh))
   return fresh
-}
+end
 
-fn attach_editor_ops(rt: Map<Text, RtAny>) {
+fn attach_editor_ops(rt: Map<Text, RtAny>)
   let opt_buf = BufferOptScope {}
 
-  rt_rawset(rt, "editor_read", rt_box_fn_ed_read(1, fn(kind: Text) -> RtAny? {
-    if kind == "buffer" {
+  rt_rawset(rt, "editor_read", rt_box_fn_ed_read(1, fn(kind: Text) -> RtAny?
+    if kind == "buffer" then
       let cur_buf = rt_get_cur_buf()
-      if let sb = rt_as_num(rt["_source_buf"]) {
-        if rt_buf_is_valid(sb) {
+      if let sb = rt_as_num(rt["_source_buf"]) then
+        if rt_buf_is_valid(sb) then
           cur_buf = sb
-        }
-      }
+        end
+      end
       const path = rt_buf_get_name(cur_buf)
-      const name = if byte_len(path) == 0 {
+      const name = if byte_len(path) == 0 then
         "[No Name]"
-      } else {
+      else
         rt_str_match(path, "([^/\\]*)$") ?? path
-      }
+      end
       opt_buf.buf = cur_buf
       return rt_box_buf_info(1, EditorBufferInfo {
         id: cur_buf,
@@ -223,30 +223,30 @@ fn attach_editor_ops(rt: Map<Text, RtAny>) {
         modified: rt_get_opt_bool("modified", opt_buf),
         filetype: rt_get_opt_str("filetype", opt_buf),
       })
-    }
-    if kind == "cursor" {
+    end
+    if kind == "cursor" then
       let cur_win = rt_get_cur_win()
-      if let sw = rt_as_num(rt["_source_win"]) {
-        if rt_win_is_valid(sw) {
+      if let sw = rt_as_num(rt["_source_win"]) then
+        if rt_win_is_valid(sw) then
           cur_win = sw
-        }
-      }
+        end
+      end
       const pos = rt_win_get_cursor(cur_win)
       return rt_box_cur_info(1, EditorCursorInfo {
         line: pos[0],
         col: pos[1],
       })
-    }
-    if kind == "diagnostics" {
+    end
+    if kind == "diagnostics" then
       let cur_buf = rt_get_cur_buf()
-      if let sb = rt_as_num(rt["_source_buf"]) {
-        if rt_buf_is_valid(sb) {
+      if let sb = rt_as_num(rt["_source_buf"]) then
+        if rt_buf_is_valid(sb) then
           cur_buf = sb
-        }
-      }
+        end
+      end
       const raw = rt_diag_get(cur_buf)
       let out: List<EditorDiagInfo> = []
-      for d in raw {
+      for d in raw do
         out.push(EditorDiagInfo {
           buffer: d["bufnr"] ?? rt_box_num(1, cur_buf),
           line: (rt_as_num(d["lnum"]) ?? 0) + 1,
@@ -254,74 +254,74 @@ fn attach_editor_ops(rt: Map<Text, RtAny>) {
           severity: rt_as_num(d["severity"]) ?? 1,
           message: rt_as_text(d["message"]) ?? "",
         })
-      }
+      end
       return rt_box_diag_list(1, out)
-    }
-    if kind == "mode" {
+    end
+    if kind == "mode" then
       const m = rt_get_mode()
       return m["mode"]
-    }
+    end
     return none
-  }))
+  end))
 
-  rt_rawset(rt, "editor_action", rt_box_fn_ed_act(1, fn(kind: Text, a: RtAny?, b: RtAny?, c: RtAny?) {
-    if kind == "jump" {
+  rt_rawset(rt, "editor_action", rt_box_fn_ed_act(1, fn(kind: Text, a: RtAny?, b: RtAny?, c: RtAny?)
+    if kind == "jump" then
       let target_win: Number = 0
-      if let sw = rt_as_num(rt["_source_win"]) {
-        if rt_win_is_valid(sw) {
+      if let sw = rt_as_num(rt["_source_win"]) then
+        if rt_win_is_valid(sw) then
           target_win = sw
-        }
-      }
-      if let buf_id = rt_as_num(a) {
-        if rt_buf_is_valid(buf_id) {
+        end
+      end
+      if let buf_id = rt_as_num(a) then
+        if rt_buf_is_valid(buf_id) then
           rt_win_set_buf(target_win, buf_id)
           const lnum = rt_max(1, div(rt_as_num(b) ?? 1, 1))
           const col = rt_max(0, div(rt_as_num(c) ?? 0, 1))
-          try rt_win_set_cursor(target_win, [lnum, col]) catch {}
-        }
-      }
+          rt_win_set_cursor(target_win, [lnum, col]) catch do end
+        end
+      end
       return
-    }
-    if kind == "open" {
-      if let path = rt_as_text(a) {
+    end
+    if kind == "open" then
+      if let path = rt_as_text(a) then
         rt_cmd(concat("edit ", rt_fnameescape(path)))
-      }
+      end
       return
-    }
-    if kind == "close" {
-      try rt_win_close(0, false) catch {}
-    }
-  }))
-}
+    end
+    if kind == "close" then
+      rt_win_close(0, false) catch do end
+    end
+  end))
+end
 
-fn subscribe_view_stores(spec: Map<Text, RtAny>, mod_tbl: Map<Text, RtAny>, cb: fn()) -> List<fn()> {
+fn subscribe_view_stores(spec: Map<Text, RtAny>, mod_tbl: Map<Text, RtAny>, cb: fn()) -> List<fn()>
   let out: List<fn()> = []
-  if let raw_deps = spec["store_deps"] {
-    for dep_any in rt_unbox_list_any(raw_deps) {
-      if let dm = rt_as_map(dep_any) {
-        if let dname = rt_as_text(dm["name"]) {
-          if let store_m = rt_as_map(mod_tbl[dname]) {
-            if let sub_fn = store_m["subscribe"] {
+  if let raw_deps = spec["store_deps"] then
+    for dep_any in rt_unbox_list_any(raw_deps) do
+      if let dm = rt_as_map(dep_any) then
+        if let dname = rt_as_text(dm["name"]) then
+          if let store_m = rt_as_map(mod_tbl[dname]) then
+            if let sub_fn = store_m["subscribe"] then
               out.push(rt_unbox_fn2_sub(sub_fn)(cb, dm["mask"]))
-            }
-          }
-        }
-      }
-    }
-  }
+            end
+          end
+        end
+      end
+    end
+  end
   return out
-}
+end
 
-fn open_host_window(host_kind: Text, cfg: Map<Text, RtAny>, buf: Number) -> Number {
+fn open_host_window(host_kind: Text, cfg: Map<Text, RtAny>, buf: Number) -> Number
   const width = rt_as_num(cfg["width"]) ?? 60
   const height = rt_as_num(cfg["height"]) ?? 12
-  if host_kind == "panel" {
+  if host_kind == "panel" then
     rt_cmd("botright split")
     const win = rt_get_cur_win()
     rt_win_set_buf(win, buf)
-    try rt_win_set_height(win, height) catch {}
+    rt_win_set_height(win, height) catch do end
     return win
-  }
+  end
   const g_opt = BufferOptScope {}
   const cols = rt_get_opt_num("columns", g_opt)
   const lines_o = rt_get_opt_num("lines", g_opt)
@@ -335,7 +335,7 @@ fn open_host_window(host_kind: Text, cfg: Map<Text, RtAny>, buf: Number) -> Numb
     "border": cfg["border"] ?? rt_box_text(1, "rounded"),
   }
   return rt_open_win(buf, true, wcfg)
-}
+end
 
 fn attach_view_autocmds(
   vname: Text,
@@ -344,7 +344,7 @@ fn attach_view_autocmds(
   ed_deps: Map<Text, RtAny>,
   close_fn: fn(),
   on_change: fn(),
-) -> Number {
+) -> Number
   const gid = rt_create_augroup(format("VexView_%s_%d", vname, buf), Map { "clear": rt_box_bool(1, true) })
   rt_create_autocmd(["WinClosed"], Map {
     "group": rt_box_num(1, gid),
@@ -358,75 +358,76 @@ fn attach_view_autocmds(
     "once": rt_box_bool(1, true),
     "callback": rt_box_fn0(1, close_fn),
   })
-  if rt_is_true(ed_deps["diagnostics"]) {
+  if rt_is_true(ed_deps["diagnostics"]) then
     rt_create_autocmd(["DiagnosticChanged"], Map {
       "group": rt_box_num(1, gid),
       "callback": rt_box_fn0(1, on_change),
     })
-  }
-  if rt_is_true(ed_deps["buffer"]) {
+  end
+  if rt_is_true(ed_deps["buffer"]) then
     rt_create_autocmd(["BufEnter", "BufWritePost"], Map {
       "group": rt_box_num(1, gid),
       "callback": rt_box_fn0(1, on_change),
     })
-  }
+  end
   return gid
-}
+end
 
 fn sync_view_timers(
   spec: Map<Text, RtAny>,
   st: Map<Text, RtAny>,
   timers: Map<Text, ActiveTimer>,
   is_mounted: fn() -> Bool,
-) {
+)
   let active_timers = timers
-  if let raw_timers = spec["timers"] {
-    for td_any in rt_unbox_list_any(raw_timers) {
-      if let td = rt_as_map(td_any) {
+  if let raw_timers = spec["timers"] then
+    for td_any in rt_unbox_list_any(raw_timers) do
+      if let td = rt_as_map(td_any) then
         const tname = rt_as_text(td["name"]) ?? ""
         const is_every = rt_is_true(td["is_every"])
         let active = true
-        if let wf = td["when_fn"] {
+        if let wf = td["when_fn"] then
           active = rt_is_true(rt_unbox_fn1_ret(wf)(rt_box_map(1, st)))
-        }
+        end
         const cur_opt = active_timers[tname]
-        if active {
-          if cur_opt == none {
-            const dfn = td["delay_fn"] ?? rt_box_fn1_ret(1, fn(_s: RtAny?) -> RtAny? { return rt_box_num(1, 1) })
+        if active then
+          if cur_opt == none then
+            const dfn = td["delay_fn"] ?? rt_box_fn1_ret(1, fn(_s: RtAny?) -> RtAny? return rt_box_num(1, 1) end)
             const delay = rt_max(1, div(rt_as_num(rt_unbox_fn1_ret(dfn)(rt_box_map(1, st))) ?? 1, 1))
             const t = rt_new_timer()
             active_timers[tname] = ActiveTimer { handle: t, delay: delay }
             const afn = td["action_fn"]
-            t.start(delay, if is_every { delay } else { 0 }, fn() {
-              rt_schedule(fn() {
-                if !is_mounted() {
+            t.start(delay, if is_every then delay else 0 end, fn()
+              rt_schedule(fn()
+                if !is_mounted() then
                   return
-                }
-                if !is_every and active_timers[tname] != none {
-                  try t.stop() catch {}
-                  try t.close() catch {}
+                end
+                if !is_every and active_timers[tname] != none then
+                  t.stop() catch do end
+                  t.close() catch do end
                   rt_del_timer(active_timers, tname, none)
-                }
-                if let af = afn {
+                end
+                if let af = afn then
                   rt_unbox_fn1(af)(rt_box_map(1, st))
-                }
-              })
-            })
-          }
-        } else if let cur = cur_opt {
-          try cur.handle.stop() catch {}
-          try cur.handle.close() catch {}
+                end
+              end)
+            end)
+          end
+        else if let cur = cur_opt then
+          cur.handle.stop() catch do end
+          cur.handle.close() catch do end
           rt_del_timer(active_timers, tname, none)
-        }
-      }
-    }
-  }
-}
+        end
+        end
+      end
+    end
+  end
+end
 
-struct InputController {
+struct InputController
   sync: fn(Map<Text, RtAny>)
   cleanup: fn()
-}
+end
 
 fn create_input_controller(
   vname: Text,
@@ -434,7 +435,7 @@ fn create_input_controller(
   handle: Map<Text, RtAny>,
   empty_map: Map<Text, RtAny>,
   is_mounted: fn() -> Bool,
-) -> InputController {
+) -> InputController
   let debounce_timer: RtTimer? = none
   let debounce_pending = false
   let last_synced_value: Text? = none
@@ -444,24 +445,24 @@ fn create_input_controller(
   let input_augroup: Number? = none
   let input_syncing = false
 
-  const sync = fn(plan: Map<Text, RtAny>) {
+  const sync = fn(plan: Map<Text, RtAny>)
     const raw_inputs = plan["inputs"]
-    if raw_inputs == none {
+    if raw_inputs == none then
       return
-    }
+    end
     const inp_list = rt_unbox_list_any(raw_inputs ?? rt_box_list_any(1, []))
-    if inp_list.len == 0 {
+    if inp_list.len == 0 then
       return
-    }
+    end
     const inp = rt_as_map(inp_list[0]) ?? empty_map
     active_input = inp
     let need_ibuf = true
-    if let ib = input_buf {
-      if rt_buf_is_valid(ib) {
+    if let ib = input_buf then
+      if rt_buf_is_valid(ib) then
         need_ibuf = false
-      }
-    }
-    if need_ibuf {
+      end
+    end
+    if need_ibuf then
       const ibuf = rt_create_buf(false, true)
       const iscope = BufferOptScope { buf: ibuf }
       rt_set_opt_str("buftype", "nofile", iscope)
@@ -484,105 +485,105 @@ fn create_input_controller(
       rt_rawset(handle, "input_win", rt_box_num(1, iwin))
       const igid = rt_create_augroup(format("VexInput_%s_%d", vname, ibuf), Map { "clear": rt_box_bool(1, true) })
       input_augroup = igid
-      const on_text = fn() {
-        if input_syncing or !is_mounted() or !rt_buf_is_valid(ibuf) {
+      const on_text = fn()
+        if input_syncing or !is_mounted() or !rt_buf_is_valid(ibuf) then
           return
-        }
+        end
         const blines = rt_buf_get_lines(ibuf, 0, 1, false)
         const text = blines.get(0) ?? ""
-        if let cur_inp = active_input {
-          if let oc_any = cur_inp["on_change"] {
+        if let cur_inp = active_input then
+          if let oc_any = cur_inp["on_change"] then
             const db = rt_as_num(cur_inp["debounce"]) ?? 0
-            if db > 0 {
-              let dt: RtTimer = if let existing = debounce_timer {
+            if db > 0 then
+              let dt: RtTimer = if let existing = debounce_timer then
                 existing
-              } else {
+              else
                 const created = rt_new_timer()
                 debounce_timer = created
                 created
-              }
+              end
               debounce_pending = true
               dt.stop()
-              dt.start(db, 0, fn() {
-                rt_schedule(fn() {
+              dt.start(db, 0, fn()
+                rt_schedule(fn()
                   debounce_pending = false
-                  if is_mounted() {
-                    if let live_inp = active_input {
-                      if let live_oc = live_inp["on_change"] {
-                        const latest = if rt_buf_is_valid(ibuf) {
+                  if is_mounted() then
+                    if let live_inp = active_input then
+                      if let live_oc = live_inp["on_change"] then
+                        const latest = if rt_buf_is_valid(ibuf) then
                           rt_buf_get_lines(ibuf, 0, 1, false).get(0) ?? ""
-                        } else {
+                        else
                           text
-                        }
+                        end
                         last_synced_value = latest
                         rt_unbox_fn1(live_oc)(rt_box_text(1, latest))
-                      }
-                    }
-                  }
-                })
-              })
-            } else {
+                      end
+                    end
+                  end
+                end)
+              end)
+            else
               last_synced_value = text
               rt_unbox_fn1(oc_any)(rt_box_text(1, text))
-            }
-          }
-        }
-      }
+            end
+          end
+        end
+      end
       rt_create_autocmd(["TextChanged", "TextChangedI"], Map {
         "group": rt_box_num(1, igid),
         "buffer": rt_box_num(1, ibuf),
         "callback": rt_box_fn0(1, on_text),
       })
-      rt_keymap_set(rt_box_list_text(1, ["n", "i"]), "<CR>", fn() {
-        if !is_mounted() or !rt_buf_is_valid(ibuf) {
+      rt_keymap_set(rt_box_list_text(1, ["n", "i"]), "<CR>", fn()
+        if !is_mounted() or !rt_buf_is_valid(ibuf) then
           return
-        }
+        end
         const text = rt_buf_get_lines(ibuf, 0, 1, false).get(0) ?? ""
-        if let cur_inp = active_input {
-          if let os_any = cur_inp["on_submit"] {
+        if let cur_inp = active_input then
+          if let os_any = cur_inp["on_submit"] then
             rt_unbox_fn1(os_any)(rt_box_text(1, text))
-          }
-        }
-      }, Map { "buffer": rt_box_num(1, ibuf), "silent": rt_box_bool(1, true) })
-    }
+          end
+        end
+      end, Map { "buffer": rt_box_num(1, ibuf), "silent": rt_box_bool(1, true) })
+    end
     const inp_val = rt_as_text(inp["value"]) ?? ""
-    if !debounce_pending and last_synced_value != inp_val {
+    if !debounce_pending and last_synced_value != inp_val then
       last_synced_value = inp_val
-      if let ib = input_buf {
+      if let ib = input_buf then
         const cur_txt = rt_buf_get_lines(ib, 0, 1, false).get(0) ?? ""
-        if cur_txt != inp_val {
+        if cur_txt != inp_val then
           input_syncing = true
           rt_buf_set_lines(ib, 0, -1, false, [inp_val])
           input_syncing = false
-        }
-      }
-    }
-  }
+        end
+      end
+    end
+  end
 
-  const cleanup = fn() {
-    if let dt = debounce_timer {
-      try dt.stop() catch {}
-      try dt.close() catch {}
+  const cleanup = fn()
+    if let dt = debounce_timer then
+      dt.stop() catch do end
+      dt.close() catch do end
       debounce_timer = none
-    }
-    if let iag = input_augroup {
-      try rt_del_augroup(iag) catch {}
+    end
+    if let iag = input_augroup then
+      rt_del_augroup(iag) catch do end
       input_augroup = none
-    }
-    if let iw = input_win {
-      if rt_win_is_valid(iw) {
-        try rt_win_close(iw, true) catch {}
-      }
-    }
-    if let ib = input_buf {
-      if rt_buf_is_valid(ib) {
-        try rt_buf_delete(ib, Map { "force": rt_box_bool(1, true) }) catch {}
-      }
-    }
-  }
+    end
+    if let iw = input_win then
+      if rt_win_is_valid(iw) then
+        rt_win_close(iw, true) catch do end
+      end
+    end
+    if let ib = input_buf then
+      if rt_buf_is_valid(ib) then
+        rt_buf_delete(ib, Map { "force": rt_box_bool(1, true) }) catch do end
+      end
+    end
+  end
 
   return InputController { sync: sync, cleanup: cleanup }
-}
+end
 
 fn attach_statusline_host(
   vw: Map<Text, RtAny>,
@@ -592,72 +593,72 @@ fn attach_statusline_host(
   make_state: fn(fn()?) -> Map<Text, RtAny>,
   status_fn: fn(Map<Text, RtAny>) -> Text,
   empty_map: Map<Text, RtAny>,
-) {
+)
   let last_token: RtAny? = none
   const g = rt_getfenv(0)
   const g_opt = BufferOptScope {}
 
-  rt_rawset(vw, "activate", rt_box_fn1_ret(1, fn(_u: RtAny?) -> RtAny? {
+  rt_rawset(vw, "activate", rt_box_fn1_ret(1, fn(_u: RtAny?) -> RtAny?
     const sl_tbl = get_or_create_global_map(g, "__VEX_STATUSLINES")
     const own_tbl = get_or_create_global_map(g, "__VEX_STATUSLINE_OWNERS")
     const my_token = rt_box_map(1, Map {})
     last_token = my_token
     let saved_prev: Text? = none
-    if let prev_owner = rt_as_map(rt_rawget(own_tbl, vname)) {
+    if let prev_owner = rt_as_map(rt_rawget(own_tbl, vname)) then
       saved_prev = rt_as_text(prev_owner["prev_sl"])
-      if let cs = prev_owner["cleanup_subs"] {
-        try rt_unbox_fn0(cs)() catch {}
-      }
-    } else {
-      saved_prev = try rt_get_opt_str("statusline", g_opt) catch { none }
-    }
+      if let cs = prev_owner["cleanup_subs"] then
+        rt_unbox_fn0(cs)() catch do end
+      end
+    else
+      saved_prev = rt_get_opt_str("statusline", g_opt) catch do none end
+    end
     const st = make_state(none)
-    rt_rawset(sl_tbl, vname, rt_box_fn0_text(1, fn() -> Text {
+    rt_rawset(sl_tbl, vname, rt_box_fn0_text(1, fn() -> Text
       return status_fn(st)
-    }))
+    end))
     const expr = concat("%!v:lua.__VEX_STATUSLINES.", vname, "()")
-    try rt_set_opt_str("statusline", expr, g_opt) catch {}
+    rt_set_opt_str("statusline", expr, g_opt) catch do end
 
     let redraw_pending = false
-    const is_current = fn() -> Bool {
-      if let cur = rt_as_map(rt_rawget(own_tbl, vname)) {
-        if let tok = cur["token"] {
+    const is_current = fn() -> Bool
+      if let cur = rt_as_map(rt_rawget(own_tbl, vname)) then
+        if let tok = cur["token"] then
           return rt_eq_any(tok, my_token)
-        }
-      }
+        end
+      end
       return false
-    }
-    const schedule_redraw = fn() {
-      if redraw_pending or !is_current() {
+    end
+    const schedule_redraw = fn()
+      if redraw_pending or !is_current() then
         return
-      }
-      const cur_sl = try rt_get_opt_str("statusline", g_opt) catch { "" }
-      if cur_sl != expr {
+      end
+      const cur_sl = rt_get_opt_str("statusline", g_opt) catch do "" end
+      if cur_sl != expr then
         return
-      }
+      end
       redraw_pending = true
-      rt_schedule(fn() {
+      rt_schedule(fn()
         redraw_pending = false
-        const live_sl = try rt_get_opt_str("statusline", g_opt) catch { "" }
-        if is_current() and live_sl == expr {
+        const live_sl = rt_get_opt_str("statusline", g_opt) catch do "" end
+        if is_current() and live_sl == expr then
           rt_cmd("redrawstatus")
-        }
-      })
-    }
+        end
+      end)
+    end
 
     let sl_unsubs = subscribe_view_stores(spec, mod_tbl, schedule_redraw)
-    const cleanup_subs = fn() {
-      for u in sl_unsubs {
-        try u() catch {}
-      }
+    const cleanup_subs = fn()
+      for u in sl_unsubs do
+        u() catch do end
+      end
       sl_unsubs = []
-    }
+    end
 
     let sl_augroup: Number? = none
     const gid = rt_create_augroup(concat("VexStatusline_", vname), Map { "clear": rt_box_bool(1, true) })
     sl_augroup = gid
     const ed_deps = rt_as_map(spec["editor_deps"]) ?? empty_map
-    if rt_is_true(ed_deps["buffer"]) {
+    if rt_is_true(ed_deps["buffer"]) then
       rt_create_autocmd(["BufEnter", "WinEnter", "BufFilePost", "BufWritePost"], Map {
         "group": rt_box_num(1, gid),
         "callback": rt_box_fn0(1, schedule_redraw),
@@ -667,71 +668,71 @@ fn attach_statusline_host(
         "pattern": rt_box_text(1, "modified"),
         "callback": rt_box_fn0(1, schedule_redraw),
       })
-    }
-    if rt_is_true(ed_deps["diagnostics"]) {
+    end
+    if rt_is_true(ed_deps["diagnostics"]) then
       rt_create_autocmd(["DiagnosticChanged"], Map {
         "group": rt_box_num(1, gid),
         "callback": rt_box_fn0(1, schedule_redraw),
       })
-    }
-    if rt_is_true(ed_deps["mode"]) {
+    end
+    if rt_is_true(ed_deps["mode"]) then
       rt_create_autocmd(["ModeChanged"], Map {
         "group": rt_box_num(1, gid),
         "callback": rt_box_fn0(1, schedule_redraw),
       })
-    }
+    end
 
-    const deactivate_owned = fn() {
-      if !is_current() {
+    const deactivate_owned = fn()
+      if !is_current() then
         return
-      }
+      end
       rt_rawset(own_tbl, vname, none)
       rt_rawset(sl_tbl, vname, none)
       cleanup_subs()
-      if let ag = sl_augroup {
-        try rt_del_augroup(ag) catch {}
+      if let ag = sl_augroup then
+        rt_del_augroup(ag) catch do end
         sl_augroup = none
-      }
-      if let prev = saved_prev {
-        const live_sl = try rt_get_opt_str("statusline", g_opt) catch { "" }
-        if live_sl == expr {
-          try rt_set_opt_str("statusline", prev, g_opt) catch {}
-        }
-      }
-    }
+      end
+      if let prev = saved_prev then
+        const live_sl = rt_get_opt_str("statusline", g_opt) catch do "" end
+        if live_sl == expr then
+          rt_set_opt_str("statusline", prev, g_opt) catch do end
+        end
+      end
+    end
 
     let owner_rec: Map<Text, RtAny> = Map {
       "token": my_token,
       "cleanup_subs": rt_box_fn0(1, cleanup_subs),
       "deactivate": rt_box_fn0(1, deactivate_owned),
     }
-    if let prev = saved_prev {
+    if let prev = saved_prev then
       owner_rec["prev_sl"] = rt_box_text(1, prev)
-    }
+    end
     rt_rawset(own_tbl, vname, rt_box_map(1, owner_rec))
 
     let ret_handle: Map<Text, RtAny> = Map {
       "deactivate": rt_box_fn0(1, deactivate_owned),
     }
     return rt_box_map(1, ret_handle)
-  }))
+  end))
 
-  rt_rawset(vw, "deactivate", rt_box_fn0(1, fn() {
-    if let own_tbl = rt_as_map(rt_rawget(g, "__VEX_STATUSLINE_OWNERS")) {
-      if let cur = rt_as_map(rt_rawget(own_tbl, vname)) {
-        if let tok = cur["token"] {
-          if let lt = last_token {
-            if rt_eq_any(tok, lt) {
-              if let dfn = cur["deactivate"] {
+  rt_rawset(vw, "deactivate", rt_box_fn0(1, fn()
+    if let own_tbl = rt_as_map(rt_rawget(g, "__VEX_STATUSLINE_OWNERS")) then
+      if let cur = rt_as_map(rt_rawget(own_tbl, vname)) then
+        if let tok = cur["token"] then
+          if let lt = last_token then
+            if rt_eq_any(tok, lt) then
+              if let dfn = cur["deactivate"] then
                 rt_unbox_fn0(dfn)()
-              }
-            }
-          }
-        }
-      }
-    }
-  }))
-}
+              end
+            end
+          end
+        end
+      end
+    end
+  end))
+end
 
 fn attach_popup_host(
   vw: Map<Text, RtAny>,
@@ -746,17 +747,17 @@ fn attach_popup_host(
   set_viewport: fn(Map<Text, RtAny>, Bool),
   empty_map: Map<Text, RtAny>,
   empty_any: RtAny,
-) {
+)
   let active_handle: Map<Text, RtAny>? = none
 
-  const open_fn = fn(props_in: RtAny?) -> RtAny? {
-    if let ah = active_handle {
-      if rt_is_true(ah["mounted"]) {
-        if let cfn = ah["close"] {
+  const open_fn = fn(props_in: RtAny?) -> RtAny?
+    if let ah = active_handle then
+      if rt_is_true(ah["mounted"]) then
+        if let cfn = ah["close"] then
           rt_unbox_fn0(cfn)()
-        }
-      }
-    }
+        end
+      end
+    end
     const src_buf = rt_get_cur_buf()
     const src_win = rt_get_cur_win()
     rt_rawset(rt, "_source_buf", rt_box_num(1, src_buf))
@@ -785,680 +786,681 @@ fn attach_popup_host(
       "timers": rt_box_timer_map(1, timers),
     }
 
-    let rerender: fn() = fn() {}
-    const is_mounted = fn() -> Bool {
+    let rerender: fn() = fn() end
+    const is_mounted = fn() -> Bool
       return mounted
-    }
-    const st = make_state(fn() {
-      if mounted {
+    end
+    const st = make_state(fn()
+      if mounted then
         rerender()
-      }
-    })
+      end
+    end)
     rt_rawset(handle, "state", rt_box_map(1, st))
 
     const inp_ctrl = create_input_controller(vname, win, handle, empty_map, is_mounted)
 
-    const close_fn = fn() {
-      if !mounted {
+    const close_fn = fn()
+      if !mounted then
         return
-      }
+      end
       mounted = false
       rt_rawset(handle, "mounted", rt_box_bool(1, false))
       set_viewport(handle, false)
       inp_ctrl.cleanup()
-      for _, entry in timers {
-        try entry.handle.stop() catch {}
-        try entry.handle.close() catch {}
-      }
+      for _, entry in timers do
+        entry.handle.stop() catch do end
+        entry.handle.close() catch do end
+      end
       timers = Map {}
       rt_rawset(handle, "timers", rt_box_timer_map(1, timers))
-      for u in unsubs {
-        try u() catch {}
-      }
+      for u in unsubs do
+        u() catch do end
+      end
       unsubs = []
-      if let ag = augroup {
-        try rt_del_augroup(ag) catch {}
+      if let ag = augroup then
+        rt_del_augroup(ag) catch do end
         augroup = none
-      }
-      if rt_win_is_valid(win) {
-        try rt_win_close(win, true) catch {}
-      }
-      if rt_buf_is_valid(buf) {
-        try rt_buf_delete(buf, Map { "force": rt_box_bool(1, true) }) catch {}
-      }
-      if rt_as_num(rt["_source_buf"]) == src_buf {
+      end
+      if rt_win_is_valid(win) then
+        rt_win_close(win, true) catch do end
+      end
+      if rt_buf_is_valid(buf) then
+        rt_buf_delete(buf, Map { "force": rt_box_bool(1, true) }) catch do end
+      end
+      if rt_as_num(rt["_source_buf"]) == src_buf then
         rt_rawset(rt, "_source_buf", none)
-      }
-      if rt_as_num(rt["_source_win"]) == src_win {
+      end
+      if rt_as_num(rt["_source_win"]) == src_win then
         rt_rawset(rt, "_source_win", none)
-      }
-      if let ah = active_handle {
-        if rt_eq_any(rt_box_map(1, ah), rt_box_map(1, handle)) {
+      end
+      if let ah = active_handle then
+        if rt_eq_any(rt_box_map(1, ah), rt_box_map(1, handle)) then
           active_handle = none
-        }
-      }
-    }
+        end
+      end
+    end
 
-    const activate_line_fn = fn(line_nr: RtAny?) {
-      const ln = rt_as_num(line_nr) ?? (if rt_win_is_valid(win) { rt_win_get_cursor(win)[0] } else { 1 })
-      if let p = rt_as_map(handle["plan"]) {
-        if let afn_raw = p["_afn"] {
-          const afn_m = rt_unbox_num_map(afn_raw)
-          if let afn = afn_m[ln] {
-            const aarg_m = rt_unbox_num_map(p["_aarg"] ?? rt_box_num_map(1, Map {}))
-            rt_unbox_fn1(afn)(aarg_m[ln])
+    const activate_line_fn = fn(line_nr: RtAny?)
+      const ln = rt_as_num(line_nr) ?? (if rt_win_is_valid(win) then rt_win_get_cursor(win)[0] else 1 end)
+        if let p = rt_as_map(handle["plan"]) then
+          if let afn_raw = p["_afn"] then
+            const afn_m = rt_unbox_num_map(afn_raw)
+            if let afn = afn_m[ln] then
+              const aarg_m = rt_unbox_num_map(p["_aarg"] ?? rt_box_num_map(1, Map {}))
+              rt_unbox_fn1(afn)(aarg_m[ln])
+              return
+            end
+          end
+          if let acts_raw = p["actions"] then
+            const acts_m = rt_unbox_num_map(acts_raw)
+            if let act = acts_m[ln] then
+              rt_unbox_fn0(act)()
+            end
+          end
+        end
+      end
+
+      rt_rawset(handle, "activate_line", rt_box_fn1(1, activate_line_fn))
+      rt_rawset(handle, "close", rt_box_fn0(1, close_fn))
+
+      const props_val = props_in ?? empty_any
+      rerender = fn()
+        if !mounted then
+          return
+        end
+        if !rt_buf_is_valid(buf) or !rt_win_is_valid(win) then
+          close_fn()
+          return
+        end
+        const plan_any = project_fn(st, props_val)
+        const plan = rt_as_map(plan_any) ?? empty_map
+        patch_buffer(handle, ns, plan, host_kind == "panel")
+        render_count = render_count + 1
+        rt_rawset(handle, "render_count", rt_box_num(1, render_count))
+        inp_ctrl.sync(plan)
+        sync_view_timers(spec, st, timers, is_mounted)
+      end
+
+      const on_change = fn()
+        if mounted then
+          rerender()
+        end
+      end
+      unsubs = subscribe_view_stores(spec, mod_tbl, on_change)
+      const ed_deps = rt_as_map(spec["editor_deps"]) ?? empty_map
+      augroup = attach_view_autocmds(vname, buf, win, ed_deps, close_fn, on_change)
+
+      const km_opts: Map<Text, RtAny> = Map { "buffer": rt_box_num(1, buf), "silent": rt_box_bool(1, true) }
+      rt_keymap_set(rt_box_text(1, "n"), "<CR>", fn() activate_line_fn(none) end, km_opts)
+      rt_keymap_set(rt_box_text(1, "n"), "q", close_fn, km_opts)
+      rt_keymap_set(rt_box_text(1, "n"), "<Esc>", close_fn, km_opts)
+
+      active_handle = handle
+      rerender()
+      return rt_box_map(1, handle)
+    end
+
+    rt_rawset(vw, "open", rt_box_fn1_ret(1, open_fn))
+
+    rt_rawset(vw, "activate", rt_box_fn1_ret(1, fn(_u: RtAny?) -> RtAny?
+      const cfg = rt_as_map(spec["host_configs"]) ?? empty_map
+      const g = rt_getfenv(0)
+      const owners = get_or_create_global_map(g, "__VEX_POPUP_OWNERS")
+      if let prev = rt_as_map(rt_rawget(owners, vname)) then
+        if let dfn = prev["deactivate"] then
+          rt_unbox_fn0(dfn)()
+        end
+      end
+      let owner: Map<Text, RtAny> = Map {}
+      const owner_any = rt_box_map(1, owner)
+      if let k = rt_as_text(cfg["key"]) then
+        rt_keymap_set(rt_box_text(1, "n"), k, fn()
+          const _ = open_fn(none)
+        end, Map { "desc": rt_box_text(1, concat("Open ", vname)) })
+      end
+      if let cmd_name = rt_as_text(cfg["command"]) then
+        rt_create_user_cmd(cmd_name, fn()
+          const _ = open_fn(none)
+        end, Map {})
+      end
+      const deact = fn()
+        if let cur = rt_rawget(owners, vname) then
+          if !rt_eq_any(cur, owner_any) then
             return
-          }
-        }
-        if let acts_raw = p["actions"] {
-          const acts_m = rt_unbox_num_map(acts_raw)
-          if let act = acts_m[ln] {
-            rt_unbox_fn0(act)()
-          }
-        }
-      }
-    }
-
-    rt_rawset(handle, "activate_line", rt_box_fn1(1, activate_line_fn))
-    rt_rawset(handle, "close", rt_box_fn0(1, close_fn))
-
-    const props_val = props_in ?? empty_any
-    rerender = fn() {
-      if !mounted {
-        return
-      }
-      if !rt_buf_is_valid(buf) or !rt_win_is_valid(win) {
-        close_fn()
-        return
-      }
-      const plan_any = project_fn(st, props_val)
-      const plan = rt_as_map(plan_any) ?? empty_map
-      patch_buffer(handle, ns, plan, host_kind == "panel")
-      render_count = render_count + 1
-      rt_rawset(handle, "render_count", rt_box_num(1, render_count))
-      inp_ctrl.sync(plan)
-      sync_view_timers(spec, st, timers, is_mounted)
-    }
-
-    const on_change = fn() {
-      if mounted {
-        rerender()
-      }
-    }
-    unsubs = subscribe_view_stores(spec, mod_tbl, on_change)
-    const ed_deps = rt_as_map(spec["editor_deps"]) ?? empty_map
-    augroup = attach_view_autocmds(vname, buf, win, ed_deps, close_fn, on_change)
-
-    const km_opts: Map<Text, RtAny> = Map { "buffer": rt_box_num(1, buf), "silent": rt_box_bool(1, true) }
-    rt_keymap_set(rt_box_text(1, "n"), "<CR>", fn() { activate_line_fn(none) }, km_opts)
-    rt_keymap_set(rt_box_text(1, "n"), "q", close_fn, km_opts)
-    rt_keymap_set(rt_box_text(1, "n"), "<Esc>", close_fn, km_opts)
-
-    active_handle = handle
-    rerender()
-    return rt_box_map(1, handle)
-  }
-
-  rt_rawset(vw, "open", rt_box_fn1_ret(1, open_fn))
-
-  rt_rawset(vw, "activate", rt_box_fn1_ret(1, fn(_u: RtAny?) -> RtAny? {
-    const cfg = rt_as_map(spec["host_configs"]) ?? empty_map
-    const g = rt_getfenv(0)
-    const owners = get_or_create_global_map(g, "__VEX_POPUP_OWNERS")
-    if let prev = rt_as_map(rt_rawget(owners, vname)) {
-      if let dfn = prev["deactivate"] {
-        rt_unbox_fn0(dfn)()
-      }
-    }
-    let owner: Map<Text, RtAny> = Map {}
-    const owner_any = rt_box_map(1, owner)
-    if let k = rt_as_text(cfg["key"]) {
-      rt_keymap_set(rt_box_text(1, "n"), k, fn() {
-        const _ = open_fn(none)
-      }, Map { "desc": rt_box_text(1, concat("Open ", vname)) })
-    }
-    if let cmd_name = rt_as_text(cfg["command"]) {
-      rt_create_user_cmd(cmd_name, fn() {
-        const _ = open_fn(none)
-      }, Map {})
-    }
-    const deact = fn() {
-      if let cur = rt_rawget(owners, vname) {
-        if !rt_eq_any(cur, owner_any) {
+          end
+        else
           return
-        }
-      } else {
-        return
-      }
-      rt_rawset(owners, vname, none)
-      if let ah = active_handle {
-        if let cfn = ah["close"] {
-          rt_unbox_fn0(cfn)()
-        }
-      }
-      if let k = rt_as_text(cfg["key"]) {
-        try rt_keymap_del("n", k) catch {}
-      }
-      if let cmd_name = rt_as_text(cfg["command"]) {
-        try rt_del_user_cmd(cmd_name) catch {}
-      }
-    }
-    rt_rawset(owner, "deactivate", rt_box_fn0(1, deact))
-    rt_rawset(owners, vname, owner_any)
-    return owner_any
-  }))
-}
+        end
+        rt_rawset(owners, vname, none)
+        if let ah = active_handle then
+          if let cfn = ah["close"] then
+            rt_unbox_fn0(cfn)()
+          end
+        end
+        if let k = rt_as_text(cfg["key"]) then
+          rt_keymap_del("n", k) catch do end
+        end
+        if let cmd_name = rt_as_text(cfg["command"]) then
+          rt_del_user_cmd(cmd_name) catch do end
+        end
+      end
+      rt_rawset(owner, "deactivate", rt_box_fn0(1, deact))
+      rt_rawset(owners, vname, owner_any)
+      return owner_any
+    end))
+  end
 
-const SHARED_BUF_RT = create_buffer_runtime()
+  const SHARED_BUF_RT = create_buffer_runtime()
 
-export fn attach_views(rt_any: RtAny) -> RtAny {
-  const rt = rt_unbox_map(rt_any)
-  const buf_rt = SHARED_BUF_RT
-  const ensure_hl = buf_rt.ensure_hl
-  const new_arr_text = buf_rt.new_arr_text
-  const new_arr_num = buf_rt.new_arr_num
-  const new_arr_any = buf_rt.new_arr_any
-  const set_viewport = buf_rt.set_viewport
-  const patch_buffer = buf_rt.patch_buffer
+  export fn attach_views(rt_any: RtAny) -> RtAny
+    const rt = rt_unbox_map(rt_any)
+    const buf_rt = SHARED_BUF_RT
+    const ensure_hl = buf_rt.ensure_hl
+    const new_arr_text = buf_rt.new_arr_text
+    const new_arr_num = buf_rt.new_arr_num
+    const new_arr_any = buf_rt.new_arr_any
+    const set_viewport = buf_rt.set_viewport
+    const patch_buffer = buf_rt.patch_buffer
 
-  attach_editor_ops(rt)
+    attach_editor_ops(rt)
 
-  const plan_mt: Map<Text, RtAny> = Map {
-    "__index": rt_box_fn2_ret(1, fn(t_any: RtAny?, k_any: RtAny?) -> RtAny? {
-      if rt_as_text(k_any) != "spans" {
-        return none
-      }
-      const t = rt_as_map(t_any) ?? Map {}
-      const n = rt_as_num(t["_sn"]) ?? 0
-      let out = new_arr_any(n)
-      if n > 0 {
-        const sl = rt_unbox_list_num(t["_sl"] ?? rt_box_list_num(1, new_arr_num(0)))
-        const ss = rt_unbox_list_num(t["_ss"] ?? rt_box_list_num(1, new_arr_num(0)))
-        const se = rt_unbox_list_num(t["_se"] ?? rt_box_list_num(1, new_arr_num(0)))
-        const sh = rt_unbox_list_text(t["_sh"] ?? rt_box_list_text(1, new_arr_text(0)))
-        for i in 0 .. n {
-          let sp: Map<Text, RtAny> = Map {
-            "line": rt_box_num(1, sl[i]),
-            "col_start": rt_box_num(1, ss[i]),
-            "col_end": rt_box_num(1, se[i]),
-            "hl": rt_box_text(1, sh[i]),
-          }
-          out.push(rt_box_map(1, sp))
-        }
-      }
-      const boxed = rt_box_list_any(1, out)
-      rt_rawset(t, "spans", boxed)
-      return boxed
-    }),
-  }
-
-  const project_svg_fn = fn(root_in: RtAny?) -> RtAny? {
-    let defs: Map<Text, Map<Text, RtAny>> = Map {}
-    let scan_defs: fn(RtAny) = fn(_x: RtAny) {}
-    scan_defs = fn(node_any: RtAny) {
-      if let node = rt_as_map(node_any) {
-        if rt_as_text(node["tag"]) == "defs" {
-          if let raw_ch = node["children"] {
-            for c_any in rt_unbox_list_any(raw_ch) {
-              if let cm = rt_as_map(c_any) {
-                if let attrs = rt_as_map(cm["attrs"]) {
-                  if let id = rt_as_text(attrs["id"]) {
-                    defs[id] = cm
-                  }
-                }
-              }
-            }
-          }
-          return
-        }
-        if let raw_ch = node["children"] {
-          for c_any in rt_unbox_list_any(raw_ch) {
-            scan_defs(c_any)
-          }
-        }
-      }
-    }
-    if let r = root_in {
-      scan_defs(r)
-    }
-
-    let lines: List<Text> = []
-    let spans: List<RtAny> = []
-    let actions: Map<Number, RtAny> = Map {}
-    let inputs: List<RtAny> = []
-    let vectors: List<RtAny> = []
-
-    let append_chunks: fn(RtAny, TextStyle, Text, fn(RowSpan)) -> Text = fn(_n: RtAny, _s: TextStyle, b: Text, _add: fn(RowSpan)) -> Text {
-      return b
-    }
-    append_chunks = fn(node_any: RtAny, style: TextStyle, buf_in: Text, add_span: fn(RowSpan)) -> Text {
-      let buf = buf_in
-      const k = rt_type(node_any)
-      if k == "string" {
-        const s_txt = rt_unbox_text(node_any)
-        const start_col = byte_len(buf)
-        buf = concat(buf, s_txt)
-        if byte_len(s_txt) > 0 {
-          if let hl = ensure_hl(style.fill, style.weight) {
-            add_span(RowSpan { col_start: start_col, col_end: byte_len(buf), hl: hl })
-          }
-        }
-        return buf
-      }
-      if let node = rt_as_map(node_any) {
-        const attrs = rt_as_map(node["attrs"])
-        const st = merge_style(style, attrs, defs)
-        if rt_as_text(node["tag"]) == "use" {
-          if let am = attrs {
-            if let href = rt_as_text(am["href"]) {
-              const id = rt_str_gsub(href, "^#", "")
-              if let target = defs[id] {
-                const start_col = byte_len(buf)
-                const sym = if rt_as_text(target["tag"]) == "circle" { "●" } else { "▪" }
-                buf = concat(buf, sym)
-                if let hl = ensure_hl(st.fill, st.weight) {
-                  add_span(RowSpan { col_start: start_col, col_end: byte_len(buf), hl: hl })
-                }
-              }
-              return buf
-            }
-          }
-        }
-        if let raw_ch = node["children"] {
-          for c_any in rt_unbox_list_any(raw_ch) {
-            buf = append_chunks(c_any, st, buf, add_span)
-          }
-        }
-      }
-      return buf
-    }
-
-    let walk: fn(RtAny, TextStyle, RtAny?) = fn(_n: RtAny, _s: TextStyle, _a: RtAny?) {}
-    walk = fn(node_any: RtAny, style: TextStyle, cur_action: RtAny?) {
-      const node_opt = rt_as_map(node_any)
-      if node_opt == none {
-        return
-      }
-      const node = node_opt ?? Map {}
-      const tag = rt_as_text(node["tag"]) ?? ""
-      if tag == "defs" or tag == "clipPath" {
-        return
-      }
-      const attrs = rt_as_map(node["attrs"]) ?? Map {}
-      const st = merge_style(style, attrs, defs)
-      const act: RtAny? = if let oa = attrs["on:activate"] { oa } else { cur_action }
-
-      if tag == "input" {
-        const prompt = rt_as_text(attrs["prompt"]) ?? ""
-        const val = rt_as_text(attrs["value"]) ?? ""
-        const ph = rt_as_text(attrs["placeholder"]) ?? ""
-        const shown = if byte_len(val) > 0 { val } else { ph }
-        lines.push(concat(prompt, shown))
-        const line_idx = lines.len
-        let inp: Map<Text, RtAny> = Map {
-          "line": rt_box_num(1, line_idx),
-          "value": rt_box_text(1, val),
-          "debounce": rt_box_num(1, rt_as_num(attrs["debounce"]) ?? 0),
-          "placeholder": rt_box_text(1, ph),
-          "prompt": rt_box_text(1, prompt),
-        }
-        if let oc = attrs["on:change"] {
-          inp["on_change"] = oc
-        }
-        if let os = attrs["on:submit"] {
-          inp["on_submit"] = os
-        }
-        inputs.push(rt_box_map(1, inp))
-        return
-      }
-
-      if tag == "svg" and attrs["viewBox"] != none {
-        const sym = "●"
-        let vfill = st.fill
-        if let raw_ch = node["children"] {
-          for c_any in rt_unbox_list_any(raw_ch) {
-            if let cm = rt_as_map(c_any) {
-              if let ca = rt_as_map(cm["attrs"]) {
-                if let cf = rt_as_text(ca["fill"]) {
-                  vfill = cf
-                }
-              }
-            }
-          }
-        }
-        let vec: Map<Text, RtAny> = Map { "viewBox": attrs["viewBox"] ?? rt_box_text(1, "") }
-        if let w = attrs["width"] {
-          vec["width"] = w
-        }
-        if let h = attrs["height"] {
-          vec["height"] = h
-        }
-        if let vf = vfill {
-          vec["fill"] = rt_box_text(1, vf)
-        }
-        vectors.push(rt_box_map(1, vec))
-        lines.push(sym)
-        const line_idx = lines.len
-        if let hl = ensure_hl(vfill, st.weight) {
-          let sp: Map<Text, RtAny> = Map {
-            "line": rt_box_num(1, line_idx),
-            "col_start": rt_box_num(1, 0),
-            "col_end": rt_box_num(1, byte_len(sym)),
-            "hl": rt_box_text(1, hl),
-          }
-          spans.push(rt_box_map(1, sp))
-        }
-        if let a = act {
-          actions[line_idx] = a
-        }
-        return
-      }
-
-      if tag == "text" {
-        let row_spans: List<RowSpan> = []
-        const text = append_chunks(node_any, st, "", fn(sp: RowSpan) {
-          row_spans.push(sp)
-        })
-        lines.push(text)
-        const line_idx = lines.len
-        for rsp in row_spans {
-          let sp: Map<Text, RtAny> = Map {
-            "line": rt_box_num(1, line_idx),
-            "col_start": rt_box_num(1, rsp.col_start),
-            "col_end": rt_box_num(1, rsp.col_end),
-            "hl": rt_box_text(1, rsp.hl),
-          }
-          spans.push(rt_box_map(1, sp))
-        }
-        if let a = act {
-          actions[line_idx] = a
-        }
-        return
-      }
-
-      if tag == "g" and rt_as_text(attrs["direction"]) == "row" {
-        let row_spans: List<RowSpan> = []
-        let text: Text = ""
-        if let raw_ch = node["children"] {
-          const ch_list = rt_unbox_list_any(raw_ch)
-          for ci, c_any in ch_list {
-            if ci > 0 and byte_len(text) > 0 {
-              text = concat(text, " ")
-            }
-            text = append_chunks(c_any, st, text, fn(sp: RowSpan) {
-              row_spans.push(sp)
-            })
-          }
-        }
-        lines.push(text)
-        const line_idx = lines.len
-        for rsp in row_spans {
-          let sp: Map<Text, RtAny> = Map {
-            "line": rt_box_num(1, line_idx),
-            "col_start": rt_box_num(1, rsp.col_start),
-            "col_end": rt_box_num(1, rsp.col_end),
-            "hl": rt_box_text(1, rsp.hl),
-          }
-          spans.push(rt_box_map(1, sp))
-        }
-        if let a = act {
-          actions[line_idx] = a
-        }
-        return
-      }
-
-      if let raw_ch = node["children"] {
-        for c_any in rt_unbox_list_any(raw_ch) {
-          walk(c_any, st, act)
-        }
-      }
-    }
-
-    if let r = root_in {
-      walk(r, TextStyle { fill: none, weight: none }, none)
-    }
-
-    let plan: Map<Text, RtAny> = Map {
-      "lines": rt_box_list_text(1, lines),
-      "spans": rt_box_list_any(1, spans),
-      "actions": rt_box_num_map(1, actions),
-      "inputs": rt_box_list_any(1, inputs),
-      "vectors": rt_box_list_any(1, vectors),
-    }
-    return rt_box_map(1, plan)
-  }
-
-  const project_statusline_fn = fn(root_in: RtAny?) -> RtAny? {
-    const plan = rt_as_map(project_svg_fn(root_in)) ?? Map {}
-    const lines = if let pl = plan["lines"] { rt_unbox_list_text(pl) } else { new_arr_text(0) }
-    if lines.len == 0 {
-      return rt_box_text(1, "")
-    }
-    const line = lines[0]
-    let row_spans: List<Map<Text, RtAny>> = []
-    if let raw_spans = plan["spans"] {
-      for sp_any in rt_unbox_list_any(raw_spans) {
-        if let sp = rt_as_map(sp_any) {
-          if rt_as_num(sp["line"]) == 1 {
-            row_spans.push(sp)
-          }
-        }
-      }
-    }
-    if row_spans.len == 0 {
-      return rt_box_text(1, line)
-    }
-    let out: List<Text> = []
-    let pos: Number = 0
-    for sp in row_spans {
-      const cs = rt_as_num(sp["col_start"]) ?? 0
-      const ce = rt_as_num(sp["col_end"]) ?? 0
-      const hl = rt_as_text(sp["hl"]) ?? ""
-      if cs > pos {
-        out.push(rt_str_sub(line, pos + 1, cs))
-      }
-      out.push(concat("%#", hl, "#", rt_str_sub(line, cs + 1, ce), "%*"))
-      pos = ce
-    }
-    if pos < byte_len(line) {
-      out.push(rt_str_sub(line, pos + 1, none))
-    }
-    return rt_box_text(1, rt_table_concat(out))
-  }
-
-  rt_rawset(rt, "project_svg", rt_box_fn1_ret(1, project_svg_fn))
-  rt_rawset(rt, "project_statusline", rt_box_fn1_ret(1, project_statusline_fn))
-  rt_rawset(rt, "resolve_fill", rt_box_resolve_fill(1, ensure_hl))
-  rt_rawset(rt, "status_part", rt_box_status_part(1, status_part_fast))
-  let plan_hint: Number = 0
-  rt_rawset(rt, "new_plan", rt_box_new_plan(1, fn(_unused: RtAny?) -> RenderPlan {
-    const n = plan_hint
-    let actions: Map<Number, RtAny> = Map {}
-    let plan = RenderPlan {
-      lines: new_arr_text(n),
-      actions: actions,
-      inputs: new_arr_any(0),
-      vectors: new_arr_any(0),
-      _sl: new_arr_num(n),
-      _ss: new_arr_num(n),
-      _se: new_arr_num(n),
-      _sh: new_arr_text(n),
-      _sn: 0,
-      _ln: 0,
-    }
-    return rt_setmt_plan(plan, plan_mt)
-  }))
-  rt_rawset(rt, "emit_line", rt_box_emit_line(1, emit_line_fast))
-  rt_rawset(rt, "emit_text_line", rt_box_emit_text_line(1, emit_text_line_fast))
-  rt_rawset(rt, "emit_span", rt_box_emit_span(1, emit_span_fast))
-  rt_rawset(rt, "emit_gap", rt_box_emit_gap(1, emit_gap_fast))
-
-  rt_rawset(rt, "emit_input", rt_box_fn2_ret(1, fn(plan_any: RtAny?, attrs_any: RtAny?) -> RtAny? {
-    const plan = rt_as_map(plan_any) ?? Map {}
-    const attrs = rt_as_map(attrs_any) ?? Map {}
-    let lines = rt_unbox_list_text(plan["lines"] ?? rt_box_list_text(1, new_arr_text(0)))
-    const prompt = rt_as_text(attrs["prompt"]) ?? ""
-    const val = rt_as_text(attrs["value"]) ?? ""
-    const ph = rt_as_text(attrs["placeholder"]) ?? ""
-    lines.push(concat(prompt, if byte_len(val) > 0 { val } else { ph }))
-    const i = lines.len
-    rt_rawset(plan, "_ln", rt_box_num(1, i))
-    let inputs = rt_unbox_list_any(plan["inputs"] ?? rt_box_list_any(1, new_arr_any(0)))
-    let inp: Map<Text, RtAny> = Map {
-      "line": rt_box_num(1, i),
-      "value": rt_box_text(1, val),
-      "debounce": rt_box_num(1, rt_as_num(attrs["debounce"]) ?? 0),
-      "placeholder": rt_box_text(1, ph),
-      "prompt": rt_box_text(1, prompt),
-    }
-    if let oc = attrs["on:change"] {
-      inp["on_change"] = oc
-    }
-    if let os = attrs["on:submit"] {
-      inp["on_submit"] = os
-    }
-    inputs.push(rt_box_map(1, inp))
-    return none
-  }))
-
-  rt_rawset(rt, "create_view", rt_box_fn2_ret(1, fn(mod_any: RtAny?, spec_any: RtAny?) -> RtAny? {
-    const mod_tbl = rt_as_map(mod_any) ?? Map {}
-    const spec = rt_as_map(spec_any) ?? Map {}
-    const vname = rt_as_text(spec["name"]) ?? ""
-    const host_kind = rt_as_text(spec["host_kind"]) ?? "view"
-    const render_fn = rt_unbox_fn2_ret(spec["render"] ?? rt_box_fn2_ret(1, fn(_a: RtAny?, _b: RtAny?) -> RtAny? { return none }))
-    const direct_any = spec["direct"]
-
-    if let raw_colors = spec["colors"] {
-      for col_any in rt_unbox_list_any(raw_colors) {
-        if let cm = rt_as_map(col_any) {
-          const _ = ensure_hl(rt_as_text(cm["fill"]), rt_as_text(cm["weight"]))
-        }
-      }
-    }
-
-    let vw: Map<Text, RtAny> = Map {
-      "name": rt_box_text(1, vname),
-      "host_kind": rt_box_text(1, host_kind),
-    }
-    rt_rawset(mod_tbl, vname, rt_box_map(1, vw))
-
-    const empty_map: Map<Text, RtAny> = Map {}
-    const empty_any = rt_box_map(1, empty_map)
-    const init_state = rt_as_map(spec["init_state"]) ?? empty_map
-    let state_keys: List<Text> = []
-    for k, _ in init_state {
-      state_keys.push(k)
-    }
-
-    const make_state = fn(on_change: fn()?) -> Map<Text, RtAny> {
-      if state_keys.len == 0 and on_change == none {
-        return empty_map
-      }
-      let st: Map<Text, RtAny> = Map {}
-      for k in state_keys {
-        if let iv = init_state[k] {
-          st[k] = iv
-        }
-      }
-      if let oc = on_change {
-        rt_rawset(st, "_set", rt_box_fn2_ret(1, fn(k_any: RtAny?, v_any: RtAny?) -> RtAny? {
-          if let k = rt_as_text(k_any) {
-            const cur = st[k]
-            if let cv = cur {
-              if let nv = v_any {
-                if rt_eq_any(cv, nv) {
-                  return none
-                }
-              }
-            } else if v_any == none {
-              return none
-            }
-            rt_rawset(st, k, v_any)
-            oc()
-          }
+    const plan_mt: Map<Text, RtAny> = Map {
+      "__index": rt_box_fn2_ret(1, fn(t_any: RtAny?, k_any: RtAny?) -> RtAny?
+        if rt_as_text(k_any) != "spans" then
           return none
-        }))
-      }
-      return st
-    }
-
-    rt_rawset(vw, "render", rt_box_fn2_ret(1, fn(st_in: RtAny?, props_in: RtAny?) -> RtAny? {
-      const st_arg = st_in ?? rt_box_map(1, make_state(none))
-      const pr_arg = props_in ?? empty_any
-      return render_fn(st_arg, pr_arg)
-    }))
-
-    let last_n: Number = 0
-    const project_fn = fn(st: Map<Text, RtAny>, props: RtAny) -> RtAny? {
-      if let df = direct_any {
-        if host_kind != "statusline" {
-          plan_hint = last_n
-          const plan = rt_unbox_fn2_ret(df)(rt_box_map(1, st), props)
-          plan_hint = 0
-          if let pm = rt_as_map(plan) {
-            const n = rt_as_num(pm["_ln"]) ?? 0
-            if n > last_n {
-              last_n = n + 16
+        end
+        const t = rt_as_map(t_any) ?? Map {}
+        const n = rt_as_num(t["_sn"]) ?? 0
+        let out = new_arr_any(n)
+        if n > 0 then
+          const sl = rt_unbox_list_num(t["_sl"] ?? rt_box_list_num(1, new_arr_num(0)))
+          const ss = rt_unbox_list_num(t["_ss"] ?? rt_box_list_num(1, new_arr_num(0)))
+          const se = rt_unbox_list_num(t["_se"] ?? rt_box_list_num(1, new_arr_num(0)))
+          const sh = rt_unbox_list_text(t["_sh"] ?? rt_box_list_text(1, new_arr_text(0)))
+          for i in 0 .. n do
+            let sp: Map<Text, RtAny> = Map {
+              "line": rt_box_num(1, sl[i]),
+              "col_start": rt_box_num(1, ss[i]),
+              "col_end": rt_box_num(1, se[i]),
+              "hl": rt_box_text(1, sh[i]),
             }
+            out.push(rt_box_map(1, sp))
+          end
+        end
+        const boxed = rt_box_list_any(1, out)
+        rt_rawset(t, "spans", boxed)
+        return boxed
+      end),
+    }
+
+    const project_svg_fn = fn(root_in: RtAny?) -> RtAny?
+      let defs: Map<Text, Map<Text, RtAny>> = Map {}
+      let scan_defs: fn(RtAny) = fn(_x: RtAny) end
+      scan_defs = fn(node_any: RtAny)
+        if let node = rt_as_map(node_any) then
+          if rt_as_text(node["tag"]) == "defs" then
+            if let raw_ch = node["children"] then
+              for c_any in rt_unbox_list_any(raw_ch) do
+                if let cm = rt_as_map(c_any) then
+                  if let attrs = rt_as_map(cm["attrs"]) then
+                    if let id = rt_as_text(attrs["id"]) then
+                      defs[id] = cm
+                    end
+                  end
+                end
+              end
+            end
+            return
+          end
+          if let raw_ch = node["children"] then
+            for c_any in rt_unbox_list_any(raw_ch) do
+              scan_defs(c_any)
+            end
+          end
+        end
+      end
+      if let r = root_in then
+        scan_defs(r)
+      end
+
+      let lines: List<Text> = []
+      let spans: List<RtAny> = []
+      let actions: Map<Number, RtAny> = Map {}
+      let inputs: List<RtAny> = []
+      let vectors: List<RtAny> = []
+
+      let append_chunks: fn(RtAny, TextStyle, Text, fn(RowSpan)) -> Text = fn(_n: RtAny, _s: TextStyle, b: Text, _add: fn(RowSpan)) -> Text
+        return b
+      end
+      append_chunks = fn(node_any: RtAny, style: TextStyle, buf_in: Text, add_span: fn(RowSpan)) -> Text
+        let buf = buf_in
+        const k = rt_type(node_any)
+        if k == "string" then
+          const s_txt = rt_unbox_text(node_any)
+          const start_col = byte_len(buf)
+          buf = concat(buf, s_txt)
+          if byte_len(s_txt) > 0 then
+            if let hl = ensure_hl(style.fill, style.weight) then
+              add_span(RowSpan { col_start: start_col, col_end: byte_len(buf), hl: hl })
+            end
+          end
+          return buf
+        end
+        if let node = rt_as_map(node_any) then
+          const attrs = rt_as_map(node["attrs"])
+          const st = merge_style(style, attrs, defs)
+          if rt_as_text(node["tag"]) == "use" then
+            if let am = attrs then
+              if let href = rt_as_text(am["href"]) then
+                const id = rt_str_gsub(href, "^#", "")
+                if let target = defs[id] then
+                  const start_col = byte_len(buf)
+                  const sym = if rt_as_text(target["tag"]) == "circle" then "●" else "▪" end
+                  buf = concat(buf, sym)
+                  if let hl = ensure_hl(st.fill, st.weight) then
+                    add_span(RowSpan { col_start: start_col, col_end: byte_len(buf), hl: hl })
+                  end
+                end
+                return buf
+              end
+            end
+          end
+          if let raw_ch = node["children"] then
+            for c_any in rt_unbox_list_any(raw_ch) do
+              buf = append_chunks(c_any, st, buf, add_span)
+            end
+          end
+        end
+        return buf
+      end
+
+      let walk: fn(RtAny, TextStyle, RtAny?) = fn(_n: RtAny, _s: TextStyle, _a: RtAny?) end
+      walk = fn(node_any: RtAny, style: TextStyle, cur_action: RtAny?)
+        const node_opt = rt_as_map(node_any)
+        if node_opt == none then
+          return
+        end
+        const node = node_opt ?? Map {}
+        const tag = rt_as_text(node["tag"]) ?? ""
+        if tag == "defs" or tag == "clipPath" then
+          return
+        end
+        const attrs = rt_as_map(node["attrs"]) ?? Map {}
+        const st = merge_style(style, attrs, defs)
+        const act: RtAny? = if let oa = attrs["on:activate"] then oa else cur_action end
+
+        if tag == "input" then
+          const prompt = rt_as_text(attrs["prompt"]) ?? ""
+          const val = rt_as_text(attrs["value"]) ?? ""
+          const ph = rt_as_text(attrs["placeholder"]) ?? ""
+          const shown = if byte_len(val) > 0 then val else ph end
+          lines.push(concat(prompt, shown))
+          const line_idx = lines.len
+          let inp: Map<Text, RtAny> = Map {
+            "line": rt_box_num(1, line_idx),
+            "value": rt_box_text(1, val),
+            "debounce": rt_box_num(1, rt_as_num(attrs["debounce"]) ?? 0),
+            "placeholder": rt_box_text(1, ph),
+            "prompt": rt_box_text(1, prompt),
           }
-          return plan
-        }
+          if let oc = attrs["on:change"] then
+            inp["on_change"] = oc
+          end
+          if let os = attrs["on:submit"] then
+            inp["on_submit"] = os
+          end
+          inputs.push(rt_box_map(1, inp))
+          return
+        end
+
+        if tag == "svg" and attrs["viewBox"] != none then
+          const sym = "●"
+          let vfill = st.fill
+          if let raw_ch = node["children"] then
+            for c_any in rt_unbox_list_any(raw_ch) do
+              if let cm = rt_as_map(c_any) then
+                if let ca = rt_as_map(cm["attrs"]) then
+                  if let cf = rt_as_text(ca["fill"]) then
+                    vfill = cf
+                  end
+                end
+              end
+            end
+          end
+          let vec: Map<Text, RtAny> = Map { "viewBox": attrs["viewBox"] ?? rt_box_text(1, "") }
+          if let w = attrs["width"] then
+            vec["width"] = w
+          end
+          if let h = attrs["height"] then
+            vec["height"] = h
+          end
+          if let vf = vfill then
+            vec["fill"] = rt_box_text(1, vf)
+          end
+          vectors.push(rt_box_map(1, vec))
+          lines.push(sym)
+          const line_idx = lines.len
+          if let hl = ensure_hl(vfill, st.weight) then
+            let sp: Map<Text, RtAny> = Map {
+              "line": rt_box_num(1, line_idx),
+              "col_start": rt_box_num(1, 0),
+              "col_end": rt_box_num(1, byte_len(sym)),
+              "hl": rt_box_text(1, hl),
+            }
+            spans.push(rt_box_map(1, sp))
+          end
+          if let a = act then
+            actions[line_idx] = a
+          end
+          return
+        end
+
+        if tag == "text" then
+          let row_spans: List<RowSpan> = []
+          const text = append_chunks(node_any, st, "", fn(sp: RowSpan)
+            row_spans.push(sp)
+          end)
+          lines.push(text)
+          const line_idx = lines.len
+          for rsp in row_spans do
+            let sp: Map<Text, RtAny> = Map {
+              "line": rt_box_num(1, line_idx),
+              "col_start": rt_box_num(1, rsp.col_start),
+              "col_end": rt_box_num(1, rsp.col_end),
+              "hl": rt_box_text(1, rsp.hl),
+            }
+            spans.push(rt_box_map(1, sp))
+          end
+          if let a = act then
+            actions[line_idx] = a
+          end
+          return
+        end
+
+        if tag == "g" and rt_as_text(attrs["direction"]) == "row" then
+          let row_spans: List<RowSpan> = []
+          let text: Text = ""
+          if let raw_ch = node["children"] then
+            const ch_list = rt_unbox_list_any(raw_ch)
+            for ci, c_any in ch_list do
+              if ci > 0 and byte_len(text) > 0 then
+                text = concat(text, " ")
+              end
+              text = append_chunks(c_any, st, text, fn(sp: RowSpan)
+                row_spans.push(sp)
+              end)
+            end
+          end
+          lines.push(text)
+          const line_idx = lines.len
+          for rsp in row_spans do
+            let sp: Map<Text, RtAny> = Map {
+              "line": rt_box_num(1, line_idx),
+              "col_start": rt_box_num(1, rsp.col_start),
+              "col_end": rt_box_num(1, rsp.col_end),
+              "hl": rt_box_text(1, rsp.hl),
+            }
+            spans.push(rt_box_map(1, sp))
+          end
+          if let a = act then
+            actions[line_idx] = a
+          end
+          return
+        end
+
+        if let raw_ch = node["children"] then
+          for c_any in rt_unbox_list_any(raw_ch) do
+            walk(c_any, st, act)
+          end
+        end
+      end
+
+      if let r = root_in then
+        walk(r, TextStyle { fill: none, weight: none }, none)
+      end
+
+      let plan: Map<Text, RtAny> = Map {
+        "lines": rt_box_list_text(1, lines),
+        "spans": rt_box_list_any(1, spans),
+        "actions": rt_box_num_map(1, actions),
+        "inputs": rt_box_list_any(1, inputs),
+        "vectors": rt_box_list_any(1, vectors),
       }
-      return project_svg_fn(render_fn(rt_box_map(1, st), props))
-    }
+      return rt_box_map(1, plan)
+    end
 
-    rt_rawset(vw, "project", rt_box_fn1_ret(1, fn(props_in: RtAny?) -> RtAny? {
-      return project_fn(make_state(none), props_in ?? empty_any)
-    }))
+    const project_statusline_fn = fn(root_in: RtAny?) -> RtAny?
+      const plan = rt_as_map(project_svg_fn(root_in)) ?? Map {}
+      const lines = if let pl = plan["lines"] then rt_unbox_list_text(pl) else new_arr_text(0) end
+      if lines.len == 0 then
+        return rt_box_text(1, "")
+      end
+      const line = lines[0]
+      let row_spans: List<Map<Text, RtAny>> = []
+      if let raw_spans = plan["spans"] then
+        for sp_any in rt_unbox_list_any(raw_spans) do
+          if let sp = rt_as_map(sp_any) then
+            if rt_as_num(sp["line"]) == 1 then
+              row_spans.push(sp)
+            end
+          end
+        end
+      end
+      if row_spans.len == 0 then
+        return rt_box_text(1, line)
+      end
+      let out: List<Text> = []
+      let pos: Number = 0
+      for sp in row_spans do
+        const cs = rt_as_num(sp["col_start"]) ?? 0
+        const ce = rt_as_num(sp["col_end"]) ?? 0
+        const hl = rt_as_text(sp["hl"]) ?? ""
+        if cs > pos then
+          out.push(rt_str_sub(line, pos + 1, cs))
+        end
+        out.push(concat("%#", hl, "#", rt_str_sub(line, cs + 1, ce), "%*"))
+        pos = ce
+      end
+      if pos < byte_len(line) then
+        out.push(rt_str_sub(line, pos + 1, none))
+      end
+      return rt_box_text(1, rt_table_concat(out))
+    end
 
-    const status_fn = fn(st: Map<Text, RtAny>) -> Text {
-      if let df = direct_any {
-        if host_kind == "statusline" {
-          return rt_unbox_direct_sl(df)(rt_box_map(1, st), empty_any)
-        }
+    rt_rawset(rt, "project_svg", rt_box_fn1_ret(1, project_svg_fn))
+    rt_rawset(rt, "project_statusline", rt_box_fn1_ret(1, project_statusline_fn))
+    rt_rawset(rt, "resolve_fill", rt_box_resolve_fill(1, ensure_hl))
+    rt_rawset(rt, "status_part", rt_box_status_part(1, status_part_fast))
+    let plan_hint: Number = 0
+    rt_rawset(rt, "new_plan", rt_box_new_plan(1, fn(_unused: RtAny?) -> RenderPlan
+      const n = plan_hint
+      let actions: Map<Number, RtAny> = Map {}
+      let plan = RenderPlan {
+        lines: new_arr_text(n),
+        actions: actions,
+        inputs: new_arr_any(0),
+        vectors: new_arr_any(0),
+        _sl: new_arr_num(n),
+        _ss: new_arr_num(n),
+        _se: new_arr_num(n),
+        _sh: new_arr_text(n),
+        _sn: 0,
+        _ln: 0,
       }
-      return rt_as_text(project_statusline_fn(render_fn(rt_box_map(1, st), empty_any))) ?? ""
-    }
+      return rt_setmt_plan(plan, plan_mt)
+    end))
+    rt_rawset(rt, "emit_line", rt_box_emit_line(1, emit_line_fast))
+    rt_rawset(rt, "emit_text_line", rt_box_emit_text_line(1, emit_text_line_fast))
+    rt_rawset(rt, "emit_span", rt_box_emit_span(1, emit_span_fast))
+    rt_rawset(rt, "emit_gap", rt_box_emit_gap(1, emit_gap_fast))
 
-    if host_kind == "statusline" and state_keys.len == 0 {
-      if let df = direct_any {
-        const direct_sl = rt_unbox_direct_sl(df)
-        rt_rawset(vw, "statusline_text", rt_box_fn0_text(1, fn() -> Text {
-          return direct_sl(empty_any, empty_any)
-        }))
-      } else {
-        rt_rawset(vw, "statusline_text", rt_box_fn0_text(1, fn() -> Text {
-          return status_fn(empty_map)
-        }))
+    rt_rawset(rt, "emit_input", rt_box_fn2_ret(1, fn(plan_any: RtAny?, attrs_any: RtAny?) -> RtAny?
+      const plan = rt_as_map(plan_any) ?? Map {}
+      const attrs = rt_as_map(attrs_any) ?? Map {}
+      let lines = rt_unbox_list_text(plan["lines"] ?? rt_box_list_text(1, new_arr_text(0)))
+      const prompt = rt_as_text(attrs["prompt"]) ?? ""
+      const val = rt_as_text(attrs["value"]) ?? ""
+      const ph = rt_as_text(attrs["placeholder"]) ?? ""
+      lines.push(concat(prompt, if byte_len(val) > 0 then val else ph end))
+      const i = lines.len
+      rt_rawset(plan, "_ln", rt_box_num(1, i))
+      let inputs = rt_unbox_list_any(plan["inputs"] ?? rt_box_list_any(1, new_arr_any(0)))
+      let inp: Map<Text, RtAny> = Map {
+        "line": rt_box_num(1, i),
+        "value": rt_box_text(1, val),
+        "debounce": rt_box_num(1, rt_as_num(attrs["debounce"]) ?? 0),
+        "placeholder": rt_box_text(1, ph),
+        "prompt": rt_box_text(1, prompt),
       }
-    } else {
-      rt_rawset(vw, "statusline_text", rt_box_fn0_text(1, fn() -> Text {
-        return status_fn(if state_keys.len > 0 { make_state(none) } else { empty_map })
-      }))
-    }
+      if let oc = attrs["on:change"] then
+        inp["on_change"] = oc
+      end
+      if let os = attrs["on:submit"] then
+        inp["on_submit"] = os
+      end
+      inputs.push(rt_box_map(1, inp))
+      return none
+    end))
 
-    if host_kind == "statusline" {
-      attach_statusline_host(vw, vname, spec, mod_tbl, make_state, status_fn, empty_map)
-    } else {
-      attach_popup_host(
-        vw,
-        rt,
-        vname,
-        host_kind,
-        spec,
-        mod_tbl,
-        make_state,
-        project_fn,
-        patch_buffer,
-        set_viewport,
-        empty_map,
-        empty_any,
-      )
-    }
+    rt_rawset(rt, "create_view", rt_box_fn2_ret(1, fn(mod_any: RtAny?, spec_any: RtAny?) -> RtAny?
+      const mod_tbl = rt_as_map(mod_any) ?? Map {}
+      const spec = rt_as_map(spec_any) ?? Map {}
+      const vname = rt_as_text(spec["name"]) ?? ""
+      const host_kind = rt_as_text(spec["host_kind"]) ?? "view"
+      const render_fn = rt_unbox_fn2_ret(spec["render"] ?? rt_box_fn2_ret(1, fn(_a: RtAny?, _b: RtAny?) -> RtAny? return none end))
+      const direct_any = spec["direct"]
 
-    return rt_box_map(1, vw)
-  }))
+      if let raw_colors = spec["colors"] then
+        for col_any in rt_unbox_list_any(raw_colors) do
+          if let cm = rt_as_map(col_any) then
+            const _ = ensure_hl(rt_as_text(cm["fill"]), rt_as_text(cm["weight"]))
+          end
+        end
+      end
 
-  return rt_any
-}
+      let vw: Map<Text, RtAny> = Map {
+        "name": rt_box_text(1, vname),
+        "host_kind": rt_box_text(1, host_kind),
+      }
+      rt_rawset(mod_tbl, vname, rt_box_map(1, vw))
+
+      const empty_map: Map<Text, RtAny> = Map {}
+      const empty_any = rt_box_map(1, empty_map)
+      const init_state = rt_as_map(spec["init_state"]) ?? empty_map
+      let state_keys: List<Text> = []
+      for k, _ in init_state do
+        state_keys.push(k)
+      end
+
+      const make_state = fn(on_change: fn()?) -> Map<Text, RtAny>
+        if state_keys.len == 0 and on_change == none then
+          return empty_map
+        end
+        let st: Map<Text, RtAny> = Map {}
+        for k in state_keys do
+          if let iv = init_state[k] then
+            st[k] = iv
+          end
+        end
+        if let oc = on_change then
+          rt_rawset(st, "_set", rt_box_fn2_ret(1, fn(k_any: RtAny?, v_any: RtAny?) -> RtAny?
+            if let k = rt_as_text(k_any) then
+              const cur = st[k]
+              if let cv = cur then
+                if let nv = v_any then
+                  if rt_eq_any(cv, nv) then
+                    return none
+                  end
+                end
+              else if v_any == none then
+                return none
+              end
+              end
+              rt_rawset(st, k, v_any)
+              oc()
+            end
+            return none
+          end))
+        end
+        return st
+      end
+
+      rt_rawset(vw, "render", rt_box_fn2_ret(1, fn(st_in: RtAny?, props_in: RtAny?) -> RtAny?
+        const st_arg = st_in ?? rt_box_map(1, make_state(none))
+        const pr_arg = props_in ?? empty_any
+        return render_fn(st_arg, pr_arg)
+      end))
+
+      let last_n: Number = 0
+      const project_fn = fn(st: Map<Text, RtAny>, props: RtAny) -> RtAny?
+        if let df = direct_any then
+          if host_kind != "statusline" then
+            plan_hint = last_n
+            const plan = rt_unbox_fn2_ret(df)(rt_box_map(1, st), props)
+            plan_hint = 0
+            if let pm = rt_as_map(plan) then
+              const n = rt_as_num(pm["_ln"]) ?? 0
+              if n > last_n then
+                last_n = n + 16
+              end
+            end
+            return plan
+          end
+        end
+        return project_svg_fn(render_fn(rt_box_map(1, st), props))
+      end
+
+      rt_rawset(vw, "project", rt_box_fn1_ret(1, fn(props_in: RtAny?) -> RtAny?
+        return project_fn(make_state(none), props_in ?? empty_any)
+      end))
+
+      const status_fn = fn(st: Map<Text, RtAny>) -> Text
+        if let df = direct_any then
+          if host_kind == "statusline" then
+            return rt_unbox_direct_sl(df)(rt_box_map(1, st), empty_any)
+          end
+        end
+        return rt_as_text(project_statusline_fn(render_fn(rt_box_map(1, st), empty_any))) ?? ""
+      end
+
+      if host_kind == "statusline" and state_keys.len == 0 then
+        if let df = direct_any then
+          const direct_sl = rt_unbox_direct_sl(df)
+          rt_rawset(vw, "statusline_text", rt_box_fn0_text(1, fn() -> Text
+            return direct_sl(empty_any, empty_any)
+          end))
+        else
+          rt_rawset(vw, "statusline_text", rt_box_fn0_text(1, fn() -> Text
+            return status_fn(empty_map)
+          end))
+        end
+      else
+        rt_rawset(vw, "statusline_text", rt_box_fn0_text(1, fn() -> Text
+          return status_fn(if state_keys.len > 0 then make_state(none) else empty_map end)
+        end))
+      end
+
+      if host_kind == "statusline" then
+        attach_statusline_host(vw, vname, spec, mod_tbl, make_state, status_fn, empty_map)
+      else
+        attach_popup_host(
+          vw,
+          rt,
+          vname,
+          host_kind,
+          spec,
+          mod_tbl,
+          make_state,
+          project_fn,
+          patch_buffer,
+          set_viewport,
+          empty_map,
+          empty_any,
+        )
+      end
+
+      return rt_box_map(1, vw)
+    end))
+
+    return rt_any
+  end

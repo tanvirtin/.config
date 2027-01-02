@@ -1,12 +1,12 @@
-struct Box {
+struct Box
   value: Number
-}
+end
 
-fn Box.get(other: Number) -> Number {
+fn Box.get(other: Number) -> Number
   return other
-}
+end
 
-export fn main() -> Number {
+export fn main() -> Number
   return 0
-}
+end
 // error: 5:1: error: first parameter of method 'Box.get' must have type 'Box'

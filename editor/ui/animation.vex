@@ -1,36 +1,36 @@
 use ../std/test
 
-struct Track {
+struct Track
   name: Text
   paint: fn(Number) -> Bool
-}
+end
 
-struct Subscription {
+struct Subscription
   on_error: fn(Text)
-}
+end
 
-struct Clock {
+struct Clock
   add: fn(fn(Number), fn(Number) -> Bool, Subscription)
   remove: fn(fn(Number))
   has: fn(fn(Number)) -> Bool
-}
+end
 
-struct Math {
+struct Math
   huge: Number
-}
+end
 
-extern "_G" {
+extern "_G"
   fn abort_frame(message: Text, level: Number) = "error"
   fn load_clock(name: Text) -> Clock = "require"
   fn load_math(name: Text) -> Math = "require"
-}
+end
 
-export struct Playback {
+export struct Playback
   visible: fn() -> Bool
   on_error: fn(Text)
-}
+end
 
-export struct Timeline {
+export struct Timeline
   add: fn(Text, fn(Number) -> Bool)
   start: fn(Text, fn(Number) -> Bool, Number)
   cancel: fn(Text)
@@ -38,169 +38,169 @@ export struct Timeline {
   close: fn()
   count: fn() -> Number
   is_running: fn() -> Bool
-}
+end
 
-fn shown(options: Playback) -> Bool {
+fn shown(options: Playback) -> Bool
   let visible = false
-  const check = fn() { visible = options.visible() }
-  try check() catch { return false }
+  const check = fn() visible = options.visible() end
+  check() catch do return false end
   return visible
-}
+end
 
-fn bind_clock(clock: Clock, options: Playback?) -> Timeline {
+fn bind_clock(clock: Clock, options: Playback?) -> Timeline
   let tracks: List<Track> = []
 
-  const find = fn(name: Text) -> Track? {
-    for track in tracks {
-      if track.name == name { return track }
-    }
+  const find = fn(name: Text) -> Track?
+    for track in tracks do
+      if track.name == name then return track end
+    end
     return none
-  }
+  end
 
-  const discard = fn(name: Text) {
+  const discard = fn(name: Text)
     let kept: List<Track> = []
-    for track in tracks {
-      if track.name != name { kept.push(track) }
-    }
+    for track in tracks do
+      if track.name != name then kept.push(track) end
+    end
     tracks = kept
-  }
+  end
 
-  const step = fn(now: Number) {
+  const step = fn(now: Number)
     const pending = tracks
     const count = pending.len
     let i = 0
-    while i < count {
+    while i < count do
       const name = pending[i].name
-      const active: Track? = if i < tracks.len and tracks[i].name == name { tracks[i] } else { find(name) }
-      if let current = active {
-        if not current.paint(now) and find(name) == current { discard(name) }
-      }
+      const active: Track? = if i < tracks.len and tracks[i].name == name then tracks[i] else find(name) end
+      if let current = active then
+        if not current.paint(now) and find(name) == current then discard(name) end
+      end
       i += 1
-    }
-  }
+    end
+  end
 
-  const close = fn() {
+  const close = fn()
     tracks = []
     clock.remove(step)
-  }
+  end
 
-  const report_error = fn(message: Text) {
+  const report_error = fn(message: Text)
     close()
-    if let opts = options { opts.on_error(message) }
-  }
+    if let opts = options then opts.on_error(message) end
+  end
 
-  const tick = fn(now: Number) -> Bool {
-    if let opts = options {
-      if not shown(opts) {
+  const tick = fn(now: Number) -> Bool
+    if let opts = options then
+      if not shown(opts) then
         step(load_math("math").huge)
         return tracks.len > 0
-      }
-    }
+      end
+    end
     step(now)
     return tracks.len > 0
-  }
+  end
 
-  const add = fn(name: Text, paint: fn(Number) -> Bool) {
+  const add = fn(name: Text, paint: fn(Number) -> Bool)
     const next = Track { name: name, paint: paint }
     let i = 0
-    while i < tracks.len and tracks[i].name != name { i += 1 }
-    if i == tracks.len { tracks.push(next) } else { tracks[i] = next }
-    if not clock.has(step) { clock.add(step, tick, Subscription { on_error: report_error }) }
-  }
+    while i < tracks.len and tracks[i].name != name do i += 1 end
+    if i == tracks.len then tracks.push(next) else tracks[i] = next end
+    if not clock.has(step) then clock.add(step, tick, Subscription { on_error: report_error }) end
+  end
 
-  const stop_track = fn(name: Text) {
-    if find(name) == none { return }
+  const stop_track = fn(name: Text)
+    if find(name) == none then return end
     discard(name)
-    if tracks.len == 0 { clock.remove(step) }
-  }
+    if tracks.len == 0 then clock.remove(step) end
+  end
 
-  const start = fn(name: Text, paint: fn(Number) -> Bool, now: Number) {
+  const start = fn(name: Text, paint: fn(Number) -> Bool, now: Number)
     add(name, paint)
     const current = find(name)
     let keep = false
-    const first = fn() { keep = paint(now) }
-    try first() catch err {
-      if find(name) == current { report_error(err.message) }
+    const first = fn() keep = paint(now) end
+    first() catch err do
+      if find(name) == current then report_error(err.message) end
       return
-    }
-    if not keep and find(name) == current { stop_track(name) }
-  }
+    end
+    if not keep and find(name) == current then stop_track(name) end
+  end
 
   return Timeline {
     add: add,
     start: start,
     cancel: stop_track,
     close: close,
-    step: fn(now: Number) {
+    step: fn(now: Number)
       step(now)
-      if tracks.len == 0 { clock.remove(step) }
-    },
-    count: fn() -> Number { return tracks.len },
-    is_running: fn() -> Bool { return clock.has(step) },
+      if tracks.len == 0 then clock.remove(step) end
+    end,
+    count: fn() -> Number return tracks.len end,
+    is_running: fn() -> Bool return clock.has(step) end,
   }
-}
+end
 
-export fn timeline(options: Playback?) -> Timeline {
+export fn timeline(options: Playback?) -> Timeline
   return bind_clock(load_clock("ui.clock"), options)
-}
+end
 
-struct DrivingClock {
+struct DrivingClock
   clock: Clock
   frame: fn(Number) -> Bool
-}
+end
 
-fn driving_clock() -> DrivingClock {
+fn driving_clock() -> DrivingClock
   let running = false
   let armed = false
-  let pending: fn(Number) -> Bool = fn(now: Number) -> Bool { return false }
+  let pending: fn(Number) -> Bool = fn(now: Number) -> Bool return false end
   return DrivingClock {
     clock: Clock {
-      add: fn(step: fn(Number), tick: fn(Number) -> Bool, opts: Subscription) {
+      add: fn(step: fn(Number), tick: fn(Number) -> Bool, opts: Subscription)
         running = true
         armed = true
         pending = tick
-      },
-      remove: fn(step: fn(Number)) {
+      end,
+      remove: fn(step: fn(Number))
         running = false
         armed = false
-      },
-      has: fn(step: fn(Number)) -> Bool { return running },
+      end,
+      has: fn(step: fn(Number)) -> Bool return running end,
     },
-    frame: fn(now: Number) -> Bool {
-      if not armed { return false }
+    frame: fn(now: Number) -> Bool
+      if not armed then return false end
       const keep = pending(now)
-      if not keep {
+      if not keep then
         running = false
         armed = false
-      }
+      end
       return keep
-    },
+    end,
   }
-}
+end
 
-fn manual_clock() -> Clock {
+fn manual_clock() -> Clock
   let running = false
   return Clock {
-    add: fn(token: fn(Number), tick: fn(Number) -> Bool, opts: Subscription) { running = true },
-    remove: fn(token: fn(Number)) { running = false },
-    has: fn(token: fn(Number)) -> Bool { return running },
+    add: fn(token: fn(Number), tick: fn(Number) -> Bool, opts: Subscription) running = true end,
+    remove: fn(token: fn(Number)) running = false end,
+    has: fn(token: fn(Number)) -> Bool return running end,
   }
-}
+end
 
-test "one clock subscription lasts until the last track finishes and can restart" {
+test "one clock subscription lasts until the last track finishes and can restart"
   const line = bind_clock(manual_clock(), none)
   eq(false, line.is_running())
   eq(0, line.count())
   let kept: List<Number> = []
   let finished: List<Number> = []
-  line.add("keep", fn(now: Number) -> Bool {
+  line.add("keep", fn(now: Number) -> Bool
     kept.push(now)
     return now < 20
-  })
-  line.add("once", fn(now: Number) -> Bool {
+  end)
+  line.add("once", fn(now: Number) -> Bool
     finished.push(now)
     return false
-  })
+  end)
   eq(true, line.is_running())
   line.step(10)
   eq(1, line.count())
@@ -208,100 +208,100 @@ test "one clock subscription lasts until the last track finishes and can restart
   eq([10, 20], kept)
   eq([10], finished)
   eq(false, line.is_running())
-  line.add("again", fn(now: Number) -> Bool { return true })
+  line.add("again", fn(now: Number) -> Bool return true end)
   eq(true, line.is_running())
   line.close()
   eq(0, line.count())
   eq(false, line.is_running())
-}
+end
 
-test "replacement keeps order, cancellation skips pending work and additions wait a frame" {
+test "replacement keeps order, cancellation skips pending work and additions wait a frame"
   const line = bind_clock(manual_clock(), none)
   let seen: List<Text> = []
-  line.add("a", fn(now: Number) -> Bool {
+  line.add("a", fn(now: Number) -> Bool
     seen.push("old")
     return true
-  })
-  line.add("b", fn(now: Number) -> Bool {
+  end)
+  line.add("b", fn(now: Number) -> Bool
     seen.push("cancelled")
     return true
-  })
-  line.add("a", fn(now: Number) -> Bool {
+  end)
+  line.add("a", fn(now: Number) -> Bool
     seen.push("first")
     line.cancel("b")
-    line.add("c", fn(at: Number) -> Bool {
+    line.add("c", fn(at: Number) -> Bool
       seen.push("next")
       return false
-    })
+    end)
     return false
-  })
+  end)
   eq(2, line.count())
   line.step(1)
   eq(["first"], seen)
   line.step(2)
   eq(["first", "next"], seen)
   eq(0, line.count())
-}
+end
 
-test "finishing a frame cannot remove a replacement registered by that frame" {
+test "finishing a frame cannot remove a replacement registered by that frame"
   const line = bind_clock(manual_clock(), none)
   let seen: List<Number> = []
-  line.add("a", fn(now: Number) -> Bool {
-    line.add("a", fn(at: Number) -> Bool {
+  line.add("a", fn(now: Number) -> Bool
+    line.add("a", fn(at: Number) -> Bool
       seen.push(at)
       return false
-    })
+    end)
     return false
-  })
+  end)
   line.step(1)
   eq(1, line.count())
   line.step(2)
   eq([2], seen)
   eq(false, line.is_running())
-}
+end
 
-test "start paints immediately and releases a one-shot frame" {
+test "start paints immediately and releases a one-shot frame"
   const line = bind_clock(manual_clock(), none)
   let seen: List<Number> = []
-  line.start("a", fn(now: Number) -> Bool {
+  line.start("a", fn(now: Number) -> Bool
     seen.push(now)
     return true
-  }, 42)
+  end, 42)
   eq([42], seen)
   eq(true, line.is_running())
-  line.start("a", fn(now: Number) -> Bool { return false }, 43)
+  line.start("a", fn(now: Number) -> Bool return false end, 43)
   eq(false, line.is_running())
   eq(0, line.count())
-}
+end
 
-test "first frame errors release all tracks and report the failure" {
+test "first frame errors release all tracks and report the failure"
   let failure = ""
   const line = bind_clock(manual_clock(), Playback {
-    visible: fn() -> Bool { return true },
-    on_error: fn(message: Text) { failure = message },
+    visible: fn() -> Bool return true end,
+    on_error: fn(message: Text) failure = message end,
   })
-  line.add("other", fn(now: Number) -> Bool { return true })
-  line.start("bad", fn(now: Number) -> Bool {
+  line.add("other", fn(now: Number) -> Bool return true end)
+  line.start("bad", fn(now: Number) -> Bool
     abort_frame("boom", 0)
     return false
-  }, 0)
+  end, 0)
   eq("boom", failure)
   eq(false, line.is_running())
   eq(0, line.count())
-}
-test "a hidden timeline finishes its animations at the end and releases the clock" {
+end
+test "a hidden timeline finishes its animations at the end and releases the clock"
   const harness = driving_clock()
   let seen: List<Number> = []
   const line = bind_clock(harness.clock, Playback {
-    visible: fn() -> Bool { return false },
-    on_error: fn(message: Text) { seen.push(-1) },
+    visible: fn() -> Bool return false end,
+    on_error: fn(message: Text) seen.push(-1) end,
   })
-  line.add("fade", fn(now: Number) -> Bool {
+  line.add("fade", fn(now: Number) -> Bool
     seen.push(now)
     return now < 1000
-  })
+  end)
   eq(false, harness.frame(0))
   eq([load_math("math").huge], seen)
   eq(0, line.count())
   eq(false, line.is_running())
-}
+end

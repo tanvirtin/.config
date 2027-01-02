@@ -1468,10 +1468,10 @@ export popup DiagBoard(key: "<leader>vx", command: "VexDiagBoard", width: 64, he
       debounce={25}
       placeholder="Filter..."
       prompt="> "
-      on:change={
+      on:change={do
         query = value
         change_fires += 1
-      }
+      end}
     />
     <text font-weight="bold">Board [{NoteStore.tag}] ticks={ticks} matches={matched.len}</text>
     for d in matched key d.line {

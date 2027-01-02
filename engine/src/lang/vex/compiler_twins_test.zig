@@ -884,3 +884,15 @@ test "compiler blocks: legacy brace blocks are parser-marked" {
     try std.testing.expectEqualSlices(u32, &.{ 2, 3, 4, 5, 5, 6, 7, 9, 11, 12, 15, 16 }, open_lines[0..opens]);
     try std.testing.expectEqualSlices(u32, &.{ 2, 3, 4, 5, 5, 7, 8, 11, 12, 14, 16, 17 }, close_lines[0..closes]);
 }
+
+test "compiler blocks: do block expression compiles" {
+    try expectCompiles(
+        \\export fn add() -> Number
+        \\  const value = do
+        \\    const a = 2
+        \\    a + 3
+        \\  end
+        \\  return value
+        \\end
+    );
+}

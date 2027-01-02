@@ -1,6 +1,6 @@
-export fn main() -> Number {
+export fn main() -> Number
   const xs = [1, 2, 3]
-  const v = try xs[99] catch { "wrong" }
+  const v = xs[99] catch do "wrong" end
   return v
-}
-// error: 3:32: error: incompatible branch types
+end
+// error: 3:29: error: incompatible branch types

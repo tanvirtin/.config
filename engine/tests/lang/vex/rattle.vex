@@ -1,31 +1,31 @@
-store Draft(id: Text) {
+store Draft(id: Text)
   state query: Text = id
   state saved: Number = 0
   state previous: Number = 0
   state started: Number = 0
-  invariant "writes commit in order" { previous <= saved and saved <= started }
-  invariant "valid revision" { started <= 2 }
+  invariant "writes commit in order" previous <= saved and saved <= started end
+  invariant "valid revision" started <= 2 end
 
-  async derive preview(term: query) -> Text {
+  async derive preview(term: query) -> Text
     await sleep_ms(2)
     return term
-  }
+  end
 
-  async(queue) fn save(revision: Number) -> Number, Error? {
+  async (queue) fn save(revision: Number) -> Number, Error?
     started = revision
     await sleep_ms(1)
     previous = saved
     saved = revision
     return revision, none
-  }
-}
+  end
+end
 
-async test "queued writes with concurrent previews" {
+async test "queued writes with concurrent previews"
   const draft = Draft("a")
-  const stop = draft.subscribe(fn() {})
+  const stop = draft.subscribe(fn() end)
   const first = draft.save(1)
   const second = draft.save(2)
   const _, err = await first
   const _, failure = await second
   stop()
-}
+end
