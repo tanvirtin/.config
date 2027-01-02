@@ -300,6 +300,7 @@ pub const FieldVal = struct {
 pub const MatchArm = struct {
     cond: ?*const Expr, // null => default / wildcard arm
     binds: []const Stmt,
+    guard: ?*const Expr = null,
     body: *const Expr,
 };
 

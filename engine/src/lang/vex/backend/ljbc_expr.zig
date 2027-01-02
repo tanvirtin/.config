@@ -415,11 +415,13 @@ pub fn emitExprInto(self: *FnEmitter, e: *const ir.Expr, dst: u8) EmitError!void
             for (me.arms, 0..) |arm, ai| {
                 const jmp_next = if (arm.cond) |c| try emitJumpIfFalse(self, c, line) else null;
                 for (arm.binds) |bs| try self.emitStmt(bs);
+                const jmp_guard = if (arm.guard) |g| try emitJumpIfFalse(self, g, line) else null;
                 try emitExprInto(self, arm.body, dst);
                 if (ai + 1 < me.arms.len) {
                     try end_jumps.append(self.a, try self.proto.emitAj(self.a, .jmp, self.slots.mark(), 0, line));
                 }
                 if (jmp_next) |jn| self.proto.patchJumpHere(jn);
+                if (jmp_guard) |jg| self.proto.patchJumpHere(jg);
             }
             for (end_jumps.items) |ej| self.proto.patchJumpHere(ej);
         },

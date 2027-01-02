@@ -35,15 +35,11 @@ export view AskCard(card: AskCardData) {
     if card.kind == "permission" {
       <text>
         <tspan fill={card.icon_hl}>{card.icon}</tspan>
-        if let asker = card.asker {
-          <tspan fill="UiAccent">{asker}</tspan>
-        }
+        {<>if let asker = card.asker then <tspan fill="UiAccent">{asker}</tspan> end</>}
         <tspan fill="UiWarn">{"Allow "}</tspan>
         <tspan fill="UiPromptBar">{card.prompt_text}</tspan>
         <tspan fill="UiWarn">{"?"}</tspan>
-        if let more = card.more_text {
-          <tspan fill="UiMuted">{more}</tspan>
-        }
+        {<>if let more = card.more_text then <tspan fill="UiMuted">{more}</tspan> end</>}
       </text>
       for choice in card.choices {
         <text>
@@ -59,17 +55,13 @@ export view AskCard(card: AskCardData) {
     } else {
       <text>
         <tspan fill={card.icon_hl}>{card.icon}</tspan>
-        if let asker = card.asker {
-          <tspan fill="UiAccent">{asker}</tspan>
-        }
+        {<>if let asker = card.asker then <tspan fill="UiAccent">{asker}</tspan> end</>}
         <tspan fill="UiPromptBar">{card.prompt_text}</tspan>
-        if let step = card.step {
+        {<>if let step = card.step then
           <tspan fill="UiMuted">{step.text}</tspan>
           <tspan fill="UiAccent">{step.bar}</tspan>
-        }
-        if let more = card.more_text {
-          <tspan fill="UiMuted">{more}</tspan>
-        }
+        end</>}
+        {<>if let more = card.more_text then <tspan fill="UiMuted">{more}</tspan> end</>}
       </text>
       if let label = card.label_text {
         <IndentedRow content={label} tone="UiWarn" />
@@ -90,13 +82,9 @@ export view AskCard(card: AskCardData) {
           <tspan>{"   "}</tspan>
           <tspan fill="UiAccent">{choice.key_label}</tspan>
           <tspan>{" "}</tspan>
-          if let check = choice.check_text {
-            <tspan fill="UiAccent">{check}</tspan>
-          }
+          {<>if let check = choice.check_text then <tspan fill="UiAccent">{check}</tspan> end</>}
           <tspan>{choice.label_text}</tspan>
-          if let desc = choice.description_text {
-            <tspan fill="UiMuted">{desc}</tspan>
-          }
+          {<>if let desc = choice.description_text then <tspan fill="UiMuted">{desc}</tspan> end</>}
         </text>
       }
       if let err_text = card.error_text {

@@ -1,0 +1,70 @@
+struct Bucket
+  value: Number
+end
+
+fn mutate() -> List<Number>
+  let out: List<Number> = []
+  let value = 1
+  defer out.push(value)
+  value = 2
+  defer out.push(value)
+  value = 3
+  out.push(value)
+  return out
+end
+
+fn side_effect_once() -> List<Number>
+  let log: List<Number> = []
+  let calls = 0
+  const probe = fn() -> Number
+    calls += 1
+    log.push(calls)
+    return calls
+  end
+  defer log.push(probe())
+  log.push(100)
+  return log
+end
+
+fn early_return() -> List<Number>
+  let out: List<Number> = []
+  let value = 10
+  defer out.push(value)
+  value = 11
+  if value > 0 then
+    return out
+  end
+  out.push(value)
+  return out
+end
+
+fn shadowed() -> List<Number>
+  let out: List<Number> = []
+  let value = 1
+  defer out.push(value)
+  if true then
+    let value = 2
+    out.push(value)
+  end
+  return out
+end
+
+fn Bucket.run(self: Bucket) -> List<Number>
+  let out: List<Number> = []
+  defer out.push(self.value)
+  let value = self.value + 1
+  out.push(value)
+  return out
+end
+
+export fn main() -> List<List<Number>>
+  let out: List<List<Number>> = []
+  out.push(mutate())
+  out.push(side_effect_once())
+  out.push(early_return())
+  out.push(shadowed())
+  const bucket = Bucket { value: 1 }
+  out.push(bucket.run())
+  return out
+end
+// expect: [[3, 2, 1], [1, 100, 1], [10], [2, 1], [2, 1]]

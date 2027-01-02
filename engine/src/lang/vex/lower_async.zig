@@ -222,15 +222,19 @@ fn lowerAsyncBody(
             .single => |t| t,
             else => null,
         };
-        const te = try self.lowerExpr(tail, expected);
         switch (ret) {
-            .void_ret => try stmts.append(self.arena, .{ .line = te.line, .kind = .{ .expr_stmt = te } }),
+            .void_ret => {
+                const te = try self.lowerDiscardedExpr(tail);
+                try stmts.append(self.arena, .{ .line = te.line, .kind = .{ .expr_stmt = te } });
+            },
             .single => |rt| {
+                const te = try self.lowerExpr(tail, expected);
                 if (!self.types.canAssign(rt, te.ty)) return self.fail(tail.span, "async function return type mismatch");
                 try self.emitScopeDefers(0, &stmts);
                 try stmts.append(self.arena, .{ .line = te.line, .kind = .{ .return_one = te } });
             },
             .fallible => |maybe_t| {
+                const te = try self.lowerExpr(tail, expected);
                 if (maybe_t) |rt| {
                     if (!self.types.canAssign(rt, te.ty)) return self.fail(tail.span, "async function return type mismatch");
                     const none_e = try self.makeExpr(te.line, types.ty_none_lit, .none_lit);

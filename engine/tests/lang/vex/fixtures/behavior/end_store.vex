@@ -1,0 +1,35 @@
+store Cart
+  state items: List<Number> = [1]
+  state query: Text? = none
+  state mounts: Number = 0
+  state stops: Number = 0
+  derive count: Number = items.len
+  derive next_count: Number = count + 1
+  invariant "items stay bounded"
+    items.len <= 4
+  end
+  on mount, unmount
+    mounts += 1
+  end
+  fn add()
+    items.push(2)
+  end
+  async (queue) fn save(text: Text) -> Text
+    await yield_now()
+    return text
+  end
+  async derive result(term: query, debounce: 10, cache: 2) -> Text
+    return term
+  end
+end
+
+export fn main() -> List<Number>
+  let out: List<Number> = []
+  out.push(Cart.count)
+  out.push(Cart.next_count)
+  Cart.add()
+  out.push(Cart.count)
+  out.push(Cart.next_count)
+  return out
+end
+// expect: [1, 2, 2, 3]

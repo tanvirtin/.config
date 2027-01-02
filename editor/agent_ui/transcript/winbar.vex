@@ -69,44 +69,46 @@ export view WinbarContext(ctx: WinbarContextData) {
 export view WinbarStatus(status: WinbarStatusData) {
   <svg>
     <text>
-      if let prefix = status.target_prefix {
+      {<>if let prefix = status.target_prefix then
         <tspan fill="UiAccent">{prefix}</tspan>
-      }
-      if status.external {
+      end</>}
+      {<>if status.external then
         <tspan fill="UiWarn">{"⇄ external  "}</tspan>
-      }
-      if status.state_kind == "running" {
+      end</>}
+      {<>if status.state_kind == "running" then
         <tspan fill={status.state_icon_hl}>{status.state_icon}</tspan>
         <tspan fill="UiAccent">{"running"}</tspan>
-      } else if status.state_kind == "closed" {
-        <tspan fill={status.state_icon_hl}>{format("%sclosed", status.state_icon)}</tspan>
-      } else {
-        <tspan fill={status.state_icon_hl}>{format("%sidle", status.state_icon)}</tspan>
-      }
-      if let agents = status.agents_text {
+      else
+        if status.state_kind == "closed" then
+          <tspan fill={status.state_icon_hl}>{format("%sclosed", status.state_icon)}</tspan>
+        else
+          <tspan fill={status.state_icon_hl}>{format("%sidle", status.state_icon)}</tspan>
+        end
+      end</>}
+      {<>if let agents = status.agents_text then
         <tspan fill="UiAccent">{agents}</tspan>
-      }
-      if status.waiting {
+      end</>}
+      {<>if status.waiting then
         <tspan fill="UiWarn">{"  waiting for you"}</tspan>
-      }
-      if let turns = status.turns_text {
+      end</>}
+      {<>if let turns = status.turns_text then
         <tspan fill="UiMuted">{format("  %s", turns)}</tspan>
-      }
-      if status.auto_edits {
+      end</>}
+      {<>if status.auto_edits then
         <tspan fill="UiMuted">{"  edits unasked"}</tspan>
-      }
-      if let mode = status.mode_text {
+      end</>}
+      {<>if let mode = status.mode_text then
         <tspan fill="UiAccent">{format("  %s", mode)}</tspan>
-      }
-      if let model_name = status.model_text {
+      end</>}
+      {<>if let model_name = status.model_text then
         <tspan fill="UiMuted">{format("  %s", model_name)}</tspan>
-      }
-      if let ctx = status.context {
+      end</>}
+      {<>if let ctx = status.context then
         <ContextReadout ctx={ctx} />
-      }
-      if let cost = status.cost_text {
+      end</>}
+      {<>if let cost = status.cost_text then
         <tspan fill="UiMuted">{cost}</tspan>
-      }
+      end</>}
       <tspan>{" "}</tspan>
     </text>
   </svg>

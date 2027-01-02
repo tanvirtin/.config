@@ -94,12 +94,12 @@ pub const CompileResult = struct {
     }
 };
 
-fn parseSource(allocator: std.mem.Allocator, source: []const u8, diags: *diag_mod.Bag, recover: bool) !ast.ParsedAst {
-    var parsed = if (recover)
-        try parser.parseRecovering(allocator, source, diags)
-    else
-        try parser.parse(allocator, source, diags);
+pub const evidence = @import("parser_evidence.zig");
+
+fn parseSource(allocator: std.mem.Allocator, source: []const u8, diags: *diag_mod.Bag, recover: bool, trace: ?*evidence.Trace) !ast.ParsedAst {
+    var parsed = try parser.parseObserved(allocator, source, diags, trace);
     errdefer parsed.deinit();
+    if (!recover and diags.hasErrors()) return error.SyntaxError;
     var bad_bridge = false;
     for (parsed.program.decls) |decl| {
         if (decl.kind != .extern_decl) continue;
@@ -119,7 +119,18 @@ pub fn compileSource(
     target: EmitTarget,
     diags: *diag_mod.Bag,
 ) !CompileResult {
-    var parsed = try parseSource(allocator, source, diags, false);
+    return compileObserved(allocator, filename, source, target, diags, null);
+}
+
+pub fn compileObserved(
+    allocator: std.mem.Allocator,
+    filename: []const u8,
+    source: []const u8,
+    target: EmitTarget,
+    diags: *diag_mod.Bag,
+    trace: ?*evidence.Trace,
+) !CompileResult {
+    var parsed = try parseSource(allocator, source, diags, false, trace);
     defer parsed.deinit();
 
     var compiled = try lower_mod.lower(allocator, filename, source, parsed.program, diags, .{});
@@ -227,7 +238,7 @@ const ImportLoader = struct {
         var owns_source = true;
         errdefer if (owns_source) self.allocator.free(source);
 
-        var parsed = parseSource(self.allocator, source, self.diags, self.recover and is_entry) catch |err| {
+        var parsed = parseSource(self.allocator, source, self.diags, self.recover and is_entry, null) catch |err| {
             if (!is_entry and self.diags.failed_import == null) {
                 self.diags.failed_import = norm;
                 owns_norm = false;
@@ -1126,6 +1137,99 @@ test "checker resolves nested scopes, chained members, and broken buffers with z
     try std.testing.expectEqualStrings("label: Text", hit_after.label);
 }
 
+test {
+    _ = @import("parser_blocks.zig");
+    _ = @import("parser_gate_test.zig");
+    _ = @import("checker_observation_test.zig");
+    _ = @import("checker_trace_test.zig");
+    _ = @import("compiler_twins_test.zig");
+    _ = @import("fmt.zig");
+}
+
+test "observed compilation replays and preserves both backend outputs" {
+    const alloc = std.testing.allocator;
+    const source = "export fn add(x: Number, y: Number) -> Number { return x + y }";
+    for ([_]EmitTarget{ .ljbc, .nvim }) |target| {
+        var bag = DiagnosticBag{};
+        defer bag.deinit(alloc);
+        var plain = try compileSource(alloc, "case.vex", source, target, &bag);
+        defer plain.deinit();
+        var storage: [2]evidence.Event = undefined;
+        var first = evidence.Trace.init(&storage);
+        var observed = try compileObserved(alloc, "case.vex", source, target, &bag, &first);
+        defer observed.deinit();
+        try std.testing.expectEqualSlices(u8, plain.output, observed.output);
+        try first.verify();
+        try std.testing.expectEqual(1, first.events()[1].count);
+        try std.testing.expectEqual(.pass, first.events()[1].status);
+        var replay_storage: [2]evidence.Event = undefined;
+        var replay = evidence.Trace.init(&replay_storage);
+        var repeated = try compileObserved(alloc, "case.vex", source, target, &bag, &replay);
+        defer repeated.deinit();
+        try first.compare(&replay);
+        var buffer: [256]u8 = undefined;
+        const lines = try first.jsonl(&buffer);
+        try std.testing.expectEqual(2, std.mem.count(u8, lines, "\n"));
+        try std.testing.expect(std.mem.indexOf(u8, lines, "add") == null);
+        try std.testing.expectError(error.NoSpaceLeft, first.jsonl(buffer[0..1]));
+        replay_storage[0].count += 1;
+        try std.testing.expectError(error.ReplayMismatch, first.compare(&replay));
+    }
+}
+
+test "syntax failure survives trace overflow and replays with the same diagnostics" {
+    const alloc = std.testing.allocator;
+    const source = "async(queue) fn run() {}";
+    var plain = DiagnosticBag{};
+    defer plain.deinit(alloc);
+    try std.testing.expectError(error.SyntaxError, compileSource(alloc, "bad.vex", source, .ljbc, &plain));
+    try std.testing.expect(plain.hasErrors());
+    for (0..3) |capacity| {
+        var bag = DiagnosticBag{};
+        defer bag.deinit(alloc);
+        var storage: [2]evidence.Event = undefined;
+        var trace = evidence.Trace.init(storage[0..capacity]);
+        try std.testing.expectError(error.SyntaxError, compileObserved(alloc, "bad.vex", source, .ljbc, &bag, &trace));
+        try std.testing.expectEqualDeep(plain.items.items, bag.items.items);
+        if (capacity < 2) {
+            try std.testing.expectError(error.Overflow, trace.verify());
+        } else {
+            try trace.verify();
+            try std.testing.expectEqual(.pass, trace.events()[0].status);
+            try std.testing.expectEqual(.fail, trace.events()[1].status);
+        }
+    }
+}
+
+test "compileSource reports binding type mismatch with exact literal span" {
+    const alloc = std.testing.allocator;
+    const bad_src = "fn f() { let x: Text = 1 }";
+    var bad_diags = DiagnosticBag{};
+    defer bad_diags.deinit(alloc);
+    try std.testing.expectError(error.TypeError, compileSource(alloc, "bad_binding.vex", bad_src, .ljbc, &bad_diags));
+    try std.testing.expect(bad_diags.hasErrors());
+    const literal = std.mem.indexOf(u8, bad_src, "1").?;
+    var found = false;
+    for (bad_diags.items.items) |diag| {
+        if (!std.mem.eql(u8, diag.message, "binding type mismatch")) continue;
+        found = true;
+        try std.testing.expectEqual(diag_mod.Severity.err, diag.severity);
+        try std.testing.expectEqual(@as(u32, @intCast(literal)), diag.span.start);
+        try std.testing.expectEqual(@as(u32, @intCast(literal + 1)), diag.span.end);
+        try std.testing.expectEqualStrings("1", diag.span.slice(bad_src));
+    }
+    try std.testing.expect(found);
+
+    const good_src = "fn f() { let x: Text = \"ok\" }";
+    var good_diags = DiagnosticBag{};
+    defer good_diags.deinit(alloc);
+    var compiled = try compileSource(alloc, "good_binding.vex", good_src, .ljbc, &good_diags);
+    defer compiled.deinit();
+    try std.testing.expect(!good_diags.hasErrors());
+    try std.testing.expectEqual(@as(usize, 0), good_diags.items.items.len);
+    try std.testing.expect(compiled.output.len > 0);
+}
+
 test "action concurrency modes are restricted to store functions" {
     const alloc = std.testing.allocator;
     for ([_][]const u8{
@@ -1218,6 +1322,22 @@ test "alias audit follows aggregate paths, chains and captures only when enabled
         try checkAliasExample(source, false, null);
         try checkAliasExample(source, true, "cannot mutate immutable alias of 'src'");
     }
+}
+
+test "alias audit follows direct returned arguments and projections" {
+    const pick = "fn pick(a: List<Number>, b: List<Number>) -> List<Number> { return b } ";
+    const cases = [_][]const u8{
+        pick ++ "fn f(src: List<Number>) { let a = pick([1], pick([2], src)) a.push(1) }",
+        "struct Box { items: List<Number> } fn get(b: Box) -> List<Number> { return b.items } fn f(src: Box) { let a = get(src) a[0] = 1 }",
+        "fn first(xs: List<List<Number>>) -> List<Number> { xs[0] } fn f(src: List<List<Number>>) { let a = [1] a = first(src) a.push(2) }",
+    };
+    for (cases) |source| {
+        try checkAliasExample(source, false, null);
+        try checkAliasExample(source, true, "cannot mutate immutable alias of 'src'");
+    }
+    try checkAliasExample(pick ++ "fn f(src: List<Number>) { let a = pick(src, [1]) a.push(2) }", true, null);
+    try checkAliasExample("fn fresh(x: List<Number>) -> List<Number> { return [1] } fn f(src: List<Number>) { let a = fresh(src) a.push(2) }", true, null);
+    try checkAliasExample(pick ++ "fn f(src: List<Number>) { const pick = fn(a: List<Number>, b: List<Number>) -> List<Number> { return [1] } let x = pick([1], src) x.push(2) }", true, null);
 }
 
 test "alias audit permits reads, scalar copies, fresh containers and shadowing" {

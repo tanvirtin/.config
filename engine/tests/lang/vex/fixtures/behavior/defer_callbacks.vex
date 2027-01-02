@@ -1,0 +1,76 @@
+enum Phase
+  idle
+  busy
+end
+
+fn phase_code(phase: Phase) -> Number
+  match phase
+    case .idle => 1
+    case .busy => 2
+  end
+end
+
+struct Box
+  cb: fn(Phase) -> Number
+end
+
+fn direct_calls() -> List<Number>
+  let log: List<Number> = []
+  const get_cb = fn() -> fn(Phase) -> Number
+    return fn(phase: Phase) -> Number
+      log.push(101 + phase_code(phase))
+      return 101 + phase_code(phase)
+    end
+  end
+  const box = Box { cb: fn(phase: Phase) -> Number
+    log.push(201 + phase_code(phase))
+    return 201 + phase_code(phase)
+  end }
+  const a = get_cb()(.idle)
+  const b = box.cb(.idle)
+  log.push(a)
+  log.push(b)
+  return log
+end
+
+fn defer_returned_closure() -> List<Number>
+  let log: List<Number> = []
+  let calls = 0
+  const get_cb = fn() -> fn(Phase) -> Number
+    calls += 1
+    const tag = calls
+    log.push(10 + tag)
+    return fn(phase: Phase) -> Number
+      log.push(20 + tag + phase_code(phase))
+      return tag * 100 + phase_code(phase)
+    end
+  end
+  defer get_cb()(.idle)
+  log.push(1)
+  log.push(calls)
+  return log
+end
+
+fn defer_struct_field() -> List<Number>
+  let log: List<Number> = []
+  let box = Box { cb: fn(phase: Phase) -> Number
+    log.push(30 + phase_code(phase))
+    return 300 + phase_code(phase)
+  end }
+  defer box.cb(.idle)
+  box.cb = fn(phase: Phase) -> Number
+    log.push(40 + phase_code(phase))
+    return 400 + phase_code(phase)
+  end
+  log.push(1)
+  return log
+end
+
+export fn main() -> List<List<Number>>
+  let out: List<List<Number>> = []
+  out.push(direct_calls())
+  out.push(defer_returned_closure())
+  out.push(defer_struct_field())
+  return out
+end
+// expect: [[102, 202, 102, 202], [11, 1, 1, 22], [1, 31]]

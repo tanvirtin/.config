@@ -2,6 +2,8 @@ const std = @import("std");
 const core = @import("parser.zig");
 const lexer = @import("lexer.zig");
 const ast = @import("ast.zig");
+const diagnostic = @import("diagnostic.zig");
+const parser_block_syntax = @import("parser_block_syntax.zig");
 
 const Parser = core.Parser;
 const ParseError = core.ParseError;
@@ -152,7 +154,51 @@ fn binaryOpInfo(k: Kind) ?BinInfo {
     };
 }
 
+fn atCatchWord(self: *const Parser) bool {
+    const tok = self.current();
+    return tok.kind == .ident and std.mem.eql(u8, self.textOf(tok), "catch");
+}
+
+fn isCatchExpr(expr: *const ast.Expr) bool {
+    return switch (expr.kind) {
+        .try_catch => true,
+        .unary => |u| isCatchExpr(u.operand),
+        else => false,
+    };
+}
+
+fn parseCatchEnd(self: *Parser, expr: *ast.Expr) ParseError!*ast.Expr {
+    const catch_tok = self.advance();
+    self.skipNewlines();
+    var err_name: ?[]const u8 = null;
+    if (self.current().kind == .ident and !parser_block_syntax.atWord(self, "do")) {
+        const etok = self.advance();
+        const raw = self.textOf(etok);
+        if (!std.mem.eql(u8, raw, "_")) err_name = raw;
+        self.skipNewlines();
+    }
+    if (!parser_block_syntax.atWord(self, "do")) {
+        return self.failAt(self.current().span, "expected 'do' after catch binding");
+    }
+    _ = self.advance();
+    const catch_block = try parser_block_syntax.parseEndBlock(self, .{ .span = catch_tok.span, .kind = "catch" });
+    const node = try self.arena.create(ast.Expr);
+    node.* = .{
+        .span = expr.span.join(catch_block.span),
+        .kind = .{ .try_catch = .{
+            .try_expr = expr,
+            .err_name = err_name,
+            .catch_block = catch_block,
+        } },
+    };
+    return node;
+}
+
 fn parseUnary(self: *Parser) ParseError!*ast.Expr {
+    return parseUnaryCatch(self, true);
+}
+
+fn parseUnaryCatch(self: *Parser, allow_catch: bool) ParseError!*ast.Expr {
     const op: ?ast.UnaryOp = switch (self.current().kind) {
         .minus => .neg,
         .bang, .kw_not => .not,
@@ -163,8 +209,11 @@ fn parseUnary(self: *Parser) ParseError!*ast.Expr {
     if (op) |uop| {
         if (self.current().kind == .minus or self.current().kind == .bang) self.tokens[self.pos].role = .prefix;
         const tok = self.advance();
-        const operand = try parseUnary(self);
-        if (uop == .try_op and self.current().kind == .ident and std.mem.eql(u8, self.textOf(self.current()), "catch")) {
+        const operand = try parseUnaryCatch(self, if (uop == .try_op) false else allow_catch);
+        if (uop == .try_op and isCatchExpr(operand)) {
+            return self.failAt(tok.span, "remove 'try' from canonical 'catch ... do'");
+        }
+        if (uop == .try_op and atCatchWord(self)) {
             const k1 = self.peekKind(1);
             if (k1 == .l_brace or (k1 == .ident and self.peekKind(2) == .l_brace)) {
                 _ = self.advance();
@@ -186,6 +235,7 @@ fn parseUnary(self: *Parser) ParseError!*ast.Expr {
                 };
                 return node;
             }
+            return self.failAt(tok.span, "remove 'try' from canonical 'catch ... do'");
         }
         const node = try self.arena.create(ast.Expr);
         node.* = .{
@@ -194,7 +244,9 @@ fn parseUnary(self: *Parser) ParseError!*ast.Expr {
         };
         return node;
     }
-    return parsePostfix(self);
+    const expr = try parsePostfix(self);
+    if (allow_catch and atCatchWord(self)) return parseCatchEnd(self, expr);
+    return expr;
 }
 
 fn parsePostfix(self: *Parser) ParseError!*ast.Expr {
@@ -503,6 +555,13 @@ fn parseIfExpr(self: *Parser) ParseError!*ast.Expr {
     self.allow_struct_lit = true;
     defer self.allow_struct_lit = saved;
 
+    if (self.current().kind != .l_brace) {
+        if (!parser_block_syntax.atWord(self, "then")) {
+            return self.failAt(self.current().span, "expected 'then' after if condition");
+        }
+        return parser_block_syntax.parseIfEndExpr(self, kw.span, cond);
+    }
+
     const then_blk = try self.parseBlock();
     self.skipNewlines();
     _ = try self.expect(.kw_else, "'else' in if expression");
@@ -515,7 +574,6 @@ fn parseIfExpr(self: *Parser) ParseError!*ast.Expr {
         e.* = .{ .span = eb.span, .kind = .{ .block = eb } };
         break :blk e;
     };
-
     const node = try self.arena.create(ast.Expr);
     node.* = .{
         .span = kw.span.join(else_expr.span),
@@ -526,6 +584,32 @@ fn parseIfExpr(self: *Parser) ParseError!*ast.Expr {
         } },
     };
     return node;
+}
+
+fn parseMatchArm(self: *Parser) ParseError!ast.MatchArm {
+    const pat = try parseMatchPat(self);
+    var alternatives: std.ArrayListUnmanaged(ast.MatchPat) = .empty;
+    while (self.current().kind == .pipe) {
+        _ = self.advance();
+        self.skipNewlines();
+        try alternatives.append(self.arena, try parseMatchPat(self));
+    }
+    var guard: ?*ast.Expr = null;
+    if (self.current().kind == .kw_if) {
+        _ = self.advance();
+        self.skipNewlines();
+        guard = try self.parseExpr();
+    }
+    _ = try self.expect(.fat_arrow, "'=>'");
+    self.skipNewlines();
+    const body = try self.parseExpr();
+    return .{
+        .span = pat.span.join(body.span),
+        .pattern = pat,
+        .alternatives = try alternatives.toOwnedSlice(self.arena),
+        .guard = guard,
+        .body = body,
+    };
 }
 
 fn parseMatchExpr(self: *Parser) ParseError!*ast.Expr {
@@ -539,24 +623,48 @@ fn parseMatchExpr(self: *Parser) ParseError!*ast.Expr {
     self.allow_struct_lit = saved;
 
     self.skipNewlines();
-    _ = try self.expect(.l_brace, "'{'");
+    const braced = self.current().kind == .l_brace;
+    if (!braced and !parser_block_syntax.atWord(self, "case")) {
+        return self.failAt(self.current().span, "expected 'case' after match subject");
+    }
 
     var arms: std.ArrayListUnmanaged(ast.MatchArm) = .empty;
-    while (true) {
-        self.skipSeparators();
-        if (self.current().kind == .r_brace) break;
-        const pat = try parseMatchPat(self);
-        _ = try self.expect(.fat_arrow, "'=>'");
-        self.skipNewlines();
-        const body = try self.parseExpr();
-        try arms.append(self.arena, .{
-            .span = pat.span.join(body.span),
-            .pattern = pat,
-            .body = body,
-        });
-        if (self.current().kind == .comma) _ = self.advance();
+    var close: Token = undefined;
+    if (braced) {
+        _ = self.advance();
+        while (true) {
+            self.skipSeparators();
+            if (self.current().kind == .r_brace) break;
+            try arms.append(self.arena, try parseMatchArm(self));
+            if (self.current().kind == .comma) _ = self.advance();
+        }
+        close = try self.expect(.r_brace, "'}'");
+    } else {
+        while (true) {
+            self.skipSeparators();
+            if (parser_block_syntax.atWord(self, "case")) {
+                _ = self.advance();
+                self.skipNewlines();
+                try arms.append(self.arena, try parseMatchArm(self));
+                continue;
+            }
+            if (parser_block_syntax.atWord(self, "end")) {
+                close = self.advance();
+                break;
+            }
+            if (self.current().kind == .eof) {
+                return self.failAt(self.current().span, "expected 'end' to close match expression");
+            }
+            const missing_case = switch (self.current().kind) {
+                .number, .minus, .string, .kw_true, .kw_false, .kw_none, .dot, .ident, .fat_arrow, .pipe => true,
+                else => false,
+            };
+            if (missing_case) {
+                return self.failAt(self.current().span, "expected 'case' before next match arm");
+            }
+            return self.failAt(self.current().span, "expected 'end' to close match expression");
+        }
     }
-    const close = try self.expect(.r_brace, "'}'");
     const node = try self.arena.create(ast.Expr);
     node.* = .{
         .span = kw.span.join(close.span),
@@ -689,8 +797,14 @@ fn parseClosureExpr(self: *Parser) ParseError!*ast.Expr {
         self.skipNewlines();
         const e = try self.parseExpr();
         body = .{ .span = e.span, .stmts = &.{}, .tail = e };
-    } else {
+    } else if (self.current().kind == .l_brace) {
         body = try self.parseBlock();
+    } else switch (self.current().kind) {
+        .comma, .r_paren, .r_bracket, .r_brace => {
+            try self.diags.addErrorFmt(self.gpa, self.current().span, "expected closure body, found '{s}'", .{self.textOf(self.current())});
+            return error.SyntaxError;
+        },
+        else => body = try parser_block_syntax.parseEndBlock(self, .{ .span = kw.span, .kind = "closure" }),
     }
     const node = try self.arena.create(ast.Expr);
     node.* = .{
@@ -706,4 +820,34 @@ fn parseClosureExpr(self: *Parser) ParseError!*ast.Expr {
 
 fn isUpperIdent(name: []const u8) bool {
     return name.len > 0 and name[0] >= 'A' and name[0] <= 'Z';
+}
+
+test "closure argument without body rejects at delimiter and keeps later declaration" {
+    const a = std.testing.allocator;
+    const source =
+        \\fn main() -> Number
+        \\  f(fn(x: Number), 2)
+        \\end
+        \\fn after() -> Number
+        \\  3
+        \\end
+    ;
+    var diags = diagnostic.Bag{};
+    defer diags.deinit(a);
+    var parsed = try core.parseRecovering(a, source, &diags);
+    defer parsed.deinit();
+    try std.testing.expect(diags.hasErrors());
+    const first_err = diags.items.items[0];
+    try std.testing.expectEqualStrings("expected closure body, found ','", first_err.message);
+    try std.testing.expectEqual(@as(usize, std.mem.indexOf(u8, source, ", 2").?), first_err.span.start);
+    var saw_after = false;
+    for (parsed.program.decls) |decl| {
+        switch (decl.kind) {
+            .fn_decl => |fd| {
+                if (std.mem.eql(u8, fd.name, "after")) saw_after = true;
+            },
+            else => {},
+        }
+    }
+    try std.testing.expect(saw_after);
 }

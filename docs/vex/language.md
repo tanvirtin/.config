@@ -277,7 +277,9 @@ Visual trees use SVG-shaped syntax:
 - Inputs: `<input value={...} debounce={ms} placeholder="..." prompt="..." on:change={...} on:submit={...} />`.
 - Container tags contain child tags and control flow; text tags contain raw
   text, interpolations, and nested `<tspan>` tags. Raw text treats words such as
-  `if`, `for`, and `match` literally.
+  `if`, `for`, and `match` literally; conditional or repeated children inside
+  text use a `{expr}` interpolation such as a fragment
+  `{<>if cond then <tspan>...</tspan> end</>}`.
 - User-defined `view` components are referenced as UpperCamelCase tags.
 
 Host declarations bind a view to runtime chrome:

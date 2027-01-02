@@ -218,11 +218,12 @@ pub const VarEntry = struct {
     ty: TypeId,
     is_const: bool,
     alias_source: ?[]const u8 = null,
+    mutation_root: ?*const ast.Expr = null,
 };
 
 const Scope = struct {
     vars: std.ArrayListUnmanaged(VarEntry) = .empty,
-    defers: std.ArrayListUnmanaged(*const ast.Stmt) = .empty,
+    defers: std.ArrayListUnmanaged(@import("lower_defer.zig").DeferEntry) = .empty,
     cancel_pops: std.ArrayListUnmanaged(ir.Stmt) = .empty,
     err_pairs: std.ArrayListUnmanaged(ErrPair) = .empty,
     is_loop: bool = false,
@@ -1236,7 +1237,7 @@ pub const LowerCtx = struct {
         if (body.tail) |tail| {
             switch (ret) {
                 .void_ret => {
-                    const te = try self.lowerExpr(tail, null);
+                    const te = try self.lowerDiscardedExpr(tail);
                     try stmts.append(self.arena, .{ .line = te.line, .kind = .{ .expr_stmt = te } });
                     try self.emitScopeDefers(0, &stmts);
                     try stmts.append(self.arena, .{ .line = fb.end_line, .kind = .return_void });
@@ -1292,6 +1293,7 @@ pub const LowerCtx = struct {
     pub const hasAnyActiveDefer = stmt_pass.hasAnyActiveDefer;
     pub const emitScopeDefers = stmt_pass.emitScopeDefers;
     pub const lowerStmt = stmt_pass.lowerStmt;
+    pub const lowerDiscardedExpr = stmt_pass.lowerDiscardedExpr;
     pub const lowerSingleBinding = stmt_pass.lowerSingleBinding;
     pub const lowerPairBinding = stmt_pass.lowerPairBinding;
     pub const lowerAssign = stmt_pass.lowerAssign;

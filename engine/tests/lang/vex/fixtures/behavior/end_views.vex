@@ -1,0 +1,24 @@
+extern "vim.api"
+  fn nvim_strwidth(text: Text) -> Number
+end
+
+fn measure() -> Number
+  return nvim_strwidth("view")
+end
+
+view Marker(label: Text)
+  state width: Number = measure()
+  <text>{label}</text>
+end
+
+export view Card(title: Text)
+  <svg>
+    <Marker label={title} />
+    <text>{title}</text>
+  </svg>
+end
+
+export fn main() -> List<Number>
+  return [measure()]
+end
+// expect: [4]

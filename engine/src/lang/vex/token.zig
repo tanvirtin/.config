@@ -78,6 +78,7 @@ pub const Kind = enum {
     bang,
     arrow,
     fat_arrow,
+    pipe,
 
     // Operators
     eq,

@@ -1,0 +1,80 @@
+export fn branch_label(value: Number) -> Text
+  if value < 0 then
+    if value < -10 then
+      return "branch:negative:far"
+    else
+      return "branch:negative:near"
+    end
+  else
+    if value == 0 then
+      return "branch:zero"
+    else
+      return "branch:positive"
+    end
+  end
+  return "branch:unexpected"
+end
+
+export fn while_total(limit: Number) -> Number
+  let index = 0
+  let total = 0
+  while index < limit do
+    index += 1
+    total += index
+  end
+  return total
+end
+
+export fn count_items(items: List<Text>) -> Number
+  let count = 0
+  for item in items do
+    count += 1
+  end
+  return count
+end
+
+export fn main() -> List<Text>
+  let out: List<Text> = []
+
+  out.push(branch_label(-20))
+  out.push(branch_label(-5))
+  out.push(branch_label(0))
+  out.push(branch_label(7))
+
+  let zero_total = while_total(0)
+  if zero_total == 0 then
+    out.push("while:bound:0:sum:0")
+  else
+    out.push("while:unexpected:0")
+  end
+
+  let three_total = while_total(3)
+  if three_total == 6 then
+    out.push("while:bound:3:sum:6")
+  else
+    out.push("while:unexpected:3")
+  end
+
+  let items: List<Text> = ["for:first", "for:second"]
+  for item in items do
+    out.push(item)
+  end
+
+  let empty_items: List<Text> = []
+  let empty_count = count_items(empty_items)
+  if empty_count == 0 then
+    out.push("for:empty:count:0")
+  else
+    out.push("for:empty:unexpected")
+  end
+
+  let filled_count = count_items(items)
+  if filled_count == 2 then
+    out.push("for:count:2")
+  else
+    out.push("for:count:unexpected")
+  end
+
+  return out
+end
+// expect: ["branch:negative:far", "branch:negative:near", "branch:zero", "branch:positive", "while:bound:0:sum:0", "while:bound:3:sum:6", "for:first", "for:second", "for:empty:count:0", "for:count:2"]

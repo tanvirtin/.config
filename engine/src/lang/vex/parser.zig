@@ -6,6 +6,9 @@ const lexer = @import("lexer.zig");
 const ast = @import("ast.zig");
 const parser_expr = @import("parser_expr.zig");
 const parser_svg = @import("parser_svg.zig");
+const block_syntax = @import("parser_block_syntax.zig");
+const parser_declarations = @import("parser_declarations.zig");
+const parser_store = @import("parser_store.zig");
 
 pub const Span = span.Span;
 pub const Token = token.Token;
@@ -16,7 +19,7 @@ pub const ParseError = error{
     OutOfMemory,
 };
 
-const max_recovery_errors: usize = 64;
+pub const max_recovery_errors: usize = 64;
 
 pub fn parse(
     gpa: std.mem.Allocator,
@@ -34,29 +37,10 @@ pub fn parseRecovering(
     source: []const u8,
     diags: *diagnostic.Bag,
 ) !ast.ParsedAst {
-    var arena = std.heap.ArenaAllocator.init(gpa);
-    errdefer arena.deinit();
-
-    const tokens = try lexer.Lexer.tokenize(source, arena.allocator(), gpa, diags);
-    var p = Parser{
-        .gpa = gpa,
-        .arena = arena.allocator(),
-        .source = source,
-        .tokens = tokens,
-        .diags = diags,
-    };
-
-    const program = p.parseProgram() catch |err| switch (err) {
-        error.SyntaxError => ast.Program{ .uses = &.{}, .decls = &.{} },
-        error.OutOfMemory => return error.OutOfMemory,
-    };
-
-    return .{
-        .arena = arena,
-        .program = program,
-        .tokens = tokens,
-    };
+    return parseObserved(gpa, source, diags, null);
 }
+
+pub const parseObserved = @import("parser_driver.zig").parseObserved;
 
 pub const Parser = struct {
     gpa: std.mem.Allocator,
@@ -66,6 +50,7 @@ pub const Parser = struct {
     pos: usize = 0,
     diags: *diagnostic.Bag,
     allow_struct_lit: bool = true,
+    end_block_depth: usize = 0,
 
     pub fn current(self: *const Parser) Token {
         if (self.pos >= self.tokens.len) return self.tokens[self.tokens.len - 1];
@@ -137,14 +122,14 @@ pub const Parser = struct {
         return error.SyntaxError;
     }
 
-    fn isDeclStart(k: Kind) bool {
+    pub fn isDeclStart(k: Kind) bool {
         return switch (k) {
             .kw_export, .kw_use, .kw_async, .kw_fn, .kw_struct, .kw_enum, .kw_const, .kw_store, .kw_view, .kw_statusline, .kw_popup, .kw_panel, .kw_extern, .kw_test => true,
             else => false,
         };
     }
 
-    fn isStmtStart(k: Kind) bool {
+    pub fn isStmtStart(k: Kind) bool {
         return switch (k) {
             .kw_const, .kw_let, .kw_defer, .kw_return, .kw_break, .kw_continue, .kw_if, .kw_while, .kw_for => true,
             else => false,
@@ -173,22 +158,7 @@ pub const Parser = struct {
         }
     }
 
-    fn synchronizeStmt(self: *Parser, start_pos: usize) void {
-        if (self.pos <= start_pos and self.current().kind != .eof and self.current().kind != .r_brace) {
-            _ = self.advance();
-        }
-        while (self.current().kind != .eof and self.current().kind != .r_brace) {
-            const k = self.current().kind;
-            if (k == .semicolon or k == .newline) {
-                _ = self.advance();
-                break;
-            }
-            if (isStmtStart(k) or isDeclStart(k)) break;
-            _ = self.advance();
-        }
-    }
-
-    fn parseProgram(self: *Parser) ParseError!ast.Program {
+    pub fn parseProgram(self: *Parser) ParseError!ast.Program {
         var uses: std.ArrayListUnmanaged(ast.UseDecl) = .empty;
         var decls: std.ArrayListUnmanaged(ast.Decl) = .empty;
         var recovery_errors: usize = 0;
@@ -309,11 +279,11 @@ pub const Parser = struct {
         }
         return switch (self.current().kind) {
             .kw_const => try self.parseConstDecl(start, is_exported),
-            .kw_struct => try self.parseStructDecl(start, is_exported),
-            .kw_enum => try self.parseEnumDecl(start, is_exported),
+            .kw_struct => try parser_declarations.parseStructDecl(self, start, is_exported),
+            .kw_enum => try parser_declarations.parseEnumDecl(self, start, is_exported),
             .kw_fn => try self.parseFnDecl(start, is_exported),
             .kw_extern => try self.parseExternDecl(start, is_exported),
-            .kw_store => try self.parseStoreDecl(start, is_exported),
+            .kw_store => try parser_store.parseStoreDecl(self, start, is_exported),
             .kw_view => try self.parseViewDecl(start, is_exported, .view),
             .kw_statusline => try self.parseViewDecl(start, is_exported, .statusline),
             .kw_popup => try self.parseViewDecl(start, is_exported, .popup),
@@ -351,7 +321,14 @@ pub const Parser = struct {
         const name_tok = try self.expect(.string, "test description string");
         const name = try lexer.unescapeString(self.arena, self.textOf(name_tok));
         self.skipNewlines();
-        const body = try self.parseBlock();
+        const body = if (self.current().kind == .l_brace)
+            try self.parseBlock()
+        else
+            try block_syntax.parseEndBlock(self, .{
+                .span = kw.span,
+                .kind = "test",
+                .name = name,
+            });
         return .{
             .span = kw.span.join(body.span),
             .is_exported = false,
@@ -381,102 +358,7 @@ pub const Parser = struct {
         };
     }
 
-    fn parseStructDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
-        _ = try self.expect(.kw_struct, "'struct'");
-        const name_tok = try self.expectIdent("struct name");
-        self.skipNewlines();
-        _ = try self.expect(.l_brace, "'{'");
-
-        var fields: std.ArrayListUnmanaged(ast.StructField) = .empty;
-        while (true) {
-            self.skipSeparators();
-            if (self.current().kind == .r_brace) break;
-            const fname = try self.expectFieldName();
-            _ = try self.expect(.colon, "':'");
-            const ftype = try self.parseType();
-            var default_val: ?*ast.Expr = null;
-            if (self.current().kind == .eq) {
-                _ = self.advance();
-                self.skipNewlines();
-                default_val = try self.parseExpr();
-            }
-            const end_sp = if (default_val) |dv| dv.span else ftype.span;
-            try fields.append(self.arena, .{
-                .span = fname.span.join(end_sp),
-                .name = self.textOf(fname),
-                .type_expr = ftype,
-                .default = default_val,
-            });
-            if (self.current().kind == .comma) _ = self.advance();
-        }
-        const close_tok = try self.expect(.r_brace, "'}'");
-        return .{
-            .span = start.join(close_tok.span),
-            .is_exported = is_exported,
-            .kind = .{ .struct_decl = .{
-                .name = self.textOf(name_tok),
-                .fields = try fields.toOwnedSlice(self.arena),
-            } },
-        };
-    }
-
-    fn parseEnumDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
-        _ = try self.expect(.kw_enum, "'enum'");
-        const name_tok = try self.expectIdent("enum name");
-        var backing: ast.EnumBacking = .none;
-        if (self.current().kind == .colon) {
-            _ = self.advance();
-            const b_tok = try self.expectIdent("backing type ('Text' or 'Number')");
-            const b_name = self.textOf(b_tok);
-            if (std.mem.eql(u8, b_name, "Text")) {
-                backing = .text;
-            } else if (std.mem.eql(u8, b_name, "Number")) {
-                backing = .number;
-            } else {
-                return self.failAt(b_tok.span, "enum backing type must be 'Text' or 'Number'");
-            }
-        }
-        self.skipNewlines();
-        _ = try self.expect(.l_brace, "'{'");
-
-        var variants: std.ArrayListUnmanaged(ast.EnumVariant) = .empty;
-        while (true) {
-            self.skipSeparators();
-            if (self.current().kind == .r_brace) break;
-            const vname = try self.expectIdent("enum variant name");
-            var end_sp = vname.span;
-            var params: []const ast.Param = &.{};
-            var explicit_val: ?*ast.Expr = null;
-
-            if (self.current().kind == .l_paren) {
-                params = try self.parseParamList();
-                end_sp = self.tokens[self.pos - 1].span;
-            } else if (self.current().kind == .eq) {
-                _ = self.advance();
-                explicit_val = try self.parseExpr();
-                end_sp = explicit_val.?.span;
-            }
-            try variants.append(self.arena, .{
-                .span = vname.span.join(end_sp),
-                .name = self.textOf(vname),
-                .params = params,
-                .explicit_value = explicit_val,
-            });
-            if (self.current().kind == .comma) _ = self.advance();
-        }
-        const close_tok = try self.expect(.r_brace, "'}'");
-        return .{
-            .span = start.join(close_tok.span),
-            .is_exported = is_exported,
-            .kind = .{ .enum_decl = .{
-                .name = self.textOf(name_tok),
-                .backing = backing,
-                .variants = try variants.toOwnedSlice(self.arena),
-            } },
-        };
-    }
-
-    fn parseFnDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
+    pub fn parseFnDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
         _ = try self.expect(.kw_fn, "'fn'");
         const first = try self.expectIdent("function name");
         var receiver: ?[]const u8 = null;
@@ -490,7 +372,7 @@ pub const Parser = struct {
         const params = try self.parseParamList();
         const ret = try self.parseOptionalReturnSig();
         self.skipNewlines();
-        const body = try self.parseBlock();
+        const body = try block_syntax.parseFunctionBlock(self, start, self.textOf(name_tok));
         return .{
             .span = start.join(body.span),
             .is_exported = is_exported,
@@ -501,6 +383,104 @@ pub const Parser = struct {
                 .ret = ret,
                 .body = body,
             } },
+        };
+    }
+
+    fn atDeclBoundary(self: *const Parser, member_starts: []const Kind) bool {
+        const k = self.current().kind;
+        if (!Parser.isDeclStart(k) or Parser.isStmtStart(k)) return false;
+        for (member_starts) |allowed| {
+            if (k == allowed) return false;
+        }
+        return true;
+    }
+
+    fn parseBlockOrEnd(self: *Parser, opener: block_syntax.Opener) ParseError!ast.Block {
+        if (self.current().kind == .l_brace) return block_syntax.parseBracedBlock(self);
+        return block_syntax.parseEndBlock(self, opener);
+    }
+
+    const extern_member_starts = [_]Kind{ .kw_fn, .kw_async };
+    const view_member_starts = [_]Kind{ .kw_fn, .kw_const };
+
+    fn parseExternMember(self: *Parser) ParseError!ast.ExternMember {
+        const mstart = self.current().span;
+        return switch (self.current().kind) {
+            .kw_opaque => blk: {
+                _ = self.advance();
+                const tname = try self.expectIdent("opaque type name");
+                break :blk .{
+                    .span = mstart.join(tname.span),
+                    .kind = .{ .opaque_type = self.textOf(tname) },
+                };
+            },
+            .kw_fn, .kw_async => blk: {
+                const is_async = self.advance().kind == .kw_async;
+                if (is_async) _ = try self.expect(.kw_fn, "'fn'");
+                const first = try self.expectIdent("extern function name");
+                var receiver: ?[]const u8 = null;
+                var fname = first;
+                if (self.current().kind == .dot) {
+                    self.tokens[self.pos].role = .postfix;
+                    _ = self.advance();
+                    receiver = self.textOf(first);
+                    fname = try self.expectFieldName();
+                }
+                const params = try self.parseParamList();
+                const ret = try self.parseOptionalReturnSig();
+                var symbol: ?[]const u8 = null;
+                var end_sp = self.tokens[self.pos - 1].span;
+                if (self.current().kind == .eq) {
+                    _ = self.advance();
+                    const sym_tok = try self.expect(.string, "extern symbol name");
+                    symbol = try lexer.unescapeString(self.arena, self.textOf(sym_tok));
+                    end_sp = sym_tok.span;
+                }
+                break :blk .{
+                    .span = mstart.join(end_sp),
+                    .kind = .{ .fn_decl = .{
+                        .receiver = receiver,
+                        .name = self.textOf(fname),
+                        .is_async = is_async,
+                        .symbol = symbol,
+                        .params = params,
+                        .ret = ret,
+                    } },
+                };
+            },
+            .kw_event => blk: {
+                _ = self.advance();
+                const ename = try self.expectIdent("event name");
+                const params = try self.parseParamList();
+                _ = try self.expect(.eq, "'='");
+                const sub_fn = try self.expectIdent("subscribe function name");
+                _ = try self.expect(.l_paren, "'('");
+                var sub_args: std.ArrayListUnmanaged(*ast.Expr) = .empty;
+                while (true) {
+                    self.skipNewlines();
+                    if (self.current().kind == .r_paren) break;
+                    try sub_args.append(self.arena, try self.parseExpr());
+                    self.skipNewlines();
+                    if (self.current().kind == .comma) {
+                        _ = self.advance();
+                    } else {
+                        break;
+                    }
+                }
+                const rp = try self.expect(.r_paren, "')'");
+                break :blk .{
+                    .span = mstart.join(rp.span),
+                    .kind = .{ .event_decl = .{
+                        .name = self.textOf(ename),
+                        .params = params,
+                        .subscribe = .{
+                            .func_name = self.textOf(sub_fn),
+                            .args = try sub_args.toOwnedSlice(self.arena),
+                        },
+                    } },
+                };
+            },
+            else => return self.failAt(self.current().span, "expected 'opaque', 'fn', or 'event' inside extern block"),
         };
     }
 
@@ -518,302 +498,37 @@ pub const Parser = struct {
             target = try lexer.unescapeString(self.arena, self.textOf(lib_tok));
         }
         self.skipNewlines();
-        _ = try self.expect(.l_brace, "'{'");
 
         var members: std.ArrayListUnmanaged(ast.ExternMember) = .empty;
-        while (true) {
-            self.skipSeparators();
-            if (self.current().kind == .r_brace) break;
-            const mstart = self.current().span;
-            switch (self.current().kind) {
-                .kw_opaque => {
-                    _ = self.advance();
-                    const tname = try self.expectIdent("opaque type name");
-                    try members.append(self.arena, .{
-                        .span = mstart.join(tname.span),
-                        .kind = .{ .opaque_type = self.textOf(tname) },
-                    });
-                },
-                .kw_fn, .kw_async => {
-                    const is_async = self.advance().kind == .kw_async;
-                    if (is_async) _ = try self.expect(.kw_fn, "'fn'");
-                    const first = try self.expectIdent("extern function name");
-                    var receiver: ?[]const u8 = null;
-                    var fname = first;
-                    if (self.current().kind == .dot) {
-                        self.tokens[self.pos].role = .postfix;
-                        _ = self.advance();
-                        receiver = self.textOf(first);
-                        fname = try self.expectFieldName();
-                    }
-                    const params = try self.parseParamList();
-                    const ret = try self.parseOptionalReturnSig();
-                    var symbol: ?[]const u8 = null;
-                    var end_sp = self.tokens[self.pos - 1].span;
-                    if (self.current().kind == .eq) {
-                        _ = self.advance();
-                        const sym_tok = try self.expect(.string, "extern symbol name");
-                        symbol = try lexer.unescapeString(self.arena, self.textOf(sym_tok));
-                        end_sp = sym_tok.span;
-                    }
-                    try members.append(self.arena, .{
-                        .span = mstart.join(end_sp),
-                        .kind = .{ .fn_decl = .{
-                            .receiver = receiver,
-                            .name = self.textOf(fname),
-                            .is_async = is_async,
-                            .symbol = symbol,
-                            .params = params,
-                            .ret = ret,
-                        } },
-                    });
-                },
-                .kw_event => {
-                    _ = self.advance();
-                    const ename = try self.expectIdent("event name");
-                    const params = try self.parseParamList();
-                    _ = try self.expect(.eq, "'='");
-                    const sub_fn = try self.expectIdent("subscribe function name");
-                    _ = try self.expect(.l_paren, "'('");
-                    var sub_args: std.ArrayListUnmanaged(*ast.Expr) = .empty;
-                    while (true) {
-                        self.skipNewlines();
-                        if (self.current().kind == .r_paren) break;
-                        try sub_args.append(self.arena, try self.parseExpr());
-                        self.skipNewlines();
-                        if (self.current().kind == .comma) {
-                            _ = self.advance();
-                        } else {
-                            break;
-                        }
-                    }
-                    const rp = try self.expect(.r_paren, "')'");
-                    try members.append(self.arena, .{
-                        .span = mstart.join(rp.span),
-                        .kind = .{ .event_decl = .{
-                            .name = self.textOf(ename),
-                            .params = params,
-                            .subscribe = .{
-                                .func_name = self.textOf(sub_fn),
-                                .args = try sub_args.toOwnedSlice(self.arena),
-                            },
-                        } },
-                    });
-                },
-                else => return self.failAt(self.current().span, "expected 'opaque', 'fn', or 'event' inside extern block"),
+        var close_tok: Token = undefined;
+        if (self.current().kind == .l_brace) {
+            _ = self.advance();
+            while (true) {
+                self.skipSeparators();
+                if (self.current().kind == .r_brace) break;
+                try members.append(self.arena, try self.parseExternMember());
+            }
+            close_tok = try self.expect(.r_brace, "'}'");
+        } else {
+            while (true) {
+                self.skipSeparators();
+                if (self.current().kind == .eof or self.atDeclBoundary(&extern_member_starts)) {
+                    return block_syntax.failMissingEnd(self, .{ .span = start, .kind = "extern", .name = target });
+                }
+                if (block_syntax.isEndWord(self)) {
+                    close_tok = self.advance();
+                    break;
+                }
+                try members.append(self.arena, try self.parseExternMember());
             }
         }
-        const close = try self.expect(.r_brace, "'}'");
         return .{
-            .span = start.join(close.span),
+            .span = start.join(close_tok.span),
             .is_exported = is_exported,
             .kind = .{ .extern_decl = .{
                 .checked = checked,
                 .kind = kind,
                 .target = target,
-                .members = try members.toOwnedSlice(self.arena),
-            } },
-        };
-    }
-
-    fn parseAsyncMember(self: *Parser) ParseError!ast.StoreMember {
-        const start = self.advance().span;
-        if (self.current().kind != .kw_derive) {
-            var mode: ast.ActionMode = .drop;
-            if (self.current().kind == .l_paren) {
-                _ = self.advance();
-                const mode_tok = try self.expectIdent("async action mode");
-                mode = std.meta.stringToEnum(ast.ActionMode, self.textOf(mode_tok)) orelse
-                    return self.failAt(mode_tok.span, "expected 'drop', 'queue', or 'latest'");
-                _ = try self.expect(.r_paren, "')'");
-            }
-            const decl = try self.parseFnDecl(start, false);
-            var action = decl.kind.fn_decl;
-            if (action.receiver != null) return self.failAt(decl.span, "store actions cannot have a receiver");
-            action.is_async = true;
-            action.action_mode = mode;
-            return .{ .span = decl.span, .kind = .{ .fn_decl = action } };
-        }
-        _ = try self.expect(.kw_derive, "'derive' after 'async' in store");
-        const name = try self.expectIdent("async derive name");
-        _ = try self.expect(.l_paren, "'('");
-        self.skipNewlines();
-        const param = try self.expectIdent("key parameter");
-        _ = try self.expect(.colon, "':'");
-        const source = try self.expectIdent("store state key");
-        const expr = try self.arena.create(ast.Expr);
-        expr.* = .{ .span = source.span, .kind = .{ .ident = self.textOf(source) } };
-        var capacity: ?u32 = null;
-        var debounce: ?u32 = null;
-        var keep: ?bool = null;
-        while (self.current().kind == .comma) {
-            _ = self.advance();
-            self.skipNewlines();
-            if (self.current().kind == .r_paren) break;
-            const option = try self.expectIdent("async derive option");
-            const label = self.textOf(option);
-            _ = try self.expect(.colon, "':'");
-            if (std.mem.eql(u8, label, "keep_previous")) {
-                if (keep != null) return self.failAt(option.span, "duplicate keep_previous");
-                keep = switch (self.current().kind) {
-                    .kw_true => true,
-                    .kw_false => false,
-                    else => return self.failAt(self.current().span, "expected boolean for keep_previous"),
-                };
-                _ = self.advance();
-            } else {
-                const slot = if (std.mem.eql(u8, label, "cache")) &capacity else if (std.mem.eql(u8, label, "debounce")) &debounce else return self.failAt(option.span, "unknown async derive option");
-                if (slot.* != null) return self.failAt(option.span, "duplicate async derive option");
-                const number = try self.expect(.number, "nonnegative integer");
-                slot.* = std.fmt.parseInt(u32, self.textOf(number), 10) catch return self.failAt(number.span, "expected nonnegative integer");
-            }
-        }
-        self.skipNewlines();
-        _ = try self.expect(.r_paren, "')'");
-        _ = try self.expect(.arrow, "'->'");
-        const result = try self.parseType();
-        self.skipNewlines();
-        const body = try self.parseBlock();
-        return .{ .span = start.join(body.span), .kind = .{ .derive_decl = .{
-            .name = self.textOf(name),
-            .type_ann = result,
-            .value = expr,
-            .async_spec = .{
-                .param = .{ .name = self.textOf(param), .span = param.span, .type_expr = .{ .span = param.span, .kind = .{ .named = "Text" } }, .default = null },
-                .body = body,
-                .capacity = capacity orelse 1,
-                .debounce = debounce orelse 0,
-                .keep_previous = keep orelse false,
-            },
-        } } };
-    }
-
-    fn parseStoreDecl(self: *Parser, start: Span, is_exported: bool) ParseError!ast.Decl {
-        _ = try self.expect(.kw_store, "'store'");
-        const name_tok = try self.expectIdent("store name");
-        const params = if (self.current().kind == .l_paren) try self.parseParamList() else null;
-        if (params) |ps| {
-            if (ps.len != 1 or ps[0].default != null) return self.failAt(name_tok.span, "keyed store expects one required parameter");
-        }
-        self.skipNewlines();
-        _ = try self.expect(.l_brace, "'{'");
-
-        var members: std.ArrayListUnmanaged(ast.StoreMember) = .empty;
-        while (true) {
-            self.skipSeparators();
-            if (self.current().kind == .r_brace) break;
-            const mstart = self.current().span;
-            switch (self.current().kind) {
-                .kw_state => {
-                    _ = self.advance();
-                    const sname = try self.expectIdent("state field name");
-                    _ = try self.expect(.colon, "':'");
-                    const sty = try self.parseType();
-                    _ = try self.expect(.eq, "'='");
-                    self.skipNewlines();
-                    const init_e = try self.parseExpr();
-                    try members.append(self.arena, .{
-                        .span = mstart.join(init_e.span),
-                        .kind = .{ .state_decl = .{
-                            .name = self.textOf(sname),
-                            .type_expr = sty,
-                            .init = init_e,
-                        } },
-                    });
-                },
-                .kw_derive => {
-                    _ = self.advance();
-                    const dname = try self.expectIdent("derive field name");
-                    var dty: ?ast.TypeExpr = null;
-                    if (self.current().kind == .colon) {
-                        _ = self.advance();
-                        dty = try self.parseType();
-                    }
-                    _ = try self.expect(.eq, "'='");
-                    self.skipNewlines();
-                    const val_e = try self.parseExpr();
-                    try members.append(self.arena, .{
-                        .span = mstart.join(val_e.span),
-                        .kind = .{ .derive_decl = .{
-                            .name = self.textOf(dname),
-                            .type_ann = dty,
-                            .value = val_e,
-                        } },
-                    });
-                },
-                .kw_async => try members.append(self.arena, try self.parseAsyncMember()),
-                .kw_on => {
-                    _ = self.advance();
-                    var triggers: std.ArrayListUnmanaged(ast.OnTrigger) = .empty;
-                    while (true) {
-                        self.skipNewlines();
-                        const ttok = try self.expectIdent("lifecycle or event trigger");
-                        const tname = self.textOf(ttok);
-                        if (std.mem.eql(u8, tname, "mount")) {
-                            try triggers.append(self.arena, .mount);
-                        } else if (std.mem.eql(u8, tname, "unmount")) {
-                            try triggers.append(self.arena, .unmount);
-                        } else if (self.current().kind == .dot) {
-                            _ = self.advance();
-                            const ev_tok = try self.expectIdent("event name");
-                            try triggers.append(self.arena, .{ .event_path = .{
-                                .qualifier = tname,
-                                .name = self.textOf(ev_tok),
-                            } });
-                        } else {
-                            try triggers.append(self.arena, .{ .event_path = .{
-                                .qualifier = null,
-                                .name = tname,
-                            } });
-                        }
-                        if (self.current().kind == .comma) {
-                            _ = self.advance();
-                        } else {
-                            break;
-                        }
-                    }
-                    self.skipNewlines();
-                    const body = try self.parseBlock();
-                    try members.append(self.arena, .{
-                        .span = mstart.join(body.span),
-                        .kind = .{ .on_decl = .{
-                            .triggers = try triggers.toOwnedSlice(self.arena),
-                            .body = body,
-                        } },
-                    });
-                },
-                .kw_invariant => {
-                    _ = self.advance();
-                    const ltok = try self.expect(.string, "invariant label string");
-                    const label = try lexer.unescapeString(self.arena, self.textOf(ltok));
-                    self.skipNewlines();
-                    _ = try self.expect(.l_brace, "'{'");
-                    self.skipNewlines();
-                    const cond = try self.parseExpr();
-                    self.skipNewlines();
-                    const rb = try self.expect(.r_brace, "'}'");
-                    try members.append(self.arena, .{
-                        .span = mstart.join(rb.span),
-                        .kind = .{ .invariant_decl = .{ .label = label, .cond = cond } },
-                    });
-                },
-                .kw_fn => {
-                    const fd = try self.parseFnDecl(mstart, false);
-                    try members.append(self.arena, .{
-                        .span = fd.span,
-                        .kind = .{ .fn_decl = fd.kind.fn_decl },
-                    });
-                },
-                else => return self.failAt(self.current().span, "expected 'state', 'derive', 'async', 'on', 'invariant', or 'fn' inside store"),
-            }
-        }
-        const close = try self.expect(.r_brace, "'}'");
-        return .{
-            .span = start.join(close.span),
-            .is_exported = is_exported,
-            .kind = .{ .store_decl = .{
-                .name = self.textOf(name_tok),
-                .key = if (params) |ps| ps[0] else null,
                 .members = try members.toOwnedSlice(self.arena),
             } },
         };
@@ -832,13 +547,22 @@ pub const Parser = struct {
             }
         }
         self.skipNewlines();
-        _ = try self.expect(.l_brace, "'{'");
 
         var members: std.ArrayListUnmanaged(ast.ViewMember) = .empty;
+        const braced = self.current().kind == .l_brace;
+        if (braced) _ = self.advance();
         while (true) {
             self.skipSeparators();
             const k = self.current().kind;
-            if (k == .lt or k == .r_brace or k == .eof) break;
+            if (k == .lt or k == .eof) break;
+            if (braced) {
+                if (k == .r_brace) break;
+            } else {
+                if (self.atDeclBoundary(&view_member_starts)) {
+                    return block_syntax.failMissingEnd(self, .{ .span = start, .kind = @tagName(host_kind), .name = self.textOf(name_tok) });
+                }
+                if (block_syntax.isEndWord(self)) break;
+            }
             const mstart = self.current().span;
             switch (k) {
                 .kw_state => {
@@ -902,11 +626,22 @@ pub const Parser = struct {
                 else => return self.failAt(self.current().span, "expected state, derive, timer, fn, const, or <svg> inside view"),
             }
         }
+        if (!braced and self.current().kind == .eof) {
+            return block_syntax.failMissingEnd(self, .{ .span = start, .kind = @tagName(host_kind), .name = self.textOf(name_tok) });
+        }
         const root = try self.parseSvgNode();
         self.skipSeparators();
-        const close = try self.expect(.r_brace, "'}'");
+        var close_tok: Token = undefined;
+        if (braced) {
+            close_tok = try self.expect(.r_brace, "'}'");
+        } else {
+            if (!block_syntax.isEndWord(self)) {
+                return block_syntax.failMissingEnd(self, .{ .span = start, .kind = @tagName(host_kind), .name = self.textOf(name_tok) });
+            }
+            close_tok = self.advance();
+        }
         return .{
-            .span = start.join(close.span),
+            .span = start.join(close_tok.span),
             .is_exported = is_exported,
             .kind = .{ .view_decl = .{
                 .name = self.textOf(name_tok),
@@ -976,7 +711,7 @@ pub const Parser = struct {
         }
         self.allow_struct_lit = saved;
         self.skipNewlines();
-        const body = try self.parseBlock();
+        const body = try self.parseBlockOrEnd(.{ .span = kw.span, .kind = "timer", .name = self.textOf(ntok) });
         return .{
             .span = kw.span.join(body.span),
             .name = self.textOf(ntok),
@@ -1059,52 +794,10 @@ pub const Parser = struct {
     }
 
     pub fn parseBlock(self: *Parser) ParseError!ast.Block {
-        const open_tok = try self.expect(.l_brace, "'{'");
-        var stmts: std.ArrayListUnmanaged(ast.Stmt) = .empty;
-        var tail: ?*ast.Expr = null;
-        var recovery_errors: usize = 0;
-
-        while (true) {
-            self.skipSeparators();
-            if (self.current().kind == .r_brace or self.current().kind == .eof) break;
-
-            const start_pos = self.pos;
-            const start_span = self.current().span;
-            const s = self.parseStmt() catch |err| switch (err) {
-                error.SyntaxError => {
-                    try stmts.append(self.arena, .{ .span = start_span, .kind = .invalid });
-                    recovery_errors += 1;
-                    if (recovery_errors >= max_recovery_errors) break;
-                    self.synchronizeStmt(start_pos);
-                    continue;
-                },
-                error.OutOfMemory => return error.OutOfMemory,
-            };
-            const had_semi = self.current().kind == .semicolon;
-            self.skipSeparators();
-
-            if (self.current().kind == .r_brace and !had_semi) {
-                switch (s.kind) {
-                    .expr_stmt => |e| {
-                        tail = e;
-                        break;
-                    },
-                    else => try stmts.append(self.arena, s),
-                }
-            } else {
-                try stmts.append(self.arena, s);
-            }
-        }
-
-        const close_tok = try self.expect(.r_brace, "'}'");
-        return .{
-            .span = open_tok.span.join(close_tok.span),
-            .stmts = try stmts.toOwnedSlice(self.arena),
-            .tail = tail,
-        };
+        return block_syntax.parseBracedBlock(self);
     }
 
-    fn parseStmt(self: *Parser) ParseError!ast.Stmt {
+    pub fn parseStmt(self: *Parser) ParseError!ast.Stmt {
         return switch (self.current().kind) {
             .kw_const => try self.parseBindingStmt(true),
             .kw_let => try self.parseBindingStmt(false),
@@ -1165,19 +858,32 @@ pub const Parser = struct {
         };
     }
 
+    fn atDeferBlockDo(self: *const Parser) bool {
+        if (!block_syntax.atWord(self, "do")) return false;
+        return switch (self.peekKind(1)) {
+            .l_paren, .dot, .l_bracket, .plus, .minus, .star, .slash, .percent, .eq_eq, .bang_eq, .lt, .lt_eq, .gt, .gt_eq, .dot_dot, .dot_dot_eq, .kw_and, .kw_or, .question_question, .eq, .plus_eq, .minus_eq, .star_eq, .slash_eq => false,
+            else => true,
+        };
+    }
+
     fn parseDeferStmt(self: *Parser) ParseError!ast.Stmt {
         const kw = self.advance();
         if (self.current().kind == .ident and std.mem.eql(u8, self.textOf(self.current()), "on_cancel")) {
             _ = self.advance();
             self.skipNewlines();
-            const blk = try self.parseBlock();
+            const blk = if (block_syntax.atWord(self, "do")) blk: {
+                _ = try block_syntax.expectWord(self, "do", "after 'defer on_cancel'");
+                break :blk try block_syntax.parseEndBlock(self, .{ .span = kw.span, .kind = "defer on_cancel" });
+            } else try self.parseBlock();
             return .{
                 .span = kw.span.join(blk.span),
                 .kind = .{ .defer_cancel = blk },
             };
         }
         const inner = try self.arena.create(ast.Stmt);
-        if (self.current().kind == .l_brace) {
+        if (self.atDeferBlockDo()) {
+            return self.failAt(self.current().span, "use defer followed by a call");
+        } else if (self.current().kind == .l_brace) {
             const blk = try self.parseBlock();
             inner.* = .{ .span = blk.span, .kind = .{ .block_stmt = blk } };
         } else {
@@ -1191,9 +897,7 @@ pub const Parser = struct {
 
     fn parseReturnStmt(self: *Parser) ParseError!ast.Stmt {
         const kw = self.advance();
-        if (self.current().kind == .newline or self.current().kind == .semicolon or
-            self.current().kind == .r_brace or self.current().kind == .eof)
-        {
+        if (block_syntax.atStatementEnd(self)) {
             return .{
                 .span = kw.span,
                 .kind = .{ .return_stmt = .{ .first = null, .second = null } },
@@ -1236,6 +940,12 @@ pub const Parser = struct {
         const kw = try self.expect(.kw_if, "'if'");
         const cond = try self.parseIfCond();
         self.skipNewlines();
+        if (block_syntax.atWord(self, "then")) {
+            return block_syntax.parseCanonicalIf(self, kw.span, cond);
+        }
+        if (self.current().kind != .l_brace) {
+            return self.failAt(self.current().span, "expected 'then' after if condition");
+        }
         const then_blk = try self.parseBlock();
         var end_sp = then_blk.span;
         var else_branch: ?ast.ElseBranch = null;
@@ -1289,7 +999,7 @@ pub const Parser = struct {
         };
     }
 
-    fn elseBranchToExpr(self: *Parser, eb: ast.ElseBranch) ParseError!?*ast.Expr {
+    pub fn elseBranchToExpr(self: *Parser, eb: ast.ElseBranch) ParseError!?*ast.Expr {
         switch (eb) {
             .block => |blk| {
                 if (blk.tail == null) return null;
@@ -1316,6 +1026,8 @@ pub const Parser = struct {
         };
         self.allow_struct_lit = saved;
         self.skipNewlines();
+        if (block_syntax.atWord(self, "do")) return block_syntax.parseWhileEnd(self, kw.span, cond);
+        if (self.current().kind != .l_brace) return self.failAt(self.current().span, "expected 'do' after while condition");
         const body = try self.parseBlock();
         return .{
             .span = kw.span.join(body.span),
@@ -1343,6 +1055,8 @@ pub const Parser = struct {
         self.allow_struct_lit = saved;
 
         self.skipNewlines();
+        if (block_syntax.atWord(self, "do")) return block_syntax.parseForEnd(self, kw.span, self.textOf(var_a), var_b, iter);
+        if (self.current().kind != .l_brace) return self.failAt(self.current().span, "expected 'do' after for iterable");
         const body = try self.parseBlock();
         return .{
             .span = kw.span.join(body.span),
@@ -1396,3 +1110,66 @@ pub const Parser = struct {
         return parser_svg.parseSvgNode(self);
     }
 };
+
+test "named end test body supplies statements and final expression" {
+    const a = std.testing.allocator;
+    const source =
+        \\test "answer"
+        \\  const base = 40
+        \\  base + 2
+        \\end
+    ;
+    var diags = diagnostic.Bag{};
+    defer diags.deinit(a);
+    var parsed = try parseRecovering(a, source, &diags);
+    defer parsed.deinit();
+    try std.testing.expectEqual(@as(usize, 0), diags.items.items.len);
+    const decl = parsed.program.decls[0];
+    const td = decl.kind.test_decl;
+    try std.testing.expectEqualStrings("answer", td.name);
+    try std.testing.expectEqual(@as(usize, 1), td.body.stmts.len);
+    try std.testing.expect(td.body.tail != null);
+    try std.testing.expectEqual(source.len, decl.span.end);
+    try std.testing.expectEqualStrings("end", source[decl.span.end - 3 .. decl.span.end]);
+}
+
+test "brace test body remains migration input" {
+    const a = std.testing.allocator;
+    const source =
+        \\test "legacy" {
+        \\  1 + 1
+        \\}
+    ;
+    var diags = diagnostic.Bag{};
+    defer diags.deinit(a);
+    var parsed = try parseRecovering(a, source, &diags);
+    defer parsed.deinit();
+    try std.testing.expectEqual(@as(usize, 0), diags.items.items.len);
+    const decl = parsed.program.decls[0];
+    const td = decl.kind.test_decl;
+    try std.testing.expectEqualStrings("legacy", td.name);
+    try std.testing.expect(td.body.tail != null);
+    try std.testing.expectEqualStrings("}", source[decl.span.end - 1 .. decl.span.end]);
+}
+
+test "missing test end reports opener and preserves the next declaration" {
+    const a = std.testing.allocator;
+    const source =
+        \\test "first"
+        \\  1
+        \\test "second"
+        \\  2
+        \\end
+    ;
+    var diags = diagnostic.Bag{};
+    defer diags.deinit(a);
+    var parsed = try parseRecovering(a, source, &diags);
+    defer parsed.deinit();
+    try std.testing.expect(diags.hasErrors());
+    const first_err = diags.items.items[0];
+    try std.testing.expectEqualStrings("expected 'end' to close test 'first', found test", first_err.message);
+    try std.testing.expectEqual(@as(usize, std.mem.indexOf(u8, source, "test \"second\"").?), first_err.span.start);
+    try std.testing.expectEqual(@as(usize, 2), parsed.program.decls.len);
+    try std.testing.expect(parsed.program.decls[0].kind == .invalid);
+    try std.testing.expectEqualStrings("second", parsed.program.decls[1].kind.test_decl.name);
+}

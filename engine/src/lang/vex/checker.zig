@@ -3,6 +3,7 @@ const foundation = @import("foundation");
 const span = @import("span.zig");
 const ast = @import("ast.zig");
 const types = @import("types.zig");
+const checker_trace = @import("checker_trace.zig");
 
 const Span = span.Span;
 const TypeId = types.TypeId;
@@ -23,6 +24,9 @@ pub const Hit = struct {
     def_span: Span,
     label: []const u8,
 };
+
+pub const Event = checker_trace.Event;
+pub const Trace = checker_trace.Trace;
 
 pub const SemanticInfo = struct {
     arena: std.heap.ArenaAllocator,
@@ -112,11 +116,17 @@ const Scope = struct {
     vars: std.ArrayListUnmanaged(LocalVar) = .empty,
 };
 
+const CallCheck = struct {
+    ty: TypeId,
+    second_result: checker_trace.SecondResult,
+};
+
 const Checker = struct {
     arena: std.mem.Allocator,
     pool: *InternPool,
     type_table: *types.TypeTable,
     hits: std.ArrayListUnmanaged(Hit) = .empty,
+    trace: ?*Trace = null,
 
     structs: std.AutoHashMapUnmanaged(SymId, StructMeta) = .empty,
     struct_by_idx: std.AutoHashMapUnmanaged(u32, StructMeta) = .empty,
@@ -217,74 +227,11 @@ const Checker = struct {
     }
 
     fn formatType(self: *Checker, tid: TypeId) ![]const u8 {
-        var out: std.Io.Writer.Allocating = .init(self.arena);
-        try self.writeType(&out.writer, tid);
-        return out.toOwnedSlice();
+        return types.formatType(self.arena, self.type_table, tid);
     }
 
     fn writeType(self: *const Checker, writer: *std.Io.Writer, tid: TypeId) std.Io.Writer.Error!void {
-        if (tid >= self.type_table.types.items.len) {
-            try writer.writeAll("<invalid>");
-            return;
-        }
-        switch (self.type_table.types.items[tid]) {
-            .number => try writer.writeAll("Number"),
-            .bool_ty => try writer.writeAll("Bool"),
-            .text => try writer.writeAll("Text"),
-            .void_ty => try writer.writeAll("Void"),
-            .error_ty => try writer.writeAll("Error"),
-            .never => try writer.writeAll("Never"),
-            .none_lit => try writer.writeAll("none"),
-            .invalid => try writer.writeAll("<invalid>"),
-            .struct_ty => |idx| try writer.writeAll(self.type_table.structs.items[idx].name),
-            .enum_ty => |idx| {
-                const def = self.type_table.enums.items[idx];
-                try writer.writeAll(def.name);
-                if (def.async_value) |value| {
-                    try writer.writeByte('<');
-                    try self.writeType(writer, value);
-                    try writer.writeByte('>');
-                }
-            },
-            .opaque_ty => |idx| try writer.writeAll(self.type_table.opaques.items[idx].name),
-            .optional => |inner| {
-                try self.writeType(writer, inner);
-                try writer.writeByte('?');
-            },
-            .list => |inner| {
-                try writer.writeAll("List<");
-                try self.writeType(writer, inner);
-                try writer.writeByte('>');
-            },
-            .map => |pair| {
-                try writer.writeAll("Map<");
-                try self.writeType(writer, pair.key);
-                try writer.writeAll(", ");
-                try self.writeType(writer, pair.val);
-                try writer.writeByte('>');
-            },
-            .task => try writer.writeAll("Task"),
-            .fn_ty => |func| {
-                try writer.writeAll("fn(");
-                for (func.params, 0..) |param, idx| {
-                    if (idx > 0) try writer.writeAll(", ");
-                    try self.writeType(writer, param);
-                }
-                try writer.writeByte(')');
-                if (func.ret != .void_ret) try writer.writeAll(" -> ");
-                switch (func.ret) {
-                    .void_ret => {},
-                    .single => |ty| try self.writeType(writer, ty),
-                    .fallible => |val| {
-                        if (val) |ty| {
-                            try self.writeType(writer, ty);
-                            try writer.writeAll(", ");
-                        }
-                        try writer.writeAll("Error?");
-                    },
-                }
-            },
-        }
+        try types.writeType(self.type_table, writer, tid);
     }
 
     fn formatBindingLabel(self: *Checker, name: []const u8, tid: TypeId) ![]const u8 {
@@ -853,15 +800,29 @@ const Checker = struct {
     fn checkStmt(self: *Checker, stmt: ast.Stmt) CheckError!void {
         switch (stmt.kind) {
             .binding => |b| {
-                const vty = try self.checkExpr(b.value);
+                const call_check = if (b.value.kind == .call) try self.checkCall(b.value) else null;
+                const vty = if (call_check) |cc| cc.ty else try self.checkExpr(b.value);
                 if (b.first.type_ann) |ann| try self.checkTypeExprRefs(ann);
                 const first_ty = if (b.first.type_ann) |ann| try self.resolveTypeExpr(ann) else vty;
+                if (self.trace) |tr| tr.record(.{
+                    .span = b.value.span,
+                    .slot = .first,
+                    .expected = if (b.first.type_ann != null) first_ty else null,
+                    .actual = vty,
+                });
                 if (b.first.name) |n| {
                     try self.defineLocal(n, nameSpanIn(self.cur_source, n), first_ty);
                 }
                 if (b.second) |sec| {
                     if (sec.type_ann) |ann| try self.checkTypeExprRefs(ann);
                     const sec_ty = if (sec.type_ann) |ann| try self.resolveTypeExpr(ann) else try self.type_table.makeOptional(self.arena, types.ty_error);
+                    if (self.trace) |tr| tr.record(.{
+                        .span = b.value.span,
+                        .slot = .second,
+                        .second_result = if (call_check) |cc| cc.second_result else .unknown,
+                        .expected = if (sec.type_ann != null) sec_ty else null,
+                        .actual = types.ty_invalid,
+                    });
                     if (sec.name) |n| {
                         try self.defineLocal(n, nameSpanIn(self.cur_source, n), sec_ty);
                     }
@@ -939,13 +900,21 @@ const Checker = struct {
     }
 
     fn checkMatchPatBinds(self: *Checker, pat: ast.MatchPat, scr_ty: TypeId) !void {
+        return self.checkMatchPatBindsMode(pat, scr_ty, true);
+    }
+
+    fn checkMatchPatAltRefs(self: *Checker, pat: ast.MatchPat, scr_ty: TypeId) !void {
+        return self.checkMatchPatBindsMode(pat, scr_ty, false);
+    }
+
+    fn checkMatchPatBindsMode(self: *Checker, pat: ast.MatchPat, scr_ty: TypeId, define_binds: bool) !void {
         switch (pat.kind) {
             .some_bind => |name| {
                 const inner = if (scr_ty < self.type_table.types.items.len)
                     self.type_table.unwrapOptional(scr_ty) orelse types.ty_invalid
                 else
                     types.ty_invalid;
-                try self.defineLocal(name, nameSpanIn(self.cur_source, name), inner);
+                if (define_binds) try self.defineLocal(name, nameSpanIn(self.cur_source, name), inner);
             },
             .enum_variant => |ev| {
                 var em_opt: ?EnumMeta = null;
@@ -961,7 +930,7 @@ const Checker = struct {
                             const fields = def.variants[tag].fields;
                             for (ev.bindings, 0..) |name, i| {
                                 const ty = if (i < fields.len) fields[i].ty else types.ty_invalid;
-                                try self.defineLocal(name, nameSpanIn(self.cur_source, name), ty);
+                                if (define_binds) try self.defineLocal(name, nameSpanIn(self.cur_source, name), ty);
                             }
                             return;
                         }
@@ -975,14 +944,16 @@ const Checker = struct {
                             try self.recordHit(nameSpanIn(self.cur_source, ev.variant), vm.def);
                             for (ev.bindings, 0..) |bname, bi| {
                                 const bty = if (bi < vm.param_types.len) vm.param_types[bi] else types.ty_invalid;
-                                try self.defineLocal(bname, nameSpanIn(self.cur_source, bname), bty);
+                                if (define_binds) try self.defineLocal(bname, nameSpanIn(self.cur_source, bname), bty);
                             }
                             return;
                         }
                     }
                 }
-                for (ev.bindings) |bname| {
-                    try self.defineLocal(bname, nameSpanIn(self.cur_source, bname), types.ty_invalid);
+                if (define_binds) {
+                    for (ev.bindings) |bname| {
+                        try self.defineLocal(bname, nameSpanIn(self.cur_source, bname), types.ty_invalid);
+                    }
                 }
             },
             else => {},
@@ -1026,6 +997,49 @@ const Checker = struct {
                 }
             },
         }
+    }
+
+    fn secondResultOf(self: *const Checker, callee_ty: TypeId) checker_trace.SecondResult {
+        if (callee_ty >= self.type_table.types.items.len) return .unknown;
+        return switch (self.type_table.get(callee_ty)) {
+            .fn_ty => |fn_info| switch (fn_info.ret) {
+                .fallible => |val| if (val != null) .error_optional else .absent,
+                .single, .void_ret => .absent,
+            },
+            else => .unknown,
+        };
+    }
+
+    fn checkCall(self: *Checker, expr: *const ast.Expr) CheckError!CallCheck {
+        const c = expr.kind.call;
+        const callee_ty = try self.checkExpr(c.callee);
+        for (c.args) |arg| _ = try self.checkExpr(arg.value);
+        const shape = self.secondResultOf(callee_ty);
+        if (c.callee.kind == .field) {
+            const fld = c.callee.kind.field;
+            if (std.mem.eql(u8, fld.name, "get")) {
+                const obj_ty = try self.checkExpr(fld.object);
+                if (obj_ty < self.type_table.types.items.len and self.type_table.get(obj_ty) == .list) {
+                    return .{
+                        .ty = try self.type_table.makeOptional(self.arena, self.type_table.get(obj_ty).list),
+                        .second_result = shape,
+                    };
+                }
+            }
+        }
+        if (callee_ty < self.type_table.types.items.len and self.type_table.get(callee_ty) == .fn_ty) {
+            return .{
+                .ty = returnValType(self.type_table.get(callee_ty).fn_ty.ret),
+                .second_result = shape,
+            };
+        }
+        if (c.callee.kind == .ident) {
+            const name = c.callee.kind.ident;
+            if (std.mem.eql(u8, name, "format") or std.mem.eql(u8, name, "lower") or std.mem.eql(u8, name, "upper") or std.mem.eql(u8, name, "tostring")) return .{ .ty = types.ty_text, .second_result = shape };
+            if (std.mem.eql(u8, name, "len") or std.mem.eql(u8, name, "byte_len") or std.mem.eql(u8, name, "div")) return .{ .ty = types.ty_number, .second_result = shape };
+            if (std.mem.eql(u8, name, "contains")) return .{ .ty = types.ty_bool, .second_result = shape };
+        }
+        return .{ .ty = types.ty_invalid, .second_result = shape };
     }
 
     fn checkExpr(self: *Checker, expr: *const ast.Expr) CheckError!TypeId {
@@ -1239,29 +1253,7 @@ const Checker = struct {
                     else => return types.ty_invalid,
                 }
             },
-            .call => |c| {
-                const callee_ty = try self.checkExpr(c.callee);
-                for (c.args) |arg| _ = try self.checkExpr(arg.value);
-                if (c.callee.kind == .field) {
-                    const fld = c.callee.kind.field;
-                    if (std.mem.eql(u8, fld.name, "get")) {
-                        const obj_ty = try self.checkExpr(fld.object);
-                        if (obj_ty < self.type_table.types.items.len and self.type_table.get(obj_ty) == .list) {
-                            return try self.type_table.makeOptional(self.arena, self.type_table.get(obj_ty).list);
-                        }
-                    }
-                }
-                if (callee_ty < self.type_table.types.items.len and self.type_table.get(callee_ty) == .fn_ty) {
-                    return returnValType(self.type_table.get(callee_ty).fn_ty.ret);
-                }
-                if (c.callee.kind == .ident) {
-                    const name = c.callee.kind.ident;
-                    if (std.mem.eql(u8, name, "format") or std.mem.eql(u8, name, "lower") or std.mem.eql(u8, name, "upper") or std.mem.eql(u8, name, "tostring")) return types.ty_text;
-                    if (std.mem.eql(u8, name, "len") or std.mem.eql(u8, name, "byte_len") or std.mem.eql(u8, name, "div")) return types.ty_number;
-                    if (std.mem.eql(u8, name, "contains")) return types.ty_bool;
-                }
-                return types.ty_invalid;
-            },
+            .call => return (try self.checkCall(expr)).ty,
             .index => |ix| {
                 const obj_ty = try self.checkExpr(ix.object);
                 _ = try self.checkExpr(ix.idx);
@@ -1294,6 +1286,8 @@ const Checker = struct {
                 for (me.arms) |arm| {
                     try self.pushScope();
                     try self.checkMatchPatBinds(arm.pattern, scr_ty);
+                    for (arm.alternatives) |alt| try self.checkMatchPatAltRefs(alt, scr_ty);
+                    if (arm.guard) |guard| _ = try self.checkExpr(guard);
                     const bty = try self.checkExpr(arm.body);
                     self.popScope();
                     if (result_ty == types.ty_invalid and bty != types.ty_invalid) result_ty = bty;
@@ -1371,6 +1365,10 @@ const Checker = struct {
 };
 
 pub fn analyze(gpa: std.mem.Allocator, units: []const SourceUnit) !SemanticInfo {
+    return analyzeTraced(gpa, units, null);
+}
+
+pub fn analyzeTraced(gpa: std.mem.Allocator, units: []const SourceUnit, trace: ?*Trace) !SemanticInfo {
     var arena = std.heap.ArenaAllocator.init(gpa);
     errdefer arena.deinit();
     var pool = InternPool.init(gpa);
@@ -1382,6 +1380,7 @@ pub fn analyze(gpa: std.mem.Allocator, units: []const SourceUnit) !SemanticInfo 
         .arena = a,
         .pool = &pool,
         .type_table = &type_table,
+        .trace = trace,
     };
     try c.registerBuiltins();
     for (units) |u| try c.registerTypeNames(u);

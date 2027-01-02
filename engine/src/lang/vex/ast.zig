@@ -426,6 +426,8 @@ pub const MatchPat = struct {
 pub const MatchArm = struct {
     span: Span,
     pattern: MatchPat,
+    alternatives: []const MatchPat = &.{},
+    guard: ?*Expr = null,
     body: *Expr,
 };
 

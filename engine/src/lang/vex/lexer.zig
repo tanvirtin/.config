@@ -143,6 +143,7 @@ pub const Lexer = struct {
                 }
                 break :blk .eq;
             },
+            '|' => .pipe,
             '<' => blk: {
                 if (self.peek() == '=') {
                     self.pos += 1;

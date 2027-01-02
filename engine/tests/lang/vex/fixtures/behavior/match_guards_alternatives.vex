@@ -1,0 +1,83 @@
+enum Mode {
+  fast,
+  slow,
+  off,
+}
+
+export fn main() -> List<Text> {
+  let log: List<Text> = []
+  let results: List<Text> = []
+
+  const note = fn(label: Text, value: Number) -> Number {
+    log.push(label)
+    return value
+  }
+
+  const check = fn(label: Text, ok: Bool) -> Bool {
+    log.push(label)
+    return ok
+  }
+
+  const mark = fn(label: Text, result: Text) -> Text {
+    log.push(label)
+    return result
+  }
+
+  const maybe = fn(label: Text, value: Number) -> Number? {
+    log.push(label)
+    if value > 0 {
+      return value
+    }
+    return none
+  }
+
+  const pick_mode = fn(label: Text, value: Mode) -> Mode {
+    log.push(label)
+    return value
+  }
+
+  results.push(match note("scrutinee", 2) {
+    1 => mark("arm_one", "one"),
+    2 => mark("arm_two", "two"),
+    _ => mark("arm_other", "other"),
+  })
+
+  results.push(match maybe("some_scrutinee", 3) {
+    some(v) if check("some_miss", v > 5) => mark("some_miss_body", "miss"),
+    some(v) if check("some_hit", v == 3) => mark("some_hit_body", "hit"),
+    some(v) => mark("some_fallback_body", "fallback"),
+    none => mark("none_body", "none"),
+  })
+
+  results.push(match maybe("fallback_scrutinee", 2) {
+    some(v) if check("guard_false", v > 10) => mark("guard_false_body", "guarded"),
+    some(v) => mark("fallback_body", "fallback"),
+    none => mark("fallback_none_body", "none"),
+  })
+
+  results.push(match note("alt_scrutinee", 2) {
+    1 | 2 => mark("alt_body", "small"),
+    3 => mark("alt_three_body", "three"),
+    _ => mark("alt_other_body", "other"),
+  })
+
+  results.push(match pick_mode("enum_scrutinee", .slow) {
+    .fast | .slow => mark("enum_active_body", "active"),
+    .off => mark("enum_off_body", "off"),
+  })
+
+  results.push(match note("alt_guard_scrutinee", 2) {
+    1 | 2 if check("alt_guard_miss", false) => mark("alt_guard_miss_body", "miss"),
+    _ => mark("alt_guard_fallback_body", "fallback"),
+  })
+
+  let out: List<Text> = []
+  for entry in log {
+    out.push(entry)
+  }
+  for result in results {
+    out.push(result)
+  }
+  return out
+}
+// expect: ["scrutinee", "arm_two", "some_scrutinee", "some_miss", "some_hit", "some_hit_body", "fallback_scrutinee", "guard_false", "fallback_body", "alt_scrutinee", "alt_body", "enum_scrutinee", "enum_active_body", "alt_guard_scrutinee", "alt_guard_miss", "alt_guard_fallback_body", "two", "hit", "fallback", "small", "active", "fallback"]

@@ -364,7 +364,7 @@ pub fn lowerViewHelperBlock(self: *LowerCtx, vm: *const ViewMeta, blk: ast.Block
     var stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
     for (blk.stmts) |s| try self.lowerStmt(s, &stmts);
     if (blk.tail) |t| {
-        const te = try self.lowerExpr(t, null);
+        const te = try self.lowerDiscardedExpr(t);
         try stmts.append(self.arena, .{ .line = te.line, .kind = .{ .expr_stmt = te } });
     }
     try stmts.append(self.arena, .{ .line = fb.end_line, .kind = .return_void });

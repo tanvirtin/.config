@@ -276,3 +276,74 @@ fn typesEql(a: Type, b: Type) bool {
         },
     };
 }
+
+pub fn writeType(table: *const TypeTable, writer: *std.Io.Writer, tid: TypeId) std.Io.Writer.Error!void {
+    if (tid >= table.types.items.len) {
+        try writer.writeAll("<invalid>");
+        return;
+    }
+    switch (table.types.items[tid]) {
+        .number => try writer.writeAll("Number"),
+        .bool_ty => try writer.writeAll("Bool"),
+        .text => try writer.writeAll("Text"),
+        .void_ty => try writer.writeAll("Void"),
+        .error_ty => try writer.writeAll("Error"),
+        .never => try writer.writeAll("Never"),
+        .none_lit => try writer.writeAll("none"),
+        .invalid => try writer.writeAll("<invalid>"),
+        .struct_ty => |idx| try writer.writeAll(table.structs.items[idx].name),
+        .enum_ty => |idx| {
+            const def = table.enums.items[idx];
+            try writer.writeAll(def.name);
+            if (def.async_value) |value| {
+                try writer.writeByte('<');
+                try writeType(table, writer, value);
+                try writer.writeByte('>');
+            }
+        },
+        .opaque_ty => |idx| try writer.writeAll(table.opaques.items[idx].name),
+        .optional => |inner| {
+            try writeType(table, writer, inner);
+            try writer.writeByte('?');
+        },
+        .list => |inner| {
+            try writer.writeAll("List<");
+            try writeType(table, writer, inner);
+            try writer.writeByte('>');
+        },
+        .map => |pair| {
+            try writer.writeAll("Map<");
+            try writeType(table, writer, pair.key);
+            try writer.writeAll(", ");
+            try writeType(table, writer, pair.val);
+            try writer.writeByte('>');
+        },
+        .task => try writer.writeAll("Task"),
+        .fn_ty => |func| {
+            try writer.writeAll("fn(");
+            for (func.params, 0..) |param, idx| {
+                if (idx > 0) try writer.writeAll(", ");
+                try writeType(table, writer, param);
+            }
+            try writer.writeByte(')');
+            if (func.ret != .void_ret) try writer.writeAll(" -> ");
+            switch (func.ret) {
+                .void_ret => {},
+                .single => |ty| try writeType(table, writer, ty),
+                .fallible => |val| {
+                    if (val) |ty| {
+                        try writeType(table, writer, ty);
+                        try writer.writeAll(", ");
+                    }
+                    try writer.writeAll("Error?");
+                },
+            }
+        },
+    }
+}
+
+pub fn formatType(allocator: std.mem.Allocator, table: *const TypeTable, tid: TypeId) ![]const u8 {
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    try writeType(table, &out.writer, tid);
+    return out.toOwnedSlice();
+}

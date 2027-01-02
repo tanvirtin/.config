@@ -50,13 +50,9 @@ export view WorkingStatus(
     <text>
       <tspan>{" "}</tspan>
       <StyledSpans spans={lead_spans} />
-      if has_mid_space {
-        <tspan>{" "}</tspan>
-      }
+      {<>if has_mid_space then <tspan>{" "}</tspan> end</>}
       <StyledSpans spans={mid_spans} />
-      if let elapsed = elapsed_text {
-        <tspan fill="UiMuted">{elapsed}</tspan>
-      }
+      {<>if let elapsed = elapsed_text then <tspan fill="UiMuted">{elapsed}</tspan> end</>}
       <tspan fill="UiMuted">{separator}</tspan>
       <KeyHint lhs={interrupt_key} label=" interrupt" />
     </text>

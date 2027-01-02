@@ -1,0 +1,183 @@
+fn run_normal() -> List<Text>
+  let trace: List<Text> = []
+  defer trace.push("normal:first")
+  defer trace.push("normal:middle")
+  defer trace.push("normal:last")
+  trace.push("normal:body")
+  const value = 5
+  trace.push(format("normal:value:%d", value))
+  return trace
+end
+
+fn risky(values: List<Number>, index: Number) -> Number
+  return values[index]
+end
+
+fn read_guarded(values: List<Number>, index: Number) -> List<Text>
+  let trace: List<Text> = []
+  const value = risky(values, index) catch err do
+    if len(err.message) > 0 then
+      trace.push("catch:handler")
+    else
+      trace.push("catch:empty-message")
+    end
+    -1
+  end
+  if trace.len == 0 then
+    trace.push(format("catch:ok:%d", value))
+  else
+    trace.push(format("catch:bad:%d", value))
+  end
+  return trace
+end
+
+async fn cancel_cleanup() -> List<Text>
+  let trace: List<Text> = []
+  defer on_cancel do
+    trace.push("cancel:on_cancel")
+  end
+  defer trace.push("cancel:normal")
+  await yield_now()
+  trace.push("cancel:body")
+  return trace
+end
+
+fn failure_step() -> Number, Error?
+  return none, Error("step failed")
+end
+
+export fn main() -> List<Text>
+  let out: List<Text> = []
+
+  const normal_trace = run_normal()
+  for item in normal_trace do
+    out.push(item)
+  end
+
+  const ok_trace = read_guarded([10, 20], 1)
+  for item in ok_trace do
+    out.push(item)
+  end
+
+  const bad_trace = read_guarded([10, 20], 7)
+  for item in bad_trace do
+    out.push(item)
+  end
+
+  let failure_trace: List<Text> = []
+  const run_failure = fn() -> Number, Error?
+    defer failure_trace.push("failure:first")
+    defer failure_trace.push("failure:middle")
+    defer failure_trace.push("failure:last")
+    failure_trace.push("failure:body")
+    // step:defer is registered here, in the same scope as the failure defers
+    defer failure_trace.push("step:defer")
+    failure_trace.push("step:body")
+    const value = try failure_step()
+    failure_trace.push("failure:unreachable")
+    return value, none
+  end
+  const failure_value, failure_err = run_failure()
+  const _ = failure_value
+  if failure_err == none then
+    out.push("failure:unexpected-none")
+  else
+    out.push("failure:error")
+  end
+  for item in failure_trace do
+    out.push(item)
+  end
+
+  return out
+end
+
+test "defer cleanup and local catch"
+  const normal_trace = run_normal()
+  if normal_trace.len != 5 then
+    const _ = normal_trace[99]
+  end
+  if normal_trace[0] != "normal:body" then
+    const _ = normal_trace[99]
+  end
+  if normal_trace[4] != "normal:first" then
+    const _ = normal_trace[99]
+  end
+
+  const ok_trace = read_guarded([10, 20], 1)
+  if ok_trace.len != 1 then
+    const _ = ok_trace[99]
+  end
+  if ok_trace[0] != "catch:ok:20" then
+    const _ = ok_trace[99]
+  end
+
+  const bad_trace = read_guarded([10, 20], 7)
+  if bad_trace.len != 2 then
+    const _ = bad_trace[99]
+  end
+  if bad_trace[0] != "catch:handler" then
+    const _ = bad_trace[99]
+  end
+  if bad_trace[1] != "catch:bad:-1" then
+    const _ = bad_trace[99]
+  end
+
+  let failure_trace: List<Text> = []
+  const run_failure = fn() -> Number, Error?
+    defer failure_trace.push("failure:first")
+    defer failure_trace.push("failure:middle")
+    defer failure_trace.push("failure:last")
+    failure_trace.push("failure:body")
+    // step:defer is registered here, in the same scope as the failure defers
+    defer failure_trace.push("step:defer")
+    failure_trace.push("step:body")
+    const value = try failure_step()
+    failure_trace.push("failure:unreachable")
+    return value, none
+  end
+  const failure_value, failure_err = run_failure()
+  const _ = failure_value
+  if failure_err == none then
+    const _ = failure_trace[99]
+  end
+  if failure_trace.len != 6 then
+    const _ = failure_trace[99]
+  end
+  if failure_trace[0] != "failure:body" then
+    const _ = failure_trace[99]
+  end
+  if failure_trace[1] != "step:body" then
+    const _ = failure_trace[99]
+  end
+  if failure_trace[2] != "step:defer" then
+    const _ = failure_trace[99]
+  end
+  if failure_trace[3] != "failure:last" then
+    const _ = failure_trace[99]
+  end
+  if failure_trace[4] != "failure:middle" then
+    const _ = failure_trace[99]
+  end
+  if failure_trace[5] != "failure:first" then
+    const _ = failure_trace[99]
+  end
+end
+
+async test "defer on_cancel stays idle on normal completion"
+  const trace = await cancel_cleanup()
+  if trace.len != 2 then
+    const _ = trace[99]
+  end
+  if trace[0] != "cancel:body" then
+    const _ = trace[99]
+  end
+  if trace[1] != "cancel:normal" then
+    const _ = trace[99]
+  end
+  for item in trace do
+    if item == "cancel:on_cancel" then
+      const _ = trace[99]
+    end
+  end
+end
+// expect: ["normal:body", "normal:value:5", "normal:last", "normal:middle", "normal:first", "catch:ok:20", "catch:handler", "catch:bad:-1", "failure:error", "failure:body", "step:body", "step:defer", "failure:last", "failure:middle", "failure:first"]

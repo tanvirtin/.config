@@ -1,0 +1,102 @@
+fn pick(value: Number) -> Number
+  return value
+end
+
+fn named_args() -> List<Number>
+  let out: List<Number> = []
+  let value = 1
+  defer out.push(pick(value))
+  value = 2
+  out.push(value)
+  return out
+end
+
+fn callee_rebind() -> List<Number>
+  let out: List<Number> = []
+  let apply = fn(value: Number) -> Number
+    return value
+  end
+  const value = 5
+  defer out.push(apply(value))
+  apply = fn(value: Number) -> Number
+    return value + 10
+  end
+  out.push(apply(value))
+  return out
+end
+
+fn receiver_rebind() -> List<Number>
+  let first: List<Number> = []
+  let second: List<Number> = []
+  let target = first
+  if true then
+    defer target.push(1)
+    target = second
+    second.push(2)
+  end
+  let out: List<Number> = [first.len, second.len]
+  for item in first do
+    out.push(item)
+  end
+  for item in second do
+    out.push(item)
+  end
+  return out
+end
+
+fn loop_control() -> List<Number>
+  let out: List<Number> = []
+  let current = 0
+  while current < 3 do
+    current += 1
+    let value = current
+    defer out.push(value)
+    value = value + 10
+    if current == 1 then
+      continue
+    end
+    if current == 2 then
+      break
+    end
+    out.push(value)
+  end
+  return out
+end
+
+fn count_list(values: List<Number>) -> Number
+  return values.len
+end
+
+fn shadowed_builtin() -> List<Number>
+  let out: List<Number> = []
+  let eq = fn(value: Number) -> Number
+    return value + 100
+  end
+  defer out.push(eq(1))
+  eq = fn(value: Number) -> Number
+    return value + 200
+  end
+  out.push(eq(1))
+  return out
+end
+
+fn empty_list_arg() -> List<Number>
+  let out: List<Number> = []
+  let values: List<Number> = []
+  defer out.push(count_list(values))
+  values.push(7)
+  out.push(count_list(values))
+  return out
+end
+
+export fn main() -> List<List<Number>>
+  let out: List<List<Number>> = []
+  out.push(named_args())
+  out.push(callee_rebind())
+  out.push(receiver_rebind())
+  out.push(loop_control())
+  out.push(shadowed_builtin())
+  out.push(empty_list_arg())
+  return out
+end
+// expect: [[2, 1], [15, 5], [1, 1, 1, 2], [1, 2], [201, 101], [1, 0]]

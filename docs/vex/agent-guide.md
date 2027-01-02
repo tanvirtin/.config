@@ -148,6 +148,21 @@ When implementation begins, use a vertical slice per behavior.
    notes before declaring the behavior implemented. Mark verified only for
    the combinations actually run. Keep broad migration behind the reset gates.
 
+### Acceptance gate: one canonical spelling
+
+Before declaring a construct implemented, pass this gate:
+
+1. Give each construct one canonical spelling. Reject parallel shorthands
+   unless they carry distinct semantics.
+2. Label every legacy parser path migration-only and pair it with a deletion
+   test. Do not leave a permanent switch or dual syntax.
+3. Keep ordinary `defer call()` distinct from `on_cancel`; do not treat
+   cancellation registration as a defer alias.
+4. Keep `try` propagation distinct from local `catch`, with separate
+   diagnostics and coverage.
+5. Document any registration-time argument evaluation gap and add targeted
+   verification before claiming the behavior covered.
+
 ## Optimization loop
 
 Start with one falsifiable statement, for example “a one-row edit rebuilds

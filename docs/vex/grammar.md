@@ -8,25 +8,26 @@ It is the reference for `engine/src/lang/vex/{lexer,parser}.zig` and the future 
 
 ## 1. Notation Key
 
-| Notation | Meaning |
-| --- | --- |
-| `A ::= B` | Production rule |
-| `'tok'` | Literal terminal token |
-| `UPPER` | Lexical token class |
-| `A B` | Sequence |
-| `A \| B` | Alternation |
-| `A?` | Optional (0 or 1) |
-| `A*` | Zero or more |
-| `A+` | One or more |
-| `( ... )` | Grouping |
-| `[a-z]` | Character class |
-| `~X` | Negation (any char except `X`) |
+| Notation  | Meaning                        |
+| --------- | ------------------------------ |
+| `A ::= B` | Production rule                |
+| `'tok'`   | Literal terminal token         |
+| `UPPER`   | Lexical token class            |
+| `A B`     | Sequence                       |
+| `A \| B`  | Alternation                    |
+| `A?`      | Optional (0 or 1)              |
+| `A*`      | Zero or more                   |
+| `A+`      | One or more                    |
+| `( ... )` | Grouping                       |
+| `[a-z]`   | Character class                |
+| `~X`      | Negation (any char except `X`) |
 
 ---
 
 ## 2. Lexical Grammar
 
 ### 2.1 Whitespace & Comments
+
 ```ebnf
 WS           ::= [ \t\r]+
 NEWLINE      ::= '\r'? '\n'
@@ -35,6 +36,7 @@ DOC_COMMENT  ::= '///' (~'\n')*
 ```
 
 ### 2.2 Identifiers & Keywords
+
 ```ebnf
 IDENT       ::= [A-Za-z_] [A-Za-z0-9_]*
 TYPE_IDENT  ::= [A-Z] [A-Za-z0-9_]*
@@ -43,6 +45,7 @@ ATTR_NAME   ::= [A-Za-z] [A-Za-z0-9_:-]*
 ```
 
 **Reserved keywords (45)**
+
 ```text
 and        as         async      await      break      checked    const      continue
 defer      derive     else       enum       event      export     extern     false
@@ -51,9 +54,11 @@ none       not        on         opaque     or         panel      popup      por
 return     state      statusline store      struct     test       timer      true
 try        use        view       when       while
 ```
-*(Lua 5.1 words like `end`, `local`, `goto`, `then`, `repeat`, `until`, `elseif`, `function`, `nil` are **not** reserved in Vex and are legal identifiers.)*
+
+_(Lua 5.1 words like `end`, `local`, `goto`, `then`, `repeat`, `until`, `elseif`, `function`, `nil` are **not** reserved in Vex and are legal identifiers.)_
 
 ### 2.3 Literals
+
 ```ebnf
 NUMBER      ::= INT ('.' DIGIT+)? EXP?
               | '0x' HEX_DIGIT+
@@ -71,6 +76,7 @@ NONE        ::= 'none'
 ```
 
 ### 2.4 Punctuation & Operators
+
 ```text
 ( ) { } [ ] < > , . : ; ? ! = -> => .. ..=
 + - * / % == != <= >= += -= *= /=
@@ -78,11 +84,14 @@ NONE        ::= 'none'
 ```
 
 ### 2.5 Newline & Semicolon Rules
+
 Statements are terminated by `NEWLINE`, `;`, or closing `}`.
 A `NEWLINE` is **ignored (line continuation)** immediately after any of:
+
 ```text
 ( [ { , . : -> => = += -= *= /= == != < <= > >= + - * / % .. ..= and or
 ```
+
 or immediately before `.` (chained member access).
 `return`, `break`, and `continue` take an optional expression **only on the same line** (no line break before the operand).
 
@@ -109,6 +118,7 @@ TestDecl     ::= 'test' STRING Block
 ```
 
 ### 3.1 Imports (`use`)
+
 ```ebnf
 UseDecl      ::= 'use' ModulePath ( '{' ImportList '}' | 'as' IDENT )?
 ModulePath   ::= ( './' | '../' )? IDENT ( '/' IDENT )*
@@ -117,6 +127,7 @@ ImportItem   ::= IDENT ( 'as' IDENT )?
 ```
 
 ### 3.2 Constants, Structs, and Enums
+
 ```ebnf
 ConstDecl    ::= 'const' IDENT ( ':' Type )? '=' Expr
 
@@ -128,9 +139,11 @@ BackingType  ::= 'Text' | 'Number'
 VariantList  ::= Variant ( ',' Variant )* ','?
 Variant      ::= IDENT ( '(' ParamList? ')' | '=' Literal )?
 ```
-*Rule:* `BackingType` (`enum E: Text { ... }`) is permitted only on unit enums (no payload params). Tagged enums (`saving(rule_id: Text)`) omit `BackingType`.
+
+_Rule:_ `BackingType` (`enum E: Text { ... }`) is permitted only on unit enums (no payload params). Tagged enums (`saving(rule_id: Text)`) omit `BackingType`.
 
 ### 3.3 Functions (`fn`)
+
 ```ebnf
 FnDecl       ::= 'fn' FnName '(' ParamList? ')' ReturnSig? Block
 FnName       ::= IDENT ( '.' IDENT )?
@@ -142,6 +155,7 @@ ReturnType   ::= Type ( ',' 'Error?' )?
 ```
 
 ### 3.4 Typed External Boundaries (`extern`)
+
 ```ebnf
 ExternDecl   ::= 'extern' 'checked'? ExternTarget '{' ExternMember* '}'
 ExternTarget ::= STRING                      // Lua module path: "agent_ui.permissions"
@@ -153,10 +167,11 @@ ExternMember ::= 'opaque' TYPE_IDENT
 ExternSubscribe ::= IDENT '(' ArgList? ')'   // e.g. subscribe("changed")
 ```
 
-*Note:* `port` remains a reserved keyword in the lexer but currently has no
+_Note:_ `port` remains a reserved keyword in the lexer but currently has no
 top-level declaration form.
 
 ### 3.5 Reactive Data Layer (`store`)
+
 ```ebnf
 StoreDecl    ::= 'store' TYPE_IDENT ( '(' IDENT ':' 'Text' ')' )? '{' StoreMember* '}'
 StoreMember  ::= StateDecl
@@ -237,11 +252,11 @@ its active key immediately, subject to debounce. Unmounting cancels pending work
 Store async actions return awaitable tasks. Each action has its own concurrency
 mode. Plain `async fn` inside a store defaults to `drop`.
 
-| Mode | What happens when another call arrives |
-| --- | --- |
-| `drop` | The caller receives the active task. The new arguments are ignored. |
-| `queue` | Each call receives its own task. Calls start in submission order and skip cancelled entries. |
-| `latest` | The active task runs its cancellation handlers before the replacement starts. |
+| Mode     | What happens when another call arrives                                                       |
+| -------- | -------------------------------------------------------------------------------------------- |
+| `drop`   | The caller receives the active task. The new arguments are ignored.                          |
+| `queue`  | Each call receives its own task. Calls start in submission order and skip cancelled entries. |
+| `latest` | The active task runs its cancellation handlers before the replacement starts.                |
 
 ```vex
 extern "drafts" {
@@ -385,6 +400,7 @@ delivery while the native operation finishes. Keep the handle open until the
 worker has sent its final wakeup, even if the caller has cancelled.
 
 ### 3.6 Reusable Views & Neovim Host Declarations
+
 ```ebnf
 ViewDecl     ::= 'view' TYPE_IDENT '(' ParamList? ')' ViewBody
 
@@ -417,7 +433,9 @@ BaseType     ::= 'Number' | 'Bool' | 'Text' | 'Void' | 'Error'
 
 TypeList     ::= Type ( ',' Type )* ','?
 ```
-*Restrictions checked in Ring 2 (`checker.zig`):*
+
+_Restrictions checked in Ring 2 (`checker.zig`):_
+
 - Nested optionals (`T??`) are rejected.
 - `List<T?>` is rejected (`nil` holes are forbidden in dense Lua arrays).
 - `Map<K, V>` requires `K` to be `Text`, `Number`, or a unit `enum`.
@@ -474,21 +492,22 @@ ExprStmt     ::= Expr
 
 Expressions are parsed with a **Pratt parser** using these exact precedence levels (lowest → highest):
 
-| Prec | Category | Operators | Associativity |
-| --- | --- | --- | --- |
-| 1 | Logical OR | `or` | Left (short-circuit) |
-| 2 | Logical AND | `and` | Left (short-circuit) |
-| 3 | Null coalesce | `??` | Right |
-| 4 | Equality | `==` `!=` | Non-assoc |
-| 5 | Comparison | `<` `<=` `>` `>=` | Non-assoc |
-| 6 | Range | `..` `..=` | Non-assoc |
-| 7 | Additive | `+` `-` | Left |
-| 8 | Multiplicative | `*` `/` `%` | Left |
-| 9 | Unary prefix | `-` `!` `not` `try` `await` | Right |
-| 10 | Postfix | `expr(args)` `expr.field` `expr[idx]` | Left |
-| 11 | Primary | literals, `IDENT`, `.variant`, `(expr)`, blocks, `if`, `match`, closures, containers, `<svg>` | — |
+| Prec | Category       | Operators                                                                                     | Associativity        |
+| ---- | -------------- | --------------------------------------------------------------------------------------------- | -------------------- |
+| 1    | Logical OR     | `or`                                                                                          | Left (short-circuit) |
+| 2    | Logical AND    | `and`                                                                                         | Left (short-circuit) |
+| 3    | Null coalesce  | `??`                                                                                          | Right                |
+| 4    | Equality       | `==` `!=`                                                                                     | Non-assoc            |
+| 5    | Comparison     | `<` `<=` `>` `>=`                                                                             | Non-assoc            |
+| 6    | Range          | `..` `..=`                                                                                    | Non-assoc            |
+| 7    | Additive       | `+` `-`                                                                                       | Left                 |
+| 8    | Multiplicative | `*` `/` `%`                                                                                   | Left                 |
+| 9    | Unary prefix   | `-` `!` `not` `try` `await`                                                                   | Right                |
+| 10   | Postfix        | `expr(args)` `expr.field` `expr[idx]`                                                         | Left                 |
+| 11   | Primary        | literals, `IDENT`, `.variant`, `(expr)`, blocks, `if`, `match`, closures, containers, `<svg>` | —                    |
 
 ### Expression Productions
+
 ```ebnf
 Expr         ::= OrExpr
 
@@ -573,7 +592,7 @@ SvgChild     ::= SvgNode
 
 SvgTextChild ::= '<' 'tspan' SvgAttr* '>' SvgTextChild* '</' 'tspan' '>'
                | '<' 'tspan' SvgAttr* '/>'
-               | '{' Expr '}'                       // inline conditional: {if dirty { "[+]" } else { "" }}
+               | '{' Expr '}'                       // inline conditional: {if dirty then "[+]" else "" end}
                | SVG_TEXT                           // raw UTF-8 text outside < and {
 
 SvgIf        ::= 'if' IfCond '{' SvgChild* '}' ( 'else' ( SvgIf | '{' SvgChild* '}' ) )?
@@ -583,6 +602,7 @@ SvgMatchArm  ::= MatchPat '=>' ( SvgNode | '{' SvgChild* '}' ) ','?
 ```
 
 ### Standard Pure SVG Element Set
+
 - **Document & Vector:** `<svg>`, `<g>`, `<defs>`, `<use>`, `<clipPath>`, `<rect>`, `<circle>`, `<line>`, `<path>`, `<text>`, `<tspan>`.
 - **Interactive Host Control:** `<input value={...} debounce={ms} placeholder="..." prompt="..." on:change={...} on:submit={...} />`.
 - **User-Defined Components:** Any UpperCamelCase `view` (`<RuleRow rule={r} on_select={...} />`).
@@ -604,7 +624,7 @@ Designed so `parser.zig` is strictly **LL(1) + Pratt** and `tree-sitter-vex` com
    - `[ ... ]` is **always** a `ListLit`.
 3. **SVG Container vs. Text Mode:**
    - Inside `<svg>` / `<g>` / `<defs>` / `<clipPath>`: normal Vex token mode (no raw text) — `if`, `for`, `match`, `{expr}`, and child tags parse unambiguously.
-   - Inside `<text>` / `<tspan>`: raw text mode — every word including `"if"`, `"for"`, `"match"` is literal text; only `<tspan`, `</text>`, `</tspan>`, and `{expr}` exit text mode.
+   - Inside `<text>` / `<tspan>`: raw text mode — every word including `"if"`, `"for"`, `"match"` is literal text; only `<tspan`, `</text>`, `</tspan>`, and `{expr}` exit text mode. Control flow inside text uses `{expr}` interpolation, such as a fragment `{<>if cond then <tspan>...</tspan> end</>}`.
 4. **Error Binding vs. Normal Assignment:**
    - `const a, b = expr` is valid **only** when `expr` has return type `T, Error?` (enforced by `checker.zig`).
    - `a` stays `T?` until control flow proves `b == none`; `const a, _ = expr` keeps `a` as `T?`.

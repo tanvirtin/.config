@@ -24,6 +24,7 @@ pub const VerifyError = error{
     MapLiteralLengthMismatch,
     IdSequenceMismatch,
     DeriveOrderCycle,
+    GuardTypeNotBool,
 };
 
 fn checkTypeId(mod: *const ir.Module, tid: ir.TypeId) VerifyError!void {
@@ -145,7 +146,14 @@ const BodyChecker = struct {
             .map_lit => |ml| {
                 if (ml.keys.len != ml.vals.len) return error.MapLiteralLengthMismatch;
             },
-            .match_expr => |me| try self.checkLocal(me.scrutinee_local),
+            .match_expr => |me| {
+                try self.checkLocal(me.scrutinee_local);
+                for (me.arms) |arm| {
+                    if (arm.guard) |g| {
+                        if (g.ty != types.ty_bool) return error.GuardTypeNotBool;
+                    }
+                }
+            },
             .store_get => |sg| {
                 if (self.derive_store) |st| {
                     if (std.mem.eql(u8, sg.store_name, st.name)) {

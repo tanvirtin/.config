@@ -2,19 +2,147 @@
 
 ## Resume here
 
-**Stage 3 design pass complete. Stage 4 has not started.**
-[D1–D5](specification.md#review-gates) settle optional inference, function
-results, parser recovery, bounded registration and fresh ownership transfer.
-[G1–G4](review.md#second-independent-review) remain mandatory behavior cases.
-The designs have no executable verification yet.
+**2027-01-01 — SVG text/control ambiguity resolved; row released.** h11
+implemented the documented raw-text rule for `<text>` and `<tspan>`: bare
+line-initial `end`/`else` and control-like prose stay literal text, while
+`{expr}` interpolation (including fragments `{<>if ... then <tspan>...</tspan>
+end</>}`) and record/struct braces stay intact. Migrated editor `<text>`
+controls in `status_line.vex`, `plan_panel.vex`, `winbar.vex` and
+`ask_card.vex`, and the JSX text-control differential case, to fragment
+interpolation with end-syntax controls. Added `compiler_twins_test.zig` literal
+prose/record-brace coverage and the differential
+`svg_text_literal_control_prose_and_record_braces` render case. h11 verified
+from `engine`: `zig fmt --check
+src/lang/vex/{parser_svg,compiler_twins_test}.zig`, `zig build -j2
+--cache-dir "$(mktemp -d)" test-unit test-vex architecture --summary all`
+37/37 steps and 462/462 tests passed, differential 30/30 on JIT off and on,
+`git diff --check .` clean. From the repository root: `vex check --root
+editor` passed, `vex test --root editor` 116/116 (51 pure, 65 host), and
+targeted vusted `winbar_spec.lua`, `PlanPanel_spec.lua` and
+`status_line_spec.lua` specs 52/52. `vex fmt --check --root editor` still
+reports pre-existing legacy-brace indentation drift in 18 files (including
+legacy braces in three touched files); `status_line.vex` is now clean. Standalone fmt 47/47. Legacy migration remains
+mandatory; next establish a reproducible parser-marked inventory and validate
+migration automation on a subset. Hard cutover is pending. Do not mark the
+full redesign done.
 
-**Next — isolated compiler evidence and recovery slice.** Claim the row.
-Read the [observability plan](observability.md) and [current tests](testing.md).
-Start with O1–O2 and one existing positive and negative fixture. Prove
-trace-off parity, evidence corruption detection and replay before adding
-the isolated D3 missing-end fixture. Keep the production parser, editor
-and bundles operational. Record actual commands and results here.
-No further design blocker is known for this first slice.
+**2027-01-01 — views/extern/SVG end round verified; all rows released.** h4
+implemented real view/statusline/popup/panel timer extern end and fixed the
+`store` event dot postfix. h5 added SVG `end` for `if`/`for`/`match` with case
+and group `do`. h9 updated formatter AST and tests. h6 extended
+`compiler_twins_test.zig` and explicit formatter discovery in `compiler.zig`.
+h7 added `end_views.vex` and the `differential.lua` `svg_end_child_controls`
+case with independent render outputs. h8 verified from `engine` with a fresh
+cache: `zig fmt --check
+src/lang/vex/{parser,parser_svg,parser_store,compiler,fmt,compiler_twins_test}.zig`,
+`zig build -j2 --cache-dir "$(mktemp -d)" test-unit test-vex architecture
+--summary all` 37/37 steps and 461/461 tests, `git diff --check .` clean,
+standalone fmt 47/47 overlapping and differential 29/29 with JIT off and on.
+This is not a redesigned component model. Legacy migration remains mandatory:
+the temporary `parseBracedBlock` counter estimated about 2542 editor blocks
+across 78/90 files (374 offsets unreliable) and about 145 fixtures across
+31/40 files; it excludes other parser sites and is not exhaustive. Baseline
+`1729a27` plus dirty working tree. This ledger session ran no builds. Next
+establish a reproducible parser-marked inventory, validate migration automation
+on a subset, and resolve SVG text/control ambiguity including line-initial
+`end`/`else` and control prose; preserve interpolation and record braces. Hard
+cutover is pending. Do not mark the full redesign done.
+
+**2027-01-01 — defer audit and store end migration verified; all rows
+released.** h3 deferred dynamic callback contextual `.idle` and captured the
+struct callee once. h6 added non-call assignment rejection. h7 added
+`defer_callbacks.vex` covering bare shorthand and mutation of the original
+callback, verified on both backends with JIT off and on. h5 migrated the
+cancellation search in `differential` (`cleaned==1`). h4 added `store` end in
+`parser_store.zig` with `fn`/`action` async derive `on` invariant and recovery;
+h9 updated the formatter and h10 added `end_store.vex` with negative
+diagnostics. h7 fixture `[1,2,2,3]` passed on both backends with JIT in both
+modes; this is not runtime mount/unmount verification. h8 verified from
+`engine`: `zig fmt --check
+src/lang/vex/{lower_defer,parser,parser_store,fmt,compiler_twins_test}.zig`,
+`zig build -j2 --cache-dir "$(mktemp -d)" test-unit test-vex architecture
+--summary all` fresh 37/37 steps and 440/440 tests, and `git diff --check .`
+clean. No claim that all dynamic call forms are solved. Legacy braces remain
+migration input only. Baseline `1729a27` plus dirty working tree. This ledger
+session ran no builds. Next audit components/views/extern and SVG; keep
+runtime mount/unmount verification in the backlog and keep the hard cutover
+criterion. Do not mark the full redesign done.
+
+**Stage 4.1 in-process evidence passed.** [Work packages](implementation.md)
+track the remaining [observability plan](observability.md).
+
+**Stage 4.2 — isolated D3 driver passed focused tests.** `parser_gate.zig`
+turns the isolated tree into a missing-end diagnostic with opener, nested and
+fix spans, propagates a closed report sink and publishes only a clean tree to
+a spy. Production emitter, filesystem overwrite and the shipping parser remain
+out of scope and unverified.
+
+**Stage 4.3 — package 3 partial only.** `checker_observation.zig` is an
+isolated semantic model, not a source checker. h6 supplied the model, h5, h7
+and h8 the tests, and h2 registered and verified them: an independent guarded
+subset oracle, D1 bindings, D2 call returns and a small enum coverage mask.
+No actual source, traces, production checker, fallback evaluation or closure
+verification. A contextual unknown input requires review.
+
+**Closure and declaration end — partial.** Released the closure/declaration
+row. h26 added anonymous block `fn ... end` in the shared parser with a
+missing-closure-body diagnostic/recovery at the caller delimiter. h27 added
+`struct ... end` and `enum ... end` in `parser_declarations.zig`. h29 updated
+`fmt.zig` AST tests, h30 added `fixtures/behavior/end_declarations.vex`, and
+h31 added `compiler_twins_test.zig` cases; h28/h12 reviewed and h14 checked.
+A bare enum variant `end` conflicts with the terminator while `end: Number`
+fields are fine; recovery at a following `fn` treats it as top-level, with
+ambiguity audit deferred. h14 ran from `engine`: `zig fmt --check` on `parser,
+parser_expr, parser_declarations, compiler_twins_test, fmt` under
+`src/lang/vex/`, `zig build --cache-dir "$(mktemp -d)" test-unit test-vex
+architecture --summary all` 37/37 steps and 428/428 fresh, and `git diff
+--check .` clean; both backend artifacts executed both JIT modes and two
+format passes were identical. No permanent dual syntax; single-syntax cutover
+and legacy-brace removal criterion remain. Next was `test`/`defer`/`catch`
+end (below), then `store`/`action`/`derive`, component/extern and SVG; literal
+and import braces stay distinct. SVG parity and enum binding-path audit remain
+parked backlog. Do not mark the full redesign done.
+
+**`test`/`defer`/`catch` end — verified.** Released the `test/defer/catch`
+row. h27 added `test "name" ... end` and ordinary `defer call()` in
+`parser.zig`; `defer` accepts a call expression only, not `defer do ... end`.
+h26 added local `catch err do ... end` in `parser_expr.zig`, distinct from
+`try` propagation. `on_cancel do ... end` remains distinct and is not a defer
+alias. h29 updated `fmt.zig`, h30 added `fixtures/behavior/end_cleanup.vex`
+and h31 added `compiler_twins_test.zig` cases; h28 and h12 reviewed. Legacy
+braces remain temporary migration input only. h2 verified from `engine` with
+a fresh cache: `zig build --cache-dir "$(mktemp -d)" test-unit test-vex
+architecture --summary all` 37/37 steps and 433/433 tests, plus a fresh
+`vex test end_cleanup.vex` 2/2. Actual cancellation is untested and a closure
+callee fallibility gap remains. Defer registration is verified below. Next is
+auditing those gaps before `store`/`action`/`derive`, component and extern,
+and SVG. Literal and import braces stay distinct. SVG parity and enum
+binding-path audit remain parked backlog. Do not mark the full redesign done.
+
+**Defer registration — verified.** Released the defer registration row. h3
+lowered ordinary `defer call()` once at registration in `lower.zig`,
+`lower_stmt.zig` and `lower_defer.zig`, capturing callee, receiver and
+arguments so later mutation, closure or receiver rebind cannot change the
+registered call. h4 added `fixtures/behavior/defer_registration.vex` and
+`fixtures/behavior/defer_targets.vex` covering mutable scalars, side-effecting
+arguments, closure and receiver rebind, shadowed builtin-named closures,
+typed empty list arguments and break/continue/early-return cleanup. Both
+backends were red before the lowering change and green after. h2 verified
+from `engine`: `zig build -j2 test-unit test-vex architecture --summary all`
+37/37 steps and 138/138 tests; `zig fmt --check
+src/lang/vex/lower{,_defer,_stmt}.zig`; `git diff --check .` clean. Known
+risks: partial expected-type hints for methods and dynamic callees, legacy
+`defer` non-call fallback, and cancellation is not verified. Next audit
+those gaps before the `store`/`action`/`derive` end migration. Do not mark
+the full redesign done.
+
+**Decision — one syntax per construct.** Final Vex has one syntax per construct.
+End-only blocks are a hard cutover criterion; legacy braces are temporary
+migration input only, with no permanent switch. Migrate the editor and tests,
+then remove legacy parser branches and positive brace fixtures. Former block
+forms must reject with diagnostics, the canonical formatter emits end-only
+syntax, and record literals and other brace forms stay distinct. Do not mark
+the full redesign done.
 
 **Parked implementation backlog.** Preserve the opt-in [VEX-004 audit](issues.md#vex-004--mutable-local-can-change-immutable-parameter),
 direct branches and arithmetic optimizations. Revisit cycle-safe forwarding
@@ -28,9 +156,10 @@ Use the [agent guide](agent-guide.md) for assignments, dependencies,
 verification and optimization loops. The next task above is available until
 claimed. A proposed split in the guide does not assign work.
 
-| Work ID | Owner / session | Baseline and inputs | Writable paths | Shared outputs and dependencies |
-| ------- | --------------- | ------------------- | -------------- | ------------------------------- |
-| —       | none            | —                   | —              | —                               |
+No active rows. All rows released 2027-01-01. SVG text/control ambiguity is
+resolved in the entry above. Next establish a reproducible parser-marked
+inventory and validate migration automation on a subset. Hard cutover is
+pending. Do not mark the full redesign done.
 
 ## Design sequence
 
@@ -333,6 +462,369 @@ and agent guide. Require evidence before expanding each implementation slice.
 Checked documentation links, anchors, fences, sample JSON and whitespace.
 No compiler, CI, benchmark or runtime execution in this design pass.
 Released roles. Next is O1–O2 and D3.
+
+### 2026-12-31 — h19 to h1, 4.1 evidence
+
+Design baseline 1729a27 plus existing alias work. Split parser_driver.zig and
+parser_evidence.zig to respect architecture boundaries. compileObserved passes
+a bounded optional trace through lexer and parser. Unit fixtures check repeat
+runs, overflow, corruption, diagnostic parity and both emitted outputs.
+Zig format and zig build test-vex test-unit architecture passed 37/37 steps
+and 43/43 reported tests. No CLI tracing or persistent replay yet.
+Released h19 assignment. D3 fixture next.
+
+### 2026-12-31 — h1 and DeepSeek h2, D3 isolated test scanner
+
+- At 1729a27 plus the 4.1 working tree, h2 proposed `parser_blocks.zig`, the
+  isolated recovery parser: token-driven, bounded stack, tag and language
+  frames, contextual `end`, first-diagnostic offsets and error count. h1
+  integrated it and registered the module in `compiler.zig`. No shipping
+  parse path is routed through the scanner, so it checks the fixture without
+  altering the shipping parser.
+- The `<Rule>` in the fixture's signature is a generic type argument, not a
+  component name. Reading it as a UI regression treats a generic type
+  argument as a plain component.
+- h2 reported exit 0 for
+  `zig build test-vex test-unit architecture --summary all`: 37/37 steps,
+  `architecture` 16/16 rules, `test-unit` cached. Rechecked local runs:
+  `zig build test-vex --summary all` 23/23 steps. Not re-run and not claimed
+  here: shipping CLI tracing, replay, bundle emission, mounted panel parity.
+- Remaining risk: the scanner is a parallel path, not the parser. Next task
+  above is production-independent parser integration; the shipping parser
+  stays operational until that is proven. Released h1 and h2; D3 row removed.
+
+### 2026-12-31 — h1 and DeepSeek h2, D3 fixture
+
+At 1729a27 plus the 4.1 working tree, h2 supplied the isolated fixture.
+h1 integrated independent valid and invalid literals, corrected the insertion
+offset and registered the tests in compiler.zig. Updated implementation.md
+to match parser_evidence.zig and parser_driver.zig. Zig formatting and
+zig build test-vex test-unit architecture passed 37/37 steps and 46/46
+reported tests. This checks byte spans and repair, not parser behavior.
+Released roles. Next is isolated D3 parsing.
+
+### 2026-12-31 — h1, isolated structural recovery
+
+DeepSeek h2 implemented parser_blocks.zig, h4 extended parser_recovery_test.zig
+and h5 reviewed boundary cases. h1 rejected double pops, header rescans and
+an off-by-one depth check. The test-only path now bounds headers at 256
+tokens and accepts depth 64 while rejecting 65. It checks the closing tag,
+loop and match locations, insertion offset and trailing function name.
+Focused Zig run passed 13/13. Zig fmt and zig build test-unit test-vex
+architecture --summary all passed 37/37 steps and 57/57 reported tests.
+No production parser, AST or emitter conformance is claimed. Roles released.
+
+### 2026-12-31 — h1, D3 structural tree
+
+DeepSeek h2 integrated tree construction into parser_blocks.zig. h4 hit
+the repeated diagnostics guard. h5 supplied independent tree tests for
+parser_recovery_test.zig. h1 rejected duplicate tag pops, incorrect node
+recovery and false missing-end repairs. Kept comparisons distinct from tags.
+Focused zig test passed 18/18. After correcting the unmanaged container,
+zig build test-unit test-vex architecture --summary all passed 37/37 steps,
+62/62 reported tests. Formatting passed. Released roles. Driver gate next.
+
+### 2026-12-31 — h1, isolated parser_gate
+
+h1 coordinated h2 on parser_gate.zig, h5 on parser_gate_test.zig and h3 on
+this ledger. The isolated entry turns the recovered tree into the D3
+missing-end diagnostic: a closing-tag span, opener and nested related spans,
+and a zero-width insertion fix before the tag. Each recovery step consumes
+input or pops a frame; EOF reports its remaining openers, lexical input
+reports a zero offset, and allocation faults surface rather than partial
+diagnostics. A closed report sink propagates its error and never falls back
+to publication. Only a clean tree reaches the spy publisher, so a sentinel
+artifact survives a recovered tree. This is a test-only boundary with no
+production emitter and no filesystem overwrite guarantee.
+
+Verified by `zig fmt --check src/lang/vex/parser_gate*.zig`, a focused `zig test`
+of parser_gate_test.zig against the foundation module, 23/23, and
+`zig build test-unit test-vex architecture --summary all` 37/37 steps and
+67/67 tests; `git diff --check` is clean. No commits. Roles released; the D3
+driver row removed.
+
+### 2026-12-31 — h1, package 3 partial observation model
+
+Partial delivery only. h6 wrote `checker_observation.zig`: an isolated
+semantic model covering D1 bindings, D2 call returns and a small enum
+coverage mask. h5, h7 and h8 supplied `checker_observation_test.zig` with an
+independent guarded-subset oracle. h2 registered the tests in `compiler.zig`
+and ran the checks. The model consumes described inputs rather than source
+files, so it is not the production checker: no actual source, traces,
+fallback evaluation or closure verification is claimed, and a contextual
+unknown input requires review.
+
+Verified from `engine`: `zig fmt --check src/lang/vex/checker_observation*.zig`,
+`zig test src/lang/vex/checker_observation_test.zig` 8/8, and `zig build
+test-unit test-vex architecture --summary all` 37/37 steps and 75/75 tests.
+The package stays partial. Next above is P3: connect actual checker
+observations with source spans and independent twins, then trace parity and
+corruption tests. Released h1, h6 and h2; P3 row removed.
+
+### 2027-01-01 — h1, P3 source checker trace partial
+
+Partial delivery only. h6 added `analyzeTraced` in `checker.zig` and the
+opt-in caller-bounded `checker_trace.zig`: RHS events carry expected and
+actual types with source spans, and the formatter moved to `types.zig` after
+the 1440-line limit rejection. The checker observes the first binding only;
+lowering still diagnoses a binding type mismatch separately, so no end-to-end
+type trace parity is claimed. h8 added `checker_trace_test.zig` source twins,
+matched-hit parity, corrupt, missing and overflow rejection, and formatter
+review. h9 updated `compiler.zig` so a real compile accept and reject report
+the binding mismatch span plus the exact `checker_trace.zig` ring 2
+classification, with the engine architecture/rules.zig limit retained. h2
+verified from `engine`: `zig fmt --check` on the six files, `zig build test-unit
+test-vex architecture --summary all` 37/37 steps and 78/78 tests, and
+`git diff --check .` clean. Next above is the paired binding second slot
+observation with a hand-labelled regression, then the remaining D1/D2 twins
+and pattern coverage. Released h1, h6 and h2; P3 row removed.
+
+### 2027-01-01 — h1, P3 paired binding observation
+
+Partial delivery only. h6 made `checkCall` a direct check in `checker.zig`
+and `checker_trace.zig`, observing both slots in a single pass: both events
+share the RHS span, expected types come per annotation, and the second actual
+is `ty_invalid` with an explicit `second_result` of `.error_optional` for
+`T,Error?`, `.absent` for a single or `Error?`-only form and `.unknown` when
+unresolved. h8 verified the four shapes, hit parity, corruption and overflow
+in `checker_trace_test.zig`. h9 reviewed the semantics and spans. h2 verified
+from `engine`: `zig test --dep foundation -Mroot=src/lang/vex/checker_trace_test.zig
+-Mfoundation=src/foundation/root.zig` 5/5, `zig fmt --check` on the three
+files, and `zig build test-unit test-vex architecture --summary all` 37/37
+steps and 80/80 tests. The checker observes the signature only; lowering still
+validates pairs and narrows. Next above is the actual D1 optional source twins
+with their trace and lowering diagnostic, then remaining D2 pattern coverage.
+Released h1, h6 and h2; P3 row removed.
+
+### 2027-01-01 — h1, P3 D1/D2 source twins partial
+
+Partial delivery only. h11 added optional source-twin evidence in
+`checker_trace_test.zig` including false and none cases, hit parity and
+corruption rejection. h9 added `compiler_twins_test.zig` and registered it in
+`compiler.zig` for typed none versus untyped, `Text?` lift versus incompatible
+and paired fallible versus bare value plus error. Rejections assert exact
+diagnostics and spans; acceptance checks compilation only. h12 reviewed the
+twins and h14 verified from `engine`: focused `checker_trace_test.zig` 6/6,
+`zig fmt --check src/lang/vex/compiler.zig src/lang/vex/compiler_twins_test.zig
+src/lang/vex/checker_trace_test.zig`, `zig build test-unit test-vex architecture
+--summary all` 37/37 steps and 84/84 tests, and `git diff --check .` clean. No
+production changes. D1/D2 remain partial: some constructors are unsupported,
+so no nested rejection is claimed, and runtime lift is untested. Next isolate a
+suspected bare `Error?`-only call acceptance with a handled twin before
+changing semantics, then add pattern coverage. Released h1; P3 row removed.
+
+### 2027-01-01 — h1, P3 tail bypass fix and pattern twins
+
+h16 and h17 fixed the production discarded block-tail bypass through shared
+`lowerDiscardedExpr` for known fallible calls including void function and
+async, store actions and control-flow tails, preserving returned values. h15
+added `compiler_twins_test.zig` cases for error-only and pair calls, nested
+`if`, and the diagnostic suggestion of `const err` versus `const v` and `err`.
+h11 and h15 added current `Bool` optional enum wildcard source-exhaustiveness
+positive and missing twins. h12 reviewed the change.
+
+h14 verified from `engine`: `zig fmt --check
+src/lang/vex/{lower,lower_stmt,lower_async,lower_store,compiler_twins_test}.zig`,
+`zig build test-unit test-vex architecture --summary all` 37/37 steps and
+90/90 tests, and `git diff --check .` clean. A fresh CLI using a temporary
+prefix accepted the bound error and rejected both bare calls in text and JSON
+at 2:10. No installed binary was updated. Next verify duplicate and unreachable
+arms, pending redesigned guards and alternatives. No complete pattern support
+is claimed. Released h1 and all roles; P3 row removed.
+
+### 2027-01-01 — h1, P3 duplicate/unreachable match round 1
+
+Round 1 completed duplicate and unreachable arm checks after exhaustiveness,
+preserving wildcard and enum messages, using hash-set membership and count,
+and extracted `lower_match.zig`. Verified from `engine`: `zig build test-unit
+test-vex architecture --summary all` 37/37 steps and 95/95 tests; formatting
+and `git diff --check .` are clean. Next implements guards and alternatives:
+h18 parser/lexer/ast/token, h17 `lower_match`, h19 IR and both backends, h15
+`compiler_twins_test.zig`, h20 differential tests, h12 review, h14 builds and
+h1 coordinator. No complete pattern support is claimed.
+
+### 2027-01-01 — h1, P3 ordinary brace match guards and alternatives
+
+Round 2 implements ordinary brace match `|` alternatives with shared names,
+types and field paths. An `if` `Bool` guard is scoped after the binds and
+before the body, false continues to later arms and the guard provides no
+guaranteed coverage. h18 covered lexer, parser, AST and checker; h17
+`lower_match` sparse-hash coverage with balanced `OR`; h19 IR walks, verifier,
+Lua `nvim_match.zig` and LJBC; h15 `compiler_twins_test.zig`; h20
+`fixtures/behavior/match_guards_alternatives.vex` side-effect order; h12
+reviewed and h14 verified.
+
+From `engine`: `zig fmt --check` on `ast, token, lexer, parser_expr, checker,
+ir, ir_walk, ir_verify, lower_expr, lower_match, compiler_twins_test,
+backend/ljbc_expr, backend/nvim, backend/nvim_match` under `src/lang/vex/`
+(14 files clean), `zig build test-unit test-vex architecture --summary all`
+37/37 steps and 103/103 tests, and `git diff --check .` clean. Both backend
+fixture artifacts ran with JIT off and on. Current limitations are ordinary
+expressions only and no SVG or record pattern/end syntax. Next audit SVG
+parity and binding paths across different enum field names; do not mark the
+full redesign done. Released all roles; P3 row removed.
+
+### 2027-01-01 — h1, single-syntax cutover decision
+
+User decision: final Vex has one syntax per construct. End-only blocks are a
+hard cutover criterion, not a style preference. Legacy brace blocks are
+temporary migration input only, with no permanent switch or dual syntax.
+Migrate the editor and tests to end-only syntax, then remove legacy parser
+branches and positive brace fixtures. Former block forms must be rejected with
+diagnostics, the canonical formatter emits end-only syntax, and record/struct
+literals and other brace forms stay distinct from blocks. Recorded the
+criterion in [roadmap](roadmap.md#architecture-constraints). Documentation
+decision only; migration and rejection checks remain unrun. Do not mark the
+full redesign done.
+
+### 2027-01-01 — h1, end-only named function and match case/end
+
+Partial delivery only. h21 added named function `end` syntax in `parser.zig`
+and `parser_block_syntax.zig`. h22 added contextual `case/end` guards and
+alternatives in `parser_expr.zig`. h23 added `compiler_twins_test.zig` cases
+with exact missing-end and `case` spans plus entirely brace-free
+`fixtures/behavior/end_blocks.vex`. h24 updated `fmt.zig` with AST-based
+indent. h12 reviewed and h14 verified from `engine`: `zig fmt --check
+src/lang/vex/{parser,parser_expr,parser_block_syntax,compiler_twins_test,fmt}.zig`,
+`zig build test-unit test-vex architecture --summary all` 37/37 steps and
+115/115 tests, and `git diff --check .` clean. Fresh CLI fixture outputs were
+`[11,11,1,3,0]` via LJBC and nvim with JIT off and on; formatting twice is
+byte-identical. Legacy brace forms remain temporary migration input only under
+the hard removal criterion. Next implement `if ... then ... else ... end` and
+`while`/`for ... do ... end`, then remaining blocks and migration. The SVG
+parity and enum binding-path audit remains parked backlog. Do not mark the full
+redesign done. Released all roles; row removed.
+
+### 2027-01-01 — h1, end-only control flow
+
+h21 and h22 implemented canonical `if ... then ... elseif ... else ... end`,
+`while ... do ... end` and `for ... in ... do ... end` in `parser.zig`,
+`parser_block_syntax.zig` and `parser_expr.zig`. h24 updated `fmt.zig` AST
+indentation, and h12 review fixed a bare return before `elseif`. h23 added
+`end_control_flow.vex` runtime coverage; h15 added `compiler_twins_test.zig`
+cases with exact missing-`then`/`do`/`end` and `if` value diagnostics.
+
+h14 verified from `engine`: `zig fmt --check
+src/lang/vex/{parser,parser_expr,parser_block_syntax,compiler_twins_test,fmt}.zig`,
+`zig build test-unit test-vex architecture --summary all` 37/37 steps and
+125/125 tests, and `git diff --check .` clean. Fresh CLI ran both backends with
+JIT off and on, two format passes were identical, and malformed headers
+produced canonical diagnostics. Single-syntax cutover and legacy-brace removal
+criterion remain in force; brace blocks stay temporary migration input only.
+Next audit remaining block forms including closures and declarations and plan
+the next end-only slice before removal. SVG parity and enum binding-path audit
+remain parked backlog. Released all roles; row removed.
+
+### 2027-01-01 — h1, end-only closures and declarations
+
+h26 added anonymous block `fn ... end` in the shared parser and a
+missing-closure-body diagnostic with recovery at the caller delimiter. h27
+added `struct ... end` and `enum ... end` in `parser_declarations.zig`. h29
+updated `fmt.zig` AST tests; h30 added `fixtures/behavior/end_declarations.vex`;
+h31 added `compiler_twins_test.zig` cases. h28 and h12 reviewed; h14 ran the
+checks.
+
+From `engine`: `zig fmt --check
+src/lang/vex/{parser,parser_expr,parser_declarations,compiler_twins_test,fmt}.zig`,
+`zig build --cache-dir "$(mktemp -d)" test-unit test-vex architecture
+--summary all` 37/37 steps and 428/428 tests on a fresh cache, and `git diff
+--check .` clean. Both backend artifacts executed both JIT modes; formatting
+twice was byte-identical. A bare enum variant `end` conflicts with the
+terminator while `end: Number` fields are fine; recovery at a following `fn`
+treats it as top-level, and ambiguity remains to audit later. No permanent
+dual syntax: single-syntax cutover and legacy-brace removal criterion remain.
+Next `test`/`defer`/`catch` end, then `store`/`action`/`derive`, component and
+extern, and SVG; literal and import braces remain distinct. SVG parity and enum
+binding-path audit remain parked backlog. Released all roles; row removed.
+
+### 2027-01-01 — h1, canonical spelling acceptance gate
+
+User decision: final Vex has one canonical spelling per construct; avoid
+parallel shorthands unless they have distinct semantics. Label legacy parser
+paths migration-only and pair each with a deletion test. Ordinary `defer`
+accepts `call()` only; `on_cancel` is distinct and not a defer alias. Keep
+`try` propagation and local `catch` distinct. Document the registration-time
+argument evaluation gap for targeted verification. Added the acceptance gate
+to the [agent guide](agent-guide.md#acceptance-gate-one-canonical-spelling).
+Active `test/defer/catch` row remains claimed; no ownership released.
+
+### 2027-01-01 — h1, end-only test/defer/catch
+
+h27 added `test "name" ... end` and ordinary `defer call()` in `parser.zig`;
+`defer` accepts a call expression only, not `defer do ... end`. h26 added
+local `catch err do ... end` in `parser_expr.zig`, kept distinct from `try`
+propagation; `on_cancel do ... end` remains distinct and is not a defer alias.
+h29 updated `fmt.zig`, h30 added `fixtures/behavior/end_cleanup.vex` and h31
+added `compiler_twins_test.zig` cases; h28 and h12 reviewed. Legacy braces
+remain temporary migration input only under the single-syntax cutover
+criterion; literal and import braces stay distinct.
+
+h2 verified from `engine` on a fresh cache: `zig build --cache-dir "$(mktemp
+-d)" test-unit test-vex architecture --summary all` passed 37/37 steps and
+433/433 tests, and a fresh `vex test end_cleanup.vex` passed 2/2. Actual
+cancellation is untested, and closure callee fallibility remains a known gap.
+Released all roles and removed the row. Claimed the defer registration row:
+h3 lowers in `lower.zig`, `lower_stmt.zig` and `lower_defer.zig` if needed;
+h4 adds `fixtures/behavior/defer_registration.vex`; h2 verifies; h1
+coordinates; h5 records in this ledger. Do not mark the full redesign done.
+
+### 2027-01-01 — h1, defer registration verified
+
+h3 lowered ordinary `defer call()` once at registration in `lower.zig`,
+`lower_stmt.zig` and `lower_defer.zig`, capturing ordinary callees, receivers
+and arguments at registration so later mutation, side effects, closure rebind,
+receiver rebind and loop exits do not re-evaluate them. h4 added
+`fixtures/behavior/defer_registration.vex` and
+`fixtures/behavior/defer_targets.vex` with mutable scalars, side-effecting
+arguments, closure and receiver rebind, shadowed builtin-named closures, typed
+empty list arguments and break/continue/early-return cases. Both backends were
+red first and green after the lowering change. h2 verified from `engine`:
+`zig build -j2 test-unit test-vex architecture --summary all` 37/37 steps and
+138/138 tests; `zig fmt --check src/lang/vex/lower{,_defer,_stmt}.zig`; `git
+diff --check .` clean. Known risks remain partial expected-type hints for
+methods and dynamic callees, legacy `defer` non-call fallback, and unverified
+cancellation. Next audit those gaps before the `store`/`action`/`derive` end
+migration. Released defer registration row. Do not mark the full redesign
+done.
+
+### 2027-01-01 — h11, SVG text/control ambiguity resolved
+
+- **Decision.** Text tags (`<text>`, `<tspan>`) are raw text mode per
+  [grammar](grammar.md) §§7–8: line-initial `end`/`else` and prose that looks
+  like control (`if`, `for`, `match`) are literal text. `{expr}` interpolation
+  (including fragments and record/struct literal braces) and nested tags stay.
+  Controls inside text use interpolation expressions/fragments such as
+  `{<>if cond then <tspan>...</tspan> else ... end</>}`. Container tags keep
+  control flow: end syntax canonical, legacy braces migration input only.
+- **Rationale and alternatives.** Line-based keyword heuristics cannot separate
+  prose from controls without a delimiter. Removing all text-mode control
+  parsing restores the documented zero-keyword-collision rule and one canonical
+  spelling. Rejected retaining line-initial end-syntax text controls because
+  prose collisions remain ambiguous.
+- **Changed paths.** `engine/src/lang/vex/parser_svg.zig` (text mode simplified;
+  container-only controls; removed stop-word, prose and brace text-control
+  helpers), `engine/src/lang/vex/compiler_twins_test.zig` (literal control prose
+  and record-brace compile test), `engine/tests/lang/vex/differential.lua`
+  (migrated JSX text-controls case, added literal prose/record-brace render
+  case), `editor/agent_ui/transcript/{status_line,plan_panel,winbar,ask_card}.vex`
+  (migrated `<text>` controls to interpolation fragments),
+  `docs/vex/{grammar,language,ledger}.md`.
+- **Evidence and checks.** From `engine`: `zig fmt --check
+src/lang/vex/{parser_svg,compiler_twins_test}.zig` clean; fresh-cache
+  `zig build -j2 --cache-dir "$(mktemp -d)" test-unit test-vex architecture
+--summary all` 37/37 steps and 462/462 tests passed, Vex differential 30/30
+  with JIT off and on, `git diff --check .` clean. From repository root:
+  `vex check --root editor` passed, `vex test --root editor` 116/116, targeted
+  vusted `winbar_spec.lua`, `PlanPanel_spec.lua`, `status_line_spec.lua` 52/52.
+  Standalone `fmt.zig` test root 47/47. Skipped/failing: `vex fmt --check
+--root editor` still reports pre-existing legacy-brace indentation drift in
+  18 files (including legacy braces in three touched files); `status_line.vex`
+  is now clean; no claim it passes.
+- **Remaining risks.** Migration inventory and automation subset are next;
+  legacy brace blocks throughout editor and fixtures remain, so hard cutover
+  is not done. Legacy brace-form text controls are no longer recognized as
+  controls; a scan found none left in editor/tests. Do not mark the full
+  redesign done.
 
 ## Updating this ledger
 

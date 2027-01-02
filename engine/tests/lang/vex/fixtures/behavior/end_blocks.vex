@@ -1,0 +1,24 @@
+export fn score(level: Number, index: Number, active: Bool) -> Number
+  match level
+    case 1 | 2 if active => match index
+      case 0 | 1 if active => 11
+      case 0 => 10
+      case 1 => 1
+      case _ => 3
+    end
+    case 1 => 1
+    case 2 => 2
+    case _ => 0
+  end
+end
+
+export fn main() -> List<Number>
+  let out: List<Number> = []
+  out.push(score(1, 1, true))
+  out.push(score(2, 0, true))
+  out.push(score(1, 1, false))
+  out.push(score(2, 2, true))
+  out.push(score(3, 0, true))
+  return out
+end
+// expect: [11, 11, 1, 3, 0]

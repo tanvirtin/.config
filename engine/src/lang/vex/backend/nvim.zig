@@ -1,6 +1,7 @@
 const std = @import("std");
 const ir = @import("../ir.zig");
 const ir_walk = @import("../ir_walk.zig");
+const nvim_match = @import("nvim_match.zig");
 const rt_mod = @import("runtime.zig");
 
 pub const BundleEntry = struct {
@@ -86,7 +87,7 @@ pub fn emitBundle(allocator: std.mem.Allocator, entries: []const BundleEntry, vi
     return out.toOwnedSlice();
 }
 
-const LuaEmitter = struct {
+pub const LuaEmitter = struct {
     allocator: std.mem.Allocator,
     w: *std.Io.Writer,
     mod: *const ir.Module,
@@ -100,13 +101,13 @@ const LuaEmitter = struct {
     loop_depth: usize = 0,
     cur_fn: ?*const ir.Function = null,
 
-    fn freshTmp(self: *LuaEmitter) u32 {
+    pub fn freshTmp(self: *LuaEmitter) u32 {
         const id = self.next_tmp;
         self.next_tmp += 1;
         return id;
     }
 
-    fn writeIndent(self: *LuaEmitter) !void {
+    pub fn writeIndent(self: *LuaEmitter) !void {
         for (0..self.indent) |_| try self.w.writeAll("  ");
     }
 
@@ -428,7 +429,7 @@ const LuaEmitter = struct {
         return .{ self.cur_fn.?.id, local_id };
     }
 
-    fn writeLocal(self: *LuaEmitter, local_id: u32) !void {
+    pub fn writeLocal(self: *LuaEmitter, local_id: u32) !void {
         const pair = self.localName(local_id);
         try self.w.print("_l{d}_{d}", .{ pair[0], pair[1] });
     }
@@ -453,7 +454,7 @@ const LuaEmitter = struct {
         return &self.mod.functions[0];
     }
 
-    fn emitStmt(self: *LuaEmitter, s: ir.Stmt) !void {
+    pub fn emitStmt(self: *LuaEmitter, s: ir.Stmt) !void {
         const f = self.cur_fn.?;
         switch (s.kind) {
             .let_local => |ll| if (f.locals[ll.local_id].is_captured) {
@@ -740,7 +741,7 @@ const LuaEmitter = struct {
         }
     }
 
-    fn emitExpr(self: *LuaEmitter, e: *const ir.Expr) anyerror!u32 {
+    pub fn emitExpr(self: *LuaEmitter, e: *const ir.Expr) anyerror!u32 {
         const dst = self.freshTmp();
         switch (e.kind) {
             .number => |n| {
@@ -1169,48 +1170,7 @@ const LuaEmitter = struct {
                 try self.writeIndent();
                 try self.w.writeAll("end\n");
             },
-            .match_expr => |me| {
-                const scr = try self.emitExpr(me.scrutinee);
-                try self.writeIndent();
-                try self.writeLocal(me.scrutinee_local);
-                try self.w.print(" = _t{d}\n", .{scr});
-                try self.writeIndent();
-                try self.w.print("local _t{d}\n", .{dst});
-                const done_r = self.freshTmp();
-                try self.writeIndent();
-                try self.w.print("local _t{d} = false\n", .{done_r});
-
-                for (me.arms) |arm| {
-                    try self.writeIndent();
-                    try self.w.print("if not _t{d} then\n", .{done_r});
-                    self.indent += 1;
-                    if (arm.cond) |c| {
-                        const cr = try self.emitExpr(c);
-                        try self.writeIndent();
-                        try self.w.print("if _t{d} then\n", .{cr});
-                        self.indent += 1;
-                        for (arm.binds) |bs| try self.emitStmt(bs);
-                        const br = try self.emitExpr(arm.body);
-                        try self.writeIndent();
-                        try self.w.print("_t{d} = _t{d}\n", .{ dst, br });
-                        try self.writeIndent();
-                        try self.w.print("_t{d} = true\n", .{done_r});
-                        self.indent -= 1;
-                        try self.writeIndent();
-                        try self.w.writeAll("end\n");
-                    } else {
-                        for (arm.binds) |bs| try self.emitStmt(bs);
-                        const br = try self.emitExpr(arm.body);
-                        try self.writeIndent();
-                        try self.w.print("_t{d} = _t{d}\n", .{ dst, br });
-                        try self.writeIndent();
-                        try self.w.print("_t{d} = true\n", .{done_r});
-                    }
-                    self.indent -= 1;
-                    try self.writeIndent();
-                    try self.w.writeAll("end\n");
-                }
-            },
+            .match_expr => |me| try nvim_match.emitMatchExpr(self, dst, me),
         }
         return dst;
     }

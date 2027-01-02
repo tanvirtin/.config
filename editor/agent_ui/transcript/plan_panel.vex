@@ -241,11 +241,7 @@ export view PlanPanel(model: PlanPanelModel) {
       for step in model.steps {
         <text>
           <tspan fill={step.prefix_hl}>{step.prefix}</tspan>
-          if step.completed {
-            <tspan fill="UiMuted">{step.content}</tspan>
-          } else {
-            <tspan>{step.content}</tspan>
-          }
+          {<>if step.completed then <tspan fill="UiMuted">{step.content}</tspan> else <tspan>{step.content}</tspan> end</>}
         </text>
       }
     </Card>

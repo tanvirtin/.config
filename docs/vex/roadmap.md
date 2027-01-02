@@ -56,6 +56,15 @@
     reference; nested classes are either owned by their declaring outer
     instance or borrowed through constructor/prop injection. No global intern
     tables, weak-keyed store caches, or service locators.
+11. **One syntax per construct.** Final Vex has one syntax per construct.
+    End-only blocks are a hard cutover criterion, not a style preference.
+    Legacy brace blocks are temporary migration input only; no permanent
+    switch or dual syntax ships. Migrate the editor and tests to end-only
+    syntax, then remove legacy parser branches and positive brace fixtures.
+    Former block forms must be rejected with diagnostics, the canonical
+    formatter emits end-only syntax, and record literals and other brace forms
+    remain visually and grammatically distinct from blocks. Do not mark the
+    reset complete until this cutover passes.
 
 ## One language across runtimes
 

@@ -1,5 +1,6 @@
 const core = @import("lower.zig");
 const async_pass = @import("lower_async.zig");
+const defer_pass = @import("lower_defer.zig");
 const std = @import("std");
 const ast = @import("ast.zig");
 const types_mod = @import("types.zig");
@@ -39,9 +40,29 @@ pub fn emitScopeDefers(self: *LowerCtx, target_scope_idx: usize, out: *std.Array
         var di: usize = defers.len;
         while (di > 0) {
             di -= 1;
-            try self.lowerStmt(defers[di].*, out);
+            switch (defers[di]) {
+                .legacy => |legacy_stmt| try self.lowerStmt(legacy_stmt.*, out),
+                .captured => |captured_stmts| {
+                    for (captured_stmts) |captured_stmt| try out.append(self.arena, captured_stmt);
+                },
+            }
         }
     }
+}
+
+pub fn lowerDiscardedExpr(self: *LowerCtx, e: *const ast.Expr) LowerError!*const ir.Expr {
+    if (try self.checkCallReturnKind(e)) |rk| {
+        switch (rk) {
+            .fallible => |maybe_v| {
+                if (maybe_v == null) {
+                    return self.fail(e.span, "fallible call result must be bound (`const err = ...` or `try ...`)");
+                }
+                return self.fail(e.span, "fallible call result must be bound (`const v, err = ...` or `try ...`)");
+            },
+            else => {},
+        }
+    }
+    return try self.lowerExpr(e, null);
 }
 
 pub fn lowerStmt(self: *LowerCtx, s: ast.Stmt, out: *std.ArrayListUnmanaged(ir.Stmt)) LowerError!void {
@@ -57,12 +78,7 @@ pub fn lowerStmt(self: *LowerCtx, s: ast.Stmt, out: *std.ArrayListUnmanaged(ir.S
             }
         },
         .assign => |as| try self.lowerAssign(as.target, as.op, as.value, s.span, line, out),
-        .defer_stmt => |inner| {
-            if (fb.in_defer) {
-                return self.fail(s.span, "nested 'defer' inside a defer block is not allowed");
-            }
-            try fb.currentScope().defers.append(self.arena, inner);
-        },
+        .defer_stmt => |inner| try defer_pass.registerDefer(self, inner, line, out),
         .defer_cancel => |blk| try async_pass.lowerDeferCancel(self, blk, s.span, line, out),
         .return_stmt => |r| {
             if (fb.in_defer) {
@@ -97,7 +113,7 @@ pub fn lowerStmt(self: *LowerCtx, s: ast.Stmt, out: *std.ArrayListUnmanaged(ir.S
             var body_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
             for (ws.body.stmts) |bs| try self.lowerStmt(bs, &body_stmts);
             if (ws.body.tail) |t| {
-                const te = try self.lowerExpr(t, null);
+                const te = try self.lowerDiscardedExpr(t);
                 try body_stmts.append(self.arena, .{ .line = te.line, .kind = .{ .expr_stmt = te } });
             }
             if (!stmtsAlwaysExit(body_stmts.items)) {
@@ -118,7 +134,7 @@ pub fn lowerStmt(self: *LowerCtx, s: ast.Stmt, out: *std.ArrayListUnmanaged(ir.S
             var inner: std.ArrayListUnmanaged(ir.Stmt) = .empty;
             for (blk.stmts) |bs| try self.lowerStmt(bs, &inner);
             if (blk.tail) |t| {
-                const te = try self.lowerExpr(t, null);
+                const te = try self.lowerDiscardedExpr(t);
                 try inner.append(self.arena, .{ .line = te.line, .kind = .{ .expr_stmt = te } });
             }
             if (!stmtsAlwaysExit(inner.items)) {
@@ -132,17 +148,44 @@ pub fn lowerStmt(self: *LowerCtx, s: ast.Stmt, out: *std.ArrayListUnmanaged(ir.S
             } } });
         },
         .expr_stmt => |e| {
-            // Reject calling a fallible function as bare statement without handling err!
-            if (try self.checkCallReturnKind(e)) |rk| {
-                if (rk == .fallible) {
-                    return self.fail(e.span, "fallible call result must be bound (`const v, err = ...` or `try ...`)");
-                }
-            }
-            const lowered = try self.lowerExpr(e, null);
+            const lowered = try self.lowerDiscardedExpr(e);
             try out.append(self.arena, .{ .line = line, .kind = .{ .expr_stmt = lowered } });
         },
         .invalid => {},
     }
+}
+
+fn returnedArgument(self: *LowerCtx, callee: *const ast.Expr, args: []const ast.Arg) ?*const ast.Expr {
+    if (callee.kind != .ident) return null;
+    const name = callee.kind.ident;
+    var scope = self.cur_fn;
+    while (scope) |fb| : (scope = fb.parent) {
+        if (fb.lookupLocal(name) != null) return null;
+    }
+    const decl = (self.fn_map.get(name) orelse return null).decl;
+    if (decl.is_async or decl.receiver != null) return null;
+    const body = decl.body;
+    var result = switch (body.stmts.len) {
+        0 => body.tail orelse return null,
+        1 => blk: {
+            if (body.tail != null or body.stmts[0].kind != .return_stmt) return null;
+            const ret = body.stmts[0].kind.return_stmt;
+            if (ret.second != null) return null;
+            break :blk ret.first orelse return null;
+        },
+        else => return null,
+    };
+    while (true) switch (result.kind) {
+        .field => |field| result = field.object,
+        .index => |index| result = index.object,
+        .ident => |param| {
+            for (decl.params, 0..) |p, i| {
+                if (std.mem.eql(u8, p.name, param)) return if (i < args.len) args[i].value else null;
+            }
+            return null;
+        },
+        else => return null,
+    };
 }
 
 fn aliasSource(self: *LowerCtx, expr: *const ast.Expr, include_const: bool) ?[]const u8 {
@@ -150,6 +193,7 @@ fn aliasSource(self: *LowerCtx, expr: *const ast.Expr, include_const: bool) ?[]c
     while (true) switch (root.kind) {
         .field => |field| root = field.object,
         .index => |index| root = index.object,
+        .call => |call| root = returnedArgument(self, call.callee, call.args) orelse return null,
         .ident => |name| {
             var scope = self.cur_fn;
             while (scope) |fb| : (scope = fb.parent) {
@@ -512,6 +556,11 @@ pub fn findMutatedRoot(self: *LowerCtx, expr: *const ast.Expr) LowerError!Mutate
             if (std.mem.eql(u8, name, "editor") or self.store_map.contains(name)) break :blk .none;
             const res = try self.resolveIdent(name, expr.span);
             break :blk switch (res) {
+                .local => |l| blk2: {
+                    const entry = findLocalEntry(self, l.id) orelse break :blk2 .none;
+                    const root = entry.mutation_root orelse break :blk2 .none;
+                    break :blk2 try self.findMutatedRoot(root);
+                },
                 .store_state => |ss| .{ .store_state = .{ .store_name = ss.store_name, .field = ss.field, .ty = ss.ty } },
                 .view_state => |vs| .{ .view_state = .{ .field = vs.field, .ty = vs.ty } },
                 else => .none,
@@ -789,7 +838,7 @@ pub fn lowerIfStmt(
             var then_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
             for (then_blk.stmts) |bs| try self.lowerStmt(bs, &then_stmts);
             if (then_blk.tail) |t| {
-                const te = try self.lowerExpr(t, null);
+                const te = try self.lowerDiscardedExpr(t);
                 try then_stmts.append(self.arena, .{ .line = te.line, .kind = .{ .expr_stmt = te } });
             }
             if (!stmtsAlwaysExit(then_stmts.items)) {
@@ -839,7 +888,7 @@ pub fn lowerIfStmt(
             var then_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
             for (then_blk.stmts) |bs| try self.lowerStmt(bs, &then_stmts);
             if (then_blk.tail) |t| {
-                const te = try self.lowerExpr(t, null);
+                const te = try self.lowerDiscardedExpr(t);
                 try then_stmts.append(self.arena, .{ .line = te.line, .kind = .{ .expr_stmt = te } });
             }
             if (!stmtsAlwaysExit(then_stmts.items)) {
@@ -900,7 +949,7 @@ pub fn lowerElseBranch(self: *LowerCtx, eb: ast.ElseBranch, out: *std.ArrayListU
             try fb.pushScope(self.arena, false);
             for (blk.stmts) |bs| try self.lowerStmt(bs, out);
             if (blk.tail) |t| {
-                const te = try self.lowerExpr(t, null);
+                const te = try self.lowerDiscardedExpr(t);
                 try out.append(self.arena, .{ .line = te.line, .kind = .{ .expr_stmt = te } });
             }
             try self.emitScopeDefers(fb.scopes.items.len - 1, out);
@@ -940,7 +989,7 @@ pub fn lowerForStmt(
         var body_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
         for (body.stmts) |bs| try self.lowerStmt(bs, &body_stmts);
         if (body.tail) |t| {
-            const te = try self.lowerExpr(t, null);
+            const te = try self.lowerDiscardedExpr(t);
             try body_stmts.append(self.arena, .{ .line = te.line, .kind = .{ .expr_stmt = te } });
         }
         try self.emitScopeDefers(fb.scopes.items.len - 1, &body_stmts);
@@ -990,7 +1039,7 @@ pub fn lowerForStmt(
             var body_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
             for (body.stmts) |bs| try self.lowerStmt(bs, &body_stmts);
             if (body.tail) |t| {
-                const te = try self.lowerExpr(t, null);
+                const te = try self.lowerDiscardedExpr(t);
                 try body_stmts.append(self.arena, .{ .line = te.line, .kind = .{ .expr_stmt = te } });
             }
             try self.emitScopeDefers(fb.scopes.items.len - 1, &body_stmts);
@@ -1015,7 +1064,7 @@ pub fn lowerForStmt(
             var body_stmts: std.ArrayListUnmanaged(ir.Stmt) = .empty;
             for (body.stmts) |bs| try self.lowerStmt(bs, &body_stmts);
             if (body.tail) |t| {
-                const te = try self.lowerExpr(t, null);
+                const te = try self.lowerDiscardedExpr(t);
                 try body_stmts.append(self.arena, .{ .line = te.line, .kind = .{ .expr_stmt = te } });
             }
             try self.emitScopeDefers(fb.scopes.items.len - 1, &body_stmts);

@@ -242,6 +242,7 @@ fn walkExprInner(ctx: anytype, expr: ExprPtr) WalkError(@TypeOf(ctx))!void {
             for (me.arms) |arm| {
                 if (arm.cond) |c| try walkExprInner(ctx, c);
                 try walkStmtsInner(ctx, arm.binds);
+                if (arm.guard) |g| try walkExprInner(ctx, g);
                 try walkExprInner(ctx, arm.body);
             }
         },
@@ -634,6 +635,7 @@ pub fn rewriteExpr(a: std.mem.Allocator, ctx: anytype, expr: ExprPtr) RewriteErr
                 arms[i] = .{
                     .cond = if (arm.cond) |c| try rewriteExpr(a, ctx, c) else null,
                     .binds = try rewriteStmts(a, ctx, arm.binds),
+                    .guard = if (arm.guard) |g| try rewriteExpr(a, ctx, g) else null,
                     .body = try rewriteExpr(a, ctx, arm.body),
                 };
             }
