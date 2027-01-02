@@ -1,6 +1,7 @@
 const std = @import("std");
 const compiler = @import("compiler.zig");
 const diag_mod = @import("diagnostic.zig");
+const parser_mod = @import("parser.zig");
 
 fn expectCompiles(source: []const u8) !void {
     const alloc = std.testing.allocator;
@@ -831,4 +832,55 @@ test "compiler blocks: SVG text keeps line-initial control prose and record brac
         \\  </svg>
         \\end
     );
+}
+
+test "compiler blocks: legacy brace blocks are parser-marked" {
+    const alloc = std.testing.allocator;
+    const source =
+        \\use ./mod { Item }
+        \\enum E { a }
+        \\struct S { n: Number }
+        \\extern "vim.api" { opaque Buffer }
+        \\fn f() { const m: Map<Text, Number> = Map {} const r = S { n: 1 } if true { return } }
+        \\store T {
+        \\  invariant "ok" { true }
+        \\}
+        \\export view V() {
+        \\  <svg>
+        \\    if true { <text>x</text> }
+        \\    match E.a { .a => <text>y</text> }
+        \\  </svg>
+        \\}
+        \\export fn g() -> E {
+        \\  return match E.a { .a => .a }
+        \\}
+    ;
+    var diags = compiler.DiagnosticBag{};
+    defer diags.deinit(alloc);
+    var parsed = try parser_mod.parseRecovering(alloc, source, &diags);
+    defer parsed.deinit();
+    try std.testing.expect(!diags.hasErrors());
+    var open_lines: [12]u32 = undefined;
+    var close_lines: [12]u32 = undefined;
+    var opens: usize = 0;
+    var closes: usize = 0;
+    for (parsed.tokens) |token| {
+        if (token.role != .legacy_brace) continue;
+        const line: u32 = @intCast(1 + std.mem.countScalar(u8, source[0..token.span.start], '\n'));
+        switch (token.kind) {
+            .l_brace => {
+                try std.testing.expect(opens < open_lines.len);
+                open_lines[opens] = line;
+                opens += 1;
+            },
+            .r_brace => {
+                try std.testing.expect(closes < close_lines.len);
+                close_lines[closes] = line;
+                closes += 1;
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    try std.testing.expectEqualSlices(u32, &.{ 2, 3, 4, 5, 5, 6, 7, 9, 11, 12, 15, 16 }, open_lines[0..opens]);
+    try std.testing.expectEqualSlices(u32, &.{ 2, 3, 4, 5, 5, 7, 8, 11, 12, 14, 16, 17 }, close_lines[0..closes]);
 }

@@ -2,6 +2,27 @@
 
 ## Resume here
 
+**2027-01-01 — parser-marked legacy brace inventory established.** h11 added
+the `legacy_brace` token role, marked open and close tokens on every legacy
+brace-block parser path (blocks/functions, struct/enum/view/extern/store
+declarations, match braces, invariant braces, SVG legacy control groups/match
+arms and attribute handler blocks), and added `vex inventory [--json] (--root
+dir | files...)` emitting opening braces as sorted `path:line:col` or JSON.
+Import, map/struct literal and interpolation braces stay plain. Added
+`compiler_twins_test.zig` coverage for marked block braces and unmarked literal
+braces. Baseline inventory: `vex inventory --root editor` 3390 blocks across
+90/90 files; `vex inventory --root engine/tests/lang/vex/fixtures` 202 blocks
+across 32/41 files; repeated runs identical and JSON parsed 202 entries.
+Verified from `engine`: `zig fmt --check` on changed files, fresh-cache `zig
+build -j2 --cache-dir "$(mktemp -d)" test-unit test-vex architecture --summary
+all` 37/37 steps and 463/463 tests passed, differential 30/30 on JIT off and
+on. From the repository root: `vex check --root editor` passed, `vex test --root
+editor` 116/116, targeted vusted 52/52, `git diff --check .` clean. Earlier
+parseBracedBlock-only counters (about 2542 editor / 145 fixture blocks) were
+incomplete because they excluded other legacy brace-block sites. Next validate
+migration automation on a subset; hard cutover remains pending. Do not mark the
+full redesign done.
+
 **2027-01-01 — SVG text/control ambiguity resolved; row released.** h11
 implemented the documented raw-text rule for `<text>` and `<tspan>`: bare
 line-initial `end`/`else` and control-like prose stay literal text, while
@@ -156,10 +177,9 @@ Use the [agent guide](agent-guide.md) for assignments, dependencies,
 verification and optimization loops. The next task above is available until
 claimed. A proposed split in the guide does not assign work.
 
-No active rows. All rows released 2027-01-01. SVG text/control ambiguity is
-resolved in the entry above. Next establish a reproducible parser-marked
-inventory and validate migration automation on a subset. Hard cutover is
-pending. Do not mark the full redesign done.
+No active rows. All rows released 2027-01-01. The parser-marked legacy brace
+inventory is established in the entry above. Next validate migration automation
+on a subset. Hard cutover is pending. Do not mark the full redesign done.
 
 ## Design sequence
 
@@ -825,6 +845,38 @@ src/lang/vex/{parser_svg,compiler_twins_test}.zig` clean; fresh-cache
   is not done. Legacy brace-form text controls are no longer recognized as
   controls; a scan found none left in editor/tests. Do not mark the full
   redesign done.
+
+### 2027-01-01 — h11, parser-marked legacy brace inventory
+
+- **Decision.** Mark legacy brace-block open and close tokens during parsing
+  with the `legacy_brace` token role and expose `vex inventory [--json] (--root
+dir | files...)` emitting sorted opening-brace `path:line:col` or JSON
+  `path`/`line`/`col`. Inventory covers every parser legacy block path, not
+  only `parseBracedBlock`: blocks/functions, struct/enum/view/extern/store
+  declarations, match braces, invariant braces, SVG legacy groups/match arms,
+  and legacy attribute handler blocks. Import, map/struct literal and
+  interpolation braces remain plain.
+- **Rationale and alternatives.** Replaces temporary `/tmp` instrumentation and
+  offset heuristics with deterministic parser marks; one inventory source feeds
+  migration automation and the eventual deletion check. Rejected regex or
+  lexical counting because nested braces and data literals were misclassified,
+  and kept both open/close marks so balanced removal can be checked later.
+- **Changed paths.** `engine/src/lang/vex/token.zig`, `parser.zig`,
+  `parser_block_syntax.zig`, `parser_declarations.zig`, `parser_expr.zig`,
+  `parser_svg.zig`, `parser_store.zig`, `main.zig`, `compiler_twins_test.zig`,
+  `docs/vex/testing.md`, `docs/vex/ledger.md`.
+- **Evidence and checks.** From `engine`: `zig fmt --check` on changed files;
+  fresh-cache `zig build -j2 --cache-dir "$(mktemp -d)" test-unit test-vex
+architecture --summary all` 37/37 steps and 463/463 tests passed,
+  differential 30/30 with JIT off and on. From repository root: `vex check --root
+editor` passed, `vex test --root editor` 116/116, targeted vusted 52/52,
+  `git diff --check .` clean. Baseline inventory: editor 3390 blocks across
+  90/90 files; fixtures 202 blocks across 32/41 files; repeated runs
+  byte-identical and `--json` parsed 202 entries.
+- **Remaining risks.** Inventory emits opening locations only; closing marks
+  are recorded but not listed. Migration automation subset and hard cutover
+  remain; pre-existing editor `vex fmt --check` legacy-brace indentation drift
+  in 18 files remains. Do not mark the full redesign done.
 
 ## Updating this ledger
 

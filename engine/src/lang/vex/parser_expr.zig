@@ -631,6 +631,7 @@ fn parseMatchExpr(self: *Parser) ParseError!*ast.Expr {
     var arms: std.ArrayListUnmanaged(ast.MatchArm) = .empty;
     var close: Token = undefined;
     if (braced) {
+        self.markLegacyBrace();
         _ = self.advance();
         while (true) {
             self.skipSeparators();
@@ -638,6 +639,7 @@ fn parseMatchExpr(self: *Parser) ParseError!*ast.Expr {
             try arms.append(self.arena, try parseMatchArm(self));
             if (self.current().kind == .comma) _ = self.advance();
         }
+        self.markLegacyBrace();
         close = try self.expect(.r_brace, "'}'");
     } else {
         while (true) {

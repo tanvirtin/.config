@@ -102,10 +102,12 @@ fn parseInvariant(self: *Parser, start: Span) ParseError!ast.StoreMember {
     var cond: *ast.Expr = undefined;
     var close_span: Span = undefined;
     if (self.current().kind == .l_brace) {
+        self.markLegacyBrace();
         _ = self.advance();
         self.skipNewlines();
         cond = try self.parseExpr();
         self.skipNewlines();
+        self.markLegacyBrace();
         const rb = try self.expect(.r_brace, "'}'");
         close_span = rb.span;
     } else {
@@ -227,6 +229,7 @@ pub fn parseStoreDecl(self: *Parser, start: Span, is_exported: bool) ParseError!
     var members: std.ArrayListUnmanaged(ast.StoreMember) = .empty;
     var close_tok: Token = undefined;
     if (self.current().kind == .l_brace) {
+        self.markLegacyBrace();
         _ = self.advance();
         while (true) {
             self.skipSeparators();
@@ -234,6 +237,7 @@ pub fn parseStoreDecl(self: *Parser, start: Span, is_exported: bool) ParseError!
             const member = try parseMember(self);
             try members.append(self.arena, member);
         }
+        self.markLegacyBrace();
         close_tok = try self.expect(.r_brace, "'}'");
     } else {
         while (true) {

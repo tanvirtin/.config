@@ -137,6 +137,7 @@ fn parseBody(self: *Parser, stop: Stop, opener: Opener) ParseError!ast.Block {
     if (usesWords(stop)) {
         self.end_block_depth += 1;
     } else {
+        self.markLegacyBrace();
         open_tok = try self.expect(.l_brace, "'{'");
     }
     defer {
@@ -196,6 +197,7 @@ fn parseBody(self: *Parser, stop: Stop, opener: Opener) ParseError!ast.Block {
     const owned = try stmts.toOwnedSlice(self.arena);
     switch (stop) {
         .r_brace => {
+            self.markLegacyBrace();
             const close_tok = try self.expect(.r_brace, "'}'");
             return .{
                 .span = open_tok.?.span.join(close_tok.span),

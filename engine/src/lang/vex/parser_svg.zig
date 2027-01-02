@@ -322,8 +322,10 @@ fn parseSvgControl(self: *Parser) ParseError!ast.SvgChild {
 }
 
 fn parseLegacySvgGroup(self: *Parser) ParseError!struct { children: []const ast.SvgChild, span: Span } {
+    self.markLegacyBrace();
     _ = try self.expect(.l_brace, "'{'");
     const body = try parseSvgContainerBody(self, .{});
+    self.markLegacyBrace();
     const close = try self.expect(.r_brace, "'}'");
     return .{ .children = body.children, .span = close.span };
 }
@@ -456,6 +458,7 @@ fn parseSvgMatch(self: *Parser) ParseError!ast.SvgChild {
 
     var arms: std.ArrayListUnmanaged(ast.SvgMatchArm) = .empty;
     if (self.current().kind == .l_brace) {
+        self.markLegacyBrace();
         _ = self.advance();
         while (true) {
             self.skipSeparators();
@@ -466,8 +469,10 @@ fn parseSvgMatch(self: *Parser) ParseError!ast.SvgChild {
             var arm_ch: []const ast.SvgChild = &.{};
             var arm_end = pat.span;
             if (self.current().kind == .l_brace) {
+                self.markLegacyBrace();
                 _ = self.advance();
                 arm_ch = try parseSvgContainerChildren(self);
+                self.markLegacyBrace();
                 arm_end = (try self.expect(.r_brace, "'}'")).span;
             } else {
                 const node = try parseSvgNode(self);
@@ -481,6 +486,7 @@ fn parseSvgMatch(self: *Parser) ParseError!ast.SvgChild {
             });
             if (self.current().kind == .comma) _ = self.advance();
         }
+        self.markLegacyBrace();
         const close = try self.expect(.r_brace, "'}'");
         return .{
             .span = kw.span.join(close.span),

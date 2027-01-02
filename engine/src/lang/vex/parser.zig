@@ -80,6 +80,11 @@ pub const Parser = struct {
         return tok;
     }
 
+    pub fn markLegacyBrace(self: *Parser) void {
+        const kind = self.current().kind;
+        if (kind == .l_brace or kind == .r_brace) self.tokens[self.pos].role = .legacy_brace;
+    }
+
     pub fn skipNewlines(self: *Parser) void {
         while (self.current().kind == .newline) {
             self.pos += 1;
@@ -502,12 +507,14 @@ pub const Parser = struct {
         var members: std.ArrayListUnmanaged(ast.ExternMember) = .empty;
         var close_tok: Token = undefined;
         if (self.current().kind == .l_brace) {
+            self.markLegacyBrace();
             _ = self.advance();
             while (true) {
                 self.skipSeparators();
                 if (self.current().kind == .r_brace) break;
                 try members.append(self.arena, try self.parseExternMember());
             }
+            self.markLegacyBrace();
             close_tok = try self.expect(.r_brace, "'}'");
         } else {
             while (true) {
@@ -550,7 +557,10 @@ pub const Parser = struct {
 
         var members: std.ArrayListUnmanaged(ast.ViewMember) = .empty;
         const braced = self.current().kind == .l_brace;
-        if (braced) _ = self.advance();
+        if (braced) {
+            self.markLegacyBrace();
+            _ = self.advance();
+        }
         while (true) {
             self.skipSeparators();
             const k = self.current().kind;
@@ -633,6 +643,7 @@ pub const Parser = struct {
         self.skipSeparators();
         var close_tok: Token = undefined;
         if (braced) {
+            self.markLegacyBrace();
             close_tok = try self.expect(.r_brace, "'}'");
         } else {
             if (!block_syntax.isEndWord(self)) {

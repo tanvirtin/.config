@@ -58,6 +58,7 @@ pub fn parseStructDecl(self: *Parser, start: Span, is_exported: bool) ParseError
     var fields: std.ArrayListUnmanaged(ast.StructField) = .empty;
     var close_tok: Token = undefined;
     if (self.current().kind == .l_brace) {
+        self.markLegacyBrace();
         _ = self.advance();
         while (true) {
             self.skipSeparators();
@@ -65,6 +66,7 @@ pub fn parseStructDecl(self: *Parser, start: Span, is_exported: bool) ParseError
             try fields.append(self.arena, try parseStructField(self));
             if (self.current().kind == .comma) _ = self.advance();
         }
+        self.markLegacyBrace();
         close_tok = try self.expect(.r_brace, "'}'");
     } else {
         while (true) {
@@ -131,6 +133,7 @@ pub fn parseEnumDecl(self: *Parser, start: Span, is_exported: bool) ParseError!a
     var variants: std.ArrayListUnmanaged(ast.EnumVariant) = .empty;
     var close_tok: Token = undefined;
     if (self.current().kind == .l_brace) {
+        self.markLegacyBrace();
         _ = self.advance();
         while (true) {
             self.skipSeparators();
@@ -138,6 +141,7 @@ pub fn parseEnumDecl(self: *Parser, start: Span, is_exported: bool) ParseError!a
             try variants.append(self.arena, try parseEnumVariant(self));
             if (self.current().kind == .comma) _ = self.advance();
         }
+        self.markLegacyBrace();
         close_tok = try self.expect(.r_brace, "'}'");
     } else {
         while (true) {
