@@ -16,6 +16,7 @@ describe('nvim_mcp.agent_tools lua:', function()
     eq(true, tools.buffer_write.requires_approval)
     eq(true, tools.shell.requires_approval)
     eq('search', tools.search.kind)
+    eq(nil, tools.lua)
     local result = agent_tools.format_output(string.rep('abc', 7000))
     assert.is_true(#result <= 16384)
     assert.matches('truncated', result)
@@ -81,7 +82,7 @@ describe('nvim_mcp.agent_tools lua:', function()
     eq('Lua code is required', problem)
   end)
 
-  it('strips mutation, lua and shell tools when read_only is enabled and never widens', function()
+  it('strips mutation and shell tools when read_only is enabled and never widens', function()
     local names = {}
     for _, tool in
       ipairs(agent_tools.build_native({

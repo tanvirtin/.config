@@ -127,7 +127,11 @@ function TurnRunner:_check_tool_loop(response, request)
   if not verdict then return end
 
   if verdict.action == 'stop' then errors.raise('LimitExceeded', verdict.message) end
-  if verdict.action == 'nudge' then TurnRunner._append_nudge(request, verdict.message) end
+  if verdict.action ~= 'nudge' then return end
+
+  TurnRunner._append_nudge(request, verdict.message)
+  local update = self.encoder:encode_block(request.blocks[#request.blocks])
+  if update then self.server:update(self.session_id, update) end
 end
 
 function TurnRunner:_capture_message(message, history)

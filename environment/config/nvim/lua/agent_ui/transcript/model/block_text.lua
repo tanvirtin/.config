@@ -83,6 +83,30 @@ function block_text.cap(lines)
   return lines
 end
 
+block_text.JSON_LINE_MAX = 1024
+
+local function clip_line(line, limit)
+  if #line <= limit then return line end
+
+  local last = limit
+
+  while last > 0 and line:byte(last + 1) >= 128 and line:byte(last + 1) < 192 do
+    last = last - 1
+  end
+
+  return line:sub(1, last) .. string.format(' [... %d bytes omitted ...]', #line - last)
+end
+
+function block_text.bound_json(lines)
+  local out = {}
+
+  for i, line in ipairs(lines) do
+    out[i] = clip_line(line, block_text.JSON_LINE_MAX)
+  end
+
+  return out
+end
+
 function block_text.output(output)
   return block_text.cap(block_text.split(output:gsub('%s+$', '')))
 end

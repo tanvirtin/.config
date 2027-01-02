@@ -48,13 +48,12 @@ describe('agent_ui.servers.native:', function()
     eq({ 'opencode-go', 'llama-cpp' }, switched.discover_providers)
   end)
 
-  it('runs approved Lua against a live unsaved buffer and reports the result through ACP', function()
+  it('runs approved shell and buffer tools against a live unsaved buffer and reports results through ACP', function()
     local buf = vim.api.nvim_create_buf(false, true)
 
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'unsaved editor text' })
 
-    local code = string.format('return vim.api.nvim_buf_get_lines(%d, 0, 1, false)[1]', buf)
-    local denied = string.format('vim.api.nvim_buf_set_lines(%d, 0, 1, false, { \'changed\' })', buf)
+    local edit_args = { bufnr = buf, old_string = 'unsaved editor text', new_string = 'changed' }
     local tools, events, requests = {}, {}, {}
     local model = FakeModel({
       name = 'test-native',
@@ -66,8 +65,7 @@ describe('agent_ui.servers.native:', function()
           blocks = {
             { tool_call = { name = 'buffer_read', id = 'buffer', args = { bufnr = buf } } },
             { tool_call = { name = 'shell', id = 'shell', args = { command = 'pwd' } } },
-            { tool_call = { name = 'lua', id = 'read', args = { code = code } } },
-            { tool_call = { name = 'lua', id = 'write', args = { code = denied } } },
+            { tool_call = { name = 'buffer_edit', id = 'write', args = edit_args } },
           },
         },
         { blocks = { { text = 'Done.' } } },
@@ -98,10 +96,8 @@ describe('agent_ui.servers.native:', function()
           end,
           permission = function(request)
             requests[#requests + 1] = request.tool
-            local input = request.input
-            local allowed = request.tool == 'shell' or input and input.code == code
 
-            return allowed and 'allow_once' or 'reject_once'
+            return request.tool == 'shell' and 'allow_once' or 'reject_once'
           end,
         })
 
@@ -122,9 +118,10 @@ describe('agent_ui.servers.native:', function()
     eq(#require('nvim_mcp.agent_tools').NATIVE_TOOLS, #tools)
     assert.is_true(vim.tbl_contains(tools, 'buffer_write'))
     assert.is_true(vim.tbl_contains(tools, 'shell'))
+    assert.is_false(vim.tbl_contains(tools, 'lua'))
     eq({ 'unsaved editor text' }, lines)
 
-    eq({ 'shell', 'lua', 'lua' }, requests)
+    eq({ 'shell', 'buffer_edit' }, requests)
     local completed, rejected, shell, buffer
 
     for _, event in ipairs(events) do
@@ -132,8 +129,6 @@ describe('agent_ui.servers.native:', function()
         shell = event.output
       elseif event.kind == 'tool_update' and event.id == 'buffer' and event.status == 'completed' then
         buffer = event.output
-      elseif event.kind == 'tool_update' and event.id == 'read' and event.status == 'completed' then
-        completed = event.output
       elseif event.kind == 'tool_update' and event.id == 'write' then
         rejected = event.status
       end
@@ -141,7 +136,6 @@ describe('agent_ui.servers.native:', function()
 
     assert.is_truthy(shell:find(dir, 1, true))
     assert.is_truthy(buffer:find('unsaved editor text', 1, true))
-    eq('unsaved editor text', completed)
     eq('failed', rejected)
   end)
 

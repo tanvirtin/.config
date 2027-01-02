@@ -5,6 +5,7 @@ local Object = require('core.Object')
 local LoopGuard = Object:extend()
 
 LoopGuard.EXACT_NUDGE = 2
+LoopGuard.EXACT_WARN = 3
 LoopGuard.EXACT_STOP = 4
 LoopGuard.PATTERN_NUDGE = 4
 LoopGuard.PATTERN_STOP = 8
@@ -33,17 +34,29 @@ function LoopGuard._decode_args(raw)
   return ok and type(decoded) == 'table' and decoded or raw
 end
 
+function LoopGuard._normalize_text(value)
+  return (value:gsub('%d+,%d+p', '<range>'):gsub('%-%d+', '-<n>'):gsub('%d+', '<n>'):gsub('%s+', ' '):sub(1, 64))
+end
+
 function LoopGuard._normalize_target(args)
   if type(args) ~= 'table' then return nil end
 
   if type(args.path) == 'string' and args.path ~= '' then return 'path:' .. args.path end
   if type(args.bufnr) == 'number' then return 'buf:' .. tostring(args.bufnr) end
-  if type(args.command) == 'string' and args.command ~= '' then
-    local normalized = args.command:gsub('%d+,%d+p', '<range>'):gsub('%-%d+', '-<n>'):gsub('%s+', ' '):sub(1, 64)
-    return 'cmd:' .. normalized
+
+  for _, key in ipairs({ 'command', 'code', 'query' }) do
+    if type(args[key]) == 'string' and args[key] ~= '' then
+      return key .. ':' .. LoopGuard._normalize_text(args[key])
+    end
   end
 
   return nil
+end
+
+function LoopGuard._describe_call(call)
+  local target = LoopGuard._normalize_target(call.args)
+
+  return target and (call.name .. ' (' .. target .. ')') or call.name
 end
 
 function LoopGuard._build_pattern(round)
@@ -96,14 +109,24 @@ function LoopGuard:inspect(response, request)
   if self.repetitions >= LoopGuard.EXACT_STOP then
     return {
       action = 'stop',
-      message = 'Stopped after four identical tool rounds with unchanged results (' .. round[1].name .. ').',
+      message = 'Stopped after four identical tool rounds with unchanged results (' .. LoopGuard._describe_call(
+        round[1]
+      ) .. ').',
+    }
+  end
+  if self.repetitions == LoopGuard.EXACT_WARN then
+    return {
+      action = 'nudge',
+      message = 'You repeated the exact same '
+        .. LoopGuard._describe_call(round[1])
+        .. ' call again. One more identical call ends this turn; change approach or answer the user.',
     }
   end
   if self.repetitions == LoopGuard.EXACT_NUDGE then
     return {
       action = 'nudge',
       message = 'You repeated the exact same '
-        .. round[1].name
+        .. LoopGuard._describe_call(round[1])
         .. ' call with unchanged output. Do not repeat it; act on the result, change approach, or answer the user.',
     }
   end

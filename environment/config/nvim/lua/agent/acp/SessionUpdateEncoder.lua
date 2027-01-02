@@ -61,6 +61,12 @@ function SessionUpdateEncoder:_encode_response_text(block)
   return self:build_text_chunk(self:get_text_chunk_kind(block.block_kind), block.content)
 end
 
+function SessionUpdateEncoder:_encode_feedback(block)
+  local text = type(block.content) == 'string' and block.content or self:_extract_prompt_text(block.content)
+
+  return text and self:build_text_chunk('agent_thought_chunk', text) or nil
+end
+
 function SessionUpdateEncoder.describe_tool(tool, request)
   local risk = tool.risk
   request.kind = tool.kind or (risk == 'read' and 'read' or risk == 'write' and 'edit' or 'execute')
@@ -107,6 +113,7 @@ SessionUpdateEncoder.BLOCK_ENCODERS = {
   thinking = SessionUpdateEncoder._encode_response_text,
   ['tool-call'] = SessionUpdateEncoder._encode_tool_call,
   ['tool-return'] = SessionUpdateEncoder._encode_tool_return,
+  ['retry-feedback'] = SessionUpdateEncoder._encode_feedback,
 }
 
 function SessionUpdateEncoder:encode_block(block, message_id)

@@ -44,7 +44,6 @@ agent_tools.NATIVE_TOOLS = {
   'git_log',
   'git_blame',
   'editor_state',
-  'lua',
   'shell',
 }
 
@@ -53,7 +52,7 @@ agent_tools.SYSTEM = table.concat({
   'Prefer structured tools over shell: use search (source="files" to locate files, source="grep" for text, source="lsp" for references), buffer_read (with symbol or full needed line ranges once instead of repeated small slices), outline, buffer_edit, buffer_write, buffer_save, git_status, git_diff, git_log, and diagnostics.',
   'Batch independent reads and searches in parallel. Read live buffers before editing and save buffers before running shell commands that read disk.',
   'Use shell only for tests, builds, linters, or commands without a structured tool; treat "Exit 0 (no output)" as a clean empty result rather than a failure.',
-  'Use lua only for unsupported editor operations. Keep reasoning concise, act once you have enough context, and keep replies short and concrete.',
+  'Shell commands run outside the editor with a bounded timeout, so they never block the UI. Keep reasoning concise, act once you have enough context, and keep replies short and concrete.',
 }, '\n')
 
 function agent_tools.clean_output(value)

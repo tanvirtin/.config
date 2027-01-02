@@ -355,6 +355,105 @@ describe('agent_ui.transcript.model.BlockBuilder:', function()
     eq(nil, list[3].lang)
   end)
 
+  it('bounds very long single-line terminal JSON display and leaves raw output and other text intact', function()
+    local payload = '{"ab":"' .. string.rep('é', 1000) .. '"}'
+    local plain = string.rep('x', 2000)
+    local list = blocks.build({
+      {
+        kind = 'tool_call',
+        id = 'j',
+        name = 'Bash',
+        category = 'execute',
+        input = { command = 'cat out.json' },
+        diffs = {},
+      },
+      { kind = 'tool_update', id = 'j', status = Block.STATUS.completed, output = payload, diffs = {} },
+      {
+        kind = 'tool_call',
+        id = 'p',
+        name = 'Bash',
+        category = 'execute',
+        input = { command = 'seq' },
+        diffs = {},
+      },
+      { kind = 'tool_update', id = 'p', status = Block.STATUS.completed, output = plain, diffs = {} },
+    })
+    local json, other = list[2], list[3]
+    local limit = require('agent_ui.transcript.model.block_text').JSON_LINE_MAX
+    local keep = limit
+
+    while payload:byte(keep + 1) >= 128 and payload:byte(keep + 1) < 192 do
+      keep = keep - 1
+    end
+
+    eq('```terminal_json', json.lines[2])
+    eq(payload:sub(1, keep) .. string.format(' [... %d bytes omitted ...]', #payload - keep), json.lines[3])
+    assert.is_true(keep < limit)
+    eq(payload, json.output)
+    eq(plain, other.lines[3])
+  end)
+
+  it('bounds a streamed then completed terminal JSON result and keeps raw data', function()
+    local payload = '{"session":"h2","state":"idle","transcript":"' .. string.rep('é', 1000) .. '","next":1}'
+    local history = {
+      {
+        kind = 'tool_call',
+        id = 'j',
+        name = 'Bash',
+        category = 'execute',
+        input = { command = 'cat out.json' },
+        diffs = {},
+      },
+      {
+        kind = 'tool_update',
+        id = 'j',
+        status = Block.STATUS.in_progress,
+        output = payload:sub(1, 2048),
+        diffs = {},
+      },
+    }
+    local streaming = blocks.build(history)[2]
+    local limit = require('agent_ui.transcript.model.block_text').JSON_LINE_MAX
+    local streaming_fence
+
+    for index, line in ipairs(streaming.lines) do
+      if line == '```terminal_json' then streaming_fence = index end
+    end
+
+    assert.is_not_nil(streaming_fence)
+
+    for _, line in ipairs(streaming.lines) do
+      assert.is_true(#line <= limit + 64)
+    end
+
+    history[#history + 1] = {
+      kind = 'tool_update',
+      id = 'j',
+      status = Block.STATUS.completed,
+      output = payload,
+      diffs = {},
+    }
+
+    local tool = blocks.build(history)[2]
+    local keep = limit
+
+    while payload:byte(keep + 1) >= 128 and payload:byte(keep + 1) < 192 do
+      keep = keep - 1
+    end
+
+    local fence
+
+    for index, line in ipairs(tool.lines) do
+      if line == '```terminal_json' then fence = index end
+    end
+
+    assert.is_not_nil(fence)
+    eq(payload:sub(1, keep) .. string.format(' [... %d bytes omitted ...]', #payload - keep), tool.lines[fence + 1])
+    assert.is_true(#tool.lines[fence + 1] < #payload)
+    eq(payload, tool.output)
+    eq(payload, history[#history].output)
+  end)
+
   local native = require('core.system.vt').available() and it or pending
 
   native('draws a command from its terminal, as it streams and once it exits', function()

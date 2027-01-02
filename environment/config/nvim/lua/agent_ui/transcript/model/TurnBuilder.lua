@@ -383,6 +383,10 @@ function TurnBuilder:on_tool_call(event)
       lang = not ansi and state.status ~= Block.STATUS.failed and output_style.language(state.input.command, body)
         or nil
 
+      if lang == 'json' and TurnBuilder.SURFACE[category] == output_style.TERMINAL then
+        body = block_text.bound_json(body)
+      end
+
       core_list.extend(lines, fences.wrap(body, output_style.label(lang, TurnBuilder.SURFACE[category])))
 
       local preview = settings:get('preview_lines')

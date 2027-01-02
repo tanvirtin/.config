@@ -15,15 +15,40 @@ local function make_round(tool_name, raw_args, output)
 end
 
 describe('agent.acp.LoopGuard:', function()
-  it('nudges on the second identical round and stops on the fourth', function()
+  it('nudges on the second identical round, warns on the third and stops on the fourth', function()
     local guard = LoopGuard()
     local response_result = make_round('shell', '{"command":"git status"}', 'clean')
     local r1, q1 = response_result.response, response_result.request
 
     eq(nil, guard:inspect(r1, q1))
     eq('nudge', guard:inspect(r1, q1).action)
-    eq(nil, guard:inspect(r1, q1))
+    eq('nudge', guard:inspect(r1, q1).action)
     eq('stop', guard:inspect(r1, q1).action)
+  end)
+
+  it('names the repeated call in the nudge', function()
+    local guard = LoopGuard()
+    local response_result = make_round('lua', '{"code":"print(vim.fn.has(\'nvim\'))"}', '1')
+    local verdict
+
+    for _ = 1, 2 do
+      verdict = guard:inspect(response_result.response, response_result.request)
+    end
+
+    assert.is_truthy(verdict.message:find('lua (code:print', 1, true))
+  end)
+
+  it('nudges on round 4 for repeated lua code without a path target', function()
+    local guard = LoopGuard()
+    local actions = {}
+
+    for i = 1, 4 do
+      local response_result = make_round('lua', '{"code":"print(vim.fn.system(\'ls\'))"}', 'out ' .. i)
+      local verdict = guard:inspect(response_result.response, response_result.request)
+      actions[i] = verdict and verdict.action or 'none'
+    end
+
+    eq({ 'none', 'none', 'none', 'nudge' }, actions)
   end)
 
   it('nudges on round 4 and stops on round 8 for varied slices on the same target', function()
